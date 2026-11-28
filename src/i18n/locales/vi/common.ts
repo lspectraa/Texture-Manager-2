@@ -2,6 +2,8 @@ import type { AppLocaleResources } from "../../types";
 
 const common: AppLocaleResources["common"] = {
   browse: "Duyệt",
+  decrease: "Giảm",
+  increase: "Tăng",
   cancel: "Hủy",
   close: "Đóng",
   remove: "Xóa",

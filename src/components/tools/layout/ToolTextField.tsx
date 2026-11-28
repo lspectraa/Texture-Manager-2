@@ -1,3 +1,4 @@
+import { isMobileShell } from "../../../utils/platform";
 import { ToolField } from "./ToolField";
 
 type ToolTextFieldProps = {
@@ -17,6 +18,21 @@ export function ToolTextField({
   onChange,
   placeholder,
 }: ToolTextFieldProps) {
+  if (!isMobileShell()) {
+    return (
+      <ToolField label={label} hint={hint} className={className}>
+        <span className="tm-inp-well">
+          <input
+            className="tm-inp"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder={placeholder}
+          />
+        </span>
+      </ToolField>
+    );
+  }
+
   return (
     <ToolField label={label} hint={hint} className={className}>
       <input

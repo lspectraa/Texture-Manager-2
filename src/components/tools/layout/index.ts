@@ -11,3 +11,5 @@ export { ToolPathsSection } from "./ToolPathsSection";
 export { ToolSection } from "./ToolSection";
 export { ToolSelectField } from "./ToolSelectField";
 export { ToolTextField } from "./ToolTextField";
+export { SegmentedControl } from "./SegmentedControl";
+export type { SegmentedOption } from "./SegmentedControl";

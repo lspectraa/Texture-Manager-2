@@ -1,5 +1,7 @@
 const common = {
   browse: "浏览",
+  decrease: "减少",
+  increase: "增加",
   cancel: "取消",
   close: "关闭",
   remove: "移除",
