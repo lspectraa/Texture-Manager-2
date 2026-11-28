@@ -92,6 +92,7 @@ const tools = {
     refreshPreview: "Nouvelle icône aléatoire",
     refreshPreviewDisabledCustom: "Effacez l'icône personnalisée pour en choisir une aléatoire",
     customIcon: "Icône d'aperçu personnalisée",
+    randomIconStat: "Icône aléatoire",
     customIconHint: "Gamesheet d'icône .plist optionnelle (le .png voisin est requis)",
     customIconPlaceholder: "Icône aléatoire du jeu (par défaut)",
     customIconBrowse: "Choisir un plist",

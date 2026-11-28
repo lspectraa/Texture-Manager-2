@@ -119,6 +119,16 @@ const navigation = {
       description: "텍스처 팩을 Geometry Dash에 추가합니다.",
     },
   },
+  appPages: {
+    kicker: "앱",
+    settingsDescription: "모양, 언어, 경로 및 업데이트.",
+    aboutDescription: "버전, 저작권 및 링크.",
+    onboardingTitle: "환영합니다",
+    onboardingDescription: "언어, 스타일, Geometry Dash 초기 설정.",
+  },
+  traverse: {
+    nowLoading: "로딩 중",
+  },
   dock: {
     aria: "도구",
     scrollPrevAria: "도구 왼쪽으로 스크롤",

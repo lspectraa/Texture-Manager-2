@@ -5,6 +5,10 @@ import { getGlowMakerPreviewDataUrl } from "../../services/tauriGlowMaker";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { pickUserFile } from "../../services/tauriPicker";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { ToolRailPortal } from "./chrome/ToolRailSlot";
+import { SectionOrnaments } from "./chrome/SectionOrnaments";
+import { isMobileShell } from "../../utils/platform";
 import {
   ToolCheckboxField,
   ToolNumberField,
@@ -142,10 +146,81 @@ export function GlowMakerToolPanel({
   };
 
   const hasCustomIcon = Boolean(customIconPlistPath.trim());
+  const mobile = isMobileShell();
+  const actionClass = mobile ? "tm-glow-preview-action" : "tm-btn tm-btn-ghost tm-btn--sm";
+
+  const previewBody = (
+    <div
+      className={`tm-glow-preview${previewLoading ? " tm-glow-preview--loading" : ""}`}
+      aria-busy={previewLoading}
+    >
+      <div className="tm-glow-preview-actions">
+        <button
+          type="button"
+          className={actionClass}
+          onClick={refreshPreviewIcon}
+          disabled={previewLoading || hasCustomIcon}
+          title={
+            hasCustomIcon
+              ? t("glowMaker.refreshPreviewDisabledCustom")
+              : undefined
+          }
+        >
+          {mobile ? <RefreshCw size={14} aria-hidden /> : null}
+          {t("glowMaker.refreshPreview")}
+        </button>
+        <button
+          type="button"
+          className={actionClass}
+          onClick={() => void pickCustomIcon()}
+          disabled={previewLoading}
+          title={t("glowMaker.customIconHint")}
+        >
+          {mobile ? <FileImage size={14} aria-hidden /> : null}
+          {t("glowMaker.customIcon")}
+        </button>
+        {hasCustomIcon ? (
+          <button
+            type="button"
+            className={actionClass}
+            onClick={clearCustomIcon}
+            disabled={previewLoading}
+            title={t("glowMaker.clearCustomIcon")}
+          >
+            {mobile ? <X size={14} aria-hidden /> : null}
+            {t("glowMaker.clearCustomIcon")}
+          </button>
+        ) : null}
+      </div>
+      {previewSrc && !previewError ? (
+        <img
+          className="tm-glow-preview-thumb"
+          src={previewSrc}
+          alt={t("glowMaker.previewAlt")}
+        />
+      ) : (
+        <span className="tm-glow-preview-status">
+          {previewError
+            ? previewError
+            : t("glowMaker.previewLoading")}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <ToolPage accent="cyan">
       <ToolPageHeader toolId="glowMaker" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          {
+            label: t("reports:stats.preview"),
+            value: hasCustomIcon ? t("glowMaker.customIcon") : t("glowMaker.randomIconStat"),
+          },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}
@@ -193,69 +268,28 @@ export function GlowMakerToolPanel({
           onChange={onRainbowGlowChange}
         />
       </ToolSection>
-      <ToolSection
-        title={t("glowMaker.preview")}
-        subtitle={t("glowMaker.previewDescription")}
-        icon={Eye}
-        columns={1}
-      >
-        <div
-          className={`tm-glow-preview${previewLoading ? " tm-glow-preview--loading" : ""}`}
-          aria-busy={previewLoading}
+      {mobile ? (
+        <ToolSection
+          title={t("glowMaker.preview")}
+          subtitle={t("glowMaker.previewDescription")}
+          icon={Eye}
+          columns={1}
         >
-          <div className="tm-glow-preview-actions">
-            <button
-              type="button"
-              className="tm-glow-preview-action"
-              onClick={refreshPreviewIcon}
-              disabled={previewLoading || hasCustomIcon}
-              title={
-                hasCustomIcon
-                  ? t("glowMaker.refreshPreviewDisabledCustom")
-                  : undefined
-              }
-            >
-              <RefreshCw size={14} aria-hidden />
-              {t("glowMaker.refreshPreview")}
-            </button>
-            <button
-              type="button"
-              className="tm-glow-preview-action"
-              onClick={() => void pickCustomIcon()}
-              disabled={previewLoading}
-              title={t("glowMaker.customIconHint")}
-            >
-              <FileImage size={14} aria-hidden />
-              {t("glowMaker.customIcon")}
-            </button>
-            {hasCustomIcon ? (
-              <button
-                type="button"
-                className="tm-glow-preview-action"
-                onClick={clearCustomIcon}
-                disabled={previewLoading}
-                title={t("glowMaker.clearCustomIcon")}
-              >
-                <X size={14} aria-hidden />
-                {t("glowMaker.clearCustomIcon")}
-              </button>
-            ) : null}
-          </div>
-          {previewSrc && !previewError ? (
-            <img
-              className="tm-glow-preview-thumb"
-              src={previewSrc}
-              alt={t("glowMaker.previewAlt")}
-            />
-          ) : (
-            <span className="tm-glow-preview-status">
-              {previewError
-                ? previewError
-                : t("glowMaker.previewLoading")}
-            </span>
-          )}
-        </div>
-      </ToolSection>
+          {previewBody}
+        </ToolSection>
+      ) : (
+        // PC: the mock puts Preview in the right column above the report console.
+        <ToolRailPortal>
+          <section className="tm-sec tm-glow-preview-sec">
+            <SectionOrnaments />
+            <header className="tm-sec-h">
+              <h3>{t("glowMaker.preview")}</h3>
+              <p>{t("glowMaker.previewDescription")}</p>
+            </header>
+            {previewBody}
+          </section>
+        </ToolRailPortal>
+      )}
     </ToolPage>
   );
 }

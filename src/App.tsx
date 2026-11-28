@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Sparkles,
@@ -20,6 +20,9 @@ import {
 } from "lucide-react";
 import "./App.css";
 import "./styles/path-shell.css";
+import "./styles/tool-components.css";
+import "./styles/tool-chrome.css";
+import "./styles/tool-page-batch.css";
 import {
   OperationProgress,
   OperationReport,
@@ -74,6 +77,14 @@ import { CopyrightDialog } from "./components/CopyrightDialog";
 import { AboutToolPanel } from "./components/tools/AboutToolPanel";
 import { ToolActionBar, ToolGlassActionButton } from "./components/tools/layout";
 import { GlassFrost } from "./components/GlassFrost";
+import { ToolTop } from "./components/tools/chrome/ToolTop";
+import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
+import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
+import { SectionOrnaments } from "./components/tools/chrome/SectionOrnaments";
+import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
+import { TraverseOverlay } from "./components/tools/chrome/TraverseOverlay";
+import { useTraverse, type TraverseCopy } from "./components/tools/chrome/useTraverse";
+import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
@@ -238,6 +249,8 @@ const DEFAULT_SHEET_CONCURRENCY = 5;
 const REPORT_COLLAPSED_STORAGE_KEY = "texture-manager-2.report-collapsed";
 /** Longest Path home entrance animation (mock playEnter hold) before the class is removed. */
 const PATH_HOME_ENTRANCE_MS = 1400;
+/** Traverse kicker when going Home (mock setFxCopyHome); product name, not translated. */
+const TRAVERSE_HOME_KICKER = "Texture Manager 2";
 
 function readStoredCollapsed(key: string): boolean {
   try {
@@ -280,6 +293,12 @@ function App() {
   /** First Path home paint plays the entrance stagger once per session. */
   const [pathEntering, setPathEntering] = useState(true);
   const mobileShell = isMobileShell();
+  /** PC Traverse overlay (500 ms title card; swap at 240 ms). Unused on Android. */
+  const { wipe, traverse } = useTraverse();
+  /** PC rail slot element (Glow Maker portals its Preview above the report console). */
+  const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
+  /** Tool whose run produced `report`, for the stat strip's "Last run" cell. */
+  const [reportTool, setReportTool] = useState<PrimaryTool | null>(null);
   const [mobileGridOpen, setMobileGridOpen] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
   const mobileGridOpenRef = useRef(mobileGridOpen);
@@ -981,6 +1000,7 @@ function App() {
         setOperationProgress(progress);
       });
       setReport(operationReport);
+      setReportTool(selectedTool);
       if (mobileShell) {
         openMobileSideRail();
       }
@@ -1156,6 +1176,19 @@ function App() {
     }
   }, [report, t]);
 
+  const traverseCopyFor = (tool: PrimaryTool): TraverseCopy => {
+    if (tool === "home") {
+      // SPEC §7.1: going Home the overlay says Home, never the previous tool.
+      return { kicker: TRAVERSE_HOME_KICKER, name: t("navigation:home"), accent: "purple" };
+    }
+    const meta = toolChromeMeta(tool as ChromePageId);
+    return {
+      kicker: `${meta.number}  ${t(`navigation:${meta.kickerKey}`)}`,
+      name: t(`navigation:${meta.titleKey}`),
+      accent: meta.accent,
+    };
+  };
+
   const navigateTool = (tool: PrimaryTool): void => {
     if (tool !== "home" && tool !== "settings" && tool !== "about") {
       // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
@@ -1163,6 +1196,16 @@ function App() {
         return;
       }
     }
+    if (!mobileShell && tool !== selectedTool) {
+      // PC Traverse (SPEC §7.1): cover first, swap the destination in at 240 ms.
+      // Reduced motion cuts instantly. Android never animates page switches.
+      traverse(traverseCopyFor(tool), () => applyNavigation(tool));
+      return;
+    }
+    applyNavigation(tool);
+  };
+
+  const applyNavigation = (tool: PrimaryTool): void => {
     const closingGrid = mobileGridOpenRef.current;
     if (tool === "home") {
       // SPEC §7.1: Home always lands on the Design card / Icon Editor lead.
@@ -1722,13 +1765,393 @@ function App() {
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
     ) : null;
+  const reportRailContent = (
+          <>
+            {selectedTool === "menuRecolor" ? (
+              <div
+                className={mobileShell ? "tm-menu-recolor-rail-tabs" : "tm-tabs tm-menu-recolor-rail-tabs--pc"}
+                role="tablist"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={menuRecolorRailTab === "channels"}
+                  className={
+                    mobileShell
+                      ? `tm-menu-recolor-rail-tab${menuRecolorRailTab === "channels" ? " is-active" : ""}`
+                      : `tm-tab${menuRecolorRailTab === "channels" ? " is-on" : ""}`
+                  }
+                  onClick={() => setMenuRecolorRailTab("channels")}
+                >
+                  {mobileShell ? <Palette size={14} strokeWidth={1.85} aria-hidden /> : null}
+                  {t("tools:menuRecolor.channelsTab")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={menuRecolorRailTab === "output"}
+                  className={
+                    mobileShell
+                      ? `tm-menu-recolor-rail-tab${menuRecolorRailTab === "output" ? " is-active" : ""}`
+                      : `tm-tab${menuRecolorRailTab === "output" ? " is-on" : ""}`
+                  }
+                  onClick={() => setMenuRecolorRailTab("output")}
+                >
+                  {mobileShell ? <Activity size={14} strokeWidth={1.85} aria-hidden /> : null}
+                  {mobileShell ? t("reports:panelTitle") : t("reports:outputTab")}
+                </button>
+              </div>
+            ) : null}
+            <div id="tm-menu-recolor-channels" hidden={!showMenuRecolorChannels} />
+            {showPackMetadataRail ? (
+              <PackInstallerMetadataSidebar
+                bridge={packInstallerBridge}
+                onBridgeChange={setPackInstallerBridge}
+                libraryPacks={packInstallerSidebarActions?.libraryPacks ?? []}
+                libraryPreviews={packInstallerSidebarActions?.libraryPreviews ?? {}}
+                onBrowsePackPng={packInstallerSidebarActions?.browsePackPng}
+                onClearPackPng={packInstallerSidebarActions?.clearPackPng}
+                onUpdateSelectedPackMetadata={
+                  packInstallerSidebarActions?.updateSelectedPackMetadata
+                }
+                onUpdateLibraryPackMetadata={
+                  packInstallerSidebarActions?.updateLibraryPackMetadata
+                }
+                onSaveLibraryMetadata={packInstallerSidebarActions?.saveLibraryMetadata}
+                onAddPackToApplied={packInstallerSidebarActions?.addPackToApplied}
+                onCommitAppliedEntries={packInstallerSidebarActions?.commitAppliedEntries}
+              />
+            ) : null}
+            {!showPackMetadataRail && !showMenuRecolorChannels && loadError ? (
+              <div className="tm-report-alert tm-report-alert-error" role="alert">
+                <AlertCircle size={15} strokeWidth={2} />
+                <div className="tm-report-alert-copy">
+                  <span className="tm-report-alert-title">
+                    {t("reports:alerts.defaultsLoadError")}
+                  </span>
+                  <span className="tm-report-alert-message">{loadError}</span>
+                </div>
+              </div>
+            ) : null}
+            {!showPackMetadataRail && !showMenuRecolorChannels && runError ? (
+              <div className="tm-report-alert tm-report-alert-error" role="alert">
+                <AlertCircle size={15} strokeWidth={2} />
+                <div className="tm-report-alert-copy">
+                  <span className="tm-report-alert-title">
+                    {t("reports:alerts.runError")}
+                  </span>
+                  <span className="tm-report-alert-message">{runError}</span>
+                </div>
+              </div>
+            ) : null}
+            {!showPackMetadataRail && !showMenuRecolorChannels && !report ? (
+              <div className="tm-report-empty">
+                <span className="tm-report-empty-icon" aria-hidden>
+                  <Activity size={22} strokeWidth={1.75} />
+                </span>
+                <p className="tm-report-empty-title">
+                  {t("reports:empty.title")}
+                </p>
+                <p className="tm-report-empty-hint">
+                  {t("reports:empty.hint")}
+                </p>
+              </div>
+            ) : null}
+            {!showPackMetadataRail && !showMenuRecolorChannels && report ? (
+              <>
+                <div className={`tm-report-summary tm-report-summary-${reportState}`}>
+                  {mobileShell ? null : (
+                    <div className="tm-prog" style={{ "--p": "100%" } as CSSProperties}>
+                      <div className="tm-prog-meta">
+                        <span>{reportStatusLabel}</span>
+                        <span>100%</span>
+                      </div>
+                      <div className="tm-prog-track">
+                        <div className="tm-prog-fill" />
+                      </div>
+                    </div>
+                  )}
+                  <div className="tm-report-summary-head">
+                    <span className={`tm-report-status tm-report-status-${reportState}`}>
+                      {reportState === "success" ? (
+                        <CheckCircle2 size={13} strokeWidth={2.2} />
+                      ) : reportState === "warning" ? (
+                        <AlertTriangle size={13} strokeWidth={2.2} />
+                      ) : reportState === "error" ? (
+                        <AlertCircle size={13} strokeWidth={2.2} />
+                      ) : (
+                        <Activity size={13} strokeWidth={2.2} />
+                      )}
+                      {reportStatusLabel}
+                    </span>
+                    <span className="tm-report-summary-operation">{report.operation}</span>
+                  </div>
+
+                  <div className="tm-report-stats">
+                    <div className="tm-report-stat">
+                      <span className="tm-report-stat-icon" aria-hidden>
+                        <Files size={14} strokeWidth={1.9} />
+                      </span>
+                      <span className="tm-report-stat-copy">
+                        <span className="tm-report-stat-label">
+                          {t("reports:summary.processed")}
+                        </span>
+                        <span className="tm-report-stat-value">
+                          {report.filesProcessed}
+                          <span className="tm-report-stat-value-dim">
+                            {" "}
+                            / {report.filesSeen}
+                          </span>
+                        </span>
+                      </span>
+                    </div>
+                    {report.operation === "upscaler" ||
+                    (report.spritesAiUpscaled ?? 0) > 0 ||
+                    (report.spritesFromCache ?? 0) > 0 ? (
+                      <>
+                        <div className="tm-report-stat">
+                          <span className="tm-report-stat-icon" aria-hidden>
+                            <Cpu size={14} strokeWidth={1.9} />
+                          </span>
+                          <span className="tm-report-stat-copy">
+                            <span className="tm-report-stat-label">
+                              {t("reports:summary.aiUpscaled")}
+                            </span>
+                            <span className="tm-report-stat-value">
+                              {report.spritesAiUpscaled ?? 0}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="tm-report-stat">
+                          <span className="tm-report-stat-icon" aria-hidden>
+                            <Database size={14} strokeWidth={1.9} />
+                          </span>
+                          <span className="tm-report-stat-copy">
+                            <span className="tm-report-stat-label">
+                              {t("reports:summary.fromCache")}
+                            </span>
+                            <span className="tm-report-stat-value">
+                              {report.spritesFromCache ?? 0}
+                            </span>
+                          </span>
+                        </div>
+                      </>
+                    ) : null}
+                    <div className="tm-report-stat">
+                      <span className="tm-report-stat-icon" aria-hidden>
+                        <Clock3 size={14} strokeWidth={1.9} />
+                      </span>
+                      <span className="tm-report-stat-copy">
+                        <span className="tm-report-stat-label">
+                          {t("reports:summary.elapsed")}
+                        </span>
+                        <span className="tm-report-stat-value">
+                          {(report.elapsedMs / 1000).toFixed(2)} s
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="tm-report-output-path" title={report.outputDir}>
+                    <span className="tm-report-output-path-icon" aria-hidden>
+                      <FolderOutput size={14} strokeWidth={1.9} />
+                    </span>
+                    <span className="tm-report-output-path-copy">
+                      <span className="tm-report-output-path-label">
+                        {t("reports:summary.output")}
+                      </span>
+                      <span className="tm-report-output-path-value">
+                        {shortenPathForDisplay(report.outputDir)}
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
+                <section className="tm-report-issues" aria-labelledby="tm-report-issues-title">
+                  <div className="tm-report-issues-head">
+                    <div className="tm-report-issues-head-main">
+                      <h4 id="tm-report-issues-title">
+                        {t("reports:issues.title")}
+                      </h4>
+                      <span className="tm-report-issues-count">{report.issues.length}</span>
+                    </div>
+                    {report.issues.length > 0 || mobileShell || report.outputDir ? (
+                      <div className="tm-report-issues-actions">
+                        {mobileShell || report.outputDir ? (
+                          <button
+                            type="button"
+                            className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
+                            onClick={() => {
+                              void handleExportOutputZip();
+                            }}
+                            title={t("reports:exportZip")}
+                            aria-label={t("reports:exportZipAria")}
+                          >
+                            <Download size={13} strokeWidth={2} />
+                            {t("reports:exportZip")}
+                          </button>
+                        ) : null}
+                        {report.issues.length > 0 ? (
+                          <>
+                        <button
+                          type="button"
+                          className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
+                          onClick={() => {
+                            handleCopyIssuesCsv().catch(() => {
+                              setIssuesCsvCopied(false);
+                            });
+                          }}
+                          title={t("reports:issues.copyCsvTooltip")}
+                          aria-label={t("reports:issues.copyCsvAria")}
+                        >
+                          <Copy size={13} strokeWidth={2} />
+                          <span>
+                            {issuesCsvCopied
+                              ? t("reports:issues.copied")
+                              : t("reports:issues.copyCsv")}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
+                          onClick={handleDownloadIssuesCsv}
+                          title={t("reports:issues.downloadCsvTooltip")}
+                          aria-label={t("reports:issues.downloadCsvAria")}
+                        >
+                          <Download size={13} strokeWidth={2} />
+                          <span>{t("reports:issues.download")}</span>
+                        </button>
+                          </>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  {report.issues.length === 0 ? (
+                    <div className="tm-report-issues-empty">
+                      <CheckCircle2 size={15} strokeWidth={2} />
+                      <span>{t("reports:issues.noIssues")}</span>
+                    </div>
+                  ) : null}
+                  {report.issues.length > 0 ? (
+                    <div className="tm-issues-list">
+                      {groupedIssues.map((issue, index) => (
+                        <div
+                          className={`tm-issue-row tm-issue-row-${issue.level}`}
+                          key={`${issue.level}-${issue.sheet}-${index}`}
+                        >
+                          <span className={`tm-issue-chip tm-issue-chip-${issue.level}`}>
+                            {t(`reports:severity.${issue.level}`)}
+                          </span>
+                          <span className="tm-issue-sheet">{issue.sheet}</span>
+                          <span className="tm-issue-message">{issue.message}</span>
+                          {issue.count > 1 ? (
+                            <span className="chip tm-issue-count">
+                              {t("reports:issues.occurrence", {
+                                count: issue.count,
+                              })}
+                            </span>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </section>
+              </>
+            ) : null}
+          </>
+  );
+
   const pathHomeActive = !mobileShell && isHome;
+  /** PC tool view: crescent header + panels + report console + in-flow Run (SPEC §5.3). */
+  const chromePage: ChromePageId | null = isHome ? null : (selectedTool as ChromePageId);
+  const chromeAccent = chromePage ? toolChromeMeta(chromePage).accent : "sky";
+  const pcWorkspace =
+    isIconEditor || isParticleEditor || isGeodeButtons || selectedTool === "menuRecolor";
+  // Plain value (computed after the early returns, so no hook here).
+  const lastRunSummary =
+    report && reportTool === selectedTool
+      ? {
+          summary: t("reports:stats.lastRunValue", {
+            status: reportStatusLabel,
+            elapsed: `${(report.elapsedMs / 1000).toFixed(2)} s`,
+          }),
+          processed: report.filesProcessed,
+        }
+      : null;
+  const pcRailTitle = showPackMetadataRail ? packRailTitle : t("reports:railTitle");
+  const pcToolView =
+    !mobileShell && chromePage ? (
+      <section
+        key={chromePage}
+        className={`tm-view-tool is-enter tm-acc-${chromeAccent}${
+          showRightRail ? (isReportCollapsed ? " is-rail-collapsed" : "") : " is-solo"
+        }`}
+        data-tool-acc={chromeAccent}
+        data-page={chromePage}
+      >
+        <ToolTop page={chromePage} onHome={() => navigateTool("home")} />
+        <ToolEmblem page={chromePage} />
+        <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{toolPanel}</div>
+        {showRightRail ? (
+          <aside className="tm-tool-rail">
+            <div className="tm-tool-rail-slot" ref={setRailSlot} />
+            <section
+              className={`tm-sec tm-report-console ${
+                showPackMetadataRail ? "tm-report-pack-meta" : `tm-report-state-${reportState}`
+              }`}
+            >
+              <SectionOrnaments />
+              {selectedTool === "menuRecolor" && !isReportCollapsed ? null : (
+                <header className="tm-sec-h">
+                  <button
+                    type="button"
+                    className="tm-report-console-title"
+                    onClick={
+                      reportPanelTransition.animating
+                        ? undefined
+                        : isReportCollapsed
+                          ? reportPanelTransition.expand
+                          : reportPanelTransition.collapse
+                    }
+                    aria-expanded={!isReportCollapsed}
+                    aria-label={isReportCollapsed ? railExpandAria : railCollapseAria}
+                    title={isReportCollapsed ? railShowTitle : railHideTitle}
+                  >
+                    <h3>{pcRailTitle}</h3>
+                  </button>
+                  {showPackMetadataRail ? null : (
+                    <span className="tm-report-console-status">{reportStatusLabel}</span>
+                  )}
+                </header>
+              )}
+              <div className="tm-report-console-body" aria-hidden={isReportCollapsed}>
+                {reportRailContent}
+              </div>
+            </section>
+          </aside>
+        ) : null}
+        {showRunAction ? (
+          <div className="tm-tool-runbar">
+            <button
+              type="button"
+              className="tm-btn tm-btn-primary"
+              onClick={executeSelectedOperation}
+              disabled={isRunning}
+            >
+              {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
+            </button>
+          </div>
+        ) : null}
+      </section>
+    ) : null;
 
   return (
+    <ToolLastRunContext.Provider value={lastRunSummary}>
+    <ToolRailSlotContext.Provider value={railSlot}>
     <main
       className={`tm-shell${mobileShell ? " tm-shell--mobile" : " tm-shell--path"}${
         pathHomeActive ? " tm-shell--path-home" : ""
-      }`}
+      }${wipe ? ` is-wiping tm-wipe-${wipe.run % 2}` : ""}`}
     >
       <ShellBackdrop game={shellBackdropGame} />
       {isRunning ? (
@@ -1849,6 +2272,11 @@ function App() {
             </>
           }
         />
+      ) : pcToolView ? (
+        <>
+          {updateBanner ? <div className="tm-tool-topbar">{updateBanner}</div> : null}
+          {pcToolView}
+        </>
       ) : (
       <section
         className={`tm-layout ${
@@ -2034,279 +2462,7 @@ function App() {
             )}
             <div className="tm-report-body" aria-hidden={isReportCollapsed && !mobileShell}>
             <div className="tm-report-body-inner">
-            {selectedTool === "menuRecolor" ? (
-              <div className="tm-menu-recolor-rail-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={menuRecolorRailTab === "channels"}
-                  className={`tm-menu-recolor-rail-tab${
-                    menuRecolorRailTab === "channels" ? " is-active" : ""
-                  }`}
-                  onClick={() => setMenuRecolorRailTab("channels")}
-                >
-                  <Palette size={14} strokeWidth={1.85} aria-hidden />
-                  {t("tools:menuRecolor.channelsTab")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={menuRecolorRailTab === "output"}
-                  className={`tm-menu-recolor-rail-tab${
-                    menuRecolorRailTab === "output" ? " is-active" : ""
-                  }`}
-                  onClick={() => setMenuRecolorRailTab("output")}
-                >
-                  <Activity size={14} strokeWidth={1.85} aria-hidden />
-                  {t("reports:panelTitle")}
-                </button>
-              </div>
-            ) : null}
-            <div id="tm-menu-recolor-channels" hidden={!showMenuRecolorChannels} />
-            {showPackMetadataRail ? (
-              <PackInstallerMetadataSidebar
-                bridge={packInstallerBridge}
-                onBridgeChange={setPackInstallerBridge}
-                libraryPacks={packInstallerSidebarActions?.libraryPacks ?? []}
-                libraryPreviews={packInstallerSidebarActions?.libraryPreviews ?? {}}
-                onBrowsePackPng={packInstallerSidebarActions?.browsePackPng}
-                onClearPackPng={packInstallerSidebarActions?.clearPackPng}
-                onUpdateSelectedPackMetadata={
-                  packInstallerSidebarActions?.updateSelectedPackMetadata
-                }
-                onUpdateLibraryPackMetadata={
-                  packInstallerSidebarActions?.updateLibraryPackMetadata
-                }
-                onSaveLibraryMetadata={packInstallerSidebarActions?.saveLibraryMetadata}
-                onAddPackToApplied={packInstallerSidebarActions?.addPackToApplied}
-                onCommitAppliedEntries={packInstallerSidebarActions?.commitAppliedEntries}
-              />
-            ) : null}
-            {!showPackMetadataRail && !showMenuRecolorChannels && loadError ? (
-              <div className="tm-report-alert tm-report-alert-error" role="alert">
-                <AlertCircle size={15} strokeWidth={2} />
-                <div className="tm-report-alert-copy">
-                  <span className="tm-report-alert-title">
-                    {t("reports:alerts.defaultsLoadError")}
-                  </span>
-                  <span className="tm-report-alert-message">{loadError}</span>
-                </div>
-              </div>
-            ) : null}
-            {!showPackMetadataRail && !showMenuRecolorChannels && runError ? (
-              <div className="tm-report-alert tm-report-alert-error" role="alert">
-                <AlertCircle size={15} strokeWidth={2} />
-                <div className="tm-report-alert-copy">
-                  <span className="tm-report-alert-title">
-                    {t("reports:alerts.runError")}
-                  </span>
-                  <span className="tm-report-alert-message">{runError}</span>
-                </div>
-              </div>
-            ) : null}
-            {!showPackMetadataRail && !showMenuRecolorChannels && !report ? (
-              <div className="tm-report-empty">
-                <span className="tm-report-empty-icon" aria-hidden>
-                  <Activity size={22} strokeWidth={1.75} />
-                </span>
-                <p className="tm-report-empty-title">
-                  {t("reports:empty.title")}
-                </p>
-                <p className="tm-report-empty-hint">
-                  {t("reports:empty.hint")}
-                </p>
-              </div>
-            ) : null}
-            {!showPackMetadataRail && !showMenuRecolorChannels && report ? (
-              <>
-                <div className={`tm-report-summary tm-report-summary-${reportState}`}>
-                  <div className="tm-report-summary-head">
-                    <span className={`tm-report-status tm-report-status-${reportState}`}>
-                      {reportState === "success" ? (
-                        <CheckCircle2 size={13} strokeWidth={2.2} />
-                      ) : reportState === "warning" ? (
-                        <AlertTriangle size={13} strokeWidth={2.2} />
-                      ) : reportState === "error" ? (
-                        <AlertCircle size={13} strokeWidth={2.2} />
-                      ) : (
-                        <Activity size={13} strokeWidth={2.2} />
-                      )}
-                      {reportStatusLabel}
-                    </span>
-                    <span className="tm-report-summary-operation">{report.operation}</span>
-                  </div>
-
-                  <div className="tm-report-stats">
-                    <div className="tm-report-stat">
-                      <span className="tm-report-stat-icon" aria-hidden>
-                        <Files size={14} strokeWidth={1.9} />
-                      </span>
-                      <span className="tm-report-stat-copy">
-                        <span className="tm-report-stat-label">
-                          {t("reports:summary.processed")}
-                        </span>
-                        <span className="tm-report-stat-value">
-                          {report.filesProcessed}
-                          <span className="tm-report-stat-value-dim">
-                            {" "}
-                            / {report.filesSeen}
-                          </span>
-                        </span>
-                      </span>
-                    </div>
-                    {report.operation === "upscaler" ||
-                    (report.spritesAiUpscaled ?? 0) > 0 ||
-                    (report.spritesFromCache ?? 0) > 0 ? (
-                      <>
-                        <div className="tm-report-stat">
-                          <span className="tm-report-stat-icon" aria-hidden>
-                            <Cpu size={14} strokeWidth={1.9} />
-                          </span>
-                          <span className="tm-report-stat-copy">
-                            <span className="tm-report-stat-label">
-                              {t("reports:summary.aiUpscaled")}
-                            </span>
-                            <span className="tm-report-stat-value">
-                              {report.spritesAiUpscaled ?? 0}
-                            </span>
-                          </span>
-                        </div>
-                        <div className="tm-report-stat">
-                          <span className="tm-report-stat-icon" aria-hidden>
-                            <Database size={14} strokeWidth={1.9} />
-                          </span>
-                          <span className="tm-report-stat-copy">
-                            <span className="tm-report-stat-label">
-                              {t("reports:summary.fromCache")}
-                            </span>
-                            <span className="tm-report-stat-value">
-                              {report.spritesFromCache ?? 0}
-                            </span>
-                          </span>
-                        </div>
-                      </>
-                    ) : null}
-                    <div className="tm-report-stat">
-                      <span className="tm-report-stat-icon" aria-hidden>
-                        <Clock3 size={14} strokeWidth={1.9} />
-                      </span>
-                      <span className="tm-report-stat-copy">
-                        <span className="tm-report-stat-label">
-                          {t("reports:summary.elapsed")}
-                        </span>
-                        <span className="tm-report-stat-value">
-                          {(report.elapsedMs / 1000).toFixed(2)} s
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="tm-report-output-path" title={report.outputDir}>
-                    <span className="tm-report-output-path-icon" aria-hidden>
-                      <FolderOutput size={14} strokeWidth={1.9} />
-                    </span>
-                    <span className="tm-report-output-path-copy">
-                      <span className="tm-report-output-path-label">
-                        {t("reports:summary.output")}
-                      </span>
-                      <span className="tm-report-output-path-value">
-                        {shortenPathForDisplay(report.outputDir)}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                <section className="tm-report-issues" aria-labelledby="tm-report-issues-title">
-                  <div className="tm-report-issues-head">
-                    <div className="tm-report-issues-head-main">
-                      <h4 id="tm-report-issues-title">
-                        {t("reports:issues.title")}
-                      </h4>
-                      <span className="tm-report-issues-count">{report.issues.length}</span>
-                    </div>
-                    {report.issues.length > 0 || mobileShell ? (
-                      <div className="tm-report-issues-actions">
-                        {mobileShell ? (
-                          <button
-                            type="button"
-                            className="tm-report-issues-action-btn"
-                            onClick={() => {
-                              void handleExportOutputZip();
-                            }}
-                            title={t("reports:exportZip")}
-                            aria-label={t("reports:exportZipAria")}
-                          >
-                            <Download size={13} strokeWidth={2} />
-                            {t("reports:exportZip")}
-                          </button>
-                        ) : null}
-                        {report.issues.length > 0 ? (
-                          <>
-                        <button
-                          type="button"
-                          className="tm-report-issues-action-btn"
-                          onClick={() => {
-                            handleCopyIssuesCsv().catch(() => {
-                              setIssuesCsvCopied(false);
-                            });
-                          }}
-                          title={t("reports:issues.copyCsvTooltip")}
-                          aria-label={t("reports:issues.copyCsvAria")}
-                        >
-                          <Copy size={13} strokeWidth={2} />
-                          <span>
-                            {issuesCsvCopied
-                              ? t("reports:issues.copied")
-                              : t("reports:issues.copyCsv")}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="tm-report-issues-action-btn"
-                          onClick={handleDownloadIssuesCsv}
-                          title={t("reports:issues.downloadCsvTooltip")}
-                          aria-label={t("reports:issues.downloadCsvAria")}
-                        >
-                          <Download size={13} strokeWidth={2} />
-                          <span>{t("reports:issues.download")}</span>
-                        </button>
-                          </>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                  {report.issues.length === 0 ? (
-                    <div className="tm-report-issues-empty">
-                      <CheckCircle2 size={15} strokeWidth={2} />
-                      <span>{t("reports:issues.noIssues")}</span>
-                    </div>
-                  ) : null}
-                  {report.issues.length > 0 ? (
-                    <div className="tm-issues-list">
-                      {groupedIssues.map((issue, index) => (
-                        <div
-                          className={`tm-issue-row tm-issue-row-${issue.level}`}
-                          key={`${issue.level}-${issue.sheet}-${index}`}
-                        >
-                          <span className={`tm-issue-chip tm-issue-chip-${issue.level}`}>
-                            {t(`reports:severity.${issue.level}`)}
-                          </span>
-                          <span className="tm-issue-sheet">{issue.sheet}</span>
-                          <span className="tm-issue-message">{issue.message}</span>
-                          {issue.count > 1 ? (
-                            <span className="chip tm-issue-count">
-                              {t("reports:issues.occurrence", {
-                                count: issue.count,
-                              })}
-                            </span>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
-              </>
-            ) : null}
+            {reportRailContent}
             </div>
             </div>
           </section>
@@ -2324,11 +2480,15 @@ function App() {
         />
       )}
 
+      {mobileShell ? null : <TraverseOverlay wipe={wipe} />}
+
       <CopyrightDialog
         open={isCopyrightOpen}
         onClose={() => setIsCopyrightOpen(false)}
       />
     </main>
+    </ToolRailSlotContext.Provider>
+    </ToolLastRunContext.Provider>
   );
 }
 

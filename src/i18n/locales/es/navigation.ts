@@ -121,6 +121,16 @@ const navigation: AppLocaleResources["navigation"] = {
       description: "Añade paquetes de texturas a Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "App",
+    settingsDescription: "Apariencia, idioma, rutas y actualizaciones.",
+    aboutDescription: "Versión, copyright y enlaces.",
+    onboardingTitle: "Bienvenida",
+    onboardingDescription: "Configuración inicial de idioma, estilo y Geometry Dash.",
+  },
+  traverse: {
+    nowLoading: "CARGANDO",
+  },
   dock: {
     aria: "Herramientas",
     scrollPrevAria: "Desplazar herramientas a la izquierda",

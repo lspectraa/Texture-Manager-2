@@ -89,6 +89,7 @@ const tools = {
     refreshPreview: "换一个随机图标",
     refreshPreviewDisabledCustom: "清除自定义图标后才能随机选择",
     customIcon: "自定义预览图标",
+    randomIconStat: "随机图标",
     customIconHint: "可选图标 gamesheet .plist（需同名 .png）",
     customIconPlaceholder: "随机游戏图标（默认）",
     customIconBrowse: "选择 plist",

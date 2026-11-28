@@ -91,6 +91,7 @@ const tools = {
     refreshPreview: "別のランダムアイコン",
     refreshPreviewDisabledCustom: "ランダム選択するにはカスタムアイコンを解除してください",
     customIcon: "カスタムプレビューアイコン",
+    randomIconStat: "ランダムアイコン",
     customIconHint: "任意のアイコン gamesheet .plist（同名の .png が必要）",
     customIconPlaceholder: "ランダムなゲームアイコン（既定）",
     customIconBrowse: "plist を選択",

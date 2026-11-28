@@ -158,6 +158,16 @@ const navigation: AppLocaleResources["navigation"] = {
       description: "Thêm texture pack vào Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "Ứng dụng",
+    settingsDescription: "Giao diện, ngôn ngữ, đường dẫn và cập nhật.",
+    aboutDescription: "Phiên bản, bản quyền và liên kết.",
+    onboardingTitle: "Chào mừng",
+    onboardingDescription: "Thiết lập lần đầu cho ngôn ngữ, phong cách và Geometry Dash.",
+  },
+  traverse: {
+    nowLoading: "ĐANG TẢI",
+  },
   dock: {
     aria: "Công cụ",
     scrollPrevAria: "Cuộn công cụ sang trái",

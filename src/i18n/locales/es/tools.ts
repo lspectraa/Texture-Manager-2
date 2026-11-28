@@ -103,6 +103,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Nuevo icono aleatorio",
     refreshPreviewDisabledCustom: "Borra el icono personalizado para elegir uno aleatorio",
     customIcon: "Icono de vista previa personalizado",
+    randomIconStat: "Icono aleatorio",
     customIconHint: "Gamesheet de icono .plist opcional (se requiere el .png hermano)",
     customIconPlaceholder: "Icono aleatorio del juego (predeterminado)",
     customIconBrowse: "Seleccionar plist",

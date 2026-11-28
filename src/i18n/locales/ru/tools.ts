@@ -103,6 +103,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Новая случайная иконка",
     refreshPreviewDisabledCustom: "Сбросьте свой значок, чтобы выбрать случайный",
     customIcon: "Свой значок для превью",
+    randomIconStat: "Случайная иконка",
     customIconHint: "Необязательный gamesheet значка .plist (нужен соседний .png)",
     customIconPlaceholder: "Случайный значок игры (по умолчанию)",
     customIconBrowse: "Выбрать plist",

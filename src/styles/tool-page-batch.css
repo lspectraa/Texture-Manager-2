@@ -1,0 +1,78 @@
+/* =============================================================================
+   PC batch tool pages (handoff 2026-11-27, SPEC §5.4): Glow Maker preview in the
+   rail, sparse Gamesheet / Pack tools. Shared look lives in tool-components.css.
+   ============================================================================= */
+
+/* Glow Maker: Preview shares the rail with the report console 50/50 (mock `.report .sec { flex:1 }`). */
+.tm-shell--path .tm-tool-rail-slot:not(:empty) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.tm-shell--path .tm-tool-rail-slot:not(:empty) ~ .tm-report-console {
+  flex: 1 1 0;
+}
+[data-shell="desktop"] .tm-glow-preview-sec {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--sp-4);
+}
+[data-shell="desktop"] .tm-glow-preview-sec > .tm-sec-h {
+  align-items: center;
+}
+[data-shell="desktop"] .tm-glow-preview-sec > .tm-sec-h > p {
+  max-width: 62%;
+}
+[data-shell="desktop"] .tm-glow-preview-sec .tm-glow-preview {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-3) var(--sp-4);
+  border: 0;
+  border-radius: 16px 16px 8px 8px;
+  background: rgba(6, 10, 24, 0.72);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  overflow: hidden;
+}
+[data-shell="desktop"] .tm-glow-preview-sec .tm-glow-preview-actions {
+  position: static;
+  max-width: none;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+[data-shell="desktop"] .tm-glow-preview-sec .tm-glow-preview-actions .tm-btn {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 13.5px;
+}
+[data-shell="desktop"] .tm-glow-preview-sec .tm-glow-preview-thumb {
+  flex: 1;
+  min-height: 0;
+  max-height: 100%;
+  object-fit: contain;
+}
+[data-shell="desktop"] .tm-glow-preview-sec .tm-glow-preview-status {
+  margin: auto 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+  text-align: center;
+}
+[data-shell="desktop"][data-theme="light"] .tm-glow-preview-sec .tm-glow-preview {
+  background: rgba(240, 238, 244, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* Light: the stat strip reads as one pale frost row behind its cells (light pc stills). */
+[data-shell="desktop"][data-theme="light"] .tm-stat-strip {
+  border-radius: 12px;
+  background: rgba(232, 228, 236, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}

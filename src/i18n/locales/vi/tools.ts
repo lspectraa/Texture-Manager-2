@@ -91,6 +91,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Icon ngẫu nhiên khác",
     refreshPreviewDisabledCustom: "Xóa icon tùy chỉnh để chọn ngẫu nhiên",
     customIcon: "Icon tùy chỉnh",
+    randomIconStat: "Biểu tượng ngẫu nhiên",
     customIconHint: "Xem trước bằng sheet icon (.plist kèm .png khớp)",
     customIconPlaceholder: "Icon game ngẫu nhiên (mặc định)",
     customIconBrowse: "Icon tùy chỉnh",

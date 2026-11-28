@@ -1,6 +1,7 @@
 import { Dices } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   ToolPage,
   ToolPageHeader,
@@ -33,6 +34,13 @@ export function RandomizerToolPanel({
   return (
     <ToolPage accent="amber">
       <ToolPageHeader toolId="randomizer" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          { label: t("reports:stats.code"), value: seed.trim() || t("reports:stats.blankCode") },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}

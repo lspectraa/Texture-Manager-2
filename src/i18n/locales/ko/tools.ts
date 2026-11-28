@@ -91,6 +91,7 @@ const tools = {
     refreshPreview: "다른 무작위 아이콘",
     refreshPreviewDisabledCustom: "무작위 선택하려면 사용자 지정 아이콘을 지우세요",
     customIcon: "사용자 지정 미리보기 아이콘",
+    randomIconStat: "무작위 아이콘",
     customIconHint: "선택적 아이콘 gamesheet .plist (같은 이름의 .png 필요)",
     customIconPlaceholder: "무작위 게임 아이콘 (기본값)",
     customIconBrowse: "plist 선택",

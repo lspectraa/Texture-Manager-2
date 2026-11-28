@@ -92,6 +92,7 @@ const tools = {
     refreshPreview: "Neues zufälliges Icon",
     refreshPreviewDisabledCustom: "Eigenes Icon entfernen, um ein zufälliges zu wählen",
     customIcon: "Eigenes Vorschau-Icon",
+    randomIconStat: "Zufälliges Icon",
     customIconHint: "Optionale Icon-Gamesheet-.plist (nebenliegende .png erforderlich)",
     customIconPlaceholder: "Zufälliges Spiel-Icon (Standard)",
     customIconBrowse: "Plist wählen",
