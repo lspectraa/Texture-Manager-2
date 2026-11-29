@@ -165,9 +165,6 @@ const navigation: AppLocaleResources["navigation"] = {
     onboardingTitle: "Chào mừng",
     onboardingDescription: "Thiết lập lần đầu cho ngôn ngữ, phong cách và Geometry Dash.",
   },
-  traverse: {
-    nowLoading: "ĐANG TẢI",
-  },
   dock: {
     aria: "Công cụ",
     scrollPrevAria: "Cuộn công cụ sang trái",

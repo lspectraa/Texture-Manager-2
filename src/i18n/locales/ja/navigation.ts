@@ -126,9 +126,6 @@ const navigation = {
     onboardingTitle: "ようこそ",
     onboardingDescription: "言語、スタイル、Geometry Dash の初回設定。",
   },
-  traverse: {
-    nowLoading: "ロード中",
-  },
   dock: {
     aria: "ツール",
     scrollPrevAria: "ツールを左にスクロール",

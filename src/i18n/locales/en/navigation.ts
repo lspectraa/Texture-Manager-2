@@ -168,9 +168,6 @@ const navigation = {
     onboardingDescription: "First-run setup for language, style, and Geometry Dash.",
   },
   /** PC Traverse page transition title card. */
-  traverse: {
-    nowLoading: "NOW LOADING",
-  },
   dock: {
     aria: "Tools",
     scrollPrevAria: "Scroll tools left",

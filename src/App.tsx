@@ -82,8 +82,6 @@ import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
 import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
 import { SectionOrnaments } from "./components/tools/chrome/SectionOrnaments";
 import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
-import { TraverseOverlay } from "./components/tools/chrome/TraverseOverlay";
-import { useTraverse, type TraverseCopy } from "./components/tools/chrome/useTraverse";
 import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
@@ -249,9 +247,6 @@ const DEFAULT_SHEET_CONCURRENCY = 5;
 const REPORT_COLLAPSED_STORAGE_KEY = "texture-manager-2.report-collapsed";
 /** Longest Path home entrance animation (mock playEnter hold) before the class is removed. */
 const PATH_HOME_ENTRANCE_MS = 1400;
-/** Traverse kicker when going Home (mock setFxCopyHome); product name, not translated. */
-const TRAVERSE_HOME_KICKER = "Texture Manager 2";
-
 function readStoredCollapsed(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === "true";
@@ -293,8 +288,6 @@ function App() {
   /** First Path home paint plays the entrance stagger once per session. */
   const [pathEntering, setPathEntering] = useState(true);
   const mobileShell = isMobileShell();
-  /** PC Traverse overlay (500 ms title card; swap at 240 ms). Unused on Android. */
-  const { wipe, traverse } = useTraverse();
   /** PC rail slot element (Glow Maker portals its Preview above the report console). */
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
   /** Tool whose run produced `report`, for the stat strip's "Last run" cell. */
@@ -1176,19 +1169,6 @@ function App() {
     }
   }, [report, t]);
 
-  const traverseCopyFor = (tool: PrimaryTool): TraverseCopy => {
-    if (tool === "home") {
-      // SPEC §7.1: going Home the overlay says Home, never the previous tool.
-      return { kicker: TRAVERSE_HOME_KICKER, name: t("navigation:home"), accent: "purple" };
-    }
-    const meta = toolChromeMeta(tool as ChromePageId);
-    return {
-      kicker: `${meta.number}  ${t(`navigation:${meta.kickerKey}`)}`,
-      name: t(`navigation:${meta.titleKey}`),
-      accent: meta.accent,
-    };
-  };
-
   const navigateTool = (tool: PrimaryTool): void => {
     if (tool !== "home" && tool !== "settings" && tool !== "about") {
       // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
@@ -1196,16 +1176,8 @@ function App() {
         return;
       }
     }
-    if (!mobileShell && tool !== selectedTool) {
-      // PC Traverse (SPEC §7.1): cover first, swap the destination in at 240 ms.
-      // Reduced motion cuts instantly. Android never animates page switches.
-      traverse(traverseCopyFor(tool), () => applyNavigation(tool));
-      return;
-    }
-    applyNavigation(tool);
-  };
-
-  const applyNavigation = (tool: PrimaryTool): void => {
+    // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
+    // owner decision (2026-11-28), and Android never animates page switches.
     const closingGrid = mobileGridOpenRef.current;
     if (tool === "home") {
       // SPEC §7.1: Home always lands on the Design card / Icon Editor lead.
@@ -2083,7 +2055,7 @@ function App() {
     !mobileShell && chromePage ? (
       <section
         key={chromePage}
-        className={`tm-view-tool is-enter tm-acc-${chromeAccent}${
+        className={`tm-view-tool tm-acc-${chromeAccent}${
           showRightRail ? (isReportCollapsed ? " is-rail-collapsed" : "") : " is-solo"
         }`}
         data-tool-acc={chromeAccent}
@@ -2151,7 +2123,7 @@ function App() {
     <main
       className={`tm-shell${mobileShell ? " tm-shell--mobile" : " tm-shell--path"}${
         pathHomeActive ? " tm-shell--path-home" : ""
-      }${wipe ? ` is-wiping tm-wipe-${wipe.run % 2}` : ""}`}
+      }`}
     >
       <ShellBackdrop game={shellBackdropGame} />
       {isRunning ? (
@@ -2479,8 +2451,6 @@ function App() {
           entering={pathHomeActive && pathEntering}
         />
       )}
-
-      {mobileShell ? null : <TraverseOverlay wipe={wipe} />}
 
       <CopyrightDialog
         open={isCopyrightOpen}

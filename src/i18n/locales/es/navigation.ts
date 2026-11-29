@@ -128,9 +128,6 @@ const navigation: AppLocaleResources["navigation"] = {
     onboardingTitle: "Bienvenida",
     onboardingDescription: "Configuración inicial de idioma, estilo y Geometry Dash.",
   },
-  traverse: {
-    nowLoading: "CARGANDO",
-  },
   dock: {
     aria: "Herramientas",
     scrollPrevAria: "Desplazar herramientas a la izquierda",

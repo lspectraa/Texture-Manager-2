@@ -126,9 +126,6 @@ const navigation = {
     onboardingTitle: "Boas-vindas",
     onboardingDescription: "Configuração inicial de idioma, estilo e Geometry Dash.",
   },
-  traverse: {
-    nowLoading: "CARREGANDO",
-  },
   dock: {
     aria: "Ferramentas",
     scrollPrevAria: "Rolar ferramentas para a esquerda",

@@ -126,9 +126,6 @@ const navigation = {
     onboardingTitle: "환영합니다",
     onboardingDescription: "언어, 스타일, Geometry Dash 초기 설정.",
   },
-  traverse: {
-    nowLoading: "로딩 중",
-  },
   dock: {
     aria: "도구",
     scrollPrevAria: "도구 왼쪽으로 스크롤",
