@@ -6,8 +6,10 @@ description = "Geometry Dash texture tooling remake"
 authors = ["Spectra"]
 license = "GPL-3.0-or-later"
 edition = "2021"
-# Tauri 2.12.7 (and zip 9.8.1) declare a higher rust-version than 1.88.
-# resolver 3 makes `cargo update` skip crates that need a newer compiler.
+# Tauri 2.12.7 and its plugins declare rust-version 1.90.
+# zip 9.9.0 declares 1.89. resolver 3 makes `cargo update` skip crates
+# that need a newer compiler. Tauri 2.13.0 needs rust 1.92 and gtk-sys 0.19,
+# which cannot link beside tauri-plugin-dialog 2.8.4 (rfd still links gtk-sys 0.18).
 rust-version = "1.90"
 resolver = "3"
 
@@ -54,7 +56,7 @@ base64 = "0.23"
 regex = "1"
 rand = "0.10"
 sha2 = "0.11"
-zip = { version = "9.8", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
