@@ -23,6 +23,11 @@ import "./styles/path-shell.css";
 import "./styles/tool-components.css";
 import "./styles/tool-chrome.css";
 import "./styles/tool-page-batch.css";
+import "./styles/tool-page-geode-recolor.css";
+import "./styles/tool-page-icon-editor.css";
+import "./styles/tool-page-particle.css";
+import "./styles/tool-page-pack.css";
+import "./styles/tool-page-app.css";
 import {
   OperationProgress,
   OperationReport,
@@ -1350,6 +1355,7 @@ function App() {
             onCheckForUpdates={() => {
               void runUpdateCheck({ silent: false });
             }}
+            onAboutClick={mobileShell ? undefined : () => navigateTool("about")}
             onThemeChange={(theme: AppTheme) => {
               // Optimistic: keep selection/theme stable while Tauri persists.
               applyTheme(theme);

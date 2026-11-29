@@ -75,6 +75,8 @@ type SettingsToolPanelProps = {
   onRegenerateSpriteIndex: () => void;
   onResetDefaults: () => void;
   onCheckForUpdates: () => void;
+  /** PC only: the mock's "About Texture Manager 2" ghost button at the foot of Settings. */
+  onAboutClick?: () => void;
   pickFolder: PickFolderFn;
 };
 

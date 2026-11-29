@@ -13,3 +13,7 @@ export { ToolSelectField } from "./ToolSelectField";
 export { ToolTextField } from "./ToolTextField";
 export { SegmentedControl } from "./SegmentedControl";
 export type { SegmentedOption } from "./SegmentedControl";
+export { PillSlider } from "./PillSlider";
+export { GateToggle } from "./GateToggle";
+export { TabsB } from "./TabsB";
+export type { TabsBOption } from "./TabsB";
