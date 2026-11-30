@@ -168,6 +168,12 @@ type SliderFieldProps = {
   onCommit?: () => void;
 };
 
+/** Fill percent for the PC Slider C meter (`--p` on the range). */
+function rangeFill(value: number, min: number, max: number): React.CSSProperties {
+  const pct = max > min && Number.isFinite(value) ? ((clamp(value, min, max) - min) / (max - min)) * 100 : 0;
+  return { "--p": `${pct.toFixed(2)}%` } as React.CSSProperties;
+}
+
 function FieldTip({
   label,
   className,
@@ -227,6 +233,7 @@ function SliderField({
             max={max}
             step={step}
             value={value}
+            style={rangeFill(value, min, max)}
             disabled={disabled}
             aria-label={label}
             onChange={(e) => onChange(parseFloat(e.target.value))}
@@ -364,6 +371,7 @@ function ValueVarianceField({
           max={max}
           step={step}
           value={value}
+          style={rangeFill(value, min, max)}
           disabled={disabled}
           aria-label={label}
           onChange={(e) => onChangeValue(parseFloat(e.target.value))}
@@ -433,6 +441,7 @@ function ColorField({
             max={1}
             step={0.01}
             value={a}
+            style={rangeFill(a, 0, 1)}
             aria-label={`${label} — ${alphaLabel}`}
             onChange={(e) => onChange({ r, g, b, a: parseFloat(e.target.value) })}
             onPointerUp={() => onCommit?.()}
@@ -1097,12 +1106,13 @@ export function ParticleEditorToolPanel() {
           >
             <button
               type="button"
-              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
               onClick={undoEdits}
               disabled={!canUndo || busy}
               aria-label={t("particleEditor.toolbar.undo")}
             >
               <Undo2 size={14} aria-hidden />
+              {mobileShell ? null : <span>{t("particleEditor.toolbar.undo")}</span>}
             </button>
           </ParticleToolbarTip>
           <ParticleToolbarTip
@@ -1111,12 +1121,13 @@ export function ParticleEditorToolPanel() {
           >
             <button
               type="button"
-              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
               onClick={redoEdits}
               disabled={!canRedo || busy}
               aria-label={t("particleEditor.toolbar.redo")}
             >
               <Redo2 size={14} aria-hidden />
+              {mobileShell ? null : <span>{t("particleEditor.toolbar.redo")}</span>}
             </button>
           </ParticleToolbarTip>
         </div>
