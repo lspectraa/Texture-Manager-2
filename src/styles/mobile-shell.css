@@ -1820,3 +1820,74 @@ html[data-shell="mobile"] {
   min-height: var(--tap);
   font-size: 15px;
 }
+
+/* ---------- Onboarding (mock onboarding / onboarding-storage) ---------- */
+/* One card from the top: step kicker + dots, display title, 48px choices, Back | Next. */
+[data-shell="mobile"] .tm-onboarding {
+  display: block;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 28px) var(--m-sar) calc(16px + var(--m-sab)) var(--m-sal);
+  overflow: hidden auto;
+}
+[data-shell="mobile"] .tm-onboarding-card {
+  height: auto;
+  max-height: none;
+  gap: 16px;
+  padding: 24px 20px 22px;
+  border-radius: 18px;
+}
+[data-shell="mobile"] .tm-onboarding-kicker {
+  padding-right: 72px;
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  color: var(--acc, var(--cyan));
+}
+[data-shell="mobile"] .tm-onboarding-title {
+  font-size: 30px;
+  line-height: 1.12;
+}
+[data-shell="mobile"] .tm-onboarding-body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-onboarding-language,
+[data-shell="mobile"] .tm-onboarding-android-storage,
+[data-shell="mobile"] .tm-theme-style-picker--onboarding {
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-onboarding-language-scroll {
+  gap: 8px;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-onboarding-language-card {
+  min-height: var(--tap);
+}
+[data-shell="mobile"] .tm-onboarding-hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-onboarding-footer {
+  position: static;
+  display: block;
+}
+[data-shell="mobile"] .tm-onboarding-nav {
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-onboarding-nav-btn {
+  width: 100%;
+  height: var(--tap);
+  font-size: 15px;
+}
+/* Step dots sit top-right, level with the kicker (mock header dots). */
+[data-shell="mobile"] .tm-onboarding-progress {
+  position: absolute;
+  top: 26px;
+  right: 20px;
+  margin: 0;
+}
