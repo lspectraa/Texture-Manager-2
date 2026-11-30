@@ -991,7 +991,8 @@ html[data-shell="mobile"] {
 @media (prefers-reduced-motion: reduce) {
   [data-shell="mobile"] .tm-m-sheet,
   [data-shell="mobile"] .tm-m-sheet-back,
-  [data-shell="mobile"] .tm-m-home-title {
+  [data-shell="mobile"] .tm-m-home-title,
+  [data-shell="mobile"] .tm-sec-chev {
     transition: none !important;
   }
   [data-shell="mobile"] .tm-path-wave svg {
