@@ -20,8 +20,10 @@ export function ToolGlassActionButton({
     variant === "output" ? "tm-glass-action-btn--output" : "tm-glass-action-btn--run";
 
   if (!mobileShell) {
+    // PC: the run action is the Button A primary pill (in-flow Run/Install).
+    const pcClass = variant === "run" ? `tm-btn tm-btn-primary${className ? ` ${className}` : ""}` : className;
     return (
-      <button type={type} className={className} {...props}>
+      <button type={type} className={pcClass} {...props}>
         {children}
       </button>
     );

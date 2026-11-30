@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { GlassFrost } from "../../GlassFrost";
 import { isMobileShell } from "../../../utils/platform";
 
 export type ToolActionBarProps = {
@@ -14,11 +13,18 @@ export type ToolActionBarProps = {
  */
 export function ToolActionBar({ children, className = "" }: ToolActionBarProps) {
   const mobileShell = isMobileShell();
+  if (!mobileShell) {
+    // PC (SPEC §5.3): actions sit in the page flow, left-aligned, no band or plate.
+    return (
+      <div className={`tm-tool-action-bar tm-pc-actions${className ? ` ${className}` : ""}`}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div
-      className={`tm-tool-action-bar${mobileShell ? "" : " tm-glass-card"}${className ? ` ${className}` : ""}`}
+      className={`tm-tool-action-bar${className ? ` ${className}` : ""}`}
     >
-      {mobileShell ? null : <GlassFrost />}
       {children}
     </div>
   );

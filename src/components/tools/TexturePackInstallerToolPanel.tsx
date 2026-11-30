@@ -94,6 +94,7 @@ import {
   ToolSelectField,
   ToolTextField,
 } from "./layout";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_LIBRARY_SHEET_CONCURRENCY = 5;
@@ -326,7 +327,7 @@ export function TexturePackInstallerToolPanel({
   onAppSettingsUpdated: _onAppSettingsUpdated,
   onOpenMobileSideRail,
 }: TexturePackInstallerToolPanelProps) {
-  const { t } = useTranslation(["tools", "errors", "common"]);
+  const { t } = useTranslation(["tools", "errors", "common", "reports"]);
   const mobileShell = isMobileShell();
   const packIoReady = geometryDashFound;
   const [plan, setPlan] = useState<InstallPlan | null>(null);
@@ -1965,7 +1966,7 @@ export function TexturePackInstallerToolPanel({
     ) : null;
 
   return (
-    <ToolPage accent="amber" wide>
+    <ToolPage accent="amber" wide className={mobileShell ? undefined : "tm-pack-pc"}>
       {overlay ? (
         <div
           className={`tm-progress-overlay tm-progress-state-${overlay.state}`}
@@ -2063,7 +2064,27 @@ export function TexturePackInstallerToolPanel({
 
       {bridge.mode === "install" ? (
         <>
+          <ToolStatStrip
+            stats={[
+              {
+                label: t("reports:stats.source"),
+                value: plan ? shortenPathForDisplay(plan.sourcePath) : null,
+                title: plan?.sourcePath,
+              },
+              {
+                label: t("reports:stats.plan"),
+                value: plan
+                  ? t("packInstaller.unitsSelected", {
+                      selected: plan.units.filter((u) => u.enabled).length,
+                      total: plan.units.length,
+                    })
+                  : null,
+              },
+              { label: t("reports:stats.mode"), value: t("packInstaller.modeInstall") },
+            ]}
+          />
           <ToolSection
+            className={mobileShell ? undefined : "tm-pack-source-sec"}
             title={t("packInstaller.source")}
             subtitle={t("packInstaller.sourceDescription")}
             icon={FolderOpen}
@@ -2125,6 +2146,7 @@ export function TexturePackInstallerToolPanel({
           </ToolSection>
 
           <ToolSection
+            className={mobileShell ? undefined : "tm-pack-plan-sec"}
             title={t("packInstaller.installPlan")}
             subtitle={t("packInstaller.installPlanDescription")}
             icon={PackageOpen}
