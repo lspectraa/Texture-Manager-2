@@ -39,6 +39,11 @@ html[data-shell="mobile"] {
   --acc-fill: var(--purple);
   --acc-ink: var(--purple-ink);
 }
+/* Light: lavender fill so the ink kicker keeps AA contrast on the pill. */
+[data-theme="light"] .tm-acc-purple {
+  --acc-fill: #c9bcff;
+  --acc-ink: #3b2596;
+}
 
 /* ---------- Shell frame ---------------------------------------------------- */
 [data-shell="mobile"] .tm-shell.tm-shell--mobile {
@@ -1890,4 +1895,183 @@ html[data-shell="mobile"] {
   top: 26px;
   right: 20px;
   margin: 0;
+}
+
+/* =============================================================================
+   Light — sibling of dark (mockups/light/mobile/mobile.html?theme=light final
+   computed values). Same layout; glass turns to lavender frost, type is ink,
+   kickers become neon pills, primary is the section neon. No extra white boxes:
+   only real cards, sheets, wells and chips get a fill.
+   ============================================================================= */
+html[data-shell="mobile"][data-theme="light"] {
+  --m-glass: rgba(232, 228, 236, 0.46);
+  --m-glass-2: rgba(236, 234, 242, 0.86);
+  --m-chip: rgba(236, 232, 244, 0.52);
+  --m-act: rgba(236, 232, 244, 0.52);
+  --m-well: rgba(240, 238, 244, 0.58);
+  --m-well-inset: rgba(240, 238, 244, 0.58);
+  --m-row: rgba(236, 232, 244, 0.52);
+  --m-scrim: rgba(196, 214, 242, 0.45);
+  --m-cap: rgba(236, 232, 244, 0.66);
+  --m-band: rgba(232, 228, 236, 0.9);
+  --m-home-pill: color-mix(in srgb, color-mix(in srgb, var(--sky-fill) 52%, #fff) 70%, transparent);
+  --m-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(26, 39, 68, 0.14),
+    0 14px 32px rgba(70, 90, 140, 0.16);
+  --m-shadow-cap: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(26, 39, 68, 0.14),
+    0 12px 28px rgba(70, 90, 140, 0.16);
+  --m-corner: rgb(58, 125, 179);
+  --m-tick: rgba(48, 106, 152, 0.55);
+  --m-light-rim: rgba(26, 39, 68, 0.12);
+  --m-light-frost: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-home-title {
+  background: linear-gradient(180deg, #121a30 0%, #1a2744 52%, #3a2a78 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-title-text {
+  background: linear-gradient(180deg, #121a30 0%, #1a2744 52%, #3a2a78 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-icon-btn:active,
+[data-shell="mobile"][data-theme="light"] .tm-m-act:active:not(:disabled) {
+  background: rgba(26, 39, 68, 0.08);
+}
+/* Frost pills: act row, tool chips, sheet buttons, choices (mock `.act` / `.chip`). */
+[data-shell="mobile"][data-theme="light"] .tm-m-act,
+[data-shell="mobile"][data-theme="light"] .tm-m-chip,
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet-btn,
+[data-shell="mobile"][data-theme="light"] .tm-m-choice:not(.is-on) {
+  border-color: transparent;
+  color: var(--text);
+  box-shadow: var(--m-light-frost);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-acts-error {
+  color: #a3262a;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-card {
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-card-no {
+  background: rgba(255, 255, 255, 0.92);
+  color: rgb(36, 50, 80);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+/* Kickers on the home cards and the tool cap read as neon pills with ink type. */
+[data-shell="mobile"][data-theme="light"] .tm-m-card-top .tm-m-kicker,
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-kicker {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--acc-fill);
+  /* Ink deepened toward #0a1a16 so sky and amber pills clear AA (4.5:1) too. */
+  color: color-mix(in srgb, var(--acc-ink) 45%, #0a1a16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 14px color-mix(in srgb, var(--acc-fill) 50%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-pc-page .tm-settings-style-pills > .tm-btn.tm-btn-primary,
+[data-shell="mobile"][data-theme="light"] .tm-m-chip:active:not(:disabled),
+[data-shell="mobile"][data-theme="light"] .tm-m-btn-home:active,
+[data-shell="mobile"][data-theme="light"] .tm-m-choice.is-on,
+[data-shell="mobile"][data-theme="light"] .tm-ie-framestrip > button.is-on,
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock > button.is-on {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill) 28%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-top {
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-btn-home {
+  border-color: transparent;
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill) 45%, #fff) 72%, transparent);
+  color: var(--head);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--acc-fill) 60%, #fff),
+    0 0 22px color-mix(in srgb, var(--acc-fill) 38%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.65);
+  backdrop-filter: blur(20px) saturate(1.65);
+}
+/* Run / Install: the section neon with ink type, no band (same as PC light). */
+[data-shell="mobile"][data-theme="light"] .tm-m-runbar .tm-btn-primary,
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-primary {
+  background: var(--acc-fill);
+  color: #0a1a16;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(16, 40, 50, 0.18),
+    0 0 22px color-mix(in srgb, var(--acc-fill) 30%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-sec-diamond {
+  background: rgba(26, 39, 68, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-path-row {
+  border-color: var(--m-light-rim);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-path-row-chip {
+  background: rgba(26, 39, 68, 0.08);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-step .tm-inp {
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-step-btn {
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet {
+  box-shadow: var(--m-shadow-card);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet-handle {
+  background: rgba(26, 39, 68, 0.24);
+}
+[data-shell="mobile"][data-theme="light"] .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  color: var(--head);
+}
+[data-shell="mobile"][data-theme="light"] .tm-mr-m .tm-menu-recolor-tile {
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px var(--m-light-rim);
+}
+[data-shell="mobile"][data-theme="light"] .tm-geode-preview-m {
+  background: rgba(240, 238, 246, 0.94);
+  box-shadow: inset 0 0 0 1px var(--m-light-rim), 0 12px 28px rgba(70, 90, 140, 0.16);
+}
+[data-shell="mobile"][data-theme="light"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  background: rgba(255, 255, 255, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-sw {
+  border-color: rgba(26, 39, 68, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock {
+  background: rgba(232, 228, 236, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px var(--m-light-rim);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-framestrip > button:not(.is-on),
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock > button:not(.is-on) {
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-particle-editor .tm-pe-stage {
+  border-color: var(--m-light-rim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-mr-m .tm-menu-recolor-badge {
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--head);
 }
