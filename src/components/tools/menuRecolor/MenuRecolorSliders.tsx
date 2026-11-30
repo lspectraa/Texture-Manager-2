@@ -10,9 +10,12 @@ import {
   type ColorRecipe,
 } from "../../../domain/menuRecolorColor";
 import { useRangeDoubleReset } from "../../../hooks/useRangeDoubleReset";
+import { isMobileShell } from "../../../utils/platform";
 import {
   applyHsvDeltaToRgb,
   buildHsvTrackGradient,
+  HsvPreviewSwatches,
+  LiveHsvSlider,
   sliderTrackStyle,
   type HsvChannel,
   type RgbColor,
@@ -50,6 +53,7 @@ export function MenuRecolorChannels({
   const base = useMemo(() => bandBaseColor(band), [band]);
   const tracks = useMemo(() => bandTracks(base, delta), [base, delta]);
 
+  const pc = !isMobileShell();
   const setChannel = (patch: Partial<BandDelta>) => {
     onRecipeChange({
       ...recipe,
@@ -61,6 +65,47 @@ export function MenuRecolorChannels({
     });
   };
 
+  const hsvSliders = (
+    <>
+      <MixerSlider
+        label={t("menuRecolor.hue")}
+        channel="hueDeg"
+        min={-180}
+        max={180}
+        step={1}
+        value={delta.hueDeg}
+        readout={formatSignedNumber(delta.hueDeg)}
+        trackStyle={tracks.hue}
+        onChange={(hueDeg) => setChannel({ hueDeg })}
+        onReset={() => setChannel({ hueDeg: 0 })}
+      />
+      <MixerSlider
+        label={t("menuRecolor.saturation")}
+        channel="satDelta"
+        min={-1}
+        max={1}
+        step={0.01}
+        value={delta.satDelta}
+        readout={formatSignedPercent(delta.satDelta)}
+        trackStyle={tracks.saturation}
+        onChange={(satDelta) => setChannel({ satDelta })}
+        onReset={() => setChannel({ satDelta: 0 })}
+      />
+      <MixerSlider
+        label={t("menuRecolor.luminance")}
+        channel="valDelta"
+        min={-1}
+        max={1}
+        step={0.01}
+        value={delta.valDelta}
+        readout={formatSignedPercent(delta.valDelta)}
+        trackStyle={tracks.value}
+        onChange={(valDelta) => setChannel({ valDelta })}
+        onReset={() => setChannel({ valDelta: 0 })}
+      />
+    </>
+  );
+
   return (
     <div className="tm-menu-recolor-channels">
       {selectedCount > 0 ? (
@@ -70,6 +115,7 @@ export function MenuRecolorChannels({
             : t("menuRecolor.selectionMany", { count: selectedCount })}
         </p>
       ) : null}
+      {pc ? <span className="tm-fld-lab">{t("menuRecolor.bands")}</span> : null}
       <div className="tm-menu-recolor-band-picker" role="listbox" aria-label={t("menuRecolor.bands")}>
             {MIXER_BANDS.map((id) => (
               <button
@@ -86,45 +132,30 @@ export function MenuRecolorChannels({
               </button>
             ))}
           </div>
-          <MixerSlider
-            label={t("menuRecolor.hue")}
-            channel="hueDeg"
-            min={-180}
-            max={180}
-            step={1}
-            value={delta.hueDeg}
-            readout={formatSignedNumber(delta.hueDeg)}
-            trackStyle={tracks.hue}
-            onChange={(hueDeg) => setChannel({ hueDeg })}
-            onReset={() => setChannel({ hueDeg: 0 })}
-          />
-          <MixerSlider
-            label={t("menuRecolor.saturation")}
-            channel="satDelta"
-            min={-1}
-            max={1}
-            step={0.01}
-            value={delta.satDelta}
-            readout={formatSignedPercent(delta.satDelta)}
-            trackStyle={tracks.saturation}
-            onChange={(satDelta) => setChannel({ satDelta })}
-            onReset={() => setChannel({ satDelta: 0 })}
-          />
-          <MixerSlider
-            label={t("menuRecolor.luminance")}
-            channel="valDelta"
-            min={-1}
-            max={1}
-            step={0.01}
-            value={delta.valDelta}
-            readout={formatSignedPercent(delta.valDelta)}
-            trackStyle={tracks.value}
-            onChange={(valDelta) => setChannel({ valDelta })}
-            onReset={() => setChannel({ valDelta: 0 })}
-          />
+          {pc ? (
+            <div className="tm-menu-recolor-hsv" data-hsv-tool="menuRecolor">
+              <HsvPreviewSwatches
+                base={base}
+                live={tracks.live}
+                baseLabel={t("geodeButtons.originalColor")}
+                liveLabel={t("geodeButtons.recoloredColor")}
+              />
+              {hsvSliders}
+              <button
+                type="button"
+                className="tm-btn tm-btn--sm tm-menu-recolor-reset"
+                onClick={() => setChannel({ hueDeg: 0, satDelta: 0, valDelta: 0 })}
+              >
+                {t("menuRecolor.resetBand")}
+              </button>
+            </div>
+          ) : (
+            hsvSliders
+          )}
           <BandSizeControl
             band={band}
             delta={delta}
+            title={pc ? t("menuRecolor.bandSize") : undefined}
             lowerLabel={t("menuRecolor.bandSizeLower")}
             higherLabel={t("menuRecolor.bandSizeHigher")}
             onChange={setChannel}
@@ -142,12 +173,39 @@ type MixerSliderProps = {
   step: number;
   value: number;
   readout: string;
+  /** PC readout: scale (100 shows a ±1 delta as percent), unit and sign. */
+  scale?: number;
+  unit?: string;
+  signed?: boolean;
   trackStyle: CSSProperties;
   onChange: (value: number) => void;
   onReset: () => void;
 };
 
-function MixerSlider({
+/** PC: live HSV Slider C with an editable readout; Android keeps the native range row. */
+function MixerSlider(props: MixerSliderProps) {
+  if (isMobileShell()) {
+    return <MobileMixerSlider {...props} />;
+  }
+  const fallback = props.channel === "hueDeg" ? { scale: 1, unit: "°" } : { scale: 100, unit: "%" };
+  return (
+    <LiveHsvSlider
+      label={props.label}
+      min={props.min}
+      max={props.max}
+      step={props.step}
+      value={props.value}
+      scale={props.scale ?? fallback.scale}
+      unit={props.unit ?? fallback.unit}
+      signed={props.signed ?? true}
+      trackStyle={props.trackStyle}
+      onChange={props.onChange}
+      onReset={props.onReset}
+    />
+  );
+}
+
+function MobileMixerSlider({
   label,
   channel,
   sliderClass,
@@ -194,12 +252,14 @@ function MixerSlider({
 function BandSizeControl({
   band,
   delta,
+  title,
   lowerLabel,
   higherLabel,
   onChange,
 }: {
   band: MixerBand;
   delta: BandDelta;
+  title?: string;
   lowerLabel: string;
   higherLabel: string;
   onChange: (patch: Partial<BandDelta>) => void;
@@ -213,6 +273,7 @@ function BandSizeControl({
   const [tr, tg, tb] = hsvToRgb((((center % 360) + 360) % 360) / 360, 0.82, 0.55);
   return (
     <div className="tm-menu-recolor-band-size">
+      {title ? <span className="tm-fld-lab">{title}</span> : null}
       <div
         className="tm-menu-recolor-band-spectrum"
         style={{ background: hueGradient(center - low, center + high) }}
@@ -228,6 +289,9 @@ function BandSizeControl({
         step={1}
         value={low}
         readout={`${Math.round(low)}°`}
+        scale={1}
+        unit="°"
+        signed={false}
         trackStyle={sliderTrackStyle(hueGradient(center - low, center), [tr, tg, tb])}
         onChange={(radiusLowDeg) => onChange({ radiusLowDeg })}
         onReset={() => onChange({ radiusLowDeg: fallback })}
@@ -241,6 +305,9 @@ function BandSizeControl({
         step={1}
         value={high}
         readout={`${Math.round(high)}°`}
+        scale={1}
+        unit="°"
+        signed={false}
         trackStyle={sliderTrackStyle(hueGradient(center, center + high), [tr, tg, tb])}
         onChange={(radiusHighDeg) => onChange({ radiusHighDeg })}
         onReset={() => onChange({ radiusHighDeg: fallback })}
@@ -295,6 +362,7 @@ function bandTracks(base: RgbColor, delta: BandDelta) {
   const hsv = { hueDeg: delta.hueDeg, satDelta: delta.satDelta, valDelta: delta.valDelta };
   const thumb = applyHsvDeltaToRgb(base, hsv);
   return {
+    live: thumb,
     hue: sliderTrackStyle(buildHsvTrackGradient(base, hsv, "hueDeg", -180, 180), thumb),
     saturation: sliderTrackStyle(buildHsvTrackGradient(base, hsv, "satDelta", -1, 1), thumb),
     value: sliderTrackStyle(buildHsvTrackGradient(base, hsv, "valDelta", -1, 1), thumb),
