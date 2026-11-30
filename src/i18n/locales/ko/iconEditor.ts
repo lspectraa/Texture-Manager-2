@@ -60,6 +60,8 @@ const iconEditor = {
     allSaved: "모든 변경 사항이 저장되었습니다",
   },
   viewport: {
+    exportTab: "내보내기",
+    exportSheetTitle: "파일 및 내보내기",
     panAndZoomHelp: "스크롤로 이동. Ctrl+휠로 확대/축소. 가운데 버튼 드래그로 이동.",
     mobilePanAndZoomHelp: "드래그하여 이동. 핀치로 확대/축소.",
     zoomHudAria: "캔버스 확대/축소",

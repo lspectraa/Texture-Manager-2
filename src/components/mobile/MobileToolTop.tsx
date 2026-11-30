@@ -11,6 +11,11 @@ type MobileToolTopProps = {
   onOpenReport?: () => void;
 };
 
+/** Titles that use the short tool name in the narrow mobile header (mock "Pack Installer"). */
+const MOBILE_TITLE_KEYS: Partial<Record<ChromePageId, string>> = {
+  texturePackInstaller: "tools.texturePackInstaller.shortLabel",
+};
+
 /**
  * Android tool header (mock `.tool-top`, SPEC §5.5): rounded glass cap with an accent
  * lip, tick rail and corner brackets; 48px Home pill, mono section kicker, italic
@@ -19,6 +24,7 @@ type MobileToolTopProps = {
 export function MobileToolTop({ page, onHome, onOpenReport }: MobileToolTopProps) {
   const { t } = useTranslation("navigation");
   const meta = toolChromeMeta(page);
+  const titleKey = MOBILE_TITLE_KEYS[page] ?? meta.titleKey;
   return (
     <header className="tm-m-tool-top" data-page={page}>
       <span className="tm-m-cap-lip" aria-hidden="true" />
@@ -36,7 +42,7 @@ export function MobileToolTop({ page, onHome, onOpenReport }: MobileToolTopProps
       <div className="tm-m-tool-head">
         <p className="tm-m-tool-kicker">{t(meta.kickerKey)}</p>
         <h2 className="tm-m-tool-title">
-          <span className="tm-m-tool-title-text">{t(meta.titleKey)}</span>
+          <span className="tm-m-tool-title-text">{t(titleKey)}</span>
           <PathWave />
         </h2>
       </div>

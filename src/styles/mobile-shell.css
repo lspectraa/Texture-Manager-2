@@ -1418,3 +1418,241 @@ html[data-shell="mobile"] {
   height: 16px;
   line-height: 16px;
 }
+
+/* ---------- Texture Pack Installer (mock `texturePackInstaller`: one column) --- */
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc > .tm-pack-source-sec,
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc > .tm-pack-plan-sec {
+  grid-column: auto;
+}
+/* Install / Create pack: the runbar footprint, in flow after the last card. */
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar.tm-pc-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: auto;
+  padding: 16px 16px 0;
+  background: transparent;
+}
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-primary {
+  width: 100%;
+  min-height: var(--tap);
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-ghost {
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-dropzone-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-dropzone-actions > button,
+[data-shell="mobile"] .tm-pack-m .tm-pack-link-btn,
+[data-shell="mobile"] .tm-pack-m .tm-pack-clear-btn,
+[data-shell="mobile"] .tm-pack-m .tm-pack-extras-toggle {
+  min-height: var(--tap);
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-mode-toggle > button {
+  min-height: var(--tap);
+  font-size: 15px;
+}
+
+/* ---------- Icon Editor one-screen fit (mock `.ie-fit`, SPEC §5.5) ---------- */
+/* scrollHeight == clientHeight: stage flexes, context strip + toolbar stay fixed. */
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit {
+  overflow: hidden;
+}
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit > .tm-m-tool-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+  padding-top: 4px;
+  padding-bottom: calc(8px + var(--m-sab));
+}
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit > .tm-m-tool-page > .tm-tool-emblem-bg {
+  display: none;
+}
+[data-shell="mobile"] .tm-icon-editor.tm-icon-editor--mobile {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile > .tm-m-status-line {
+  flex: 0 0 auto;
+  min-height: 32px;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-body,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-viewport,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-viewport-main,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: rgba(8, 14, 30, 0.55);
+}
+[data-shell="mobile"] .tm-ie-context {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Dense strips are the only place the 8px gutter drops to 4px (frame chips). */
+[data-shell="mobile"] .tm-ie-framestrip {
+  display: flex;
+  gap: 4px;
+}
+[data-shell="mobile"] .tm-ie-framestrip > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-well);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-framestrip > button.is-on {
+  border-color: transparent;
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-ie-swatchstrip {
+  display: flex;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-ie-sw-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-sw {
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+[data-shell="mobile"] .tm-ie-lab {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-ie-dock {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: rgba(12, 18, 36, 0.96);
+}
+[data-shell="mobile"] .tm-ie-dock > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-dock > button .tm-ie-lab {
+  max-width: 100%;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: inherit;
+}
+[data-shell="mobile"] .tm-ie-dock > button.is-on {
+  background: var(--paper);
+  color: var(--ink);
+}
+/* Export sheet: the file toolbar becomes a list of labeled 48px rows. */
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-track,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-primary,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-brand,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-divider {
+  display: none;
+}
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-btn {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-row);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}

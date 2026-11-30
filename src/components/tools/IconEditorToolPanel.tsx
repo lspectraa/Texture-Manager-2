@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
+import { basenameForDisplay } from "../../utils/pathDisplay";
 import { invoke } from "@tauri-apps/api/core";
 import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services/tauriPicker";
 import html2canvas from "html2canvas";
@@ -39,6 +39,9 @@ import {
   Undo2,
   Redo2,
   MoreHorizontal,
+  AlignJustify,
+  Sun,
+  FileOutput,
 } from "lucide-react";
 import iconEditorBackgroundManifest from "../../config/iconEditorBackgroundManifest.json";
 import { getAppI18n } from "../../i18n";
@@ -3389,111 +3392,103 @@ export function IconEditorToolPanel() {
     );
   });
 
-  const anyMobileSheetOpen =
-    mobileFramesOpen || mobileInspectorOpen || mobileColorsOpen;
-  const [sharedBackdropOpen, setSharedBackdropOpen] = useState(false);
+  /** Android "File and export" sheet (mock `#ieExportSheet`): the file toolbar lives here. */
+  const [mobileExportOpen, setMobileExportOpen] = useState(false);
 
-  useEffect(() => {
-    if (!mobileShell) {
-      setSharedBackdropOpen(false);
-      return;
-    }
-    if (anyMobileSheetOpen) {
-      setSharedBackdropOpen(true);
-      return;
-    }
-    const timeout = window.setTimeout(() => setSharedBackdropOpen(false), 360);
-    return () => window.clearTimeout(timeout);
-  }, [anyMobileSheetOpen, mobileShell]);
+  // Android one-screen fit (mock `.ie-fit`): context strip (frame chips + Primary /
+  // Secondary / Glow swatches) and the labeled 48px toolbar under the stage.
+  const mobileContextStrip = (
+    <div className="tm-ie-context">
+      <div className="tm-ie-framestrip" role="group" aria-label={t("plist.roleTabsAria")}>
+        {roleOrder.map((role) => (
+          <button
+            key={role}
+            type="button"
+            aria-pressed={inspectorRole === role}
+            className={inspectorRole === role ? "is-on" : undefined}
+            onClick={() => {
+              setInspectorRole(role);
+              setInspectorFrameOverride(null);
+            }}
+          >
+            {t(`roles.${role}`)}
+          </button>
+        ))}
+      </div>
+      <div className="tm-ie-swatchstrip" role="group" aria-label={t("viewport.colorsTargetsAria")}>
+        {TINT_TARGETS.map((target) => (
+          <button
+            key={target}
+            type="button"
+            className="tm-ie-sw-item"
+            onClick={() => {
+              setActiveTintTarget(target);
+              setInspectorRole(target);
+              openMobileSurface("colors");
+            }}
+          >
+            <span className="tm-ie-sw" style={{ background: tintByTarget[target] }} aria-hidden />
+            <span className="tm-ie-lab">{t(`roles.${target}`)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
-  const mobileChromeRef = useRef<HTMLDivElement | null>(null);
-  const [floatingChromeBox, setFloatingChromeBox] = useState<{
-    top: number;
-    left: number;
-    width: number;
-  } | null>(null);
-
-  useLayoutEffect(() => {
-    if (!mobileShell || !anyMobileSheetOpen) {
-      setFloatingChromeBox(null);
-      return;
-    }
-    const update = (): void => {
-      const element = mobileChromeRef.current;
-      if (!element) {
-        return;
-      }
-      const rect = element.getBoundingClientRect();
-      setFloatingChromeBox({
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-      });
-    };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, [
-    anyMobileSheetOpen,
-    mobileColorsOpen,
-    mobileFramesOpen,
-    mobileInspectorOpen,
-    mobileShell,
-  ]);
-
-  const renderMobileSurfaceTabs = (floating: boolean): ReactNode => (
-    <div
-      ref={floating ? undefined : mobileChromeRef}
-      className={`tm-icon-editor-mobile-chrome${
-        floating ? " tm-icon-editor-mobile-chrome--floating" : ""
-      }`}
-      role="tablist"
-      aria-label={t("viewport.surfacesAria")}
-      aria-hidden={!floating && anyMobileSheetOpen ? true : undefined}
-      style={
-        floating && floatingChromeBox
-          ? {
-              top: floatingChromeBox.top,
-              left: floatingChromeBox.left,
-              width: floatingChromeBox.width,
-            }
-          : undefined
-      }
-    >
+  const mobileDock = (
+    <nav className="tm-ie-dock" aria-label={t("viewport.surfacesAria")}>
       <button
         type="button"
-        role="tab"
-        className={`tm-icon-editor-surface-toggle${mobileFramesOpen ? " is-open" : ""}`}
-        aria-selected={mobileFramesOpen}
+        className={mobileFramesOpen ? "is-on" : undefined}
         aria-expanded={mobileFramesOpen}
         onClick={() => toggleMobileSurface("frames")}
       >
-        <Layers3 size={16} strokeWidth={2} aria-hidden />
-        {t("viewport.framesTab")}
+        <Copy size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("viewport.framesTab")}</span>
       </button>
       <button
         type="button"
-        role="tab"
-        className={`tm-icon-editor-surface-toggle${mobileInspectorOpen ? " is-open" : ""}`}
-        aria-selected={mobileInspectorOpen}
+        className={mobileInspectorOpen && inspectorRole !== "glow" ? "is-on" : undefined}
         aria-expanded={mobileInspectorOpen}
         onClick={() => toggleMobileSurface("inspector")}
       >
-        <FileCode2 size={16} strokeWidth={2} aria-hidden />
-        {t("viewport.inspectorTab")}
+        <AlignJustify size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("viewport.inspectorTab")}</span>
       </button>
       <button
         type="button"
-        role="tab"
-        className={`tm-icon-editor-surface-toggle${mobileColorsOpen ? " is-open" : ""}`}
-        aria-selected={mobileColorsOpen}
+        className={mobileColorsOpen ? "is-on" : undefined}
         aria-expanded={mobileColorsOpen}
         onClick={() => toggleMobileSurface("colors")}
       >
-        <Palette size={16} strokeWidth={2} aria-hidden />
-        {t("viewport.colorsTab")}
+        <Palette size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("viewport.colorsTab")}</span>
       </button>
-    </div>
+      <button
+        type="button"
+        className={mobileInspectorOpen && inspectorRole === "glow" ? "is-on" : undefined}
+        onClick={() => {
+          setInspectorRole("glow");
+          setInspectorFrameOverride(null);
+          openMobileSurface("inspector");
+        }}
+      >
+        <Sun size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("roles.glow")}</span>
+      </button>
+      <button
+        type="button"
+        className={mobileExportOpen ? "is-on" : undefined}
+        aria-haspopup="dialog"
+        onClick={() => {
+          closeMobileSurface();
+          setMobileExportOpen(true);
+        }}
+      >
+        <FileOutput size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("viewport.exportTab")}</span>
+      </button>
+    </nav>
   );
 
   // Tint target + palette: Android's Colors sheet and the PC Colors tab.
@@ -3619,9 +3614,7 @@ export function IconEditorToolPanel() {
     >
       <button
         type="button"
-        className={`tm-primary-btn tm-icon-editor-toolbar-btn tm-icon-editor-viewport-hud-save ${saveStatusClass}${
-          mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-        }`}
+        className={`tm-primary-btn tm-icon-editor-toolbar-btn tm-icon-editor-viewport-hud-save ${saveStatusClass}`}
         aria-label={
           canWriteSheet && !isBusy
             ? `${saveTooltip} (${t("toolbar.saveShortcut")})`
@@ -3631,9 +3624,235 @@ export function IconEditorToolPanel() {
         disabled={!canWriteSheet || isBusy}
       >
         <Save size={toolbarIconSize} aria-hidden />
-        {mobileShell ? null : isBusy ? t("saveStatus.saving") : saveStatusLabel}
+        {isBusy ? t("saveStatus.saving") : saveStatusLabel}
       </button>
     </IconEditorToolbarTip>
+  );
+
+  const iconEditorTopBar = (
+      <header className="tm-icon-editor-top-bar">
+      <div className="tm-icon-editor-top-bar-track">
+        <div className="tm-icon-editor-top-bar-primary">
+          <div className="tm-icon-editor-top-bar-brand">
+            <Palette size={18} strokeWidth={1.75} />
+            <span>{t("navigation:tools.iconEditor.label")}</span>
+          </div>
+          <div className="tm-icon-editor-toolbar-divider" aria-hidden />
+          <div className="tm-icon-editor-toolbar-group tm-icon-editor-toolbar-group--file">
+            <IconEditorToolbarTip label={t("toolbar.reloadTooltip")}>
+              <button
+                className={`tm-icon-editor-toolbar-btn${
+                  ""
+                }`}
+                type="button"
+                aria-label={t("toolbar.reloadAria")}
+                onClick={() => reloadSheet().catch(() => {})}
+                disabled={!sheetInfo || isBusy}
+              >
+                <RefreshCw size={toolbarIconSize} aria-hidden />
+                {t("toolbar.reloadAria")}
+              </button>
+            </IconEditorToolbarTip>
+            <IconEditorToolbarTip label={t("toolbar.openTooltip")}>
+              <button
+                className={`tm-icon-editor-toolbar-btn${
+                  ""
+                }`}
+                type="button"
+                aria-label={t("toolbar.openAria")}
+                onClick={() => void openSheet()}
+                disabled={isBusy}
+              >
+                <FolderOpen size={toolbarIconSize} aria-hidden />
+                {t("toolbar.openAria")}
+              </button>
+            </IconEditorToolbarTip>
+            <div className="tm-icon-editor-rename">
+              <label>
+                <div className="tm-folder-input">
+                  <input
+                    value={renameValue}
+                    onChange={(event) => setRenameValue(event.target.value)}
+                    placeholder="icons-hd"
+                  />
+                  {!mobileShell ? saveToolbarButton : null}
+                  <IconEditorToolbarTip label={t("toolbar.renameTooltip")}>
+                    <button
+                      type="button"
+                      className="tm-icon-editor-toolbar-btn"
+                      aria-label={t("toolbar.renameAria")}
+                      onClick={() => renameSheet().catch(() => {})}
+                      disabled={!sheetInfo || isBusy}
+                    >
+                      <PencilLine size={14} aria-hidden />
+                      {t("common:rename")}
+                    </button>
+                  </IconEditorToolbarTip>
+                  <IconEditorToolbarTip label={t("toolbar.saveCopyTooltip")}>
+                    <button
+                      type="button"
+                      className="tm-icon-editor-toolbar-btn"
+                      aria-label={t("toolbar.saveCopyAria")}
+                      onClick={() => saveCopy().catch(() => {})}
+                      disabled={!canSaveCopy || isBusy}
+                    >
+                      <Copy size={14} aria-hidden />
+                      {t("common:saveCopy")}
+                    </button>
+                  </IconEditorToolbarTip>
+                </div>
+              </label>
+            </div>
+            <IconEditorToolbarTip label={t("toolbar.downloadTooltip")}>
+              <button
+                className={`tm-icon-editor-toolbar-btn${
+                  ""
+                }`}
+                type="button"
+                aria-label={t("toolbar.downloadAria")}
+                onClick={() => downloadCurrentIconPng().catch(() => {})}
+                disabled={isBusy}
+              >
+                <Download size={toolbarIconSize} aria-hidden />
+                {t("toolbar.download")}
+              </button>
+            </IconEditorToolbarTip>
+          </div>
+        </div>
+        <div
+          className="tm-icon-editor-toolbar-divider tm-icon-editor-toolbar-divider--row-break"
+          aria-hidden
+        />
+        <div className="tm-icon-editor-top-bar-secondary">
+          <div className="tm-icon-editor-toolbar-group">
+            <IconEditorToolbarTip
+              label={t("toolbar.undoTooltip")}
+              shortcut={t("toolbar.undoShortcut")}
+            >
+              <button
+                type="button"
+                className={`tm-icon-editor-toolbar-btn${
+                  ""
+                }`}
+                aria-label={`${t("toolbar.undo")} (${t("toolbar.undoShortcut")})`}
+                onClick={undoEdits}
+                disabled={isBusy || !canUndoEdits}
+              >
+                <Undo2 size={toolbarIconSize} aria-hidden />
+                {t("toolbar.undo")}
+              </button>
+            </IconEditorToolbarTip>
+            <IconEditorToolbarTip
+              label={t("toolbar.redoTooltip")}
+              shortcut={t("toolbar.redoShortcut")}
+            >
+              <button
+                type="button"
+                className={`tm-icon-editor-toolbar-btn${
+                  ""
+                }`}
+                aria-label={`${t("toolbar.redo")} (${t("toolbar.redoShortcut")})`}
+                onClick={redoEdits}
+                disabled={isBusy || !canRedoEdits}
+              >
+                <Redo2 size={toolbarIconSize} aria-hidden />
+                {t("toolbar.redo")}
+              </button>
+            </IconEditorToolbarTip>
+          </div>
+          {mobileShell ? (
+            <>
+              <div className="tm-icon-editor-toolbar-divider" aria-hidden />
+              <div className="tm-icon-editor-toolbar-group">{saveToolbarButton}</div>
+            </>
+          ) : null}
+          {mobileShell ? (
+            <div className="tm-icon-editor-toolbar-overflow" ref={overflowMenuRef}>
+              <IconEditorToolbarTip label={t("toolbar.moreTooltip")}>
+                <button
+                  type="button"
+                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+                  aria-label={t("toolbar.moreAria")}
+                  aria-haspopup="true"
+                  aria-expanded={mobileOverflowOpen}
+                  onClick={() => setMobileOverflowOpen((open) => !open)}
+                >
+                  <MoreHorizontal size={toolbarIconSize} aria-hidden />
+                </button>
+              </IconEditorToolbarTip>
+              {mobileOverflowOpen ? (
+                <div className="tm-icon-editor-overflow-menu" role="menu">
+                  <label className="tm-icon-editor-overflow-rename">
+                    <span className="tm-icon-editor-overflow-label">{t("common:rename")}</span>
+                    <div className="tm-folder-input">
+                      <input
+                        value={renameValue}
+                        onChange={(event) => setRenameValue(event.target.value)}
+                        placeholder="icons-hd"
+                      />
+                      <button
+                        type="button"
+                        className="tm-icon-editor-toolbar-btn"
+                        aria-label={t("toolbar.renameAria")}
+                        disabled={!sheetInfo || isBusy}
+                        onClick={() => {
+                          renameSheet().catch(() => {});
+                          setMobileOverflowOpen(false);
+                        }}
+                      >
+                        <PencilLine size={16} aria-hidden />
+                        {t("common:rename")}
+                      </button>
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    className="tm-icon-editor-overflow-item"
+                    role="menuitem"
+                    disabled={!canSaveCopy || isBusy}
+                    onClick={() => {
+                      saveCopy().catch(() => {});
+                      setMobileOverflowOpen(false);
+                    }}
+                  >
+                    <Copy size={16} aria-hidden />
+                    {t("common:saveCopy")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tm-icon-editor-overflow-item"
+                    role="menuitem"
+                    onClick={() => {
+                      resetZoomAndAlignment();
+                      setMobileOverflowOpen(false);
+                    }}
+                  >
+                    <RotateCcw size={16} aria-hidden />
+                    {t("toolbar.resetZoom")}
+                  </button>
+                  <label className="checkbox tm-icon-editor-overflow-check">
+                    <input
+                      type="checkbox"
+                      checked={hideGlow}
+                      onChange={(event) => setHideGlow(event.target.checked)}
+                    />
+                    {t("toolbar.hideGlow")}
+                  </label>
+                  <label className="checkbox tm-icon-editor-overflow-check">
+                    <input
+                      type="checkbox"
+                      checked={hideLayerBorders}
+                      onChange={(event) => setHideLayerBorders(event.target.checked)}
+                    />
+                    {t("toolbar.hideBorder")}
+                  </label>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </header>
   );
 
   return (
@@ -3643,252 +3862,29 @@ export function IconEditorToolPanel() {
       data-inspector-open={mobileShell && mobileInspectorOpen ? "true" : undefined}
       data-colors-open={mobileShell && mobileColorsOpen ? "true" : undefined}
     >
-      {mobileShell && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              className={`tm-mobile-sheet-root tm-icon-editor-shared-backdrop${
-                sharedBackdropOpen ? " is-open" : ""
-              }`}
-              aria-hidden={!sharedBackdropOpen}
-            >
-              <button
-                type="button"
-                className={`tm-mobile-sheet-backdrop${sharedBackdropOpen ? " is-open" : ""}`}
-                aria-label={t("navigation:mobile.closeDrawerAria")}
-                tabIndex={sharedBackdropOpen ? 0 : -1}
-                onClick={() => {
-                  if (anyMobileSheetOpen) {
-                    closeMobileSurface();
-                  }
-                }}
-              />
-            </div>,
-            document.body,
-          )
-        : null}
-      <header className="tm-icon-editor-top-bar">
-        <div className="tm-icon-editor-top-bar-track">
-          <div className="tm-icon-editor-top-bar-primary">
-            <div className="tm-icon-editor-top-bar-brand">
-              <Palette size={18} strokeWidth={1.75} />
-              <span>{t("navigation:tools.iconEditor.label")}</span>
-            </div>
-            <div className="tm-icon-editor-toolbar-divider" aria-hidden />
-            <div className="tm-icon-editor-toolbar-group tm-icon-editor-toolbar-group--file">
-              <IconEditorToolbarTip label={t("toolbar.reloadTooltip")}>
-                <button
-                  className={`tm-icon-editor-toolbar-btn${
-                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-                  }`}
-                  type="button"
-                  aria-label={t("toolbar.reloadAria")}
-                  onClick={() => reloadSheet().catch(() => {})}
-                  disabled={!sheetInfo || isBusy}
-                >
-                  <RefreshCw size={toolbarIconSize} aria-hidden />
-                  {mobileShell ? null : t("toolbar.reloadAria")}
-                </button>
-              </IconEditorToolbarTip>
-              <IconEditorToolbarTip label={t("toolbar.openTooltip")}>
-                <button
-                  className={`tm-icon-editor-toolbar-btn${
-                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-                  }`}
-                  type="button"
-                  aria-label={t("toolbar.openAria")}
-                  onClick={() => void openSheet()}
-                  disabled={isBusy}
-                >
-                  <FolderOpen size={toolbarIconSize} aria-hidden />
-                  {mobileShell ? null : t("toolbar.openAria")}
-                </button>
-              </IconEditorToolbarTip>
-              <div className="tm-icon-editor-rename">
-                <label>
-                  <div className="tm-folder-input">
-                    <input
-                      value={renameValue}
-                      onChange={(event) => setRenameValue(event.target.value)}
-                      placeholder="icons-hd"
-                    />
-                    {!mobileShell ? saveToolbarButton : null}
-                    <IconEditorToolbarTip label={t("toolbar.renameTooltip")}>
-                      <button
-                        type="button"
-                        className="tm-icon-editor-toolbar-btn"
-                        aria-label={t("toolbar.renameAria")}
-                        onClick={() => renameSheet().catch(() => {})}
-                        disabled={!sheetInfo || isBusy}
-                      >
-                        <PencilLine size={14} aria-hidden />
-                        {t("common:rename")}
-                      </button>
-                    </IconEditorToolbarTip>
-                    <IconEditorToolbarTip label={t("toolbar.saveCopyTooltip")}>
-                      <button
-                        type="button"
-                        className="tm-icon-editor-toolbar-btn"
-                        aria-label={t("toolbar.saveCopyAria")}
-                        onClick={() => saveCopy().catch(() => {})}
-                        disabled={!canSaveCopy || isBusy}
-                      >
-                        <Copy size={14} aria-hidden />
-                        {t("common:saveCopy")}
-                      </button>
-                    </IconEditorToolbarTip>
-                  </div>
-                </label>
-              </div>
-              <IconEditorToolbarTip label={t("toolbar.downloadTooltip")}>
-                <button
-                  className={`tm-icon-editor-toolbar-btn${
-                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-                  }`}
-                  type="button"
-                  aria-label={t("toolbar.downloadAria")}
-                  onClick={() => downloadCurrentIconPng().catch(() => {})}
-                  disabled={isBusy}
-                >
-                  <Download size={toolbarIconSize} aria-hidden />
-                  {mobileShell ? null : t("toolbar.download")}
-                </button>
-              </IconEditorToolbarTip>
-            </div>
-          </div>
-          <div
-            className="tm-icon-editor-toolbar-divider tm-icon-editor-toolbar-divider--row-break"
-            aria-hidden
-          />
-          <div className="tm-icon-editor-top-bar-secondary">
-            <div className="tm-icon-editor-toolbar-group">
-              <IconEditorToolbarTip
-                label={t("toolbar.undoTooltip")}
-                shortcut={t("toolbar.undoShortcut")}
-              >
-                <button
-                  type="button"
-                  className={`tm-icon-editor-toolbar-btn${
-                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-                  }`}
-                  aria-label={`${t("toolbar.undo")} (${t("toolbar.undoShortcut")})`}
-                  onClick={undoEdits}
-                  disabled={isBusy || !canUndoEdits}
-                >
-                  <Undo2 size={toolbarIconSize} aria-hidden />
-                  {mobileShell ? null : t("toolbar.undo")}
-                </button>
-              </IconEditorToolbarTip>
-              <IconEditorToolbarTip
-                label={t("toolbar.redoTooltip")}
-                shortcut={t("toolbar.redoShortcut")}
-              >
-                <button
-                  type="button"
-                  className={`tm-icon-editor-toolbar-btn${
-                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
-                  }`}
-                  aria-label={`${t("toolbar.redo")} (${t("toolbar.redoShortcut")})`}
-                  onClick={redoEdits}
-                  disabled={isBusy || !canRedoEdits}
-                >
-                  <Redo2 size={toolbarIconSize} aria-hidden />
-                  {mobileShell ? null : t("toolbar.redo")}
-                </button>
-              </IconEditorToolbarTip>
-            </div>
-            {mobileShell ? (
-              <>
-                <div className="tm-icon-editor-toolbar-divider" aria-hidden />
-                <div className="tm-icon-editor-toolbar-group">{saveToolbarButton}</div>
-              </>
-            ) : null}
-            {mobileShell ? (
-              <div className="tm-icon-editor-toolbar-overflow" ref={overflowMenuRef}>
-                <IconEditorToolbarTip label={t("toolbar.moreTooltip")}>
-                  <button
-                    type="button"
-                    className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
-                    aria-label={t("toolbar.moreAria")}
-                    aria-haspopup="true"
-                    aria-expanded={mobileOverflowOpen}
-                    onClick={() => setMobileOverflowOpen((open) => !open)}
-                  >
-                    <MoreHorizontal size={toolbarIconSize} aria-hidden />
-                  </button>
-                </IconEditorToolbarTip>
-                {mobileOverflowOpen ? (
-                  <div className="tm-icon-editor-overflow-menu" role="menu">
-                    <label className="tm-icon-editor-overflow-rename">
-                      <span className="tm-icon-editor-overflow-label">{t("common:rename")}</span>
-                      <div className="tm-folder-input">
-                        <input
-                          value={renameValue}
-                          onChange={(event) => setRenameValue(event.target.value)}
-                          placeholder="icons-hd"
-                        />
-                        <button
-                          type="button"
-                          className="tm-icon-editor-toolbar-btn"
-                          aria-label={t("toolbar.renameAria")}
-                          disabled={!sheetInfo || isBusy}
-                          onClick={() => {
-                            renameSheet().catch(() => {});
-                            setMobileOverflowOpen(false);
-                          }}
-                        >
-                          <PencilLine size={16} aria-hidden />
-                          {t("common:rename")}
-                        </button>
-                      </div>
-                    </label>
-                    <button
-                      type="button"
-                      className="tm-icon-editor-overflow-item"
-                      role="menuitem"
-                      disabled={!canSaveCopy || isBusy}
-                      onClick={() => {
-                        saveCopy().catch(() => {});
-                        setMobileOverflowOpen(false);
-                      }}
-                    >
-                      <Copy size={16} aria-hidden />
-                      {t("common:saveCopy")}
-                    </button>
-                    <button
-                      type="button"
-                      className="tm-icon-editor-overflow-item"
-                      role="menuitem"
-                      onClick={() => {
-                        resetZoomAndAlignment();
-                        setMobileOverflowOpen(false);
-                      }}
-                    >
-                      <RotateCcw size={16} aria-hidden />
-                      {t("toolbar.resetZoom")}
-                    </button>
-                    <label className="checkbox tm-icon-editor-overflow-check">
-                      <input
-                        type="checkbox"
-                        checked={hideGlow}
-                        onChange={(event) => setHideGlow(event.target.checked)}
-                      />
-                      {t("toolbar.hideGlow")}
-                    </label>
-                    <label className="checkbox tm-icon-editor-overflow-check">
-                      <input
-                        type="checkbox"
-                        checked={hideLayerBorders}
-                        onChange={(event) => setHideLayerBorders(event.target.checked)}
-                      />
-                      {t("toolbar.hideBorder")}
-                    </label>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </header>
+      {mobileShell ? (
+        <>
+          <p className="tm-m-status-line" role="status">
+            <i className="tm-m-status-dot" aria-hidden="true" />
+            <span>
+              {[sheetInfo ? basenameForDisplay(sheetInfo.plistPath) : "", t(`roles.${inspectorRole}`), saveStatusLabel]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </p>
+          <MobileSheet
+            open={mobileExportOpen}
+            onClose={() => setMobileExportOpen(false)}
+            kicker={t("navigation:tools.iconEditor.label")}
+            title={t("viewport.exportSheetTitle")}
+            className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-export-sheet"
+          >
+            {iconEditorTopBar}
+          </MobileSheet>
+        </>
+      ) : (
+        iconEditorTopBar
+      )}
       {toolbarError ? (
         <p className="error">
           <Search size={14} />
@@ -3965,10 +3961,6 @@ export function IconEditorToolPanel() {
         <div className="tm-icon-editor-viewport">
           <div className="tm-icon-editor-viewport-main">
             <div className="tm-icon-editor-stage-shell">
-              {mobileShell ? renderMobileSurfaceTabs(false) : null}
-              {mobileShell && anyMobileSheetOpen && floatingChromeBox && typeof document !== "undefined"
-                ? createPortal(renderMobileSurfaceTabs(true), document.body)
-                : null}
               {mobileShell ? (
                 <div
                   className="tm-icon-editor-zoom-hud"
@@ -5210,9 +5202,9 @@ export function IconEditorToolPanel() {
                 open={mobileColorsOpen}
                 onClose={closeMobileSurface}
                 title={t("viewport.colorsTab")}
-                className="tm-icon-editor-sheet tm-icon-editor-sheet-colors"
+                kicker={t("navigation:tools.iconEditor.label")}
+                className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-sheet-colors"
                 size="half"
-                showBackdrop={false}
               >
                 {colorControls}
               </MobileSheet>
@@ -5221,6 +5213,8 @@ export function IconEditorToolPanel() {
           </div>
         </div>
       </div>
+      {mobileShell ? mobileContextStrip : null}
+      {mobileShell ? mobileDock : null}
     </div>
   );
 }
@@ -5250,15 +5244,16 @@ function IconEditorPanelShell({
   children,
   sheetSize = "default",
 }: IconEditorPanelShellProps) {
+  const { t } = useTranslation("navigation");
   if (mobileShell) {
     return (
       <MobileSheet
         open={mobileOpen}
         onClose={onMobileClose}
         title={title}
-        className="tm-icon-editor-sheet"
+        kicker={t("tools.iconEditor.label")}
+        className="tm-acc-cyan tm-icon-editor-sheet"
         size={sheetSize}
-        showBackdrop={false}
       >
         {children}
       </MobileSheet>
