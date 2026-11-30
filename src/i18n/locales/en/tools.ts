@@ -396,6 +396,14 @@ const tools = {
     hsvHelp:
       "These color shifts apply to the selected sprite family. Double-click a slider to reset it.",
     previewAlt: "{{family}} preview",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Shift hue, saturation, and value for the selected family.",
+    resetAdjustments: "Reset adjustments",
+    originalColor: "Original color",
+    recoloredColor: "Recolored color",
+    preview: "Preview",
+    hue: "Hue",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

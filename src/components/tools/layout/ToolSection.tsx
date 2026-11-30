@@ -9,6 +9,8 @@ type ToolSectionProps = {
   icon?: LucideIcon;
   columns?: 1 | 2;
   className?: string;
+  /** PC only: draw the corner/tick ornaments (mock `.sec` vs plain workspace panels). */
+  ornaments?: boolean;
   children: ReactNode;
 };
 
@@ -18,13 +20,16 @@ export function ToolSection({
   icon: SectionIcon,
   columns = 1,
   className,
+  ornaments = true,
   children,
 }: ToolSectionProps) {
   if (!isMobileShell()) {
     // PC: Path ornamented panel (`.sec` + header band), SPEC §5.3 / §6.
     return (
-      <section className={`tm-sec tm-tool-sec${className ? ` ${className}` : ""}`}>
-        <SectionOrnaments />
+      <section
+        className={`tm-sec tm-tool-sec${ornaments ? "" : " is-plain"}${className ? ` ${className}` : ""}`}
+      >
+        {ornaments ? <SectionOrnaments /> : null}
         <header className="tm-sec-h">
           <h3>{title}</h3>
           {subtitle ? <p>{subtitle}</p> : null}

@@ -412,6 +412,14 @@ const tools: AppLocaleResources["tools"] = {
     hsvHelp:
       "Estos deltas se aplican a la familia de sprites seleccionada. Haz doble clic en un control deslizante para restablecerlo.",
     previewAlt: "Vista previa de {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Cambia el tono, la saturación y el valor de la familia seleccionada.",
+    resetAdjustments: "Restablecer ajustes",
+    originalColor: "Color original",
+    recoloredColor: "Color nuevo",
+    preview: "Vista previa",
+    hue: "Tono",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

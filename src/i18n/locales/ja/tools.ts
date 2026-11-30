@@ -398,6 +398,14 @@ const tools = {
     hsvHelp:
       "この差分は選択したスプライトファミリーに適用されます。スライダーをダブルクリックするとリセットされます。",
     previewAlt: "{{family}} のプレビュー",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "選択したファミリーの色相・彩度・明度を調整します。",
+    resetAdjustments: "調整をリセット",
+    originalColor: "元の色",
+    recoloredColor: "変更後の色",
+    preview: "プレビュー",
+    hue: "色相",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

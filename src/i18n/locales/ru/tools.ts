@@ -411,6 +411,14 @@ const tools: AppLocaleResources["tools"] = {
     hsvHelp:
       "Эти смещения применяются к выбранному семейству спрайтов. Дважды щёлкните ползунок, чтобы сбросить его.",
     previewAlt: "Предпросмотр {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Сдвиг тона, насыщенности и яркости выбранного семейства.",
+    resetAdjustments: "Сбросить настройки",
+    originalColor: "Исходный цвет",
+    recoloredColor: "Новый цвет",
+    preview: "Предпросмотр",
+    hue: "Тон",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

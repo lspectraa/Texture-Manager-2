@@ -398,6 +398,14 @@ const tools: AppLocaleResources["tools"] = {
     hsvHelp:
       "Các dịch màu này áp dụng cho nhóm sprite đã chọn. Nhấp đúp thanh trượt để đặt lại.",
     previewAlt: "Xem trước {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Đổi sắc độ, độ bão hòa và độ sáng cho họ đã chọn.",
+    resetAdjustments: "Đặt lại điều chỉnh",
+    originalColor: "Màu gốc",
+    recoloredColor: "Màu mới",
+    preview: "Xem trước",
+    hue: "Sắc độ",
   },
   packInstaller: {
     modeLabel: "Chế độ cài pack",

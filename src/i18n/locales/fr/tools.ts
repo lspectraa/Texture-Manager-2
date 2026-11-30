@@ -400,6 +400,14 @@ const tools = {
     hsvHelp:
       "Ces deltas s’appliquent à la famille de sprites sélectionnée. Double-cliquez sur un curseur pour le réinitialiser.",
     previewAlt: "Aperçu de {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Décale la teinte, la saturation et la valeur de la famille sélectionnée.",
+    resetAdjustments: "Réinitialiser les réglages",
+    originalColor: "Couleur d’origine",
+    recoloredColor: "Nouvelle couleur",
+    preview: "Aperçu",
+    hue: "Teinte",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
