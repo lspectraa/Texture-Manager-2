@@ -6992,31 +6992,6 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
   image-rendering: pixelated;
 }
 
-.tm-icon-editor-bottom-bar {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(157, 207, 255, 0.24);
-  background: var(--tm-panel-well-deep);
-  overflow: hidden;
-}
-
-.tm-icon-editor-tint-column {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex-shrink: 0;
-}
-
-.tm-icon-editor-tint-row {
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-  min-height: 0;
-}
-
 .tm-icon-editor-tint-targets {
   display: flex;
   flex-direction: row;
@@ -7028,19 +7003,6 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
   justify-content: center;
   padding: 7px 12px;
   min-width: 88px;
-}
-
-.tm-icon-editor-tint-divider {
-  width: 1px;
-  align-self: stretch;
-  border-radius: 999px;
-  background: linear-gradient(
-    180deg,
-    rgba(156, 206, 255, 0.06) 0%,
-    rgba(166, 216, 255, 0.42) 50%,
-    rgba(156, 206, 255, 0.06) 100%
-  );
-  flex-shrink: 0;
 }
 
 .tm-icon-editor-hud-divider {
@@ -8545,7 +8507,6 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
 }
 
 [data-theme="light"] .tm-tool-divider,
-[data-theme="light"] .tm-icon-editor-tint-divider,
 [data-theme="light"] .tm-icon-editor-hud-divider {
   background: linear-gradient(
     90deg,
@@ -8555,8 +8516,7 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
   );
 }
 
-[data-theme="light"] .tm-icon-editor-hud-divider,
-[data-theme="light"] .tm-icon-editor-tint-divider {
+[data-theme="light"] .tm-icon-editor-hud-divider {
   background: linear-gradient(
     180deg,
     rgba(60, 130, 200, 0.04) 0%,
@@ -14187,10 +14147,6 @@ body.tm-pack-library-dragging .tm-pack-applied-available-item {
   min-height: 0;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
-}
-
-[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-bottom-bar {
-  display: none;
 }
 
 [data-shell="mobile"] .tm-icon-editor-colors-scroll {

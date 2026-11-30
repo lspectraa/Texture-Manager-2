@@ -46,6 +46,7 @@ import { invokeErrorMessage, summarizeBackendErrorMessage, normalizeBackendError
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { usePinchZoom } from "../../hooks/usePinchZoom";
 import { isMobileShell } from "../../utils/platform";
+import { TabsB } from "./layout/TabsB";
 import { contentScaleForPlistPath } from "../../utils/iconEditorGraphicsTier";
 import {
   markSuppressNextMobilePopState,
@@ -1280,6 +1281,8 @@ export function IconEditorToolPanel() {
   const [isMiddlePanning, setIsMiddlePanning] = useState(false);
   const [framesPanelCollapsed, setFramesPanelCollapsed] = useState(false);
   const [plistPanelCollapsed, setPlistPanelCollapsed] = useState(false);
+  /** PC right panel tab (mock Inspector | Colors); Android uses its bottom sheets. */
+  const [pcSideTab, setPcSideTab] = useState<"inspector" | "colors">("inspector");
   const [mobileFramesOpen, setMobileFramesOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [mobileColorsOpen, setMobileColorsOpen] = useState(false);
@@ -3493,6 +3496,122 @@ export function IconEditorToolPanel() {
     </div>
   );
 
+  // Tint target + palette: Android's Colors sheet and the PC Colors tab.
+  const colorControls = (
+    <div className="tm-icon-editor-colors-scroll">
+      <div
+        className="tm-icon-editor-tint-targets"
+        role="group"
+        aria-label={t("viewport.colorsTargetsAria")}
+      >
+        {TINT_TARGETS.map((target) => (
+          <button
+            key={target}
+            type="button"
+            className={`menu-btn ${activeTintTarget === target ? "active" : ""}`}
+            onClick={() => {
+              setActiveTintTarget(target);
+              setInspectorRole(target);
+            }}
+          >
+            {t(`roles.${target}`)}
+          </button>
+        ))}
+      </div>
+      <div
+        className="tm-icon-editor-palette"
+        role="group"
+        aria-label={t("viewport.colorsPaletteAria")}
+      >
+        {ICON_EDITOR_PALETTE.map((color) => (
+          <button
+            key={color}
+            type="button"
+            className={`tm-icon-editor-swatch ${
+              tintByTarget[activeTintTarget] === color ? "active" : ""
+            }`}
+            title={color}
+            aria-label={color}
+            style={{ background: color }}
+            onClick={() =>
+              setTintByTarget((previous) => ({
+                ...previous,
+                [activeTintTarget]: color,
+              }))
+            }
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  // PC: zoom + preview toggles float on the canvas (mock .preview-tools); Android has its zoom HUD and overflow menu.
+  const canvasTools = (
+    <div className="tm-icon-editor-canvas-tools">
+      <div className="tm-icon-editor-toolbar-group">
+        <div className="tm-icon-editor-zoom-row">
+          <IconEditorToolbarTip label={t("toolbar.zoomOut")}>
+            <button
+              type="button"
+              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              aria-label={t("toolbar.zoomOut")}
+              onClick={() => setZoom((value) => clampZoom(value - 0.1))}
+            >
+              <ZoomOut size={15} aria-hidden />
+            </button>
+          </IconEditorToolbarTip>
+          <span className="chip">{Math.round(zoom * 100)}%</span>
+          <IconEditorToolbarTip label={t("toolbar.zoomIn")}>
+            <button
+              type="button"
+              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              aria-label={t("toolbar.zoomIn")}
+              onClick={() => setZoom((value) => clampZoom(value + 0.1))}
+            >
+              <ZoomIn size={15} aria-hidden />
+            </button>
+          </IconEditorToolbarTip>
+          <IconEditorToolbarTip
+            label={t("toolbar.resetZoomTooltip", {
+              percent: Math.round(autoResolutionZoom * 100),
+            })}
+          >
+            <button
+              type="button"
+              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              aria-label={t("toolbar.resetZoom")}
+              onClick={resetZoomAndAlignment}
+            >
+              <RotateCcw size={15} aria-hidden />
+            </button>
+          </IconEditorToolbarTip>
+        </div>
+      </div>
+      <div className="tm-icon-editor-toolbar-group">
+        <IconEditorToolbarTip label={t("toolbar.hideGlowTooltip")}>
+          <label className="checkbox tm-icon-editor-hide-glow tm-icon-editor-viewport-hud-hide-glow">
+            <input
+              type="checkbox"
+              checked={hideGlow}
+              onChange={(event) => setHideGlow(event.target.checked)}
+            />
+            {t("toolbar.hideGlow")}
+          </label>
+        </IconEditorToolbarTip>
+        <IconEditorToolbarTip label={t("toolbar.hideBorderTooltip")}>
+          <label className="checkbox tm-icon-editor-hide-border tm-icon-editor-viewport-hud-hide-border">
+            <input
+              type="checkbox"
+              checked={hideLayerBorders}
+              onChange={(event) => setHideLayerBorders(event.target.checked)}
+            />
+            {t("toolbar.hideBorder")}
+          </label>
+        </IconEditorToolbarTip>
+      </div>
+    </div>
+  );
+
   const saveToolbarButton = (
     <IconEditorToolbarTip
       label={saveTooltip}
@@ -3558,24 +3677,30 @@ export function IconEditorToolPanel() {
             <div className="tm-icon-editor-toolbar-group tm-icon-editor-toolbar-group--file">
               <IconEditorToolbarTip label={t("toolbar.reloadTooltip")}>
                 <button
-                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+                  className={`tm-icon-editor-toolbar-btn${
+                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
+                  }`}
                   type="button"
                   aria-label={t("toolbar.reloadAria")}
                   onClick={() => reloadSheet().catch(() => {})}
                   disabled={!sheetInfo || isBusy}
                 >
                   <RefreshCw size={toolbarIconSize} aria-hidden />
+                  {mobileShell ? null : t("toolbar.reloadAria")}
                 </button>
               </IconEditorToolbarTip>
               <IconEditorToolbarTip label={t("toolbar.openTooltip")}>
                 <button
-                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+                  className={`tm-icon-editor-toolbar-btn${
+                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
+                  }`}
                   type="button"
                   aria-label={t("toolbar.openAria")}
                   onClick={() => void openSheet()}
                   disabled={isBusy}
                 >
                   <FolderOpen size={toolbarIconSize} aria-hidden />
+                  {mobileShell ? null : t("toolbar.openAria")}
                 </button>
               </IconEditorToolbarTip>
               <div className="tm-icon-editor-rename">
@@ -3642,12 +3767,15 @@ export function IconEditorToolPanel() {
               >
                 <button
                   type="button"
-                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+                  className={`tm-icon-editor-toolbar-btn${
+                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
+                  }`}
                   aria-label={`${t("toolbar.undo")} (${t("toolbar.undoShortcut")})`}
                   onClick={undoEdits}
                   disabled={isBusy || !canUndoEdits}
                 >
                   <Undo2 size={toolbarIconSize} aria-hidden />
+                  {mobileShell ? null : t("toolbar.undo")}
                 </button>
               </IconEditorToolbarTip>
               <IconEditorToolbarTip
@@ -3656,12 +3784,15 @@ export function IconEditorToolPanel() {
               >
                 <button
                   type="button"
-                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+                  className={`tm-icon-editor-toolbar-btn${
+                    mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""
+                  }`}
                   aria-label={`${t("toolbar.redo")} (${t("toolbar.redoShortcut")})`}
                   onClick={redoEdits}
                   disabled={isBusy || !canRedoEdits}
                 >
                   <Redo2 size={toolbarIconSize} aria-hidden />
+                  {mobileShell ? null : t("toolbar.redo")}
                 </button>
               </IconEditorToolbarTip>
             </div>
@@ -3755,73 +3886,6 @@ export function IconEditorToolPanel() {
                 ) : null}
               </div>
             ) : null}
-            {mobileShell ? null : (
-              <>
-            <div className="tm-icon-editor-toolbar-divider" aria-hidden />
-            <div className="tm-icon-editor-toolbar-group">
-              <div className="tm-icon-editor-zoom-row">
-                <IconEditorToolbarTip label={t("toolbar.zoomOut")}>
-                  <button
-                    type="button"
-                    className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
-                    aria-label={t("toolbar.zoomOut")}
-                    onClick={() => setZoom((value) => clampZoom(value - 0.1))}
-                  >
-                    <ZoomOut size={15} aria-hidden />
-                  </button>
-                </IconEditorToolbarTip>
-                <span className="chip">{Math.round(zoom * 100)}%</span>
-                <IconEditorToolbarTip label={t("toolbar.zoomIn")}>
-                  <button
-                    type="button"
-                    className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
-                    aria-label={t("toolbar.zoomIn")}
-                    onClick={() => setZoom((value) => clampZoom(value + 0.1))}
-                  >
-                    <ZoomIn size={15} aria-hidden />
-                  </button>
-                </IconEditorToolbarTip>
-                <IconEditorToolbarTip
-                  label={t("toolbar.resetZoomTooltip", {
-                    percent: Math.round(autoResolutionZoom * 100),
-                  })}
-                >
-                  <button
-                    type="button"
-                    className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
-                    aria-label={t("toolbar.resetZoom")}
-                    onClick={resetZoomAndAlignment}
-                  >
-                    <RotateCcw size={15} aria-hidden />
-                  </button>
-                </IconEditorToolbarTip>
-              </div>
-            </div>
-            <div className="tm-icon-editor-toolbar-divider" aria-hidden />
-            <div className="tm-icon-editor-toolbar-group">
-              <IconEditorToolbarTip label={t("toolbar.hideGlowTooltip")}>
-                <label className="checkbox tm-icon-editor-hide-glow tm-icon-editor-viewport-hud-hide-glow">
-                  <input
-                    type="checkbox"
-                    checked={hideGlow}
-                    onChange={(event) => setHideGlow(event.target.checked)}
-                  />
-                  {t("toolbar.hideGlow")}
-                </label>
-              </IconEditorToolbarTip>
-              <IconEditorToolbarTip label={t("toolbar.hideBorderTooltip")}>
-                <label className="checkbox tm-icon-editor-hide-border tm-icon-editor-viewport-hud-hide-border">
-                  <input
-                    type="checkbox"
-                    checked={hideLayerBorders}
-                    onChange={(event) => setHideLayerBorders(event.target.checked)}
-                  />
-                  {t("toolbar.hideBorder")}
-                </label>
-              </IconEditorToolbarTip>
-            </div>
-              </>
-            )}
           </div>
         </div>
       </header>
@@ -4011,6 +4075,7 @@ export function IconEditorToolPanel() {
                   </button>
                 </div>
               ) : null}
+              {mobileShell ? null : canvasTools}
               <div
                 ref={stageScrollPortRef}
                 className={`tm-icon-editor-stage-scrollport${isMiddlePanning ? " tm-icon-editor-stage-scrollport--panning" : ""}`}
@@ -4831,7 +4896,7 @@ export function IconEditorToolPanel() {
               sheetSize="half"
               desktopClassName={`tm-icon-editor-plist-overlay${
                 plistPanelCollapsed ? " tm-icon-editor-side-panel--collapsed" : ""
-              }`}
+              }${pcSideTab === "colors" ? " is-colors-tab" : ""}`}
               collapsed={plistPanelCollapsed}
               desktopHead={
                 <div className="tm-icon-editor-side-panel-head">
@@ -4844,6 +4909,19 @@ export function IconEditorToolPanel() {
                       {t("plist.subtitle")}
                     </p>
                   </div>
+                  {mobileShell ? null : (
+                    <TabsB
+                      className="tm-icon-editor-side-tabs"
+                      value={pcSideTab}
+                      onChange={setPcSideTab}
+                      idBase="tm-icon-editor-side"
+                      aria-label={t("plist.panelAria")}
+                      options={[
+                        { value: "inspector", label: t("viewport.inspectorTab") },
+                        { value: "colors", label: t("viewport.colorsTab") },
+                      ]}
+                    />
+                  )}
                   <button
                     type="button"
                     className="tm-icon-editor-side-panel-toggle"
@@ -5116,6 +5194,16 @@ export function IconEditorToolPanel() {
                   </div>
                 )}
               </div>
+              {!mobileShell && pcSideTab === "colors" ? (
+                <div
+                  className="tm-icon-editor-pc-colors"
+                  role="tabpanel"
+                  id="tm-icon-editor-side-panel-colors"
+                  aria-labelledby="tm-icon-editor-side-tab-colors"
+                >
+                  {colorControls}
+                </div>
+              ) : null}
             </IconEditorPanelShell>
             {mobileShell ? (
               <MobileSheet
@@ -5126,97 +5214,13 @@ export function IconEditorToolPanel() {
                 size="half"
                 showBackdrop={false}
               >
-                <div className="tm-icon-editor-colors-scroll">
-                  <div
-                    className="tm-icon-editor-tint-targets"
-                    role="group"
-                    aria-label={t("viewport.colorsTargetsAria")}
-                  >
-                    {TINT_TARGETS.map((target) => (
-                      <button
-                        key={target}
-                        type="button"
-                        className={`menu-btn ${activeTintTarget === target ? "active" : ""}`}
-                        onClick={() => {
-                          setActiveTintTarget(target);
-                          setInspectorRole(target);
-                        }}
-                      >
-                        {t(`roles.${target}`)}
-                      </button>
-                    ))}
-                  </div>
-                  <div
-                    className="tm-icon-editor-palette"
-                    role="group"
-                    aria-label={t("viewport.colorsPaletteAria")}
-                  >
-                    {ICON_EDITOR_PALETTE.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        className={`tm-icon-editor-swatch ${
-                          tintByTarget[activeTintTarget] === color ? "active" : ""
-                        }`}
-                        title={color}
-                        aria-label={color}
-                        style={{ background: color }}
-                        onClick={() =>
-                          setTintByTarget((previous) => ({
-                            ...previous,
-                            [activeTintTarget]: color,
-                          }))
-                        }
-                      />
-                    ))}
-                  </div>
-                </div>
+                {colorControls}
               </MobileSheet>
             ) : null}
             </div>
           </div>
         </div>
       </div>
-      {mobileShell ? null : (
-      <div className="tm-icon-editor-bottom-bar">
-        <div className="tm-icon-editor-tint-column">
-          <div className="tm-icon-editor-tint-row">
-            <div className="tm-icon-editor-tint-targets">
-              {TINT_TARGETS.map((target) => (
-                <button
-                  key={target}
-                  type="button"
-                  className={`menu-btn ${activeTintTarget === target ? "active" : ""}`}
-                  onClick={() => {
-                    setActiveTintTarget(target);
-                    setInspectorRole(target);
-                  }}
-                >
-                  {t(`roles.${target}`)}
-                </button>
-              ))}
-            </div>
-            <div className="tm-icon-editor-tint-divider" aria-hidden />
-          <div className="tm-icon-editor-palette">
-            {ICON_EDITOR_PALETTE.map((color) => (
-              <button
-                key={color}
-                type="button"
-                className={`tm-icon-editor-swatch ${
-                  tintByTarget[activeTintTarget] === color ? "active" : ""
-                }`}
-                title={color}
-                style={{ background: color }}
-                onClick={() =>
-                  setTintByTarget((previous) => ({ ...previous, [activeTintTarget]: color }))
-                }
-              />
-            ))}
-          </div>
-          </div>
-        </div>
-      </div>
-      )}
     </div>
   );
 }
