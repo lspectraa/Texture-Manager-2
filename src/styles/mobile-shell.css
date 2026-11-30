@@ -1,0 +1,2078 @@
+/* =============================================================================
+   TM2 Android shell — locked mobile redesign (handoff 2026-11-27, SPEC §5.5).
+   Ported from mockups/dark/mobile/mobile.html (final computed values of the
+   v3…v12b blocks) and the light twin. Class names mirror the mock with a
+   `tm-m-` prefix; shared components (`.tm-sec`, `.tm-fld`, `.tm-step`, …) come
+   from tool-components.css and only get their Android sizes here.
+
+   Locks: no dock (--dock-h: 0), no page-switch animation, 48px tap targets,
+   16px side inset + 12px gutters (8px only on dense Icon Editor strips), 14px
+   corner inset, Run in flow as the last child of the tool scroller.
+   Vendor rule: the prefixed blur goes first, the standard one second.
+   ============================================================================= */
+
+html[data-shell="mobile"] {
+  --tap: 48px;
+  --m-sab: max(18px, env(safe-area-inset-bottom, 0px));
+  --m-sal: max(16px, env(safe-area-inset-left, 0px));
+  --m-sar: max(16px, env(safe-area-inset-right, 0px));
+  --m-glass: rgba(10, 16, 36, 0.56);
+  --m-glass-2: rgba(8, 14, 30, 0.78);
+  --m-chip: rgba(8, 14, 30, 0.94);
+  --m-act: rgba(10, 16, 36, 0.45);
+  --m-well: rgba(8, 14, 30, 0.7);
+  --m-well-inset: rgba(4, 8, 20, 0.72);
+  --m-row: rgba(8, 14, 30, 0.45);
+  --m-band: #060a18;
+  --m-scrim: rgba(4, 8, 18, 0.55);
+  --m-cap: linear-gradient(180deg, rgba(14, 20, 44, 0.78), rgba(10, 16, 36, 0.62));
+  --m-home-pill: rgba(18, 24, 52, 0.9);
+  --m-shadow-card: 0 18px 40px rgba(0, 0, 0, 0.28);
+  --m-shadow-cap: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --m-corner: rgba(238, 244, 255, 0.55);
+  --m-tick: rgba(180, 215, 255, 0.4);
+}
+
+/* App pages (Settings / About / Onboarding) use the purple accent in the mobile mock. */
+.tm-acc-purple {
+  --acc: var(--purple-ink);
+  --acc-fill: var(--purple);
+  --acc-ink: var(--purple-ink);
+}
+/* Light: lavender fill so the ink kicker keeps AA contrast on the pill. */
+[data-theme="light"] .tm-acc-purple {
+  --acc-fill: #c9bcff;
+  --acc-ink: #3b2596;
+}
+
+/* ---------- Shell frame ---------------------------------------------------- */
+[data-shell="mobile"] .tm-shell.tm-shell--mobile {
+  height: 100dvh;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top, 0px) 0 0;
+  gap: 0;
+  font-family: var(--f-ui);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+[data-shell="mobile"] .tm-m-kicker {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--acc, var(--sky));
+}
+
+[data-shell="mobile"] .tm-m-icon-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-m-icon-btn svg {
+  width: 24px;
+  height: 24px;
+}
+[data-shell="mobile"] .tm-m-icon-btn:active {
+  background: rgba(180, 215, 255, 0.12);
+}
+[data-shell="mobile"] .tm-m-icon-btn:focus-visible,
+[data-shell="mobile"] .tm-m-chip:focus-visible,
+[data-shell="mobile"] .tm-m-act:focus-visible,
+[data-shell="mobile"] .tm-m-btn-home:focus-visible,
+[data-shell="mobile"] .tm-path-row:focus-visible,
+[data-shell="mobile"] .tm-m-sheet-btn:focus-visible {
+  outline: 2px solid var(--acc, var(--sky));
+  outline-offset: 2px;
+}
+
+/* ---------- Home ------------------------------------------------------------ */
+[data-shell="mobile"] .tm-m-home {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+[data-shell="mobile"] .tm-m-home-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px var(--m-sar) calc(16px + var(--m-sab)) var(--m-sal);
+  overscroll-behavior: contain;
+}
+[data-shell="mobile"] .tm-m-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-m-notices:empty {
+  display: none;
+}
+[data-shell="mobile"] .tm-m-mast {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-m-mast-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tap);
+}
+[data-shell="mobile"] .tm-m-wordmark {
+  margin: 0;
+  padding-top: 6px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.45;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-m-wordmark-copy {
+  margin-left: 8px;
+  letter-spacing: 0.12em;
+}
+[data-shell="mobile"] .tm-m-home-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 32px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  background: linear-gradient(180deg, #fff 0%, #d7e7ff 55%, #c5b8ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  transition: opacity 0.3s ease;
+}
+[data-shell="mobile"] .tm-m-home-title.is-fading {
+  opacity: 0;
+}
+[data-shell="mobile"] .tm-m-ht-line {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+}
+[data-shell="mobile"] .tm-m-ht-line.is-last {
+  width: max-content;
+  padding-bottom: 16px;
+}
+/* Standing wave under the last heading line (mobile does not animate it). */
+[data-shell="mobile"] .tm-m-ht-line .tm-path-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 12px;
+  margin: 0;
+  color: var(--sky);
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-path-wave svg {
+  width: 100%;
+  animation: none;
+}
+[data-shell="mobile"] .tm-m-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+[data-shell="mobile"] .tm-m-act {
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--rim);
+  border-radius: var(--pill);
+  background: var(--m-act);
+  color: var(--paper);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-m-act:last-child {
+  grid-column: 1 / -1;
+}
+[data-shell="mobile"] .tm-m-act:active:not(:disabled) {
+  background: rgba(180, 215, 255, 0.12);
+}
+[data-shell="mobile"] .tm-m-act:disabled {
+  opacity: 0.5;
+}
+[data-shell="mobile"] .tm-m-acts-error {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #ffb4b4;
+}
+
+/* Stacked Path cards */
+[data-shell="mobile"] .tm-m-stack {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-m-stack-connector {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  color: var(--acc-fill);
+  opacity: 0.75;
+}
+[data-shell="mobile"] .tm-m-stack-connector svg {
+  width: 24px;
+  height: 36px;
+}
+[data-shell="mobile"] .tm-m-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: var(--m-glass);
+  box-shadow: var(--m-shadow-card);
+}
+[data-shell="mobile"] .tm-m-card-lip {
+  display: block;
+  flex: 0 0 auto;
+  height: 6px;
+  background: var(--acc-fill);
+}
+[data-shell="mobile"] .tm-m-card-rail {
+  display: block;
+  flex: 0 0 auto;
+  height: 8px;
+  margin: 0 16px;
+  background: repeating-linear-gradient(90deg, var(--m-tick) 0 1px, transparent 1px 7px);
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-card-corners,
+[data-shell="mobile"] .tm-m-cap-corners {
+  position: absolute;
+  inset: 14px;
+  z-index: 3;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-card-corners i,
+[data-shell="mobile"] .tm-m-cap-corners i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid var(--acc-fill);
+  opacity: 0.7;
+}
+[data-shell="mobile"] .tm-m-cap-corners i {
+  border-color: var(--m-corner);
+  opacity: 1;
+}
+[data-shell="mobile"] :is(.tm-m-card-corners, .tm-m-cap-corners) .tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+[data-shell="mobile"] :is(.tm-m-card-corners, .tm-m-cap-corners) .tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+[data-shell="mobile"] :is(.tm-m-card-corners, .tm-m-cap-corners) .bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+[data-shell="mobile"] :is(.tm-m-card-corners, .tm-m-cap-corners) .br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+[data-shell="mobile"] .tm-m-card-orn {
+  position: absolute;
+  top: 48px;
+  right: -20px;
+  z-index: 0;
+  width: 148px;
+  height: 120px;
+  color: var(--acc-fill);
+  opacity: 0.8;
+  pointer-events: none;
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0 22%, #000 70%),
+    linear-gradient(180deg, transparent 0 6%, #000 28%, #000 78%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0 22%, #000 70%),
+    linear-gradient(180deg, transparent 0 6%, #000 28%, #000 78%, transparent 100%);
+  mask-composite: intersect;
+}
+[data-shell="mobile"] .tm-m-card-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 32px 32px;
+}
+[data-shell="mobile"] .tm-m-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-m-card-top .tm-m-kicker {
+  color: var(--acc);
+}
+[data-shell="mobile"] .tm-m-card-no {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(8, 14, 30, 0.82);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-m-card-name {
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 28px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--head);
+}
+[data-shell="mobile"] .tm-m-card-desc {
+  max-width: 32ch;
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-m-chips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+[data-shell="mobile"] .tm-m-chip-slot {
+  display: flex;
+  min-width: 0;
+}
+[data-shell="mobile"] .tm-m-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid rgba(180, 215, 255, 0.22);
+  border-radius: 16px;
+  background: var(--m-chip);
+  color: var(--paper);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-m-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-m-chip svg {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  color: var(--acc-fill);
+}
+[data-shell="mobile"] .tm-m-chip:active:not(:disabled) {
+  border-color: transparent;
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-m-chip:active:not(:disabled) svg {
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-m-chip:disabled {
+  opacity: 0.45;
+}
+
+/* ---------- Tool view: header + scroller ----------------------------------- */
+[data-shell="mobile"] .tm-m-view-tool {
+  position: relative;
+  z-index: 4;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+[data-shell="mobile"] .tm-m-tool-top {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  margin: 8px var(--m-sar) 8px var(--m-sal);
+  padding: 32px;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: var(--m-cap);
+  box-shadow: var(--m-shadow-cap);
+}
+[data-shell="mobile"] .tm-m-cap-lip {
+  position: absolute;
+  top: -3px;
+  left: 18px;
+  right: 18px;
+  height: 6px;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(color-mix(in srgb, var(--acc-fill) 60%, #fff), transparent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-cap-ticks {
+  position: absolute;
+  top: 7px;
+  left: 22px;
+  right: 48px;
+  height: 6px;
+  background: repeating-linear-gradient(90deg, var(--m-tick) 0 1px, transparent 1px 7px);
+  opacity: 0.7;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-btn-home {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  padding: 0 14px 0 12px;
+  border: 1px solid rgba(238, 244, 255, 0.55);
+  border-radius: var(--pill);
+  background: var(--m-home-pill);
+  box-shadow: 0 0 0 3px rgba(180, 215, 255, 0.12), 0 4px 14px rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-m-btn-home svg {
+  width: 20px;
+  height: 20px;
+}
+[data-shell="mobile"] .tm-m-btn-home:active {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-m-tool-head {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+[data-shell="mobile"] .tm-m-tool-kicker {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--acc);
+}
+[data-shell="mobile"] .tm-m-tool-title {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 18px;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--head);
+}
+[data-shell="mobile"] .tm-m-tool-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-m-tool-title .tm-path-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  width: auto;
+  height: 8px;
+  margin: 0;
+}
+[data-shell="mobile"] .tm-m-tool-title .tm-path-wave path {
+  stroke: var(--acc-fill);
+  stroke-width: 2;
+}
+[data-shell="mobile"] .tm-m-tool-top > .tm-m-icon-btn {
+  z-index: 2;
+}
+
+[data-shell="mobile"] .tm-m-tool-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 var(--m-sar) 0 var(--m-sal);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+[data-shell="mobile"] .tm-m-tool-page {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: auto;
+  padding-top: 12px;
+}
+[data-shell="mobile"] .tm-m-tool-page > :not(.tm-tool-emblem-bg) {
+  position: relative;
+  z-index: 1;
+}
+[data-shell="mobile"] .tm-m-tool-page .tm-pc-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+/* Page emblem watermark (mock `.page-emblem`): absolute, never adds height. */
+[data-shell="mobile"] .tm-m-tool-page > .tm-tool-emblem-bg {
+  position: absolute;
+  inset: 112px 0 0;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--acc-fill);
+  opacity: 0.22;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 30%, #000 70%, transparent);
+}
+[data-shell="mobile"] .tm-m-tool-page > .tm-tool-emblem-bg .tm-tool-emblem {
+  width: min(240px, 70%);
+}
+[data-shell="mobile"] .tm-m-tool-page > .tm-tool-emblem-bg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Status line (mock `.status-line`) */
+[data-shell="mobile"] .tm-m-status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  margin: 0;
+  padding: 0 2px;
+  font-size: 15px;
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-m-status-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-m-status-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--acc-fill, var(--sky));
+}
+
+/* ---------- Run: in flow, last child of the scroller, no band --------------- */
+[data-shell="mobile"] .tm-m-runbar {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  margin-top: auto;
+  padding: 16px 16px calc(16px + var(--m-sab));
+  background: transparent;
+}
+[data-shell="mobile"] .tm-m-runbar .tm-btn-primary {
+  flex: 1;
+  width: 100%;
+  min-height: var(--tap);
+  height: auto;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+/* Pages with their own primary action (Pack Installer) reuse the same footprint. */
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-runbar {
+  position: relative;
+  display: flex;
+  margin: 0 0 0;
+  padding: 16px 16px calc(16px + var(--m-sab));
+  background: transparent;
+}
+
+/* ---------- Shared components: Android sizes ------------------------------- */
+[data-shell="mobile"] .tm-sec {
+  padding: 32px;
+  border-radius: 16px;
+  background: var(--m-glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="mobile"] .tm-sec:hover {
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="mobile"] .tm-sec::after {
+  display: none;
+}
+[data-shell="mobile"] .tm-sec-corner {
+  width: 10px;
+  height: 10px;
+}
+[data-shell="mobile"] .tm-sec-corner.tl { top: 14px; left: 14px; }
+[data-shell="mobile"] .tm-sec-corner.tr { top: 14px; right: 14px; }
+[data-shell="mobile"] .tm-sec-corner.bl { bottom: 14px; left: 14px; }
+[data-shell="mobile"] .tm-sec-corner.br { bottom: 14px; right: 14px; }
+[data-shell="mobile"] .tm-sec-claw {
+  display: none;
+}
+[data-shell="mobile"] .tm-sec-ticks {
+  left: 32px;
+  right: 32px;
+  background: repeating-linear-gradient(90deg, rgba(180, 215, 255, 0.38) 0 1px, transparent 1px 7px);
+}
+[data-shell="mobile"] .tm-sec-ticks.top { top: 14px; }
+[data-shell="mobile"] .tm-sec-ticks.bot { bottom: 14px; }
+[data-shell="mobile"] .tm-sec-diamond {
+  top: 16px;
+  right: 16px;
+  width: 7px;
+  height: 7px;
+  background: rgba(238, 244, 255, 0.45);
+  opacity: 1;
+}
+[data-shell="mobile"] .tm-sec-h {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-shell="mobile"] .tm-sec-h > h3,
+[data-shell="mobile"] .tm-sec-title {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--acc);
+}
+[data-shell="mobile"] .tm-sec-h > p,
+[data-shell="mobile"] .tm-sec-sub {
+  font-size: 15px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--dim);
+}
+/* Simple pages keep the mock's terse section heads so Run parks on the first screen. */
+[data-shell="mobile"] .tm-m-tool-page.is-simple .tm-sec-h > p {
+  display: none;
+}
+[data-shell="mobile"] .tm-sec-grid,
+[data-shell="mobile"] .tm-sec-grid.cols-2,
+[data-shell="mobile"] .tm-sec-grid.cols-3,
+[data-shell="mobile"] .tm-sec-grid.cols-2:has(> .tm-fld-chk):has(> .tm-fld:not(.tm-fld-chk)) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  max-width: none;
+}
+
+[data-shell="mobile"] .tm-fld {
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-fld-lab {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+[data-shell="mobile"] .tm-fld-hint {
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-fld-chk > .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell="mobile"] .tm-inp-well .tm-inp,
+[data-shell="mobile"] .tm-inp-well > input,
+[data-shell="mobile"] .tm-inp-well > .tm-inp-static {
+  min-height: var(--tap);
+  height: var(--tap);
+  border-radius: 14px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-fld-path .tm-btn {
+  min-height: var(--tap);
+}
+
+/* Path row (mock `.path-row`): tap target opens the folder / file picker. */
+[data-shell="mobile"] .tm-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 12px 0 16px;
+  border: 1px solid rgba(180, 215, 255, 0.2);
+  border-radius: 14px;
+  background: var(--m-well-inset);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-path-row:active:not(:disabled) {
+  border-color: var(--rim-strong);
+}
+[data-shell="mobile"] .tm-path-row:disabled {
+  opacity: 0.45;
+}
+[data-shell="mobile"] .tm-path-row-path {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+[data-shell="mobile"] .tm-path-row-path.is-empty {
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-path-row-chip {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: var(--pill);
+  background: rgba(180, 215, 255, 0.14);
+  font-family: var(--f-ui);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-path-row-go {
+  flex: 0 0 auto;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--dim);
+}
+
+/* Stepper A: 48px wells */
+[data-shell="mobile"] .tm-step .tm-inp {
+  height: var(--tap);
+  border-radius: 14px;
+  background: var(--m-well-inset);
+  box-shadow: inset 0 0 0 1px rgba(180, 215, 255, 0.2);
+  font-family: var(--f-ui);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+[data-shell="mobile"] .tm-step-btn {
+  width: var(--tap);
+  height: var(--tap);
+  flex: 0 0 var(--tap);
+  border-radius: 14px;
+  background: var(--m-well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-size: 22px;
+}
+
+/* Checkbox A: the 48px row is the tap target */
+[data-shell="mobile"] .tm-chk {
+  min-height: var(--tap);
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+}
+[data-shell="mobile"] .tm-chk-lab {
+  font-size: 15px;
+}
+
+/* Buttons, segmented, tabs, selects: 48px */
+[data-shell="mobile"] .tm-btn,
+[data-shell="mobile"] .tm-btn--sm {
+  height: auto;
+  min-height: var(--tap);
+  padding: 0 18px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-seg-b > button,
+[data-shell="mobile"] .tm-tab {
+  min-height: var(--tap);
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-app-select-trigger {
+  min-height: var(--tap);
+}
+
+/* Slider C: mono label row with the readout; 48px pill meter, 22px thumb. */
+[data-shell="mobile"] .tm-sld-lab {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+[data-shell="mobile"] .tm-meter {
+  height: var(--tap);
+}
+
+/* Sheet entry row (mock `.sheet-btn`): label left, value + "›" right. */
+[data-shell="mobile"] .tm-m-sheet-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-row);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] .tm-m-sheet-btn > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-m-sheet-btn:active {
+  border-color: var(--rim-strong);
+}
+
+/* ---------- Bottom sheets (fixed overlay; never adds page scroll) ---------- */
+[data-shell="mobile"] .tm-m-sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-sheet-root.is-open {
+  pointer-events: auto;
+}
+[data-shell="mobile"] .tm-m-sheet-back {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: var(--m-scrim);
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  cursor: default;
+}
+[data-shell="mobile"] .tm-m-sheet-root.is-open .tm-m-sheet-back {
+  opacity: 1;
+}
+[data-shell="mobile"] .tm-m-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 78%;
+  padding: 32px 32px calc(32px + var(--m-sab));
+  overflow: hidden;
+  border-top: 1px solid var(--rim);
+  border-radius: 24px 24px 0 0;
+  background: var(--m-glass-2);
+  color: var(--text);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  transform: translateY(100%);
+  transition: transform 0.28s var(--ease);
+}
+[data-shell="mobile"] .tm-m-sheet-root.is-open .tm-m-sheet {
+  transform: none;
+}
+[data-shell="mobile"] .tm-m-sheet-root.is-swiping .tm-m-sheet {
+  transition: none;
+}
+[data-shell="mobile"] .tm-m-sheet-root.is-half .tm-m-sheet {
+  max-height: 58%;
+}
+[data-shell="mobile"] .tm-m-sheet-handle {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 4px;
+  margin: 6px auto 12px;
+  border-radius: 2px;
+  background: rgba(180, 215, 255, 0.3);
+}
+[data-shell="mobile"] .tm-m-sheet-title {
+  flex: 0 0 auto;
+  margin: 0 0 8px;
+  font-family: var(--f-head);
+  font-size: 24px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1.45;
+  color: var(--head);
+}
+[data-shell="mobile"] .tm-m-sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[data-shell="mobile"] .tm-m-sheet-footer {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell="mobile"] .tm-m-sheet,
+  [data-shell="mobile"] .tm-m-sheet-back,
+  [data-shell="mobile"] .tm-m-home-title,
+  [data-shell="mobile"] .tm-sec-chev {
+    transition: none !important;
+  }
+  [data-shell="mobile"] .tm-path-wave svg {
+    animation: none !important;
+  }
+}
+
+/* ---------- Backdrop: the mobile scene is sky, nebulae, stars and two hills -- */
+/* PC-only scene props (UFO, floor rail, spikes, pad, orb) are not in the mobile mock. */
+[data-shell="mobile"] .tm-pbg-ufo,
+[data-shell="mobile"] .tm-pbg-spikes,
+[data-shell="mobile"] .tm-pbg-pad,
+[data-shell="mobile"] .tm-pbg-orb,
+[data-shell="mobile"] .tm-pbg-floor,
+[data-shell="mobile"] .tm-pbg-rail,
+[data-shell="mobile"] .tm-pbg-hill-3 {
+  display: none;
+}
+
+/* ---------- Collapsible sections (mock `details.sec` + summary) ------------- */
+[data-shell="mobile"] details.tm-sec > summary.tm-sec-sum {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--tap);
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  font-weight: 650;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell="mobile"] details.tm-sec > summary.tm-sec-sum::-webkit-details-marker {
+  display: none;
+}
+[data-shell="mobile"] details.tm-sec > summary.tm-sec-sum > h3 {
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-sec-sum-hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-sec-chev {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  color: var(--dim);
+  transition: transform 0.2s ease;
+}
+[data-shell="mobile"] details.tm-sec[open] > summary .tm-sec-chev {
+  transform: rotate(180deg);
+}
+[data-shell="mobile"] details.tm-sec[open] > summary.tm-sec-sum {
+  margin-bottom: 8px;
+}
+[data-shell="mobile"] details.tm-sec > summary:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+[data-shell="mobile"] details.tm-sec > summary.tm-sec-sum {
+  position: static;
+}
+[data-shell="mobile"] details.tm-sec > summary.tm-sec-sum > :not(.tm-sec-orn) {
+  position: relative;
+  z-index: 2;
+}
+
+/* ---------- Settings (mock settings-page: stacked details + Language row) ---- */
+[data-shell="mobile"] .tm-pc-page .tm-settings-layout,
+[data-shell="mobile"] .tm-pc-page .tm-settings-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills {
+  display: flex;
+  min-height: var(--tap);
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills > .tm-btn {
+  flex: 1 1 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills > .tm-btn.tm-btn-primary {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-tile,
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-tile-select {
+  min-height: 96px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-custom-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-custom-header .tm-settings-action-btn {
+  justify-content: center;
+  width: 100%;
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-pc-page button.tm-settings-action-btn,
+[data-shell="mobile"] .tm-settings-about-link {
+  min-height: var(--tap);
+  height: auto;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-settings-about-link {
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-section-updates button.tm-settings-action-btn {
+  width: 100%;
+}
+
+/* Choice list inside sheets (Language, options) */
+[data-shell="mobile"] .tm-m-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-m-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-row);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-m-choice.is-on {
+  border-color: transparent;
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-m-choice-label {
+  flex: 1;
+  min-width: 0;
+}
+[data-shell="mobile"] .tm-m-choice-meta {
+  font-weight: 500;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-m-choice.is-on .tm-m-choice-meta {
+  color: inherit;
+  opacity: 0.7;
+}
+
+/* Pages without Run end with the same safe-area air the runbar would leave. */
+[data-shell="mobile"] .tm-m-tool-scroll > .tm-m-tool-page:last-child {
+  padding-bottom: calc(16px + var(--m-sab));
+}
+
+/* Sheet corner brackets (mock `.sheet` frame) */
+[data-shell="mobile"] .tm-m-sheet-corners {
+  position: absolute;
+  inset: 16px;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-sheet-corners i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid var(--m-corner);
+}
+[data-shell="mobile"] .tm-m-sheet-corners .tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+[data-shell="mobile"] .tm-m-sheet-corners .tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+[data-shell="mobile"] .tm-m-sheet-corners .bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+[data-shell="mobile"] .tm-m-sheet-corners .br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+
+/* ---------- Live HSV in sheets (single label-row readout, no in-track badge) - */
+[data-shell="mobile"] .tm-m-sheet [data-hsv-tool] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-hsv-preview {
+  gap: 12px;
+  margin: 0;
+}
+[data-shell="mobile"] .tm-hsv-swatch {
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 14px;
+}
+[data-shell="mobile"] .tm-hsv-arrow {
+  font-size: 18px;
+}
+[data-shell="mobile"] .tm-sld-c {
+  gap: 6px 12px;
+}
+[data-shell="mobile"] .tm-sld-val,
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--paper);
+}
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val input {
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 24px;
+}
+[data-shell="mobile"] .tm-sld-c .tm-meter {
+  height: var(--tap);
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-sld-hsv .tm-meter-thumb {
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  box-shadow: 0 0 0 2px rgba(7, 10, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+[data-shell="mobile"] .tm-sld-c .tm-meter > .tm-meter-badge {
+  font-size: 11px;
+}
+[data-shell="mobile"] .tm-geode-hsv-reset,
+[data-shell="mobile"] .tm-menu-recolor-reset {
+  width: 100%;
+}
+
+/* Sideways 48px pill row (Menu Recolor include rules) */
+[data-shell="mobile"] .tm-m-hscroll {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+[data-shell="mobile"] .tm-m-hscroll::-webkit-scrollbar {
+  display: none;
+}
+[data-shell="mobile"] .tm-m-hscroll > .tm-btn {
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  border-radius: var(--pill);
+}
+
+/* ---------- Sprite grids (mock `.spr-grid`: 3 columns, 96px cells) ---------- */
+[data-shell="mobile"] .tm-spr-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-spr {
+  min-height: 96px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: rgba(14, 22, 46, 0.9);
+}
+[data-shell="mobile"] .tm-spr.is-on {
+  box-shadow: 0 0 0 2px var(--acc-fill);
+  color: var(--head);
+}
+[data-shell="mobile"] .tm-geode-fam-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Geode: the preview + Color row stay pinned to the bottom while families scroll. */
+[data-shell="mobile"] .tm-geode-preview-m {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: rgba(6, 10, 24, 0.98);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+[data-shell="mobile"] .tm-geode-preview-m .tm-preview-c {
+  min-height: 140px;
+}
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val input {
+  width: 6ch;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  line-height: 20px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+[data-shell="mobile"] .tm-spr-ico {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+[data-shell="mobile"] .tm-spr-name {
+  font-size: 11px;
+}
+
+/* Legacy App.css enlarges every bare mobile input (0,6,1). Redesigned fields size
+   themselves, so match that specificity here and hand control back. */
+[data-shell="mobile"] .tm-sld-val input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  min-height: 0;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 20px;
+}
+[data-shell="mobile"] :is(.tm-inp-well, .tm-step) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  min-height: var(--tap);
+  height: var(--tap);
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-step input.tm-inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  font-size: 18px;
+}
+
+/* ---------- Menu Recolor (mock `menuRecolor`: 3-col sprite cells, corner include) */
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-grid {
+  height: 420px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  scrollbar-width: none;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-tile {
+  height: 112px;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(14, 22, 46, 0.9);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-tile.is-selected {
+  color: var(--head);
+  box-shadow: 0 0 0 2px var(--acc-fill);
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+}
+[data-shell="mobile"] .tm-menu-recolor-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-badge {
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 44px);
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--head);
+}
+/* Include toggle (mock `.inc`): a 24px box in the top-right corner; the label stays for AT. */
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include .tm-chk {
+  min-height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  gap: 0;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include .tm-chk-lab {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-menu-recolor-channels.is-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-menu-recolor-channels.is-sheet .tm-fld {
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-grid-window {
+  grid-auto-rows: 112px;
+  gap: 8px;
+  padding: 2px;
+}
+/* Sheet copy uses the 8px flex rhythm, not paragraph margins. */
+[data-shell="mobile"] .tm-m-sheet p {
+  margin: 0;
+}
+[data-shell="mobile"] .tm-sld-val input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  height: 16px;
+  line-height: 16px;
+}
+
+/* ---------- Texture Pack Installer (mock `texturePackInstaller`: one column) --- */
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc > .tm-pack-source-sec,
+[data-shell="mobile"] .tm-pc-page.tm-pack-pc > .tm-pack-plan-sec {
+  grid-column: auto;
+}
+/* Install / Create pack: the runbar footprint, in flow after the last card. */
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar.tm-pc-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: auto;
+  padding: 16px 16px 0;
+  background: transparent;
+}
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-primary {
+  width: 100%;
+  min-height: var(--tap);
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+[data-shell="mobile"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-ghost {
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-dropzone-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-dropzone-actions > button,
+[data-shell="mobile"] .tm-pack-m .tm-pack-link-btn,
+[data-shell="mobile"] .tm-pack-m .tm-pack-clear-btn,
+[data-shell="mobile"] .tm-pack-m .tm-pack-extras-toggle {
+  min-height: var(--tap);
+}
+[data-shell="mobile"] .tm-pack-m .tm-pack-mode-toggle > button {
+  min-height: var(--tap);
+  font-size: 15px;
+}
+
+/* ---------- Icon Editor one-screen fit (mock `.ie-fit`, SPEC §5.5) ---------- */
+/* scrollHeight == clientHeight: stage flexes, context strip + toolbar stay fixed. */
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit {
+  overflow: hidden;
+}
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit > .tm-m-tool-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+  padding-top: 4px;
+  padding-bottom: calc(8px + var(--m-sab));
+}
+[data-shell="mobile"] .tm-m-tool-scroll.is-fit > .tm-m-tool-page > .tm-tool-emblem-bg {
+  display: none;
+}
+[data-shell="mobile"] .tm-icon-editor.tm-icon-editor--mobile {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile > .tm-m-status-line {
+  flex: 0 0 auto;
+  min-height: 32px;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-body,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-viewport,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-viewport-main,
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+[data-shell="mobile"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: rgba(8, 14, 30, 0.55);
+}
+[data-shell="mobile"] .tm-ie-context {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Dense strips are the only place the 8px gutter drops to 4px (frame chips). */
+[data-shell="mobile"] .tm-ie-framestrip {
+  display: flex;
+  gap: 4px;
+}
+[data-shell="mobile"] .tm-ie-framestrip > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-well);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-framestrip > button.is-on {
+  border-color: transparent;
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-ie-swatchstrip {
+  display: flex;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-ie-sw-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-sw {
+  flex: 0 0 var(--tap);
+  width: var(--tap);
+  height: var(--tap);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+[data-shell="mobile"] .tm-ie-lab {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-ie-dock {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--rim);
+  border-radius: 20px;
+  background: rgba(12, 18, 36, 0.96);
+}
+[data-shell="mobile"] .tm-ie-dock > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-ie-dock > button .tm-ie-lab {
+  max-width: 100%;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: inherit;
+}
+[data-shell="mobile"] .tm-ie-dock > button.is-on {
+  background: var(--paper);
+  color: var(--ink);
+}
+/* Export sheet: the file toolbar becomes a list of labeled 48px rows. */
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-track,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-primary,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-brand,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-divider {
+  display: none;
+}
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-btn {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-row);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ---------- Particle Editor (mock `.pe-filebar` / `.pe-sticky` / `.pe-tabs-row`) ---------- */
+/* One column: file row, sticky full-bleed stage band, then the inspector inline. */
+[data-shell="mobile"] .tm-particle-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-toolbar-meta {
+  order: -1;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  margin: 0;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-filename {
+  order: -1;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-family: var(--f-ui);
+  font-size: 15px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-toolbar-actions,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-transport {
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--m-sal)) 0 0;
+  padding: 0 var(--m-sal) 0 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-toolbar-actions::-webkit-scrollbar,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-transport::-webkit-scrollbar {
+  display: none;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-toolbar-actions > *,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-transport > * {
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-particle-editor button.tm-icon-editor-toolbar-btn {
+  height: var(--tap);
+  min-height: var(--tap);
+  padding: 0 16px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-particle-editor button.tm-icon-editor-toolbar-btn svg {
+  display: none;
+}
+
+[data-shell="mobile"] .tm-particle-editor .tm-pe-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: block;
+  margin: 0 calc(-1 * var(--m-sar)) 0 calc(-1 * var(--m-sal));
+  overflow: visible;
+  border-block: 1px solid var(--rim);
+  background: var(--m-band);
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 0;
+  border-radius: 0;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-top,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-footer {
+  position: static;
+  display: flex;
+  padding: 0 var(--m-sar) 0 var(--m-sal);
+  pointer-events: auto;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-chips,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-hint {
+  display: none;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-top {
+  justify-content: center;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-transport {
+  justify-content: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-canvas-wrap {
+  flex: 0 0 auto;
+  height: 160px;
+  min-height: 0;
+  margin: 0 var(--m-sar) 0 var(--m-sal);
+  border-radius: 12px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-stage-footer {
+  justify-content: stretch;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-bg {
+  flex: 1 1 auto;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-bg-btn,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-seg-btn,
+[data-shell="mobile"] .tm-particle-editor .tm-pe-icon-speed-btn {
+  height: 42px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-icon-move-toggle {
+  min-height: var(--tap);
+  white-space: nowrap;
+}
+
+[data-shell="mobile"] .tm-particle-editor .tm-pe-inspector {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-tabs {
+  display: flex;
+  align-self: stretch;
+  margin: 16px 16px 4px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 42px;
+  padding: 0 6px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-inspector-scroll {
+  flex: 0 0 auto;
+  max-height: none;
+  overflow: visible;
+  padding: 12px 16px 18px;
+}
+[data-shell="mobile"] .tm-particle-editor .tm-pe-num {
+  min-height: var(--tap);
+  font-size: 15px;
+}
+
+/* ---------- Onboarding (mock onboarding / onboarding-storage) ---------- */
+/* One card from the top: step kicker + dots, display title, 48px choices, Back | Next. */
+[data-shell="mobile"] .tm-onboarding {
+  display: block;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 28px) var(--m-sar) calc(16px + var(--m-sab)) var(--m-sal);
+  overflow: hidden auto;
+}
+[data-shell="mobile"] .tm-onboarding-card {
+  height: auto;
+  max-height: none;
+  gap: 16px;
+  padding: 24px 20px 22px;
+  border-radius: 18px;
+}
+[data-shell="mobile"] .tm-onboarding-kicker {
+  padding-right: 72px;
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  color: var(--acc, var(--cyan));
+}
+[data-shell="mobile"] .tm-onboarding-title {
+  font-size: 30px;
+  line-height: 1.12;
+}
+[data-shell="mobile"] .tm-onboarding-body {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-onboarding-language,
+[data-shell="mobile"] .tm-onboarding-android-storage,
+[data-shell="mobile"] .tm-theme-style-picker--onboarding {
+  flex: 0 0 auto;
+}
+[data-shell="mobile"] .tm-onboarding-language-scroll {
+  gap: 8px;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-onboarding-language-card {
+  min-height: var(--tap);
+}
+[data-shell="mobile"] .tm-onboarding-hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-onboarding-footer {
+  position: static;
+  display: block;
+}
+[data-shell="mobile"] .tm-onboarding-nav {
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-onboarding-nav-btn {
+  width: 100%;
+  height: var(--tap);
+  font-size: 15px;
+}
+/* Step dots sit top-right, level with the kicker (mock header dots). */
+[data-shell="mobile"] .tm-onboarding-progress {
+  position: absolute;
+  top: 26px;
+  right: 20px;
+  margin: 0;
+}
+
+/* =============================================================================
+   Light — sibling of dark (mockups/light/mobile/mobile.html?theme=light final
+   computed values). Same layout; glass turns to lavender frost, type is ink,
+   kickers become neon pills, primary is the section neon. No extra white boxes:
+   only real cards, sheets, wells and chips get a fill.
+   ============================================================================= */
+html[data-shell="mobile"][data-theme="light"] {
+  --m-glass: rgba(232, 228, 236, 0.46);
+  --m-glass-2: rgba(236, 234, 242, 0.86);
+  --m-chip: rgba(236, 232, 244, 0.52);
+  --m-act: rgba(236, 232, 244, 0.52);
+  --m-well: rgba(240, 238, 244, 0.58);
+  --m-well-inset: rgba(240, 238, 244, 0.58);
+  --m-row: rgba(236, 232, 244, 0.52);
+  --m-scrim: rgba(196, 214, 242, 0.45);
+  --m-cap: rgba(236, 232, 244, 0.66);
+  --m-band: rgba(232, 228, 236, 0.9);
+  --m-home-pill: color-mix(in srgb, color-mix(in srgb, var(--sky-fill) 52%, #fff) 70%, transparent);
+  --m-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(26, 39, 68, 0.14),
+    0 14px 32px rgba(70, 90, 140, 0.16);
+  --m-shadow-cap: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(26, 39, 68, 0.14),
+    0 12px 28px rgba(70, 90, 140, 0.16);
+  --m-corner: rgb(58, 125, 179);
+  --m-tick: rgba(48, 106, 152, 0.55);
+  --m-light-rim: rgba(26, 39, 68, 0.12);
+  --m-light-frost: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-home-title {
+  background: linear-gradient(180deg, #121a30 0%, #1a2744 52%, #3a2a78 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-title-text {
+  background: linear-gradient(180deg, #121a30 0%, #1a2744 52%, #3a2a78 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-icon-btn:active,
+[data-shell="mobile"][data-theme="light"] .tm-m-act:active:not(:disabled) {
+  background: rgba(26, 39, 68, 0.08);
+}
+/* Frost pills: act row, tool chips, sheet buttons, choices (mock `.act` / `.chip`). */
+[data-shell="mobile"][data-theme="light"] .tm-m-act,
+[data-shell="mobile"][data-theme="light"] .tm-m-chip,
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet-btn,
+[data-shell="mobile"][data-theme="light"] .tm-m-choice:not(.is-on) {
+  border-color: transparent;
+  color: var(--text);
+  box-shadow: var(--m-light-frost);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-acts-error {
+  color: #a3262a;
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-card {
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-card-no {
+  background: rgba(255, 255, 255, 0.92);
+  color: rgb(36, 50, 80);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+/* Kickers on the home cards and the tool cap read as neon pills with ink type. */
+[data-shell="mobile"][data-theme="light"] .tm-m-card-top .tm-m-kicker,
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-kicker {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--acc-fill);
+  /* Ink deepened toward #0a1a16 so sky and amber pills clear AA (4.5:1) too. */
+  color: color-mix(in srgb, var(--acc-ink) 45%, #0a1a16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 14px color-mix(in srgb, var(--acc-fill) 50%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-pc-page .tm-settings-style-pills > .tm-btn.tm-btn-primary,
+[data-shell="mobile"][data-theme="light"] .tm-m-chip:active:not(:disabled),
+[data-shell="mobile"][data-theme="light"] .tm-m-btn-home:active,
+[data-shell="mobile"][data-theme="light"] .tm-m-choice.is-on,
+[data-shell="mobile"][data-theme="light"] .tm-ie-framestrip > button.is-on,
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock > button.is-on {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill) 28%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-top {
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-btn-home {
+  border-color: transparent;
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill) 45%, #fff) 72%, transparent);
+  color: var(--head);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--acc-fill) 60%, #fff),
+    0 0 22px color-mix(in srgb, var(--acc-fill) 38%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.65);
+  backdrop-filter: blur(20px) saturate(1.65);
+}
+/* Run / Install: the section neon with ink type, no band (same as PC light). */
+[data-shell="mobile"][data-theme="light"] .tm-m-runbar .tm-btn-primary,
+[data-shell="mobile"][data-theme="light"] .tm-m-tool-page .tm-tool-action-bar .tm-btn-primary {
+  background: var(--acc-fill);
+  color: #0a1a16;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(16, 40, 50, 0.18),
+    0 0 22px color-mix(in srgb, var(--acc-fill) 30%, transparent);
+}
+[data-shell="mobile"][data-theme="light"] .tm-sec-diamond {
+  background: rgba(26, 39, 68, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-path-row {
+  border-color: var(--m-light-rim);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-path-row-chip {
+  background: rgba(26, 39, 68, 0.08);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-step .tm-inp {
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-step-btn {
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet {
+  box-shadow: var(--m-shadow-card);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-m-sheet-handle {
+  background: rgba(26, 39, 68, 0.24);
+}
+[data-shell="mobile"][data-theme="light"] .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  color: var(--head);
+}
+[data-shell="mobile"][data-theme="light"] .tm-mr-m .tm-menu-recolor-tile {
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px var(--m-light-rim);
+}
+[data-shell="mobile"][data-theme="light"] .tm-geode-preview-m {
+  background: rgba(240, 238, 246, 0.94);
+  box-shadow: inset 0 0 0 1px var(--m-light-rim), 0 12px 28px rgba(70, 90, 140, 0.16);
+}
+[data-shell="mobile"][data-theme="light"] .tm-icon-editor--mobile .tm-icon-editor-stage-shell {
+  background: rgba(255, 255, 255, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-sw {
+  border-color: rgba(26, 39, 68, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock {
+  background: rgba(232, 228, 236, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px var(--m-light-rim);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-ie-framestrip > button:not(.is-on),
+[data-shell="mobile"][data-theme="light"] .tm-ie-dock > button:not(.is-on) {
+  color: var(--text);
+}
+[data-shell="mobile"][data-theme="light"] .tm-particle-editor .tm-pe-stage {
+  border-color: var(--m-light-rim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell="mobile"][data-theme="light"] .tm-mr-m .tm-menu-recolor-badge {
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  color: var(--head);
+}

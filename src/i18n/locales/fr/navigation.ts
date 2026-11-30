@@ -132,6 +132,25 @@ const navigation = {
     scrollNextAria: "Faire défiler les outils vers la droite",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Icônes et effets",
+        description: "Modifiez icônes, lueurs, sprites de menu et particules.",
+      },
+      sheets: {
+        name: "Découper et assembler",
+        description: "Découpez une feuille, fusionnez des sprites ou portez un pack.",
+      },
+      packs: {
+        name: "Mélanger et installer",
+        description: "Mélangez des icônes ou installez un pack de textures.",
+      },
+    },
+    openPacks: "Ouvrir les packs",
+    openGeodeFiles: "Ouvrir les fichiers Geode",
+    storageAccess: "Accès au stockage",
+    openReportAria: "Ouvrir le rapport",
+    closeSheetAria: "Fermer",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

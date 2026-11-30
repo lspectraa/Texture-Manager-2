@@ -12,7 +12,7 @@ import { APP_LANGUAGES } from "../i18n/languages";
 import type { AppTheme } from "../utils/theme";
 import { applyTheme, setStoredTheme } from "../utils/theme";
 import { shortenPathForDisplay } from "../utils/pathDisplay";
-import { geometryDashPathPlaceholder, isMobileShell } from "../utils/platform";
+import { geometryDashPathPlaceholder } from "../utils/platform";
 import type { PickFolderFn } from "./tools/types";
 import { FolderPathField } from "./tools/layout";
 import { GlassFrost } from "./GlassFrost";
@@ -162,11 +162,9 @@ export function OnboardingFlow({
           <span className="tm-onboarding-brand" aria-hidden>
             <img src="/app-icon.png" alt="" width={44} height={44} />
           </span>
-          {isMobileShell() ? null : (
-            <p className="tm-onboarding-kicker">
-              {t("stepOf", { number: stepIndex + 1, total: steps.length })}
-            </p>
-          )}
+          <p className="tm-onboarding-kicker">
+            {t("stepOf", { number: stepIndex + 1, total: steps.length })}
+          </p>
           <h1 id={titleId} className="tm-onboarding-title">
             {stepTitle}
           </h1>

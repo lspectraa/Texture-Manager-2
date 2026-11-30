@@ -2,6 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Color",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Más opciones",
     sourceAndOutput: "Origen y salida",
     sourceAndOutputDescription:
       "Elige de dónde leerá la operación y dónde guardará los resultados",
@@ -361,6 +364,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} familia",
+    familyCount_other: "{{count}} familias",
     sourceDescription:
       "BlankSheet se carga de Steam geode/resources/geode.loader de forma predeterminada; examina para usar un gamesheet personalizado",
     outputFolderRequiredNote:
@@ -603,6 +608,11 @@ const tools: AppLocaleResources["tools"] = {
   },
 
   menuRecolor: {
+    filters: "Filtros",
+    selectedCount_one: "{{count}} seleccionado",
+    selectedCount_other: "{{count}} seleccionados",
+    spriteOverride: "Ajuste del sprite",
+    hsvSheetHint: "Cambia el tono, la saturación y el valor de la selección.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

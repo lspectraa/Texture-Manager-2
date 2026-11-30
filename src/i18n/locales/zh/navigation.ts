@@ -132,6 +132,25 @@ const navigation = {
     scrollNextAria: "向右滚动工具",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "图标与特效",
+        description: "编辑图标、光晕、菜单精灵和粒子。",
+      },
+      sheets: {
+        name: "切分与合并",
+        description: "切分图集、合并精灵或移植材质包。",
+      },
+      packs: {
+        name: "混合与安装",
+        description: "混合图标，或安装材质包。",
+      },
+    },
+    openPacks: "打开材质包",
+    openGeodeFiles: "打开 Geode 文件",
+    storageAccess: "存储访问权限",
+    openReportAria: "打开报告",
+    closeSheetAria: "关闭",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

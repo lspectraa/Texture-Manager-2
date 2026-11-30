@@ -5,6 +5,7 @@ const reports = {
   outputTab: "Output",
   /** PC session summary strip above batch tool panels. */
   stats: {
+    idleLine: "Ready · No run yet",
     aria: "Session summary",
     in: "In",
     out: "Out",

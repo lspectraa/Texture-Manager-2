@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, FileImage, Palette, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { Palette, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getGlowMakerPreviewDataUrl } from "../../services/tauriGlowMaker";
 import { isTauriRuntime } from "../../services/tauriOperations";
@@ -13,7 +13,6 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
 } from "./layout";
@@ -147,7 +146,7 @@ export function GlowMakerToolPanel({
 
   const hasCustomIcon = Boolean(customIconPlistPath.trim());
   const mobile = isMobileShell();
-  const actionClass = mobile ? "tm-glow-preview-action" : "tm-btn tm-btn-ghost tm-btn--sm";
+  const actionClass = "tm-btn tm-btn-ghost tm-btn--sm";
 
   const previewBody = (
     <div
@@ -166,7 +165,6 @@ export function GlowMakerToolPanel({
               : undefined
           }
         >
-          {mobile ? <RefreshCw size={14} aria-hidden /> : null}
           {t("glowMaker.refreshPreview")}
         </button>
         <button
@@ -176,7 +174,6 @@ export function GlowMakerToolPanel({
           disabled={previewLoading}
           title={t("glowMaker.customIconHint")}
         >
-          {mobile ? <FileImage size={14} aria-hidden /> : null}
           {t("glowMaker.customIcon")}
         </button>
         {hasCustomIcon ? (
@@ -187,7 +184,6 @@ export function GlowMakerToolPanel({
             disabled={previewLoading}
             title={t("glowMaker.clearCustomIcon")}
           >
-            {mobile ? <X size={14} aria-hidden /> : null}
             {t("glowMaker.clearCustomIcon")}
           </button>
         ) : null}
@@ -210,7 +206,6 @@ export function GlowMakerToolPanel({
 
   return (
     <ToolPage accent="cyan">
-      <ToolPageHeader toolId="glowMaker" />
       <ToolStatStrip
         stats={[
           { label: t("reports:stats.in"), value: inputDir },
@@ -227,9 +222,11 @@ export function GlowMakerToolPanel({
         onInputDirChange={onInputDirChange}
         onOutputDirChange={onOutputDirChange}
         pickFolder={pickFolder}
+        collapsible="closed"
       />
       <ToolSection
         title={t("glowMaker.parameters")}
+        collapsible="open"
         subtitle={t("glowMaker.parametersDescription")}
         icon={SlidersHorizontal}
         columns={2}
@@ -251,44 +248,55 @@ export function GlowMakerToolPanel({
           onChange={onToleranceChange}
         />
       </ToolSection>
-      <ToolSection
-        title={t("glowMaker.generationMode")}
-        subtitle={t("glowMaker.generationModeDescription")}
-        icon={Palette}
-        columns={2}
-      >
-        <ToolCheckboxField
-          label={t("glowMaker.compositeLayers")}
-          checked={compositeLayers}
-          onChange={onCompositeLayersChange}
-        />
-        <ToolCheckboxField
-          label={t("glowMaker.rainbowGlow")}
-          checked={rainbowGlow}
-          onChange={onRainbowGlowChange}
-        />
-      </ToolSection>
       {mobile ? (
-        <ToolSection
-          title={t("glowMaker.preview")}
-          subtitle={t("glowMaker.previewDescription")}
-          icon={Eye}
-          columns={1}
-        >
-          {previewBody}
+        // Android folds generation mode and the preview into one closed "More options" (mock).
+        <ToolSection title={t("common.moreOptions")} icon={Palette} collapsible="closed">
+          <ToolCheckboxField
+            label={t("glowMaker.compositeLayers")}
+            checked={compositeLayers}
+            onChange={onCompositeLayersChange}
+          />
+          <ToolCheckboxField
+            label={t("glowMaker.rainbowGlow")}
+            checked={rainbowGlow}
+            onChange={onRainbowGlowChange}
+          />
+          <div className="tm-fld">
+            <span className="tm-fld-lab">{t("glowMaker.preview")}</span>
+            {previewBody}
+          </div>
         </ToolSection>
       ) : (
-        // PC: the mock puts Preview in the right column above the report console.
-        <ToolRailPortal>
-          <section className="tm-sec tm-glow-preview-sec">
-            <SectionOrnaments />
-            <header className="tm-sec-h">
-              <h3>{t("glowMaker.preview")}</h3>
-              <p>{t("glowMaker.previewDescription")}</p>
-            </header>
-            {previewBody}
-          </section>
-        </ToolRailPortal>
+        <>
+          <ToolSection
+            title={t("glowMaker.generationMode")}
+            subtitle={t("glowMaker.generationModeDescription")}
+            icon={Palette}
+            columns={2}
+          >
+            <ToolCheckboxField
+              label={t("glowMaker.compositeLayers")}
+              checked={compositeLayers}
+              onChange={onCompositeLayersChange}
+            />
+            <ToolCheckboxField
+              label={t("glowMaker.rainbowGlow")}
+              checked={rainbowGlow}
+              onChange={onRainbowGlowChange}
+            />
+          </ToolSection>
+          {/* PC: the mock puts Preview in the right column above the report console. */}
+          <ToolRailPortal>
+            <section className="tm-sec tm-glow-preview-sec">
+              <SectionOrnaments />
+              <header className="tm-sec-h">
+                <h3>{t("glowMaker.preview")}</h3>
+                <p>{t("glowMaker.previewDescription")}</p>
+              </header>
+              {previewBody}
+            </section>
+          </ToolRailPortal>
+        </>
       )}
     </ToolPage>
   );

@@ -60,6 +60,8 @@ const iconEditor = {
     allSaved: "Toutes les modifications sont enregistrées",
   },
   viewport: {
+    exportTab: "Exporter",
+    exportSheetTitle: "Fichier et export",
     panAndZoomHelp:
       "Faites défiler pour déplacer. Ctrl+molette pour zoomer. Clic milieu maintenu pour déplacer.",
     mobilePanAndZoomHelp: "Glissez pour déplacer. Pincez pour zoomer.",

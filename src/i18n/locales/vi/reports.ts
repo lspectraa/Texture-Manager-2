@@ -5,6 +5,7 @@ const reports: AppLocaleResources["reports"] = {
   railTitle: "Báo cáo",
   outputTab: "Đầu ra",
   stats: {
+    idleLine: "Sẵn sàng · Chưa chạy",
     aria: "Tóm tắt phiên",
     in: "Vào",
     out: "Ra",

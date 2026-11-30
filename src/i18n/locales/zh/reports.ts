@@ -3,6 +3,7 @@ const reports = {
   railTitle: "报告",
   outputTab: "输出",
   stats: {
+    idleLine: "就绪 · 尚未运行",
     aria: "会话摘要",
     in: "输入",
     out: "输出",

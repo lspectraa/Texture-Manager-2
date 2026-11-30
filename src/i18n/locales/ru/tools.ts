@@ -2,6 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Цвет",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Другие параметры",
     sourceAndOutput: "Источник и результат",
     sourceAndOutputDescription:
       "Выберите, откуда операция будет читать данные и куда записывать результаты",
@@ -361,6 +364,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} семейство",
+    familyCount_other: "{{count}} семейств",
     sourceDescription:
       "По умолчанию BlankSheet загружается из Steam geode/resources/geode.loader; выберите файл, чтобы использовать другой атлас",
     outputFolderRequiredNote:
@@ -602,6 +607,11 @@ const tools: AppLocaleResources["tools"] = {
   },
 
   menuRecolor: {
+    filters: "Фильтры",
+    selectedCount_one: "Выбрано: {{count}}",
+    selectedCount_other: "Выбрано: {{count}}",
+    spriteOverride: "Переопределение спрайта",
+    hsvSheetHint: "Сдвиньте тон, насыщенность и яркость выбранного.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

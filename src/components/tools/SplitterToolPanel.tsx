@@ -6,7 +6,6 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
 } from "./layout";
@@ -39,7 +38,6 @@ export function SplitterToolPanel({
 
   return (
     <ToolPage accent="sky">
-      <ToolPageHeader toolId="splitter" />
       <ToolStatStrip
         stats={[
           { label: t("reports:stats.in"), value: inputDir },

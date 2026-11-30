@@ -171,6 +171,25 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollNextAria: "Cuộn công cụ sang phải",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Biểu tượng & hiệu ứng",
+        description: "Chỉnh sửa biểu tượng, phát sáng, sprite menu và hạt.",
+      },
+      sheets: {
+        name: "Cắt & ghép",
+        description: "Cắt một sheet, ghép sprite hoặc chuyển đổi pack.",
+      },
+      packs: {
+        name: "Trộn & cài đặt",
+        description: "Trộn biểu tượng hoặc cài đặt gói texture.",
+      },
+    },
+    openPacks: "Mở pack",
+    openGeodeFiles: "Mở tệp Geode",
+    storageAccess: "Quyền truy cập bộ nhớ",
+    openReportAria: "Mở báo cáo",
+    closeSheetAria: "Đóng",
     sectionShortcutAria: "{{section}}, mở công cụ đầu tiên",
     expandAllToolsAria: "Hiện tất cả công cụ",
     closeGridAria: "Đóng công cụ",

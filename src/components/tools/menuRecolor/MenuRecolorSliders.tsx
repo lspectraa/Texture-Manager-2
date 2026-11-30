@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CHROMATIC_BANDS,
@@ -9,7 +9,6 @@ import {
   type BandDelta,
   type ColorRecipe,
 } from "../../../domain/menuRecolorColor";
-import { useRangeDoubleReset } from "../../../hooks/useRangeDoubleReset";
 import { isMobileShell } from "../../../utils/platform";
 import {
   applyHsvDeltaToRgb,
@@ -40,12 +39,19 @@ type MenuRecolorChannelsProps = {
   recipe: ColorRecipe;
   onRecipeChange: (recipe: ColorRecipe) => void;
   selectedCount: number;
+  /**
+   * Android Color sheet: include-rule row + Sprite override, placed between the sliders
+   * and Reset so all three sit in the first fold (SPEC §5.5). The colour-band picker and
+   * band size follow below.
+   */
+  sheetExtras?: ReactNode;
 };
 
 export function MenuRecolorChannels({
   recipe,
   onRecipeChange,
   selectedCount,
+  sheetExtras,
 }: MenuRecolorChannelsProps) {
   const { t } = useTranslation("tools");
   const [band, setBand] = useState<MixerBand>("red");
@@ -105,6 +111,69 @@ export function MenuRecolorChannels({
       />
     </>
   );
+
+  const selectionNote =
+    selectedCount > 0
+      ? selectedCount === 1
+        ? t("menuRecolor.editingCustom")
+        : t("menuRecolor.selectionMany", { count: selectedCount })
+      : null;
+  const bandPicker = (
+    <div className="tm-menu-recolor-band-picker" role="listbox" aria-label={t("menuRecolor.bands")}>
+      {MIXER_BANDS.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="option"
+          aria-selected={id === band}
+          className={`tm-menu-recolor-swatch${id === band ? " is-selected" : ""}`}
+          title={t(`menuRecolor.band${bandLabelKey(id)}`)}
+          onClick={() => setBand(id)}
+        >
+          <span className="tm-menu-recolor-swatch-disc" style={{ background: BAND_SWATCH[id] }} />
+          <span className="tm-menu-recolor-swatch-mark" />
+        </button>
+      ))}
+    </div>
+  );
+  const resetBand = (
+    <button
+      type="button"
+      className={`tm-btn ${pc ? "tm-btn--sm" : "tm-btn-ghost"} tm-menu-recolor-reset`}
+      onClick={() => setChannel({ hueDeg: 0, satDelta: 0, valDelta: 0 })}
+    >
+      {pc ? t("menuRecolor.resetBand") : t("geodeButtons.resetAdjustments")}
+    </button>
+  );
+
+  if (!pc) {
+    // Android Color sheet (mock `#mrHsvSheet`): swatches, hint, sliders, rules +
+    // override, Reset — then the colour-band picker and band size below the fold.
+    return (
+      <div className="tm-menu-recolor-channels is-sheet" data-hsv-tool="menuRecolor">
+        <HsvPreviewSwatches
+          base={base}
+          live={tracks.live}
+          baseLabel={t("geodeButtons.originalColor")}
+          liveLabel={t("geodeButtons.recoloredColor")}
+        />
+        <p className="tm-fld-hint">{selectionNote ?? t("menuRecolor.hsvSheetHint")}</p>
+        {hsvSliders}
+        {sheetExtras}
+        {resetBand}
+        <span className="tm-fld-lab">{t("menuRecolor.bands")}</span>
+        {bandPicker}
+        <BandSizeControl
+          band={band}
+          delta={delta}
+          title={t("menuRecolor.bandSize")}
+          lowerLabel={t("menuRecolor.bandSizeLower")}
+          higherLabel={t("menuRecolor.bandSizeHigher")}
+          onChange={setChannel}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="tm-menu-recolor-channels">
@@ -182,11 +251,8 @@ type MixerSliderProps = {
   onReset: () => void;
 };
 
-/** PC: live HSV Slider C with an editable readout; Android keeps the native range row. */
+/** Live HSV Slider C with an editable label-row readout (both shells, SPEC §6). */
 function MixerSlider(props: MixerSliderProps) {
-  if (isMobileShell()) {
-    return <MobileMixerSlider {...props} />;
-  }
   const fallback = props.channel === "hueDeg" ? { scale: 1, unit: "°" } : { scale: 100, unit: "%" };
   return (
     <LiveHsvSlider
@@ -202,50 +268,6 @@ function MixerSlider(props: MixerSliderProps) {
       onChange={props.onChange}
       onReset={props.onReset}
     />
-  );
-}
-
-function MobileMixerSlider({
-  label,
-  channel,
-  sliderClass,
-  min,
-  max,
-  step,
-  value,
-  readout,
-  trackStyle,
-  onChange,
-  onReset,
-}: MixerSliderProps) {
-  const reset = useRangeDoubleReset(onReset);
-  const resolvedClass =
-    sliderClass ??
-    (channel === "hueDeg"
-      ? "tm-geode-slider tm-geode-slider--hue"
-      : channel === "satDelta"
-        ? "tm-geode-slider tm-geode-slider--sat"
-        : "tm-geode-slider tm-geode-slider--val");
-  return (
-    <label className="tm-menu-recolor-mixer-row">
-      <span className="tm-menu-recolor-mixer-head">
-        <span>{label}</span>
-        <span className="tm-menu-recolor-mixer-value">{readout}</span>
-      </span>
-      <input
-        className={resolvedClass}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={Number.isFinite(value) ? value : 0}
-        style={trackStyle}
-        aria-valuetext={readout}
-        onChange={(event) => onChange(Number(event.currentTarget.value))}
-        onInput={(event) => onChange(Number(event.currentTarget.value))}
-        {...reset}
-      />
-    </label>
   );
 }
 

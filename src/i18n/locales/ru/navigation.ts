@@ -134,6 +134,25 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollNextAria: "Прокрутить инструменты вправо",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Иконки и эффекты",
+        description: "Редактируйте иконки, свечение, спрайты меню и частицы.",
+      },
+      sheets: {
+        name: "Разрезать и собрать",
+        description: "Разрежьте лист, соберите спрайты или портируйте пак.",
+      },
+      packs: {
+        name: "Смешать и установить",
+        description: "Смешайте иконки или установите текстурпак.",
+      },
+    },
+    openPacks: "Открыть паки",
+    openGeodeFiles: "Открыть файлы Geode",
+    storageAccess: "Доступ к хранилищу",
+    openReportAria: "Открыть отчёт",
+    closeSheetAria: "Закрыть",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

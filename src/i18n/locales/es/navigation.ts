@@ -134,6 +134,25 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollNextAria: "Desplazar herramientas a la derecha",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Iconos y efectos",
+        description: "Edita iconos, brillos, sprites del menú y partículas.",
+      },
+      sheets: {
+        name: "Cortar y unir",
+        description: "Corta una hoja, une sprites o porta un pack.",
+      },
+      packs: {
+        name: "Mezclar e instalar",
+        description: "Mezcla iconos o instala un pack de texturas.",
+      },
+    },
+    openPacks: "Abrir packs",
+    openGeodeFiles: "Abrir archivos de Geode",
+    storageAccess: "Acceso al almacenamiento",
+    openReportAria: "Abrir informe",
+    closeSheetAria: "Cerrar",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

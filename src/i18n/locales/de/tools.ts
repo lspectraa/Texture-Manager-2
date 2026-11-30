@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "Farbe",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Weitere Optionen",
     sourceAndOutput: "Quelle & Ausgabe",
     sourceAndOutputDescription: "Lege fest, woher der Vorgang liest und wohin er schreibt",
     inputDirectory: "Eingabeverzeichnis",
@@ -350,6 +353,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} Familie",
+    familyCount_other: "{{count}} Familien",
     sourceDescription:
       "BlankSheet wird standardmäßig aus Steam geode/resources/geode.loader geladen; wähle eine Datei, um stattdessen ein eigenes Gamesheet zu nutzen",
     outputFolderRequiredNote:
@@ -591,6 +596,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "Filter",
+    selectedCount_one: "{{count}} ausgewählt",
+    selectedCount_other: "{{count}} ausgewählt",
+    spriteOverride: "Sprite-Überschreibung",
+    hsvSheetHint: "Farbton, Sättigung und Helligkeit der Auswahl verschieben.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

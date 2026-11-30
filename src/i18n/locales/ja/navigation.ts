@@ -132,6 +132,25 @@ const navigation = {
     scrollNextAria: "ツールを右にスクロール",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "アイコンとエフェクト",
+        description: "アイコン、グロー、メニュースプライト、パーティクルを編集します。",
+      },
+      sheets: {
+        name: "分割と結合",
+        description: "シートを分割、スプライトを結合、またはパックを移植します。",
+      },
+      packs: {
+        name: "ミックスとインストール",
+        description: "アイコンをミックスするか、テクスチャパックをインストールします。",
+      },
+    },
+    openPacks: "パックを開く",
+    openGeodeFiles: "Geode ファイルを開く",
+    storageAccess: "ストレージへのアクセス",
+    openReportAria: "レポートを開く",
+    closeSheetAria: "閉じる",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

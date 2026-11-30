@@ -63,6 +63,8 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     allSaved: "Все изменения сохранены",
   },
   viewport: {
+    exportTab: "Экспорт",
+    exportSheetTitle: "Файл и экспорт",
     panAndZoomHelp:
       "Прокручивайте для перемещения. Ctrl+колесо — масштабирование. Перетаскивайте средней кнопкой мыши для перемещения.",
     mobilePanAndZoomHelp: "Перетаскивайте для перемещения. Сжимайте для масштаба.",

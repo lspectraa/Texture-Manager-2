@@ -14,11 +14,9 @@ import {
   FileArchive,
   FolderOpen,
   FolderPlus,
-  Layers,
   Library,
   LoaderCircle,
   MoreHorizontal,
-  Package,
   PackageOpen,
   RefreshCw,
   Scissors,
@@ -89,7 +87,6 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
@@ -1947,26 +1944,23 @@ export function TexturePackInstallerToolPanel({
         ? t("packInstaller.appliedPanelTitle")
         : t("packInstaller.libraryPanelButtonLabel")
       : t("packInstaller.metadataPanelTitle");
-  const MobileRailPanelIcon =
-    bridge.mode === "library" && bridge.libraryRailTab === "applied" ? Layers : Package;
 
   const mobileMetadataRailButton =
     mobileShell && onOpenMobileSideRail ? (
       <ToolGlassActionButton
         variant="output"
-        className="tm-tool-rail-btn tm-tool-rail-btn--output"
+        className="tm-pack-details-btn"
         onClick={onOpenMobileSideRail}
         aria-label={t("navigation:mobile.showDrawerAria", {
           panel: mobileRailPanelLabel,
         })}
       >
-        <MobileRailPanelIcon size={16} strokeWidth={1.85} />
         {mobileRailPanelLabel}
       </ToolGlassActionButton>
     ) : null;
 
   return (
-    <ToolPage accent="amber" wide className={mobileShell ? undefined : "tm-pack-pc"}>
+    <ToolPage accent="amber" wide className={mobileShell ? "tm-pack-pc tm-pack-m" : "tm-pack-pc"}>
       {overlay ? (
         <div
           className={`tm-progress-overlay tm-progress-state-${overlay.state}`}
@@ -2016,7 +2010,6 @@ export function TexturePackInstallerToolPanel({
         </div>
       ) : null}
 
-      <ToolPageHeader toolId="texturePackInstaller" />
 
       {mobileShell ? null : !geometryDashFound ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -2084,7 +2077,7 @@ export function TexturePackInstallerToolPanel({
             ]}
           />
           <ToolSection
-            className={mobileShell ? undefined : "tm-pack-source-sec"}
+            className="tm-pack-source-sec"
             title={t("packInstaller.source")}
             subtitle={t("packInstaller.sourceDescription")}
             icon={FolderOpen}
@@ -2146,7 +2139,7 @@ export function TexturePackInstallerToolPanel({
           </ToolSection>
 
           <ToolSection
-            className={mobileShell ? undefined : "tm-pack-plan-sec"}
+            className="tm-pack-plan-sec"
             title={t("packInstaller.installPlan")}
             subtitle={t("packInstaller.installPlanDescription")}
             icon={PackageOpen}

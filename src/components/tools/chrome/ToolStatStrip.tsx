@@ -27,15 +27,28 @@ export function useToolLastRun(): ToolLastRun | null {
 }
 
 /**
- * Session summary strip above a tool's panels (mock `.stat-strip`, PC only):
+ * Session summary strip above a tool's panels (mock `.stat-strip`; Android shows a status line):
  * separate glass cells with an accent mono kicker and an ellipsized value.
  * The last cell is always "Last run".
  */
-export function ToolStatStrip({ stats }: { stats: readonly ToolStat[] }) {
+export function ToolStatStrip({
+  stats,
+  mobileStatus,
+}: {
+  stats: readonly ToolStat[];
+  /** Android status-line text before the first run (e.g. "sheet.png · 12 families"). */
+  mobileStatus?: string;
+}) {
   const { t } = useTranslation("reports");
   const lastRun = useToolLastRun();
   if (isMobileShell()) {
-    return null;
+    // Android collapses the strip into one status line (mock `.status-line`).
+    return (
+      <p className="tm-m-status-line" role="status">
+        <i className="tm-m-status-dot" aria-hidden="true" />
+        <span>{lastRun?.summary ?? mobileStatus ?? t("stats.idleLine")}</span>
+      </p>
+    );
   }
   const cells: ToolStat[] = [
     ...stats,
