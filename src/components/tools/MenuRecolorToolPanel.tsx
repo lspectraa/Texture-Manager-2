@@ -33,7 +33,6 @@ import {
   FolderPathField,
   ToolCheckboxField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
@@ -603,7 +602,6 @@ export function MenuRecolorToolPanel({
 
   return (
     <ToolPage accent="cyan" wide>
-      <ToolPageHeader toolId="menuRecolor" />
       <ToolSection title={t("common.sourceAndOutput")} icon={FolderInput} columns={2}>
         {inputField}
         {outputField}

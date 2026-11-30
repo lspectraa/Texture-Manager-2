@@ -3,6 +3,7 @@ const reports = {
   railTitle: "보고서",
   outputTab: "출력",
   stats: {
+    idleLine: "준비됨 · 아직 실행 안 함",
     aria: "세션 요약",
     in: "입력",
     out: "출력",

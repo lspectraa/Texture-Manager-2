@@ -132,6 +132,25 @@ const navigation = {
     scrollNextAria: "도구 오른쪽으로 스크롤",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "아이콘 및 효과",
+        description: "아이콘, 글로우, 메뉴 스프라이트, 파티클을 편집합니다.",
+      },
+      sheets: {
+        name: "자르기 및 합치기",
+        description: "시트를 자르거나 스프라이트를 합치거나 팩을 포팅합니다.",
+      },
+      packs: {
+        name: "섞기 및 설치",
+        description: "아이콘을 섞거나 텍스처 팩을 설치합니다.",
+      },
+    },
+    openPacks: "팩 열기",
+    openGeodeFiles: "Geode 파일 열기",
+    storageAccess: "저장소 접근",
+    openReportAria: "보고서 열기",
+    closeSheetAria: "닫기",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

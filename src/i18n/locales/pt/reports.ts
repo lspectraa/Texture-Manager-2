@@ -3,6 +3,7 @@ const reports = {
   railTitle: "Relatório",
   outputTab: "Saída",
   stats: {
+    idleLine: "Pronto · Nenhuma execução",
     aria: "Resumo da sessão",
     in: "Entrada",
     out: "Saída",

@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "Plus d’options",
     sourceAndOutput: "Source et sortie",
     sourceAndOutputDescription: "Choisissez où l’opération lit et où elle écrit les résultats",
     inputDirectory: "Dossier d’entrée",

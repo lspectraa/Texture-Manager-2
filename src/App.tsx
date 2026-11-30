@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Sparkles,
   Activity,
   AlertCircle,
   Palette,
   AlertTriangle,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   Copy,
   Cpu,
@@ -15,8 +13,6 @@ import {
   Download,
   Files,
   FolderOutput,
-  Package,
-  X,
 } from "lucide-react";
 import "./App.css";
 import "./styles/path-shell.css";
@@ -28,6 +24,7 @@ import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
 import "./styles/tool-page-app.css";
+import "./styles/mobile-shell.css";
 import {
   OperationProgress,
   OperationReport,
@@ -70,18 +67,15 @@ import {
 } from "./components/tools/TexturePackInstallerToolPanel";
 import { PackInstallerMetadataSidebar } from "./components/tools/PackInstallerMetadataSidebar";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
-import { useSwipeDismiss } from "./hooks/useSwipeDismiss";
-import { HomeScreen } from "./components/HomeScreen";
-import { MobileBottomDock } from "./components/mobile/MobileBottomDock";
-import { MobileSideDrawer } from "./components/mobile/MobileSideDrawer";
+import { MobileHome } from "./components/mobile/MobileHome";
+import { MobileSheet } from "./components/mobile/MobileSheet";
+import { MobileToolTop } from "./components/mobile/MobileToolTop";
 import { ShellBackdrop } from "./components/ShellBackdrop";
 import { PathHome } from "./components/path/PathHome";
 import { PathDock, type PathDockTarget } from "./components/path/PathDock";
 import { TranslationQualityNotice } from "./components/TranslationQualityNotice";
 import { CopyrightDialog } from "./components/CopyrightDialog";
 import { AboutToolPanel } from "./components/tools/AboutToolPanel";
-import { ToolActionBar, ToolGlassActionButton } from "./components/tools/layout";
-import { GlassFrost } from "./components/GlassFrost";
 import { ToolTop } from "./components/tools/chrome/ToolTop";
 import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
 import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
@@ -297,11 +291,9 @@ function App() {
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
   /** Tool whose run produced `report`, for the stat strip's "Last run" cell. */
   const [reportTool, setReportTool] = useState<PrimaryTool | null>(null);
-  const [mobileGridOpen, setMobileGridOpen] = useState(false);
+  /** Android: the report / pack-details sheet (fixed overlay over the tool page). */
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
-  const mobileGridOpenRef = useRef(mobileGridOpen);
   const mobileSideOpenRef = useRef(mobileSideOpen);
-  mobileGridOpenRef.current = mobileGridOpen;
   mobileSideOpenRef.current = mobileSideOpen;
   const openMobileSideRail = useCallback((): void => {
     if (!mobileSideOpenRef.current) {
@@ -314,12 +306,6 @@ function App() {
       window.history.back();
     }
   }, []);
-  const mobileReportSwipe = useSwipeDismiss({
-    enabled: mobileShell && mobileSideOpen,
-    axis: "horizontal",
-    dismissDirection: "positive",
-    onDismiss: closeMobileSideRail,
-  });
   const [appSettings, setAppSettings] = useState<AppSettingsView>(
     DEFAULT_APP_SETTINGS_VIEW,
   );
@@ -352,9 +338,8 @@ function App() {
     const active = selectedTool === "menuRecolor";
     if (active && !menuRecolorWasActive.current) {
       setMenuRecolorRailTab("channels");
-      if (mobileShell) {
-        openMobileSideRail();
-      } else if (isReportCollapsed) {
+      // Android keeps the color controls in the page's Color sheet (SPEC §5.5).
+      if (!mobileShell && isReportCollapsed) {
         reportPanelTransition.expand();
       }
     }
@@ -362,7 +347,6 @@ function App() {
   }, [
     isReportCollapsed,
     mobileShell,
-    openMobileSideRail,
     reportPanelTransition.expand,
     selectedTool,
   ]);
@@ -1183,18 +1167,16 @@ function App() {
     }
     // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
     // owner decision (2026-11-28), and Android never animates page switches.
-    const closingGrid = mobileGridOpenRef.current;
     if (tool === "home") {
       // SPEC §7.1: Home always lands on the Design card / Icon Editor lead.
       setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
     }
     setSelectedTool(tool);
-    setMobileGridOpen(false);
     if (mobileShell) {
-      // Replace the grid history entry when navigating from the tool sheet so
-      // Android back does not reopen a closed grid layer.
-      if (closingGrid) {
-        window.history.replaceState({ tm: "tool" }, "");
+      setMobileSideOpen(false);
+      if (tool === "home") {
+        // Home pill: replace the tool entry so Android back from Home leaves the app.
+        window.history.replaceState({ tm: "shell" }, "");
       } else {
         window.history.pushState({ tm: "tool" }, "");
       }
@@ -1209,11 +1191,6 @@ function App() {
       if (consumeSuppressNextMobilePopState()) {
         return;
       }
-      if (mobileGridOpen) {
-        setMobileGridOpen(false);
-        window.history.pushState({ tm: "shell" }, "");
-        return;
-      }
       if (mobileSideOpen) {
         setMobileSideOpen(false);
         window.history.pushState({ tm: "shell" }, "");
@@ -1226,7 +1203,28 @@ function App() {
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [mobileGridOpen, mobileShell, mobileSideOpen, selectedTool]);
+  }, [mobileShell, mobileSideOpen, selectedTool]);
+
+  // Android: Escape on a tool page returns Home (SPEC §5.5). Sheets and text fields
+  // handle their own Escape first (capture phase / defaultPrevented).
+  useEffect(() => {
+    if (!mobileShell || selectedTool === "home") {
+      return;
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) {
+        return;
+      }
+      setSelectedTool("home");
+      setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileShell, selectedTool]);
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
     ? "running"
@@ -1278,11 +1276,6 @@ function App() {
     packInstallerBridge.mode === "library" && packInstallerBridge.libraryRailTab === "applied"
       ? t("tools:packInstaller.appliedPanelTitle")
       : t("tools:packInstaller.libraryPanelButtonLabel");
-  const railPanelTitle = showPackMetadataRail
-    ? packRailTitle
-    : showMenuRecolorChannels
-      ? t("tools:menuRecolor.channelsTitle")
-      : t("reports:panelTitle");
   const railExpandAria = showPackMetadataRail
     ? t("tools:packInstaller.expandPanelAria")
     : showMenuRecolorChannels
@@ -1328,14 +1321,8 @@ function App() {
   const toolPanel = (() => {
     switch (selectedTool) {
       case "home":
-        return (
-          <HomeScreen
-            onSelectTool={(toolId) => {
-              navigateTool(toolId);
-            }}
-            onAboutClick={() => navigateTool("about")}
-          />
-        );
+        // Home renders outside the tool view (PathHome on PC, MobileHome on Android).
+        return null;
       case "about":
         return <AboutToolPanel />;
       case "settings":
@@ -1355,7 +1342,7 @@ function App() {
             onCheckForUpdates={() => {
               void runUpdateCheck({ silent: false });
             }}
-            onAboutClick={mobileShell ? undefined : () => navigateTool("about")}
+            onAboutClick={() => navigateTool("about")}
             onThemeChange={(theme: AppTheme) => {
               // Optimistic: keep selection/theme stable while Tauri persists.
               applyTheme(theme);
@@ -2123,6 +2110,82 @@ function App() {
       </section>
     ) : null;
 
+  /** Android tool view (SPEC §5.5): tool-top, one scroller whose last child is the in-flow Run. */
+  const mobileRailKicker = showPackMetadataRail
+    ? t("navigation:tools.texturePackInstaller.shortLabel")
+    : showMenuRecolorChannels
+      ? t("navigation:tools.menuRecolor.label")
+      : t("reports:panelTitle");
+  const mobileRailTitle = showPackMetadataRail
+    ? packRailTitle
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.channelsTitle")
+      : reportStatusLabel;
+  const mobileView = !mobileShell ? null : isHome ? (
+    <MobileHome
+      onOpenTool={navigateTool}
+      onOpenSettings={() => navigateTool("settings")}
+      notices={
+        <>
+          {updateBanner}
+          <TranslationQualityNotice variant="banner" />
+          <AndroidGeodeAccessBanner
+            geometryDashFound={appSettings.geometryDashFound}
+            onSettingsUpdated={applySettingsView}
+          />
+        </>
+      }
+    />
+  ) : chromePage ? (
+    <section
+      className={`tm-m-view-tool tm-acc-${chromeAccent}`}
+      data-tool-acc={chromeAccent}
+      data-page={chromePage}
+    >
+      <MobileToolTop
+        page={chromePage}
+        onHome={() => navigateTool("home")}
+        onOpenReport={showOperationAndReport ? openMobileSideRail : undefined}
+      />
+      <div className={`tm-m-tool-scroll${isIconEditor ? " is-fit" : ""}`} id="toolScroll">
+        {updateBanner}
+        <article
+          key={chromePage}
+          className={`tm-m-tool-page${showRunAction ? " is-simple" : ""}`}
+          data-page={chromePage}
+        >
+          <ToolEmblem page={chromePage} />
+          {toolPanel}
+        </article>
+        {showRunAction ? (
+          <div className="tm-m-runbar" id="runbar">
+            <button
+              type="button"
+              className="tm-btn tm-btn-primary"
+              onClick={executeSelectedOperation}
+              disabled={isRunning}
+            >
+              {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {showRightRail ? (
+        <MobileSheet
+          open={mobileSideOpen}
+          kicker={mobileRailKicker}
+          title={mobileRailTitle}
+          onClose={closeMobileSideRail}
+          className={`tm-m-report-sheet tm-acc-${chromeAccent} ${
+            showPackMetadataRail ? "tm-report-pack-meta" : `tm-report-state-${reportState}`
+          }`}
+        >
+          {reportRailContent}
+        </MobileSheet>
+      ) : null}
+    </section>
+  ) : null;
+
   return (
     <ToolLastRunContext.Provider value={lastRunSummary}>
     <ToolRailSlotContext.Provider value={railSlot}>
@@ -2255,198 +2318,7 @@ function App() {
           {updateBanner ? <div className="tm-tool-topbar">{updateBanner}</div> : null}
           {pcToolView}
         </>
-      ) : (
-      <section
-        className={`tm-layout ${
-          isIconEditor || isParticleEditor || isHome || isGeodeButtons || isSettings || isAbout ? "tm-layout-icon-editor" : ""
-        }${
-          showRightRail && isReportCollapsed ? " tm-layout-report-collapsed" : ""
-        }${
-          reportPanelTransition.animating ? " tm-layout--animating" : ""
-        }${mobileShell ? " tm-layout--mobile" : ""}${
-          mobileShell && mobileSideOpen ? " tm-layout--mobile-report-open" : ""
-        }`}
-      >
-        {mobileShell ? (
-          <>
-            <MobileBottomDock
-              selectedTool={selectedTool}
-              onNavigate={navigateTool}
-              expanded={mobileGridOpen}
-              onExpandedChange={(next) => {
-                if (next) {
-                  if (!mobileGridOpenRef.current) {
-                    window.history.pushState({ tm: "grid" }, "");
-                  }
-                  setMobileGridOpen(true);
-                  return;
-                }
-                if (mobileGridOpenRef.current) {
-                  window.history.back();
-                  return;
-                }
-                setMobileGridOpen(false);
-              }}
-            />
-            {showRightRail ? (
-              <MobileSideDrawer
-                open={mobileSideOpen}
-                onOpenChange={(open) => {
-                  if (open) {
-                    openMobileSideRail();
-                    return;
-                  }
-                  if (mobileSideOpenRef.current) {
-                    window.history.back();
-                  }
-                }}
-              />
-            ) : null}
-          </>
-        ) : null}
-
-        <div className="tm-main-column">
-          {mobileShell ? (
-            <AndroidGeodeAccessBanner
-              geometryDashFound={appSettings.geometryDashFound}
-              onSettingsUpdated={applySettingsView}
-              className="tm-android-geode-access--global"
-            />
-          ) : null}
-          {updateBanner}
-          <section
-            className={`tm-panel tm-glass-card${
-              isIconEditor ? " tm-panel-icon-editor" : ""
-            }${isParticleEditor ? " tm-panel-particle-editor" : ""}${isHome ? " tm-panel-home" : ""}${isToolPanel || isSettings || isAbout ? " tm-panel-tool" : ""}${
-              isGeodeButtons ? " tm-panel-geode" : ""
-            }${isPackInstaller ? " tm-panel-pack-installer" : ""}${
-              mobileShell ? " tm-panel--mobile-flat" : ""
-            }`}
-          >
-            {mobileShell ? null : <GlassFrost />}
-            <div className="tm-panel-body">{toolPanel}</div>
-
-            {showRunAction ? (
-              <ToolActionBar>
-                <ToolGlassActionButton
-                  variant="run"
-                  className="tm-tool-run-btn"
-                  onClick={executeSelectedOperation}
-                  disabled={isRunning}
-                >
-                  <Sparkles size={16} />
-                  {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
-                </ToolGlassActionButton>
-                {mobileShell && showOperationAndReport ? (
-                  <ToolGlassActionButton
-                    variant="output"
-                    className="tm-tool-rail-btn tm-tool-rail-btn--output"
-                    onClick={openMobileSideRail}
-                  >
-                    {selectedTool === "menuRecolor" && menuRecolorRailTab === "channels" ? (
-                      <Palette size={16} strokeWidth={1.85} />
-                    ) : (
-                      <Activity size={16} strokeWidth={1.85} />
-                    )}
-                    {selectedTool === "menuRecolor" && menuRecolorRailTab === "channels"
-                      ? t("tools:menuRecolor.channelsTitle")
-                      : t("reports:panelTitle")}
-                  </ToolGlassActionButton>
-                ) : null}
-              </ToolActionBar>
-            ) : null}
-          </section>
-        </div>
-
-        {showRightRail ? (
-          <section
-            id="tm-mobile-report-rail"
-            className={`tm-report tm-glass-card ${
-              showPackMetadataRail
-                ? "tm-report-state-ready tm-report-pack-meta"
-                : `tm-report-state-${reportState}`
-            }${isReportCollapsed && !mobileShell ? " tm-report--collapsed" : ""}${
-              reportPanelTransition.animating ? " tm-report--animating" : ""
-            }${mobileShell && mobileSideOpen ? " tm-report--mobile-open" : ""}${
-              mobileReportSwipe.dragging ? " tm-report--swipe-dragging" : ""
-            }`}
-            style={mobileShell ? mobileReportSwipe.style : undefined}
-          >
-            <GlassFrost />
-            {mobileShell ? (
-              <div
-                className="tm-shell-panel-title tm-nav-btn tm-nav-btn-sky tm-shell-panel-title--static"
-                {...(mobileSideOpen ? mobileReportSwipe.captureHandlers : {})}
-              >
-                <span className="tm-nav-btn-icon" aria-hidden>
-                  {showPackMetadataRail ? (
-                    <Package size={16} strokeWidth={1.85} />
-                  ) : showMenuRecolorChannels ? (
-                    <Palette size={16} strokeWidth={1.85} />
-                  ) : (
-                    <Activity size={16} strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="tm-nav-btn-copy">
-                  <span className="tm-nav-btn-label">{railPanelTitle}</span>
-                </span>
-                <button
-                  type="button"
-                  className="tm-mobile-rail-close"
-                  aria-label={t("navigation:mobile.closeDrawerAria")}
-                  onClick={() => {
-                    closeMobileSideRail();
-                  }}
-                >
-                  <X size={18} strokeWidth={2} aria-hidden />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className={`tm-shell-panel-title tm-nav-btn tm-nav-btn-sky${
-                  isReportCollapsed && !reportPanelTransition.animating
-                    ? " tm-report-rail-btn"
-                    : ""
-                }`}
-                onClick={
-                  reportPanelTransition.animating
-                    ? undefined
-                    : isReportCollapsed
-                      ? reportPanelTransition.expand
-                      : reportPanelTransition.collapse
-                }
-                aria-expanded={!isReportCollapsed}
-                aria-label={isReportCollapsed ? railExpandAria : railCollapseAria}
-                title={isReportCollapsed ? railShowTitle : railHideTitle}
-                disabled={reportPanelTransition.animating}
-              >
-                <span className="tm-nav-btn-icon" aria-hidden>
-                  {showPackMetadataRail ? (
-                    <Package size={16} strokeWidth={1.85} />
-                  ) : showMenuRecolorChannels ? (
-                    <Palette size={16} strokeWidth={1.85} />
-                  ) : (
-                    <Activity size={16} strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="tm-nav-btn-copy">
-                  <span className="tm-nav-btn-label">{railPanelTitle}</span>
-                </span>
-                <span className="tm-shell-panel-title-chevron" aria-hidden>
-                  <ChevronRight size={15} />
-                </span>
-              </button>
-            )}
-            <div className="tm-report-body" aria-hidden={isReportCollapsed && !mobileShell}>
-            <div className="tm-report-body-inner">
-            {reportRailContent}
-            </div>
-            </div>
-          </section>
-        ) : null}
-      </section>
-      )}
+      ) : mobileView}
 
       {mobileShell ? null : (
         <PathDock

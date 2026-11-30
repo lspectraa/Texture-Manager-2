@@ -8,7 +8,6 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
   ToolSelectField,
@@ -63,7 +62,6 @@ export function UpscalerToolPanel({
 
   return (
     <ToolPage accent="sky">
-      <ToolPageHeader toolId="upscaler" />
       <ToolStatStrip
         stats={[
           { label: t("reports:stats.in"), value: inputDir },

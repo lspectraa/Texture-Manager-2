@@ -2,6 +2,7 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    moreOptions: "Tùy chọn khác",
     sourceAndOutput: "Nguồn & đầu ra",
     sourceAndOutputDescription: "Chọn thư mục để đọc và thư mục để lưu.",
     inputDirectory: "Thư mục đầu vào",

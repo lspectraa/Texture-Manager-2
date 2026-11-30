@@ -5,6 +5,7 @@ const reports: AppLocaleResources["reports"] = {
   railTitle: "Informe",
   outputTab: "Salida",
   stats: {
+    idleLine: "Listo · Sin ejecuciones",
     aria: "Resumen de la sesión",
     in: "Entrada",
     out: "Salida",

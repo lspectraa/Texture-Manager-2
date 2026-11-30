@@ -5,7 +5,6 @@ import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
   ToolSelectField,
@@ -40,7 +39,6 @@ export function ConvertToNewVersionToolPanel({
 
   return (
     <ToolPage accent="amber">
-      <ToolPageHeader toolId="convertToNewVersion" />
       <ToolStatStrip
         stats={[
           { label: t("reports:stats.in"), value: inputDir },

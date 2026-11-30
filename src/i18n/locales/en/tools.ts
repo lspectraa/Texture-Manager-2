@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "More options",
     sourceAndOutput: "Source & Output",
     sourceAndOutputDescription: "Choose the folder to read from and the folder to save to.",
     inputDirectory: "Input folder",

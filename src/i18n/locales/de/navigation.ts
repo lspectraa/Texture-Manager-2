@@ -132,6 +132,25 @@ const navigation = {
     scrollNextAria: "Werkzeuge nach rechts scrollen",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Icons & Effekte",
+        description: "Icons, Glows, Menü-Sprites und Partikel bearbeiten.",
+      },
+      sheets: {
+        name: "Schneiden & zusammenfügen",
+        description: "Ein Sheet zerlegen, Sprites zusammenführen oder ein Pack portieren.",
+      },
+      packs: {
+        name: "Mischen & installieren",
+        description: "Icons mischen oder ein Texturpaket installieren.",
+      },
+    },
+    openPacks: "Packs öffnen",
+    openGeodeFiles: "Geode-Dateien öffnen",
+    storageAccess: "Speicherzugriff",
+    openReportAria: "Bericht öffnen",
+    closeSheetAria: "Schließen",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

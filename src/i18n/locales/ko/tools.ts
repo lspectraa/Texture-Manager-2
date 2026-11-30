@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "추가 옵션",
     sourceAndOutput: "원본 및 출력",
     sourceAndOutputDescription: "작업이 어디에서 읽고 어디에 결과를 쓸지 선택하세요",
     inputDirectory: "입력 디렉터리",

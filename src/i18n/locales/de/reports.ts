@@ -3,6 +3,7 @@ const reports = {
   railTitle: "Bericht",
   outputTab: "Ausgabe",
   stats: {
+    idleLine: "Bereit · Noch kein Lauf",
     aria: "Sitzungsübersicht",
     in: "Ein",
     out: "Aus",

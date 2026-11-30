@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "その他のオプション",
     sourceAndOutput: "入力元と出力先",
     sourceAndOutputDescription: "処理の読み込み元と結果の書き込み先を選択します",
     inputDirectory: "入力ディレクトリ",

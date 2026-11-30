@@ -174,6 +174,25 @@ const navigation = {
     scrollNextAria: "Scroll tools right",
   },
   mobile: {
+    cards: {
+      design: {
+        name: "Icons & effects",
+        description: "Edit icons, glows, menu sprites, and particles.",
+      },
+      sheets: {
+        name: "Cut & join",
+        description: "Cut a sheet up, merge sprites, or port a pack.",
+      },
+      packs: {
+        name: "Mix & install",
+        description: "Mix icons, or install a texture pack.",
+      },
+    },
+    openPacks: "Open packs",
+    openGeodeFiles: "Open Geode files",
+    storageAccess: "Storage access",
+    openReportAria: "Open report",
+    closeSheetAria: "Close",
     sectionShortcutAria: "{{section}}, open first tool",
     expandAllToolsAria: "Show all tools",
     closeGridAria: "Close tools",

@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "更多选项",
     sourceAndOutput: "来源与输出",
     sourceAndOutputDescription: "选择操作从哪里读取，以及把结果写到哪里",
     inputDirectory: "输入目录",

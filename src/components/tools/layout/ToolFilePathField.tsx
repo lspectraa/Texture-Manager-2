@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { basenameForDisplay } from "../../../utils/pathDisplay";
 import { isMobileShell } from "../../../utils/platform";
+import { PathRowField } from "./PathRowField";
 
 type ToolFilePathFieldProps = {
   label: string;
@@ -9,6 +10,7 @@ type ToolFilePathFieldProps = {
   value: string;
   placeholder?: string;
   browseLabel?: string;
+  /** Kept for callers; the redesigned Browse buttons are text-only. */
   browseIcon?: LucideIcon;
   disabled?: boolean;
   compact?: boolean;
@@ -22,7 +24,7 @@ export function ToolFilePathField({
   value,
   placeholder,
   browseLabel,
-  browseIcon: BrowseIcon,
+  browseIcon: _browseIcon,
   disabled = false,
   compact,
   sandboxImported = false,
@@ -80,42 +82,15 @@ export function ToolFilePathField({
   }
 
   return (
-    <label className="tm-tool-field">
-      <span className="tm-tool-field-label">
-        {label}
-        {hint ? <span className="tm-tool-field-hint">{hint}</span> : null}
-      </span>
-      <div className={`tm-tool-path-input${nameOnly ? " tm-tool-path-input--compact" : ""}`}>
-        {nameOnly ? (
-          <p className="tm-tool-path-name" title={value || undefined}>
-            {showSandboxChip ? (
-              <span
-                className="tm-tool-path-sandbox-chip"
-                title={t("appStorage")}
-              >
-                {t("appStorage")}
-              </span>
-            ) : null}
-            <span className="tm-tool-path-name-text">{displayValue}</span>
-          </p>
-        ) : (
-          <input
-            value={displayValue}
-            readOnly
-            placeholder={resolvedPlaceholder}
-            disabled={disabled}
-          />
-        )}
-        <button
-          type="button"
-          className="tm-tool-path-browse"
-          onClick={onBrowse}
-          disabled={disabled}
-        >
-          {BrowseIcon ? <BrowseIcon size={15} /> : null}
-          {resolvedBrowseLabel}
-        </button>
-      </div>
-    </label>
+    <PathRowField
+      label={label}
+      display={displayValue}
+      empty={!value.trim()}
+      title={value || undefined}
+      hint={hint}
+      disabled={disabled}
+      sandbox={showSandboxChip}
+      onBrowse={onBrowse}
+    />
   );
 }

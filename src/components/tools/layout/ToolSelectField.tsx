@@ -1,5 +1,4 @@
 import { AppSelect, type AppSelectOption } from "../../AppSelect";
-import { isMobileShell } from "../../../utils/platform";
 import { SegmentedControl } from "./SegmentedControl";
 import { ToolField } from "./ToolField";
 
@@ -14,8 +13,8 @@ type ToolSelectFieldProps = {
   selectClassName?: string;
   menuClassName?: string;
   /**
-   * SPEC §6: few short choices render as Dropdown B (segmented) on PC; longer
-   * lists stay Dropdown A (hairline select). Mobile keeps the select.
+   * SPEC §6: few short choices render as Dropdown B (segmented); longer
+   * lists stay Dropdown A (hairline select). Same on both shells.
    */
   variant?: "select" | "segmented";
 };
@@ -36,7 +35,7 @@ export function ToolSelectField({
     typeof option === "string" ? { value: option, label: option } : option,
   );
 
-  if (variant === "segmented" && !isMobileShell()) {
+  if (variant === "segmented") {
     return (
       <div className={`tm-fld${className ? ` ${className}` : ""}`}>
         <span className="tm-fld-lab">{label}</span>

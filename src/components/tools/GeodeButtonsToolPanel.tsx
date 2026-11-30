@@ -26,7 +26,6 @@ import {
   FolderPathField,
   ToolFilePathField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
 } from "./layout";
 import { MobileEdgeTab } from "../mobile/MobileEdgeTab";
@@ -1114,7 +1113,6 @@ export function GeodeButtonsToolPanel({
 
   return (
     <ToolPage accent="cyan" wide>
-      <ToolPageHeader toolId="geodeButtons" />
 
       {targetsError ? (
         <p className="tm-tool-inline-error" role="alert">

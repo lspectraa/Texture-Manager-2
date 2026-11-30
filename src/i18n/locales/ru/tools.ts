@@ -2,6 +2,7 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    moreOptions: "Другие параметры",
     sourceAndOutput: "Источник и результат",
     sourceAndOutputDescription:
       "Выберите, откуда операция будет читать данные и куда записывать результаты",

@@ -4,7 +4,6 @@ import { PickFolderFn } from "./types";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
   ToolTextField,
@@ -33,7 +32,6 @@ export function RandomizerToolPanel({
 
   return (
     <ToolPage accent="amber">
-      <ToolPageHeader toolId="randomizer" />
       <ToolStatStrip
         stats={[
           { label: t("reports:stats.in"), value: inputDir },

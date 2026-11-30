@@ -89,7 +89,6 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
@@ -2016,7 +2015,6 @@ export function TexturePackInstallerToolPanel({
         </div>
       ) : null}
 
-      <ToolPageHeader toolId="texturePackInstaller" />
 
       {mobileShell ? null : !geometryDashFound ? (
         <p className="tm-tool-inline-error" role="alert">

@@ -1,5 +1,6 @@
 const tools = {
   common: {
+    moreOptions: "Weitere Optionen",
     sourceAndOutput: "Quelle & Ausgabe",
     sourceAndOutputDescription: "Lege fest, woher der Vorgang liest und wohin er schreibt",
     inputDirectory: "Eingabeverzeichnis",
