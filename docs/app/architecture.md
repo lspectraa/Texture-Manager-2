@@ -86,12 +86,12 @@ sequenceDiagram
 - **Render Phases**:
   1. Boot: Background only until `settingsHydrated`.
   2. Onboarding: Full-screen `OnboardingFlow` displayed if stored onboarding version is lower than required (desktop 1, mobile 2).
-  3. Main Shell: Background (`ShellBackdrop`: `.tm-bg` with `AppGameBackground`, or the procedural Path scene when no art loads), optional update banner, PC dock or mobile dock, and active tool view (PC Home is `PathHome`).
+  3. Main Shell: Background (`ShellBackdrop`: `.tm-bg` with `AppGameBackground`, or the procedural Path scene when no art loads), optional update banner, PC dock (desktop only), and active tool view (PC Home is `PathHome`, Android Home is `MobileHome`).
 
 ### Navigation and History
 
 - Navigation catalog: `src/config/toolNavigation.ts` (`TOOL_NAV_SECTIONS`, `AppToolId`).
-- Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile dock `MobileBottomDock.tsx`, Mobile drawer `MobileSideDrawer.tsx`.
+- Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile `mobile/MobileHome.tsx` + `mobile/MobileToolTop.tsx` + `mobile/MobileSheet.tsx` (no dock or drawer on Android).
 - Mobile history states: `history.state.tm`: `grid` | `tool` | `drawer` | `shell`. Navigating from an open grid replaces state (`history.replaceState`) so Back does not get stuck in a loop. `src/utils/mobileHistory.ts` suppresses nested `popstate` races.
 
 ### Internationalization (i18n)
