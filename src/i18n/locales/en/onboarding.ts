@@ -9,6 +9,8 @@ const onboarding = {
   languageHint: "You can change this later in Settings.",
   progressAria: "Setup progress",
   stepAria: "Step {{number}}: {{id}}",
+  /** PC kicker above the step title. */
+  stepOf: "Step {{number}} of {{total}}",
   pickYourStyle: "Pick your style",
   androidStorage: {
     hint:

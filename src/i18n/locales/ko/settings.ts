@@ -10,6 +10,8 @@ const settings = {
     subtitle: "원하는 스타일을 선택하세요",
   },
   theme: "테마",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Texture Manager 2 정보",
   language: {
     title: "언어",
     subtitle: "앱 전체에서 사용할 언어를 선택하세요",

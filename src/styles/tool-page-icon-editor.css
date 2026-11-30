@@ -565,3 +565,15 @@
   background: rgba(255, 255, 255, 0.72);
   box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14), 0 2px 10px rgba(26, 39, 68, 0.08);
 }
+
+/* Light active/primary states: tinted accent like the component library (paper is near-white in light). */
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-side-panel-tab.active,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-tint-targets .menu-btn.active,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-side-panel-head h3 {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}

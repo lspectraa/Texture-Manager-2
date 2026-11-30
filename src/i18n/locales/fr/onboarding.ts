@@ -9,6 +9,8 @@ const onboarding = {
   languageHint: "D’autres langues apparaîtront ici au fur et à mesure des traductions.",
   progressAria: "Progression de la configuration",
   stepAria: "Étape {{number}} : {{id}}",
+  /** PC kicker above the step title. */
+  stepOf: "Étape {{number}} sur {{total}}",
   pickYourStyle: "Choisissez votre style",
   androidStorage: {
     hint:

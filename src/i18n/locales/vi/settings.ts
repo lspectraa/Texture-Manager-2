@@ -12,6 +12,8 @@ const settings: AppLocaleResources["settings"] = {
     subtitle: "Chọn phong cách",
   },
   theme: "Chủ đề",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Giới thiệu Texture Manager 2",
   language: {
     title: "Ngôn ngữ",
     subtitle: "Ngôn ngữ dùng trong ứng dụng",
