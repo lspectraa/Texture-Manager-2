@@ -88,6 +88,8 @@ const tools = {
     refreshPreview: "New random icon",
     refreshPreviewDisabledCustom: "Clear the custom icon to pick a random one",
     customIcon: "Custom icon",
+    /** PC stat strip value when the preview uses a random game icon. */
+    randomIconStat: "Random icon",
     customIconHint: "Preview using an icon sheet (.plist plus matching .png)",
     customIconPlaceholder: "Random game icon (default)",
     customIconBrowse: "Custom icon",
@@ -394,6 +396,14 @@ const tools = {
     hsvHelp:
       "These color shifts apply to the selected sprite family. Double-click a slider to reset it.",
     previewAlt: "{{family}} preview",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Shift hue, saturation, and value for the selected family.",
+    resetAdjustments: "Reset adjustments",
+    originalColor: "Original color",
+    recoloredColor: "Recolored color",
+    preview: "Preview",
+    hue: "Hue",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

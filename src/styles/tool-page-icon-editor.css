@@ -1,0 +1,579 @@
+/* =============================================================================
+   TM2 PC tool page: Icon Editor (handoff 2026-11-27, mockups/dark/pc/tools.html + light twin).
+   PC shell only ([data-shell="desktop"]); Android keeps its own markup and styles.
+   ============================================================================= */
+
+/* ---------- Toolbar: a transparent row of ghost pills (mock .toolbar) ------- */
+[data-shell="desktop"] .tm-icon-editor {
+  gap: var(--sp-4);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  --tm-icon-editor-toolbar-control-height: 36px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-primary,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-secondary {
+  width: auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-brand,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-toolbar-divider {
+  display: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-toolbar-group {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-rename,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-rename label {
+  display: inline-flex;
+  margin: 0;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-rename .tm-folder-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-rename .tm-folder-input input {
+  width: 170px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--head);
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-rename .tm-folder-input input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc) 75%, #fff);
+}
+/* Every toolbar control: ghost pill (Button A ghost). */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track button.tm-icon-editor-toolbar-btn,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: box-shadow 0.15s ease, color 0.15s ease;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track button.tm-icon-editor-toolbar-btn--icon-only {
+  width: 36px;
+  padding: 0;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track button.tm-icon-editor-toolbar-btn:hover:not(:disabled),
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--paper);
+  background: var(--ghost);
+  transform: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track button.tm-icon-editor-toolbar-btn:disabled,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track button.tm-icon-editor-toolbar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 2px;
+}
+/* Save carries the save state: unsaved edits get the accent fill, saved stays ghost. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button.tm-icon-editor-viewport-hud-save {
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button.tm-icon-editor-viewport-hud-save--unsaved:not(:disabled) {
+  background: var(--acc-fill);
+  color: var(--acc-ink, #04131a);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--acc-fill) 35%, transparent);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-zoom-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-zoom-row .chip {
+  min-width: 52px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools .checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Canvas tools: zoom + preview toggles float top-right on the canvas (mock .preview-tools). */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 14px 0 0;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--pill);
+  background: rgba(7, 10, 23, 0.72);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools button.tm-icon-editor-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ghost);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools button.tm-icon-editor-toolbar-btn:hover {
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools button.tm-icon-editor-toolbar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 2px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-canvas-tools .tm-icon-editor-zoom-row .chip {
+  min-width: 46px;
+  height: 32px;
+}
+
+/* ---------- Workspace: Frames | canvas | Inspector (mock .ws-icon) ----------- */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-stage-shell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0 var(--sp-4);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-viewport-main {
+  overflow: visible;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-stage-scrollport {
+  grid-column: 2;
+  grid-row: 1;
+  height: auto;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(4, 8, 20, 0.86);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+/* Accent lip under the canvas (mock .prev-c-lip). */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-stage-shell::after {
+  content: "";
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: center;
+  width: 80%;
+  height: 6px;
+  border-radius: 0 0 6px 6px;
+  background: var(--acc-fill);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--acc-fill) 40%, transparent);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay {
+  position: relative;
+  inset: auto;
+  grid-row: 1 / span 2;
+  max-height: none;
+  min-height: 0;
+  gap: 10px;
+  padding: var(--sp-5) 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay {
+  grid-column: 1;
+  width: 220px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay {
+  grid-column: 3;
+  width: 300px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay.tm-icon-editor-side-panel--collapsed,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.tm-icon-editor-side-panel--collapsed {
+  width: 52px;
+  min-width: 52px;
+  max-width: 52px;
+  max-height: none;
+  padding: 12px 8px;
+}
+/* Panel heads: Frames reads as a single tab pill; Inspector | Colors are Tabs B. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-head {
+  align-items: center;
+  min-height: 40px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-subtitle {
+  display: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-side-panel-head h3 {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  box-shadow: 0 0 0 4px rgba(7, 10, 23, 0.4);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-side-panel-head h3 svg {
+  display: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay .tm-icon-editor-side-panel-head-copy {
+  display: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel--collapsed .tm-icon-editor-side-panel-head h3,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel--collapsed .tm-icon-editor-side-tabs {
+  display: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-tabs {
+  flex: 0 1 auto;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-toggle {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ghost);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-toggle:hover {
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+/* Colors tab hides the inspector body; the inspector tab never renders the colors. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-part-tabs,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-plist-role-tabs,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-plist-scroll {
+  display: none;
+}
+
+/* Frames list: compact frame rows (mock .frame-row) with the layer preview kept. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-grid {
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-card {
+  gap: 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(8, 14, 32, 0.55);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  cursor: pointer;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-card:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.35);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-card-active {
+  background: rgba(14, 22, 46, 0.9);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc-fill) 80%, #fff);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-chip {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--head);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-card-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-transform: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-actions {
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-preview {
+  height: 52px;
+  min-height: 52px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(4, 8, 20, 0.6);
+  box-shadow: inset 0 0 0 1px var(--hair-soft, rgba(238, 244, 255, 0.08));
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-role-preview-empty {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-import-icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ghost);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+
+/* Inspector: role tabs as small pills; sections use the field label type. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-role-tabs,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-part-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-tab.active {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-section-label,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-section-title,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-metric-label,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-row dt {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-frame-name,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-row dd,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-metric-value {
+  color: var(--head);
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-section {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-panel-empty {
+  border: 0;
+  border-radius: 12px;
+  background: rgba(8, 14, 32, 0.45);
+  box-shadow: inset 0 0 0 1px var(--hair-soft, rgba(238, 244, 255, 0.08));
+  color: var(--muted);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-panel-empty-title {
+  color: var(--head);
+}
+
+/* Colors tab: tint target segmented row + palette swatches. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-colors-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-tint-targets {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-tint-targets .menu-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-tint-targets .menu-btn.active {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: none;
+  overflow: visible;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-swatch {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-swatch.active {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px rgba(7, 10, 23, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay,
+  [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay,
+  [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-body {
+    transition: none;
+  }
+}
+
+/* ---------- Light (sibling of dark) ------------------------------------------ */
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-plist-overlay {
+  background: rgba(232, 228, 236, 0.46);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: var(--glass-drop);
+  border: 0;
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-stage-shell {
+  background: transparent;
+  border: 0;
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-stage-scrollport {
+  background: rgba(240, 238, 244, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-card {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-role-card-active {
+  box-shadow: 0 0 0 2px var(--acc-fill), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-role-preview,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-panel-empty {
+  background: rgba(26, 39, 68, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.1);
+}
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-side-panel-head h3 {
+  box-shadow: 0 1px 2px rgba(26, 39, 68, 0.12);
+}
+
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-canvas-tools {
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14), 0 2px 10px rgba(26, 39, 68, 0.08);
+}
+
+/* Light active/primary states: tinted accent like the component library (paper is near-white in light). */
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-side-panel-tab.active,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-pc-colors .tm-icon-editor-tint-targets .menu-btn.active,
+[data-shell="desktop"][data-theme="light"] .tm-icon-editor .tm-icon-editor-roles-overlay .tm-icon-editor-side-panel-head h3 {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}

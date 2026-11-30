@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppToolId, getToolMeta } from "../../../config/toolNavigation";
+import { isMobileShell } from "../../../utils/platform";
 
 type ToolPageHeaderProps = {
   toolId: AppToolId;
@@ -10,7 +11,8 @@ type ToolPageHeaderProps = {
 export function ToolPageHeader({ toolId, description }: ToolPageHeaderProps) {
   const { t } = useTranslation("navigation");
   const meta = getToolMeta(toolId);
-  if (!meta) {
+  // PC renders the crescent-moon `.tool-top` once in the shell (ToolTop), not per panel.
+  if (!meta || !isMobileShell()) {
     return null;
   }
 

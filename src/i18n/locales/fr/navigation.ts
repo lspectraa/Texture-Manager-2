@@ -119,6 +119,13 @@ const navigation = {
       description: "Ajoutez des texture packs à Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "App",
+    settingsDescription: "Apparence, langue, chemins et mises à jour.",
+    aboutDescription: "Version, droits d’auteur et liens.",
+    onboardingTitle: "Bienvenue",
+    onboardingDescription: "Configuration initiale : langue, style et Geometry Dash.",
+  },
   dock: {
     aria: "Outils",
     scrollPrevAria: "Faire défiler les outils vers la gauche",

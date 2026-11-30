@@ -1,5 +1,7 @@
 const common = {
   browse: "参照",
+  decrease: "減らす",
+  increase: "増やす",
   cancel: "キャンセル",
   close: "閉じる",
   remove: "削除",

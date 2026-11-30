@@ -91,6 +91,7 @@ const tools = {
     refreshPreview: "다른 무작위 아이콘",
     refreshPreviewDisabledCustom: "무작위 선택하려면 사용자 지정 아이콘을 지우세요",
     customIcon: "사용자 지정 미리보기 아이콘",
+    randomIconStat: "무작위 아이콘",
     customIconHint: "선택적 아이콘 gamesheet .plist (같은 이름의 .png 필요)",
     customIconPlaceholder: "무작위 게임 아이콘 (기본값)",
     customIconBrowse: "plist 선택",
@@ -397,6 +398,14 @@ const tools = {
     hsvHelp:
       "이 델타는 선택한 스프라이트 패밀리에 적용됩니다. 슬라이더를 두 번 클릭하면 초기화됩니다.",
     previewAlt: "{{family}} 미리보기",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "선택한 패밀리의 색조, 채도, 명도를 조정합니다.",
+    resetAdjustments: "조정 초기화",
+    originalColor: "원래 색상",
+    recoloredColor: "변경된 색상",
+    preview: "미리보기",
+    hue: "색조",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

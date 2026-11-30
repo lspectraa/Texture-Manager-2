@@ -159,6 +159,15 @@ const navigation = {
       description: "Add texture packs to Geometry Dash.",
     },
   },
+  /** PC crescent header for the app pages (kicker "00  App"). */
+  appPages: {
+    kicker: "App",
+    settingsDescription: "Appearance, language, paths, and updates.",
+    aboutDescription: "Version, copyright, and links.",
+    onboardingTitle: "Welcome",
+    onboardingDescription: "First-run setup for language, style, and Geometry Dash.",
+  },
+  /** PC Traverse page transition title card. */
   dock: {
     aria: "Tools",
     scrollPrevAria: "Scroll tools left",

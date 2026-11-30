@@ -1,5 +1,7 @@
 const common = {
   browse: "Browse",
+  decrease: "Decrease",
+  increase: "Increase",
   cancel: "Cancel",
   close: "Close",
   remove: "Remove",

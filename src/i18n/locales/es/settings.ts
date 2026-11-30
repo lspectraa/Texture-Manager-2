@@ -13,6 +13,8 @@ const settings: AppLocaleResources["settings"] = {
       "Elige una apariencia; este mismo selector se usará durante la configuración inicial",
   },
   theme: "Tema",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Acerca de Texture Manager 2",
   language: {
     title: "Idioma",
     subtitle: "Idioma de la app",

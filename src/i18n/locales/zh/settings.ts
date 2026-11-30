@@ -10,6 +10,8 @@ const settings = {
     subtitle: "选择一种外观",
   },
   theme: "主题",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "关于 Texture Manager 2",
   language: {
     title: "语言",
     subtitle: "应用使用的语言",

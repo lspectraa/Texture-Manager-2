@@ -1,0 +1,561 @@
+/* =============================================================================
+   TM2 PC tool page: Particle Editor (handoff 2026-11-27, mockups/dark/pc/tools.html + light twin).
+   PC shell only ([data-shell="desktop"]); Android keeps its own markup and styles.
+   ============================================================================= */
+
+/* ---------- Page + toolbar (mock .toolbar: ghost pills, file name right) ---- */
+[data-shell="desktop"] .tm-particle-editor {
+  gap: var(--sp-4);
+  padding: 0;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toolbar {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-icon-editor-toolbar-divider {
+  display: none;
+}
+[data-shell="desktop"] .tm-particle-editor button.tm-icon-editor-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: box-shadow 0.15s ease, color 0.15s ease;
+}
+[data-shell="desktop"] .tm-particle-editor button.tm-icon-editor-toolbar-btn--icon-only {
+  width: 36px;
+  padding: 0;
+}
+[data-shell="desktop"] .tm-particle-editor button.tm-icon-editor-toolbar-btn:hover:not(:disabled) {
+  background: var(--ghost);
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  transform: none;
+}
+[data-shell="desktop"] .tm-particle-editor button.tm-icon-editor-toolbar-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+[data-shell="desktop"] .tm-particle-editor button.tm-icon-editor-toolbar-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 2px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toolbar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-filename {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-filename:not(.tm-pe-filename--empty) {
+  color: var(--head);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-chip {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  animation: none;
+}
+
+/* ---------- Workspace: canvas | inspector (mock .ws-pe) -------------------- */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-body {
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--sp-4);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage {
+  overflow: visible;
+}
+/* The canvas fills the stage; transport sits top-right, background + hint bottom. */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-card {
+  position: relative;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-canvas-wrap {
+  min-height: 0;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(4, 8, 20, 0.86);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-top > * {
+  pointer-events: auto;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-transport {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-zoom-value {
+  min-width: 52px;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-footer {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-footer > * {
+  pointer-events: auto;
+}
+/* Background picker = Dropdown B. */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-bg,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-seg,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-icon-speed {
+  display: flex;
+  gap: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-bg-btn,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-seg-btn,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-icon-speed-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-bg-btn:hover:not(.tm-pe-bg-btn--active),
+[data-shell="desktop"] .tm-particle-editor .tm-pe-seg-btn:hover:not(.tm-pe-seg-btn--active),
+[data-shell="desktop"] .tm-particle-editor .tm-pe-icon-speed-btn:hover:not(.tm-pe-icon-speed-btn--active) {
+  color: var(--head);
+  background: transparent;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-bg-btn--active,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-seg-btn--active,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-icon-speed-btn--active {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-icon-speed-label {
+  align-self: center;
+  padding: 0 8px;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stage-hint {
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--pill);
+  background: rgba(7, 10, 23, 0.6);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- Inspector (mock .sec + Tabs B + labelled controls) -------------- */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-inspector {
+  border: 0;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-tabs {
+  align-self: flex-start;
+  gap: 0;
+  margin: 20px 22px 4px;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-tab {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-ui);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-tab::after {
+  content: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-tab:hover:not(.tm-pe-tab--active) {
+  color: var(--head);
+  background: transparent;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-tab--active {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-inspector-scroll {
+  padding: 12px 22px 22px;
+  scrollbar-width: thin;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stack {
+  gap: 18px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-block-title {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acc);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-label {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-unit {
+  margin-left: 4px;
+  color: var(--dim);
+  text-transform: none;
+  letter-spacing: 0.04em;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-hint,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-hint,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toggle-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-vv,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-color {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-controls > .tm-pe-field-tip,
+[data-shell="desktop"] .tm-particle-editor .tm-pe-field-controls > input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Slider C: 22px pill meter filled to --p (set inline on the range). */
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pill);
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, #0c1224) 0 var(--p, 0%),
+      transparent var(--p, 0%)
+    ),
+    rgba(8, 14, 32, 0.72);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  cursor: pointer;
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider::-webkit-slider-runnable-track {
+  height: 22px;
+  background: transparent;
+  border: 0;
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider::-moz-range-track {
+  height: 22px;
+  background: transparent;
+  border: 0;
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider::-moz-range-thumb {
+  width: 14px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc) 75%, #fff);
+}
+[data-shell="desktop"] .tm-particle-editor input[type="range"].tm-pe-slider:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Number readouts: compact mono wells. */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-num {
+  width: 76px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--head);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  text-align: right;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-num:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc) 75%, #fff);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-vv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-vv-nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-vv-pm {
+  color: var(--dim);
+}
+/* Toggle B (gate) look for the inspector switches. */
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-toggle .tm-pe-field-label {
+  font-family: var(--f-ui);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--head);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch {
+  width: 42px;
+  height: 24px;
+  margin: 0;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch-track {
+  border: 0;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch-track::after {
+  top: 4px;
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--muted);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch--on .tm-pe-switch-track {
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, #0c1224);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 70%, #fff);
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch--on .tm-pe-switch-track::after {
+  transform: translateX(18px);
+  background: var(--acc-fill, var(--accent));
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-switch input:focus-visible + .tm-pe-switch-track {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+[data-shell="desktop"] .tm-particle-editor .tm-pe-stat {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(8, 14, 32, 0.45);
+  box-shadow: inset 0 0 0 1px var(--hair-soft, rgba(238, 244, 255, 0.08));
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell="desktop"] .tm-particle-editor .tm-pe-switch-track,
+  [data-shell="desktop"] .tm-particle-editor .tm-pe-switch-track::after,
+  [data-shell="desktop"] .tm-particle-editor .tm-pe-canvas-wrap {
+    transition: none;
+  }
+}
+
+/* ---------- Light (sibling of dark) ------------------------------------------ */
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-inspector {
+  background: rgba(232, 228, 236, 0.46);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: var(--glass-drop);
+  border: 0;
+}
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-canvas-wrap {
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-stage-card,
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-block,
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-toolbar {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor input[type="range"].tm-pe-slider {
+  background:
+    linear-gradient(90deg, var(--acc-fill, var(--accent)) 0 var(--p, 0%), transparent var(--p, 0%)),
+    rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+}
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-stage-hint {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text);
+}
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-stat {
+  background: rgba(26, 39, 68, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.1);
+}
+
+/* Light active/primary states: tinted accent like the component library (paper is near-white in light). */
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-tab--active,
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-seg-btn--active,
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-bg-btn--active,
+[data-shell="desktop"][data-theme="light"] .tm-particle-editor .tm-pe-icon-speed-btn--active {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}

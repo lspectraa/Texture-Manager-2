@@ -135,6 +135,13 @@ Newest entry at the top. Written after a session via [[compounding-knowledge]].
 - What to do next time: configure `reqwest::ClientBuilder` with `webpki-root-certs` via `tls_certs_only` and explicit timeouts, catch panics in command handlers, and add timeout safeguards to frontend updater calls.
 - Files involved: `src-tauri/Cargo.toml`, `src-tauri/src/android_apk_update.rs`, `src/services/tauriUpdater.ts`, `src/App.tsx`
 
+### 2026-11-29 — Deferred select() refocuses a field that Enter just blurred
+
+- Context: inputs that select their text on focus and commit on blur (PC live-HSV readout in `hsvSlider.tsx`)
+- Mistake or surprise: `requestAnimationFrame(() => input.select())` in `onFocus` can run after a fast Enter has already blurred the field, and `select()` puts focus back, so the draft never commits. Playwright's `locator.press("Enter")` also refocuses the element, which hides or fakes the same bug in captures.
+- What to do next time: call `select()` synchronously in `onFocus` (prevent the first `mouseup` so a click keeps the selection), and drive commit-on-Enter checks with `page.keyboard.press`, not `locator.press`.
+- Files involved: `src/components/tools/hsvSlider.tsx`
+
 ### YYYY-MM-DD — short title
 
 - Context: when this applies

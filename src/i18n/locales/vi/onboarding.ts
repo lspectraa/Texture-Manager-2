@@ -11,6 +11,8 @@ const onboarding: AppLocaleResources["onboarding"] = {
   languageHint: "Bạn có thể đổi sau trong Cài đặt.",
   progressAria: "Tiến trình thiết lập",
   stepAria: "Bước {{number}}: {{id}}",
+  /** PC kicker above the step title. */
+  stepOf: "Bước {{number}} / {{total}}",
   pickYourStyle: "Chọn giao diện",
   androidStorage: {
     hint:

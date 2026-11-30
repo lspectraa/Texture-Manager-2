@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   applyHsvDeltaToRgb,
   buildHsvTrackGradient,
+  formatHsvReadout,
+  hsvReadoutUnit,
   hsvToRgb,
+  parseHsvReadout,
+  rgbCss,
   rgbToHsv,
+  sliderTrackStyle,
   type RgbColor,
 } from "./hsvSlider";
 
@@ -40,5 +45,35 @@ describe("hsvSlider math (TM2 redesign live-HSV acceptance)", () => {
     expect(stops).toHaveLength(13);
     expect(stops[0]).toMatch(/ 0%$/);
     expect(stops[12]).toMatch(/ 100%$/);
+  });
+});
+
+describe("live HSV paint and readout (PC Slider C)", () => {
+  it("paints the PC meter through --hsv-track / --hsv-thumb with the recolored thumb", () => {
+    const hsv = { hueDeg: 80, satDelta: 0.4, valDelta: 0.2 };
+    const gradient = buildHsvTrackGradient(GEODE_BASE, hsv, "satDelta", -1, 1);
+    const style = sliderTrackStyle(gradient, applyHsvDeltaToRgb(GEODE_BASE, hsv));
+    expect(style["--hsv-track"]).toBe(gradient);
+    expect(style["--hsv-thumb"]).toBe("rgb(81 51 242)");
+    // Android keeps its own range variables.
+    expect(style["--tm-geode-track"]).toBe(gradient);
+    expect(rgbCss(GEODE_BASE)).toBe("rgb(62 239 208)");
+  });
+
+  it("formats readouts in degrees and percent, signed", () => {
+    const hue = hsvReadoutUnit("hueDeg");
+    const sat = hsvReadoutUnit("satDelta");
+    expect(formatHsvReadout(80, hue.scale, hue.unit)).toBe("+80°");
+    expect(formatHsvReadout(0.4, sat.scale, sat.unit)).toBe("+40%");
+    expect(formatHsvReadout(-0.2, sat.scale, sat.unit)).toBe("-20%");
+    expect(formatHsvReadout(-0.001, sat.scale, sat.unit)).toBe("0%");
+    expect(formatHsvReadout(45, 1, "°", false)).toBe("45°");
+  });
+
+  it("parses typed readouts back into slider units", () => {
+    expect(parseHsvReadout("+80°", 1)).toBe(80);
+    expect(parseHsvReadout("40", 100)).toBeCloseTo(0.4);
+    expect(parseHsvReadout("-12,5 %", 100)).toBeCloseTo(-0.125);
+    expect(parseHsvReadout("abc", 1)).toBeNull();
   });
 });

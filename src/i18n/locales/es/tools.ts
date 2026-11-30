@@ -103,6 +103,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Nuevo icono aleatorio",
     refreshPreviewDisabledCustom: "Borra el icono personalizado para elegir uno aleatorio",
     customIcon: "Icono de vista previa personalizado",
+    randomIconStat: "Icono aleatorio",
     customIconHint: "Gamesheet de icono .plist opcional (se requiere el .png hermano)",
     customIconPlaceholder: "Icono aleatorio del juego (predeterminado)",
     customIconBrowse: "Seleccionar plist",
@@ -411,6 +412,14 @@ const tools: AppLocaleResources["tools"] = {
     hsvHelp:
       "Estos deltas se aplican a la familia de sprites seleccionada. Haz doble clic en un control deslizante para restablecerlo.",
     previewAlt: "Vista previa de {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Cambia el tono, la saturación y el valor de la familia seleccionada.",
+    resetAdjustments: "Restablecer ajustes",
+    originalColor: "Color original",
+    recoloredColor: "Color nuevo",
+    preview: "Vista previa",
+    hue: "Tono",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

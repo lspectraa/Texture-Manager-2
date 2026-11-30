@@ -92,6 +92,7 @@ const tools = {
     refreshPreview: "Neues zufälliges Icon",
     refreshPreviewDisabledCustom: "Eigenes Icon entfernen, um ein zufälliges zu wählen",
     customIcon: "Eigenes Vorschau-Icon",
+    randomIconStat: "Zufälliges Icon",
     customIconHint: "Optionale Icon-Gamesheet-.plist (nebenliegende .png erforderlich)",
     customIconPlaceholder: "Zufälliges Spiel-Icon (Standard)",
     customIconBrowse: "Plist wählen",
@@ -399,6 +400,14 @@ const tools = {
     hsvHelp:
       "Diese Deltas gelten für die gewählte Sprite-Familie. Doppelklicke einen Regler, um ihn zurückzusetzen.",
     previewAlt: "Vorschau von {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Farbton, Sättigung und Helligkeit der gewählten Familie verschieben.",
+    resetAdjustments: "Anpassungen zurücksetzen",
+    originalColor: "Originalfarbe",
+    recoloredColor: "Neue Farbe",
+    preview: "Vorschau",
+    hue: "Farbton",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

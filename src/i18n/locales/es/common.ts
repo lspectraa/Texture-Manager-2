@@ -2,6 +2,8 @@ import type { AppLocaleResources } from "../../types";
 
 const common: AppLocaleResources["common"] = {
   browse: "Examinar",
+  decrease: "Disminuir",
+  increase: "Aumentar",
   cancel: "Cancelar",
   close: "Cerrar",
   remove: "Eliminar",

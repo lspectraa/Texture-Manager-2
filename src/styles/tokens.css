@@ -56,6 +56,18 @@
 
   /* PC dock slot. Mobile has no dock (see html[data-shell="mobile"] below). */
   --dock-h: 76px;
+
+  /* Tool component wells (SPEC §6 locked picks; values lifted from tools pass 7). */
+  --well: rgba(8, 14, 32, 0.72); /* stepper / select / tab + segmented track / checkbox */
+  --well-inset: rgba(4, 8, 20, 0.72); /* text + path input C (inset well) */
+  --well-rim: rgba(180, 215, 255, 0.2);
+  --rim-hover: rgba(238, 244, 255, 0.28);
+  --rim-strong: rgba(238, 244, 255, 0.5);
+  --ghost: rgba(8, 14, 32, 0.5); /* .btn-ghost */
+  --console: rgba(6, 10, 22, 0.72); /* report rail + preview stages */
+  --hair-soft: rgba(180, 215, 255, 0.1);
+  --label: var(--dim);
+  --hint: var(--dim);
 }
 
 html[data-shell="mobile"] {
@@ -85,6 +97,18 @@ html[data-shell="mobile"] {
   --amber-ink: #8a5800;
   --purple-ink: #4f35b0;
   --accent: var(--sky-ink);
+
+  /* Tool wells in light: tinted frost, never paper-white slabs (SPEC §4.3). */
+  --well: rgba(240, 238, 244, 0.58);
+  --well-inset: rgba(240, 238, 244, 0.58);
+  --well-rim: rgba(26, 39, 68, 0.14);
+  --rim-hover: rgba(26, 39, 68, 0.28);
+  --rim-strong: rgba(26, 39, 68, 0.36);
+  --ghost: rgba(236, 232, 244, 0.52);
+  --console: rgba(232, 228, 236, 0.46);
+  --hair-soft: rgba(26, 39, 68, 0.1);
+  --label: #1a2744;
+  --hint: #1f2c48;
 
   /* Light glass hierarchy (pass 10): header/dock denser than cards; wells tinted frost. */
   --glass-head: rgba(236, 232, 244, 0.66);

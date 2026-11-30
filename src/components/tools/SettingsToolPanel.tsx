@@ -47,6 +47,7 @@ import { TranslationQualityNotice } from "../TranslationQualityNotice";
 import { PickFolderFn } from "./types";
 import {
   FolderPathField,
+  PillSlider,
   ToolNumberField,
   ToolPage,
   ToolSection,
@@ -75,6 +76,8 @@ type SettingsToolPanelProps = {
   onRegenerateSpriteIndex: () => void;
   onResetDefaults: () => void;
   onCheckForUpdates: () => void;
+  /** PC only: the mock's "About Texture Manager 2" ghost button at the foot of Settings. */
+  onAboutClick?: () => void;
   pickFolder: PickFolderFn;
 };
 
@@ -166,6 +169,7 @@ export function SettingsToolPanel({
   onResetDefaults,
   onCheckForUpdates,
   pickFolder,
+  onAboutClick,
 }: SettingsToolPanelProps) {
   const { t } = useTranslation("settings");
   const mobileShell = isMobileShell();
@@ -224,37 +228,40 @@ export function SettingsToolPanel({
 
   return (
     <ToolPage accent="sky" wide>
-      <header className="tm-settings-hero">
-        <div className="tm-settings-hero-main">
-          <span className="tm-settings-hero-icon" aria-hidden>
-            <Settings2 size={22} strokeWidth={1.75} />
-          </span>
-          <div className="tm-settings-hero-copy">
-            <h2 className="tm-settings-hero-title">{t("title")}</h2>
-            <p className="tm-settings-hero-desc">{t("description")}</p>
+      {/* PC: the crescent header already names the page; status lives in each section. */}
+      {mobileShell ? (
+        <header className="tm-settings-hero">
+          <div className="tm-settings-hero-main">
+            <span className="tm-settings-hero-icon" aria-hidden>
+              <Settings2 size={22} strokeWidth={1.75} />
+            </span>
+            <div className="tm-settings-hero-copy">
+              <h2 className="tm-settings-hero-title">{t("title")}</h2>
+              <p className="tm-settings-hero-desc">{t("description")}</p>
+            </div>
           </div>
-        </div>
-        <div className="tm-settings-hero-chips" aria-label={t("statusAria")}>
-          <StatusChip tone="info">v{appVersion}</StatusChip>
-          <StatusChip tone={settings.theme === "light" ? "info" : "neutral"}>
-            {t("themeChip", {
-              theme: t(`common:${settings.theme}`),
-            })}
-          </StatusChip>
-          <StatusChip tone="info">
-            <Gauge size={12} strokeWidth={2.2} aria-hidden />
-            {t("concurrentChip", {
-              count: settings.defaultSheetConcurrency,
-            })}
-          </StatusChip>
-          <StatusChip tone={gdStatus.tone}>
-            {gdStatus.tone === "success" ? (
-              <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden />
-            ) : null}
-            {t("gdChip", { status: gdStatus.label })}
-          </StatusChip>
-        </div>
-      </header>
+          <div className="tm-settings-hero-chips" aria-label={t("statusAria")}>
+            <StatusChip tone="info">v{appVersion}</StatusChip>
+            <StatusChip tone={settings.theme === "light" ? "info" : "neutral"}>
+              {t("themeChip", {
+                theme: t(`common:${settings.theme}`),
+              })}
+            </StatusChip>
+            <StatusChip tone="info">
+              <Gauge size={12} strokeWidth={2.2} aria-hidden />
+              {t("concurrentChip", {
+                count: settings.defaultSheetConcurrency,
+              })}
+            </StatusChip>
+            <StatusChip tone={gdStatus.tone}>
+              {gdStatus.tone === "success" ? (
+                <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden />
+              ) : null}
+              {t("gdChip", { status: gdStatus.label })}
+            </StatusChip>
+          </div>
+        </header>
+      ) : null}
 
       {error ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -269,12 +276,32 @@ export function SettingsToolPanel({
           icon={Sparkles}
           className="tm-settings-section-appearance"
         >
-          <ThemeStylePicker
-            value={settings.theme}
-            onChange={handleThemeChange}
-            variant="settings"
-            showTitle={false}
-          />
+          {mobileShell ? (
+            <ThemeStylePicker
+              value={settings.theme}
+              onChange={handleThemeChange}
+              variant="settings"
+              showTitle={false}
+            />
+          ) : (
+            <div className="tm-fld tm-settings-style-field">
+              <span className="tm-fld-lab">{t("theme")}</span>
+              <div className="tm-settings-style-pills" role="radiogroup" aria-label={t("theme")}>
+                {(["dark", "light"] as const).map((theme) => (
+                  <button
+                    key={theme}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.theme === theme}
+                    className={`tm-btn${settings.theme === theme ? " tm-btn-primary" : ""}`}
+                    onClick={() => handleThemeChange(theme)}
+                  >
+                    {t(`common:${theme}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {mobileShell ? null : (
           <div className="tm-tool-field tm-settings-background-field">
@@ -412,24 +439,17 @@ export function SettingsToolPanel({
               )}
             </div>
 
-            <label className="tm-settings-background-opacity">
-              <span>
-                {t("background.opacity")}
-                <output>{Math.round(settings.appBackgroundOpacity * 100)}%</output>
-              </span>
-              <input
-                type="range"
-                className="tm-settings-opacity-slider"
-                min={MIN_APP_BACKGROUND_OPACITY * 100}
-                max={MAX_APP_BACKGROUND_OPACITY * 100}
-                step={5}
-                value={Math.round(settings.appBackgroundOpacity * 100)}
-                disabled={busy || !hasAnyBackground}
-                onChange={(event) =>
-                  onAppBackgroundOpacityChange(Number(event.target.value) / 100)
-                }
-              />
-            </label>
+            <PillSlider
+              className="tm-settings-background-opacity"
+              label={t("background.opacity")}
+              min={MIN_APP_BACKGROUND_OPACITY * 100}
+              max={MAX_APP_BACKGROUND_OPACITY * 100}
+              step={5}
+              value={Math.round(settings.appBackgroundOpacity * 100)}
+              valueText={`${Math.round(settings.appBackgroundOpacity * 100)}%`}
+              disabled={busy || !hasAnyBackground}
+              onChange={(value) => onAppBackgroundOpacityChange(value / 100)}
+            />
           </div>
           )}
 
@@ -541,6 +561,7 @@ export function SettingsToolPanel({
             title={t("updates.title")}
             subtitle={t("updates.subtitle")}
             icon={Download}
+            className="tm-settings-section-updates"
           >
             <div className="tm-settings-actions">
               <button
@@ -673,6 +694,13 @@ export function SettingsToolPanel({
           </ToolSection>
         </div>
       </div>
+      {!mobileShell && onAboutClick ? (
+        <div className="tm-settings-about-row">
+          <button type="button" className="tm-btn tm-settings-about-link" onClick={onAboutClick}>
+            {t("aboutLink")}
+          </button>
+        </div>
+      ) : null}
     </ToolPage>
   );
 }

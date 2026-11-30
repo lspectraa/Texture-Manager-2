@@ -89,6 +89,7 @@ const tools = {
     refreshPreview: "换一个随机图标",
     refreshPreviewDisabledCustom: "清除自定义图标后才能随机选择",
     customIcon: "自定义预览图标",
+    randomIconStat: "随机图标",
     customIconHint: "可选图标 gamesheet .plist（需同名 .png）",
     customIconPlaceholder: "随机游戏图标（默认）",
     customIconBrowse: "选择 plist",
@@ -391,6 +392,14 @@ const tools = {
     hsvHelp:
       "这些偏移会应用到所选的精灵图家族。双击滑块可将其重置。",
     previewAlt: "{{family}} 预览",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "调整所选系列的色相、饱和度和明度。",
+    resetAdjustments: "重置调整",
+    originalColor: "原始颜色",
+    recoloredColor: "新颜色",
+    preview: "预览",
+    hue: "色相",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

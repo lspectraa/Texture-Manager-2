@@ -119,6 +119,13 @@ const navigation = {
       description: "把贴图包加到 Geometry Dash。",
     },
   },
+  appPages: {
+    kicker: "应用",
+    settingsDescription: "外观、语言、路径和更新。",
+    aboutDescription: "版本、版权和链接。",
+    onboardingTitle: "欢迎",
+    onboardingDescription: "首次设置语言、风格和 Geometry Dash。",
+  },
   dock: {
     aria: "工具",
     scrollPrevAria: "向左滚动工具",

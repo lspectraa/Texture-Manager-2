@@ -121,6 +121,13 @@ const navigation: AppLocaleResources["navigation"] = {
       description: "Добавьте текстур-паки в Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "Приложение",
+    settingsDescription: "Оформление, язык, пути и обновления.",
+    aboutDescription: "Версия, авторские права и ссылки.",
+    onboardingTitle: "Добро пожаловать",
+    onboardingDescription: "Первая настройка: язык, стиль и Geometry Dash.",
+  },
   dock: {
     aria: "Инструменты",
     scrollPrevAria: "Прокрутить инструменты влево",

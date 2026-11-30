@@ -103,6 +103,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Новая случайная иконка",
     refreshPreviewDisabledCustom: "Сбросьте свой значок, чтобы выбрать случайный",
     customIcon: "Свой значок для превью",
+    randomIconStat: "Случайная иконка",
     customIconHint: "Необязательный gamesheet значка .plist (нужен соседний .png)",
     customIconPlaceholder: "Случайный значок игры (по умолчанию)",
     customIconBrowse: "Выбрать plist",
@@ -410,6 +411,14 @@ const tools: AppLocaleResources["tools"] = {
     hsvHelp:
       "Эти смещения применяются к выбранному семейству спрайтов. Дважды щёлкните ползунок, чтобы сбросить его.",
     previewAlt: "Предпросмотр {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Сдвиг тона, насыщенности и яркости выбранного семейства.",
+    resetAdjustments: "Сбросить настройки",
+    originalColor: "Исходный цвет",
+    recoloredColor: "Новый цвет",
+    preview: "Предпросмотр",
+    hue: "Тон",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",

@@ -1,6 +1,7 @@
 import { Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip, useToolLastRun } from "./chrome/ToolStatStrip";
 import {
   ToolCheckboxField,
   ToolNumberField,
@@ -34,10 +35,18 @@ export function MergerToolPanel({
   pickFolder,
 }: MergerToolPanelProps) {
   const { t } = useTranslation("tools");
+  const lastRun = useToolLastRun();
 
   return (
     <ToolPage accent="sky">
       <ToolPageHeader toolId="merger" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          { label: t("reports:stats.folders"), value: lastRun ? String(lastRun.processed) : null },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}

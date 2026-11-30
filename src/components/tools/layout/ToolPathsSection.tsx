@@ -1,6 +1,7 @@
 import { FolderInput } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isAppSandboxPath } from "../../../utils/pathDisplay";
+import { isMobileShell } from "../../../utils/platform";
 import { PickFolderFn } from "../types";
 import { FolderPathField } from "./FolderPathField";
 import { ToolSection } from "./ToolSection";
@@ -31,6 +32,7 @@ export function ToolPathsSection({
   mirrorOutputOnInputBrowse = true,
 }: ToolPathsSectionProps) {
   const { t } = useTranslation("tools");
+  const mobile = isMobileShell();
 
   const resolveInputFolder: PickFolderFn = (assign, options) => {
     // Prefer real filesystem paths on Android rather than sandbox imports.
@@ -82,8 +84,10 @@ export function ToolPathsSection({
         pickFolder={resolveOutputFolder}
         placeholder={outputPlaceholder}
         sandboxImported={isAppSandboxPath(outputDir)}
+        // PC: the mirroring note is the Output field's helper (mock `.fld-hint` rhythm).
+        hint={mobile ? undefined : t("common.outputMirroringNote")}
       />
-      <p className="tm-tool-section-note">{t("common.outputMirroringNote")}</p>
+      {mobile ? <p className="tm-tool-section-note">{t("common.outputMirroringNote")}</p> : null}
     </ToolSection>
   );
 }

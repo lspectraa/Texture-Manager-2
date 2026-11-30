@@ -10,6 +10,8 @@ const settings = {
     subtitle: "Wähle einen Look",
   },
   theme: "Theme",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Über Texture Manager 2",
   language: {
     title: "Sprache",
     subtitle: "Sprache der App",

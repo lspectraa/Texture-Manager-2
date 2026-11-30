@@ -119,6 +119,13 @@ const navigation = {
       description: "テクスチャパックを Geometry Dash に追加します。",
     },
   },
+  appPages: {
+    kicker: "アプリ",
+    settingsDescription: "外観、言語、パス、アップデート。",
+    aboutDescription: "バージョン、著作権、リンク。",
+    onboardingTitle: "ようこそ",
+    onboardingDescription: "言語、スタイル、Geometry Dash の初回設定。",
+  },
   dock: {
     aria: "ツール",
     scrollPrevAria: "ツールを左にスクロール",
