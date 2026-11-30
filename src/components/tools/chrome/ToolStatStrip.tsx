@@ -31,7 +31,14 @@ export function useToolLastRun(): ToolLastRun | null {
  * separate glass cells with an accent mono kicker and an ellipsized value.
  * The last cell is always "Last run".
  */
-export function ToolStatStrip({ stats }: { stats: readonly ToolStat[] }) {
+export function ToolStatStrip({
+  stats,
+  mobileStatus,
+}: {
+  stats: readonly ToolStat[];
+  /** Android status-line text before the first run (e.g. "sheet.png · 12 families"). */
+  mobileStatus?: string;
+}) {
   const { t } = useTranslation("reports");
   const lastRun = useToolLastRun();
   if (isMobileShell()) {
@@ -39,7 +46,7 @@ export function ToolStatStrip({ stats }: { stats: readonly ToolStat[] }) {
     return (
       <p className="tm-m-status-line" role="status">
         <i className="tm-m-status-dot" aria-hidden="true" />
-        <span>{lastRun?.summary ?? t("stats.idleLine")}</span>
+        <span>{lastRun?.summary ?? mobileStatus ?? t("stats.idleLine")}</span>
       </p>
     );
   }

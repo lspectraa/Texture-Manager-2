@@ -151,6 +151,12 @@ export function MobileSheet({
         aria-labelledby={titleId}
         onTransitionEnd={onSheetTransitionEnd}
       >
+        <span className="tm-m-sheet-corners" aria-hidden="true">
+          <i className="tl" />
+          <i className="tr" />
+          <i className="bl" />
+          <i className="br" />
+        </span>
         <div className="tm-m-sheet-handle" aria-hidden="true" />
         {kicker ? <p className="tm-m-kicker">{kicker}</p> : null}
         <h2 id={titleId} className="tm-m-sheet-title">

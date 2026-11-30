@@ -1270,8 +1270,9 @@ function App() {
     !isPackInstaller;
   const showPackMetadataRail = isPackInstaller;
   const showRightRail = showOperationAndReport || showPackMetadataRail;
+  // Android keeps the color mixer in the page's Color sheet, so its report sheet is just the report.
   const showMenuRecolorChannels =
-    selectedTool === "menuRecolor" && menuRecolorRailTab === "channels";
+    !mobileShell && selectedTool === "menuRecolor" && menuRecolorRailTab === "channels";
   const packRailTitle =
     packInstallerBridge.mode === "library" && packInstallerBridge.libraryRailTab === "applied"
       ? t("tools:packInstaller.appliedPanelTitle")
@@ -1732,7 +1733,7 @@ function App() {
     ) : null;
   const reportRailContent = (
           <>
-            {selectedTool === "menuRecolor" ? (
+            {selectedTool === "menuRecolor" && !mobileShell ? (
               <div
                 className={mobileShell ? "tm-menu-recolor-rail-tabs" : "tm-tabs tm-menu-recolor-rail-tabs--pc"}
                 role="tablist"
@@ -2121,6 +2122,11 @@ function App() {
     : showMenuRecolorChannels
       ? t("tools:menuRecolor.channelsTitle")
       : reportStatusLabel;
+  // The mobile mock paints the App pages (Settings / About / Onboarding) purple.
+  const mobileAccent =
+    chromePage === "settings" || chromePage === "about" || chromePage === "onboarding"
+      ? "purple"
+      : chromeAccent;
   const mobileView = !mobileShell ? null : isHome ? (
     <MobileHome
       onOpenTool={navigateTool}
@@ -2138,14 +2144,14 @@ function App() {
     />
   ) : chromePage ? (
     <section
-      className={`tm-m-view-tool tm-acc-${chromeAccent}`}
-      data-tool-acc={chromeAccent}
+      className={`tm-m-view-tool tm-acc-${mobileAccent}`}
+      data-tool-acc={mobileAccent}
       data-page={chromePage}
     >
       <MobileToolTop
         page={chromePage}
         onHome={() => navigateTool("home")}
-        onOpenReport={showOperationAndReport ? openMobileSideRail : undefined}
+        onOpenReport={showOperationAndReport || showRunAction ? openMobileSideRail : undefined}
       />
       <div className={`tm-m-tool-scroll${isIconEditor ? " is-fit" : ""}`} id="toolScroll">
         {updateBanner}
@@ -2170,13 +2176,13 @@ function App() {
           </div>
         ) : null}
       </div>
-      {showRightRail ? (
+      {showRightRail || showRunAction ? (
         <MobileSheet
           open={mobileSideOpen}
           kicker={mobileRailKicker}
           title={mobileRailTitle}
           onClose={closeMobileSideRail}
-          className={`tm-m-report-sheet tm-acc-${chromeAccent} ${
+          className={`tm-m-report-sheet tm-acc-${mobileAccent} ${
             showPackMetadataRail ? "tm-report-pack-meta" : `tm-report-state-${reportState}`
           }`}
         >

@@ -1,8 +1,6 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
 import { useRangeDoubleReset } from "../../hooks/useRangeDoubleReset";
 import type { HsvDelta } from "../../domain/operations";
-import { isMobileShell } from "../../utils/platform";
 
 export type RgbColor = [number, number, number];
 export type HsvChannel = keyof HsvDelta;
@@ -117,65 +115,6 @@ export function sliderTrackStyle(
     "--hsv-thumb": thumb,
   };
 }
-
-type FloatStepperProps = {
-  value: number;
-  step: number;
-  min: number;
-  max: number;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-};
-
-export function FloatStepper({ value, step, min, max, disabled = false, onChange }: FloatStepperProps) {
-  const clamp = (next: number): number => Math.min(max, Math.max(min, next));
-  const decimals = Math.max(0, (String(step).split(".")[1] ?? "").length);
-  const roundToStep = (next: number): number => Number(next.toFixed(decimals));
-  return (
-    <div className="tm-number-input-wrap tm-geode-number-wrap">
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => {
-          const next = Number.parseFloat(event.target.value);
-          if (Number.isFinite(next)) {
-            onChange(clamp(roundToStep(next)));
-          }
-        }}
-      />
-      <div className="tm-number-stepper" aria-hidden="true">
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          disabled={disabled}
-          onClick={() => onChange(clamp(roundToStep(value + step)))}
-        >
-          <ChevronUp size={11} />
-        </button>
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          disabled={disabled}
-          onClick={() => onChange(clamp(roundToStep(value - step)))}
-        >
-          <ChevronDown size={11} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const SLIDER_CLASS: Record<HsvChannel, string> = {
-  hueDeg: "tm-geode-slider tm-geode-slider--hue",
-  satDelta: "tm-geode-slider tm-geode-slider--sat",
-  valDelta: "tm-geode-slider tm-geode-slider--val",
-};
 
 type HsvSliderRowProps = {
   label: string;
@@ -364,72 +303,34 @@ export function HsvPreviewSwatches({
   );
 }
 
+/**
+ * Live HSV row on both shells (SPEC §5.5 / §6): one label-row readout, no in-track
+ * badge, track painted by `--hsv-track`, thumb by `--hsv-thumb`.
+ */
 export function HsvSliderRow(props: HsvSliderRowProps) {
-  if (!isMobileShell()) {
-    const { scale, unit } = hsvReadoutUnit(props.channel);
-    return (
-      <LiveHsvSlider
-        label={props.label}
-        min={props.min}
-        max={props.max}
-        step={props.step}
-        value={props.value}
-        scale={scale}
-        unit={unit}
-        trackStyle={props.trackStyle}
-        disabled={props.disabled}
-        onChange={props.onChange}
-        onReset={props.onReset}
-      />
-    );
-  }
-  return <MobileHsvSliderRow {...props} />;
+  const { scale, unit } = hsvReadoutUnit(props.channel);
+  return (
+    <LiveHsvSlider
+      label={props.label}
+      min={props.min}
+      max={props.max}
+      step={props.step}
+      value={props.value}
+      scale={scale}
+      unit={unit}
+      trackStyle={props.trackStyle}
+      disabled={props.disabled}
+      onChange={props.onChange}
+      onReset={props.onReset}
+    />
+  );
 }
 
-function MobileHsvSliderRow({
-  label,
-  channel,
-  min,
-  max,
-  step,
-  value,
-  trackStyle,
-  disabled = false,
-  onChange,
-  onReset,
-}: HsvSliderRowProps) {
-  const reset = useRangeDoubleReset(onReset);
-  const write = (valueText: string) => {
-    onChange(Number(valueText));
+/** "+80° · +40% · +20%" summary of a channel triple (sheet row meta on Android). */
+export function formatHsvSummary(hsv: HsvDelta): string {
+  const part = (channel: HsvChannel, value: number) => {
+    const { scale, unit } = hsvReadoutUnit(channel);
+    return formatHsvReadout(value, scale, unit, true);
   };
-  return (
-    <div className={`tm-geode-hsv-row${disabled ? " is-disabled" : ""}`}>
-      <label className="tm-geode-hsv-label">
-        {label}
-        <input
-          className={SLIDER_CLASS[channel]}
-          type="range"
-          min={min}
-          max={max}
-          step={step}
-          value={Number.isFinite(value) ? value : 0}
-          style={trackStyle}
-          disabled={disabled}
-          onChange={(event) => write(event.currentTarget.value)}
-          onInput={(event) => write(event.currentTarget.value)}
-          {...reset}
-        />
-      </label>
-      <div className="tm-geode-hsv-input">
-        <FloatStepper
-          value={value}
-          step={step}
-          min={min}
-          max={max}
-          disabled={disabled}
-          onChange={onChange}
-        />
-      </div>
-    </div>
-  );
+  return `${part("hueDeg", hsv.hueDeg)} · ${part("satDelta", hsv.satDelta)} · ${part("valDelta", hsv.valDelta)}`;
 }

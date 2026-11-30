@@ -1,5 +1,7 @@
 const tools = {
   common: {
+    color: "カラー",
+    hsvSummary: "HSV {{values}}",
     moreOptions: "その他のオプション",
     sourceAndOutput: "入力元と出力先",
     sourceAndOutputDescription: "処理の読み込み元と結果の書き込み先を選択します",
@@ -350,6 +352,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} ファミリー",
+    familyCount_other: "{{count}} ファミリー",
     sourceDescription:
       "BlankSheet は既定で Steam の geode/resources/geode.loader から読み込まれます。別のゲームシートを使う場合は参照してください",
     outputFolderRequiredNote:
@@ -590,6 +594,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "フィルター",
+    selectedCount_one: "{{count}} 件選択",
+    selectedCount_other: "{{count}} 件選択",
+    spriteOverride: "スプライトの上書き",
+    hsvSheetHint: "選択範囲の色相・彩度・明度を調整します。",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

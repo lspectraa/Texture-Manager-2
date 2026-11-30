@@ -32,6 +32,13 @@ html[data-shell="mobile"] {
   --m-tick: rgba(180, 215, 255, 0.4);
 }
 
+/* App pages (Settings / About / Onboarding) use the purple accent in the mobile mock. */
+.tm-acc-purple {
+  --acc: var(--purple-ink);
+  --acc-fill: var(--purple);
+  --acc-ink: var(--purple-ink);
+}
+
 /* ---------- Shell frame ---------------------------------------------------- */
 [data-shell="mobile"] .tm-shell.tm-shell--mobile {
   height: 100dvh;
@@ -1055,4 +1062,359 @@ html[data-shell="mobile"] {
 [data-shell="mobile"] details.tm-sec > summary.tm-sec-sum > :not(.tm-sec-orn) {
   position: relative;
   z-index: 2;
+}
+
+/* ---------- Settings (mock settings-page: stacked details + Language row) ---- */
+[data-shell="mobile"] .tm-pc-page .tm-settings-layout,
+[data-shell="mobile"] .tm-pc-page .tm-settings-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills {
+  display: flex;
+  min-height: var(--tap);
+  overflow: hidden;
+  border: 1px solid var(--rim);
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills > .tm-btn {
+  flex: 1 1 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-style-pills > .tm-btn.tm-btn-primary {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-tile,
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-tile-select {
+  min-height: 96px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-custom-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-background-custom-header .tm-settings-action-btn {
+  justify-content: center;
+  width: 100%;
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-pc-page button.tm-settings-action-btn,
+[data-shell="mobile"] .tm-settings-about-link {
+  min-height: var(--tap);
+  height: auto;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-settings-about-link {
+  width: 100%;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-pc-page .tm-settings-section-updates button.tm-settings-action-btn {
+  width: 100%;
+}
+
+/* Choice list inside sheets (Language, options) */
+[data-shell="mobile"] .tm-m-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-m-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--rim);
+  border-radius: 14px;
+  background: var(--m-row);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell="mobile"] .tm-m-choice.is-on {
+  border-color: transparent;
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell="mobile"] .tm-m-choice-label {
+  flex: 1;
+  min-width: 0;
+}
+[data-shell="mobile"] .tm-m-choice-meta {
+  font-weight: 500;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-m-choice.is-on .tm-m-choice-meta {
+  color: inherit;
+  opacity: 0.7;
+}
+
+/* Pages without Run end with the same safe-area air the runbar would leave. */
+[data-shell="mobile"] .tm-m-tool-scroll > .tm-m-tool-page:last-child {
+  padding-bottom: calc(16px + var(--m-sab));
+}
+
+/* Sheet corner brackets (mock `.sheet` frame) */
+[data-shell="mobile"] .tm-m-sheet-corners {
+  position: absolute;
+  inset: 16px;
+  pointer-events: none;
+}
+[data-shell="mobile"] .tm-m-sheet-corners i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid var(--m-corner);
+}
+[data-shell="mobile"] .tm-m-sheet-corners .tl { top: 0; left: 0; border-width: 1px 0 0 1px; }
+[data-shell="mobile"] .tm-m-sheet-corners .tr { top: 0; right: 0; border-width: 1px 1px 0 0; }
+[data-shell="mobile"] .tm-m-sheet-corners .bl { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
+[data-shell="mobile"] .tm-m-sheet-corners .br { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
+
+/* ---------- Live HSV in sheets (single label-row readout, no in-track badge) - */
+[data-shell="mobile"] .tm-m-sheet [data-hsv-tool] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-hsv-preview {
+  gap: 12px;
+  margin: 0;
+}
+[data-shell="mobile"] .tm-hsv-swatch {
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 14px;
+}
+[data-shell="mobile"] .tm-hsv-arrow {
+  font-size: 18px;
+}
+[data-shell="mobile"] .tm-sld-c {
+  gap: 6px 12px;
+}
+[data-shell="mobile"] .tm-sld-val,
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--paper);
+}
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val input {
+  font-size: 11px;
+  font-weight: 600;
+  min-height: 24px;
+}
+[data-shell="mobile"] .tm-sld-c .tm-meter {
+  height: var(--tap);
+  border-radius: var(--pill);
+}
+[data-shell="mobile"] .tm-sld-hsv .tm-meter-thumb {
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  box-shadow: 0 0 0 2px rgba(7, 10, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+[data-shell="mobile"] .tm-sld-c .tm-meter > .tm-meter-badge {
+  font-size: 11px;
+}
+[data-shell="mobile"] .tm-geode-hsv-reset,
+[data-shell="mobile"] .tm-menu-recolor-reset {
+  width: 100%;
+}
+
+/* Sideways 48px pill row (Menu Recolor include rules) */
+[data-shell="mobile"] .tm-m-hscroll {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+[data-shell="mobile"] .tm-m-hscroll::-webkit-scrollbar {
+  display: none;
+}
+[data-shell="mobile"] .tm-m-hscroll > .tm-btn {
+  flex: 0 0 auto;
+  min-height: var(--tap);
+  border-radius: var(--pill);
+}
+
+/* ---------- Sprite grids (mock `.spr-grid`: 3 columns, 96px cells) ---------- */
+[data-shell="mobile"] .tm-spr-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-spr {
+  min-height: 96px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: rgba(14, 22, 46, 0.9);
+}
+[data-shell="mobile"] .tm-spr.is-on {
+  box-shadow: 0 0 0 2px var(--acc-fill);
+  color: var(--head);
+}
+[data-shell="mobile"] .tm-geode-fam-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Geode: the preview + Color row stay pinned to the bottom while families scroll. */
+[data-shell="mobile"] .tm-geode-preview-m {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: rgba(6, 10, 24, 0.98);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+[data-shell="mobile"] .tm-geode-preview-m .tm-preview-c {
+  min-height: 140px;
+}
+[data-shell="mobile"] .tm-sld-c.tm-sld-hsv .tm-sld-val input {
+  width: 6ch;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  line-height: 20px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+[data-shell="mobile"] .tm-spr-ico {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+[data-shell="mobile"] .tm-spr-name {
+  font-size: 11px;
+}
+
+/* Legacy App.css enlarges every bare mobile input (0,6,1). Redesigned fields size
+   themselves, so match that specificity here and hand control back. */
+[data-shell="mobile"] .tm-sld-val input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  min-height: 0;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 20px;
+}
+[data-shell="mobile"] :is(.tm-inp-well, .tm-step) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  min-height: var(--tap);
+  height: var(--tap);
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+[data-shell="mobile"] .tm-step input.tm-inp:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  font-size: 18px;
+}
+
+/* ---------- Menu Recolor (mock `menuRecolor`: 3-col sprite cells, corner include) */
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-grid {
+  height: 420px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  scrollbar-width: none;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-tile {
+  height: 112px;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(14, 22, 46, 0.9);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--muted);
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-tile.is-selected {
+  color: var(--head);
+  box-shadow: 0 0 0 2px var(--acc-fill);
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+}
+[data-shell="mobile"] .tm-menu-recolor-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-badge {
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 44px);
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--head);
+}
+/* Include toggle (mock `.inc`): a 24px box in the top-right corner; the label stays for AT. */
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include .tm-chk {
+  min-height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  gap: 0;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-include .tm-chk-lab {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+[data-shell="mobile"] .tm-menu-recolor-channels.is-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-menu-recolor-channels.is-sheet .tm-fld {
+  gap: 8px;
+}
+[data-shell="mobile"] .tm-mr-m .tm-menu-recolor-grid-window {
+  grid-auto-rows: 112px;
+  gap: 8px;
+  padding: 2px;
+}
+/* Sheet copy uses the 8px flex rhythm, not paragraph margins. */
+[data-shell="mobile"] .tm-m-sheet p {
+  margin: 0;
+}
+[data-shell="mobile"] .tm-sld-val input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  height: 16px;
+  line-height: 16px;
 }

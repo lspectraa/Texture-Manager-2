@@ -1,5 +1,7 @@
 const tools = {
   common: {
+    color: "Color",
+    hsvSummary: "HSV {{values}}",
     moreOptions: "More options",
     sourceAndOutput: "Source & Output",
     sourceAndOutputDescription: "Choose the folder to read from and the folder to save to.",
@@ -348,6 +350,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} family",
+    familyCount_other: "{{count}} families",
     sourceDescription:
       "Uses Geode’s blank button sheet by default. Browse to use a different sheet.",
     outputFolderRequiredNote:
@@ -587,6 +591,11 @@ const tools = {
     pngFilter: "PNG image",
   },
   menuRecolor: {
+    filters: "Filters",
+    selectedCount_one: "{{count}} selected",
+    selectedCount_other: "{{count}} selected",
+    spriteOverride: "Sprite override",
+    hsvSheetHint: "Shift hue, saturation, and value for the selection.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

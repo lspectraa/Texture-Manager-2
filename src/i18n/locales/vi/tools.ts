@@ -2,6 +2,8 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Màu",
+    hsvSummary: "HSV {{values}}",
     moreOptions: "Tùy chọn khác",
     sourceAndOutput: "Nguồn & đầu ra",
     sourceAndOutputDescription: "Chọn thư mục để đọc và thư mục để lưu.",
@@ -350,6 +352,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} họ",
+    familyCount_other: "{{count}} họ",
     sourceDescription:
       "Mặc định dùng sheet nút trống của Geode. Duyệt để dùng sheet khác.",
     outputFolderRequiredNote:
@@ -589,6 +593,11 @@ const tools: AppLocaleResources["tools"] = {
     pngFilter: "Ảnh PNG",
   },
   menuRecolor: {
+    filters: "Bộ lọc",
+    selectedCount_one: "Đã chọn {{count}}",
+    selectedCount_other: "Đã chọn {{count}}",
+    spriteOverride: "Ghi đè sprite",
+    hsvSheetHint: "Dịch chuyển sắc độ, độ bão hòa và độ sáng của vùng chọn.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

@@ -1,5 +1,7 @@
 const tools = {
   common: {
+    color: "颜色",
+    hsvSummary: "HSV {{values}}",
     moreOptions: "更多选项",
     sourceAndOutput: "来源与输出",
     sourceAndOutputDescription: "选择操作从哪里读取，以及把结果写到哪里",
@@ -345,6 +347,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} 个系列",
+    familyCount_other: "{{count}} 个系列",
     sourceDescription:
       "BlankSheet 默认从 Steam geode/resources/geode.loader 加载；也可以浏览选择自定义 gamesheet",
     outputFolderRequiredNote: "请指定一个用于保存生成的按钮图集的输出文件夹。",
@@ -584,6 +588,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "筛选",
+    selectedCount_one: "已选 {{count}} 个",
+    selectedCount_other: "已选 {{count}} 个",
+    spriteOverride: "精灵覆盖",
+    hsvSheetHint: "调整所选内容的色相、饱和度和明度。",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

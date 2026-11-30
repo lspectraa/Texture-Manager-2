@@ -1,5 +1,7 @@
 const tools = {
   common: {
+    color: "색상",
+    hsvSummary: "HSV {{values}}",
     moreOptions: "추가 옵션",
     sourceAndOutput: "원본 및 출력",
     sourceAndOutputDescription: "작업이 어디에서 읽고 어디에 결과를 쓸지 선택하세요",
@@ -350,6 +352,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "패밀리 {{count}}개",
+    familyCount_other: "패밀리 {{count}}개",
     sourceDescription:
       "BlankSheet는 기본적으로 Steam geode/resources/geode.loader에서 불러옵니다. 사용자 지정 게임시트를 쓰려면 직접 선택하세요",
     outputFolderRequiredNote:
@@ -590,6 +594,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "필터",
+    selectedCount_one: "{{count}}개 선택됨",
+    selectedCount_other: "{{count}}개 선택됨",
+    spriteOverride: "스프라이트 재정의",
+    hsvSheetHint: "선택 항목의 색조, 채도, 명도를 조정합니다.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:
