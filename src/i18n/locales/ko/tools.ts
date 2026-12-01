@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "색상",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "추가 옵션",
     sourceAndOutput: "원본 및 출력",
     sourceAndOutputDescription: "작업이 어디에서 읽고 어디에 결과를 쓸지 선택하세요",
     inputDirectory: "입력 디렉터리",
@@ -69,7 +72,7 @@ const tools = {
     previousGameVersion: "이전 게임 버전",
     concurrentGamesheets: "동시 게임시트 수",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "변환기에는 Geometry Dash Resources 폴더가 필요하지만, Android에서는 접근할 수 없습니다.",
   },
   glowMaker: {
     parameters: "글로우 매개변수",
@@ -91,6 +94,7 @@ const tools = {
     refreshPreview: "다른 무작위 아이콘",
     refreshPreviewDisabledCustom: "무작위 선택하려면 사용자 지정 아이콘을 지우세요",
     customIcon: "사용자 지정 미리보기 아이콘",
+    randomIconStat: "무작위 아이콘",
     customIconHint: "선택적 아이콘 gamesheet .plist (같은 이름의 .png 필요)",
     customIconPlaceholder: "무작위 게임 아이콘 (기본값)",
     customIconBrowse: "plist 선택",
@@ -348,6 +352,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "패밀리 {{count}}개",
+    familyCount_other: "패밀리 {{count}}개",
     sourceDescription:
       "BlankSheet는 기본적으로 Steam geode/resources/geode.loader에서 불러옵니다. 사용자 지정 게임시트를 쓰려면 직접 선택하세요",
     outputFolderRequiredNote:
@@ -356,8 +362,8 @@ const tools = {
     customPlist: "사용자 지정 plist",
     cachedBlankSheet: "캐시된 BlankSheet",
     resolvingBlankSheet: "BlankSheet 확인 중…",
-    buttonFamilies: "버튼 패밀리",
-    buttonFamiliesDescription: "패밀리를 선택해 템플릿을 미리 보고 HSV 델타를 조정하세요",
+    buttonFamilies: "스프라이트 패밀리",
+    buttonFamiliesDescription: "스프라이트 패밀리를 고른 뒤 색을 조정하세요.",
     groups: {
       menus: "메뉴",
       circle: "원형",
@@ -395,8 +401,16 @@ const tools = {
     saturation: "채도",
     value: "명도",
     hsvHelp:
-      "이 델타는 색상 접미사가 선택한 변형과 일치하는 프레임을 다시 생성할 때 적용됩니다. 슬라이더를 두 번 클릭하면 초기화됩니다.",
+      "이 델타는 선택한 스프라이트 패밀리에 적용됩니다. 슬라이더를 두 번 클릭하면 초기화됩니다.",
     previewAlt: "{{family}} 미리보기",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "선택한 패밀리의 색조, 채도, 명도를 조정합니다.",
+    resetAdjustments: "조정 초기화",
+    originalColor: "원래 색상",
+    recoloredColor: "변경된 색상",
+    preview: "미리보기",
+    hue: "색조",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -580,6 +594,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "필터",
+    selectedCount_one: "{{count}}개 선택됨",
+    selectedCount_other: "{{count}}개 선택됨",
+    spriteOverride: "스프라이트 재정의",
+    hsvSheetHint: "선택 항목의 색조, 채도, 명도를 조정합니다.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

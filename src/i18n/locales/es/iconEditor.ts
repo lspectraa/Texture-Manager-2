@@ -65,6 +65,8 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     allSaved: "Todos los cambios están guardados",
   },
   viewport: {
+    exportTab: "Exportar",
+    exportSheetTitle: "Archivo y exportación",
     panAndZoomHelp:
       "Desplázate para mover la vista. Usa Ctrl+rueda para acercar o alejar. Arrastra con el botón central para mover la vista.",
     mobilePanAndZoomHelp: "Arrastra para mover. Pellizca para zoom.",

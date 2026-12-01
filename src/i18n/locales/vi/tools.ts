@@ -2,6 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Màu",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Tùy chọn khác",
     sourceAndOutput: "Nguồn & đầu ra",
     sourceAndOutputDescription: "Chọn thư mục để đọc và thư mục để lưu.",
     inputDirectory: "Thư mục đầu vào",
@@ -70,7 +73,7 @@ const tools: AppLocaleResources["tools"] = {
     previousGameVersion: "Phiên bản game trước",
     concurrentGamesheets: "Sheet cùng lúc",
     desktopOnly:
-      "Chuyển sang phiên bản mới cần thư mục Resources của Geometry Dash, không truy cập được trên Android.",
+      "Bộ chuyển đổi cần thư mục Resources của Geometry Dash, không truy cập được trên Android.",
   },
   glowMaker: {
     parameters: "Tham số glow",
@@ -91,6 +94,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Icon ngẫu nhiên khác",
     refreshPreviewDisabledCustom: "Xóa icon tùy chỉnh để chọn ngẫu nhiên",
     customIcon: "Icon tùy chỉnh",
+    randomIconStat: "Biểu tượng ngẫu nhiên",
     customIconHint: "Xem trước bằng sheet icon (.plist kèm .png khớp)",
     customIconPlaceholder: "Icon game ngẫu nhiên (mặc định)",
     customIconBrowse: "Icon tùy chỉnh",
@@ -348,6 +352,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} họ",
+    familyCount_other: "{{count}} họ",
     sourceDescription:
       "Mặc định dùng sheet nút trống của Geode. Duyệt để dùng sheet khác.",
     outputFolderRequiredNote:
@@ -356,8 +362,8 @@ const tools: AppLocaleResources["tools"] = {
     customPlist: "Plist tùy chỉnh",
     cachedBlankSheet: "BlankSheet đã đệm",
     resolvingBlankSheet: "Đang tìm BlankSheet…",
-    buttonFamilies: "Nhóm nút",
-    buttonFamiliesDescription: "Chọn kiểu nút, rồi chỉnh màu.",
+    buttonFamilies: "Nhóm sprite",
+    buttonFamiliesDescription: "Chọn nhóm sprite, rồi chỉnh màu.",
     groups: {
       menus: "Menu",
       circle: "Tròn",
@@ -395,8 +401,16 @@ const tools: AppLocaleResources["tools"] = {
     saturation: "Bão hòa",
     value: "Độ sáng",
     hsvHelp:
-      "Các dịch màu này áp dụng cho kiểu nút đã chọn. Nhấp đúp thanh trượt để đặt lại.",
+      "Các dịch màu này áp dụng cho nhóm sprite đã chọn. Nhấp đúp thanh trượt để đặt lại.",
     previewAlt: "Xem trước {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Đổi sắc độ, độ bão hòa và độ sáng cho họ đã chọn.",
+    resetAdjustments: "Đặt lại điều chỉnh",
+    originalColor: "Màu gốc",
+    recoloredColor: "Màu mới",
+    preview: "Xem trước",
+    hue: "Sắc độ",
   },
   packInstaller: {
     modeLabel: "Chế độ cài pack",
@@ -579,6 +593,11 @@ const tools: AppLocaleResources["tools"] = {
     pngFilter: "Ảnh PNG",
   },
   menuRecolor: {
+    filters: "Bộ lọc",
+    selectedCount_one: "Đã chọn {{count}}",
+    selectedCount_other: "Đã chọn {{count}}",
+    spriteOverride: "Ghi đè sprite",
+    hsvSheetHint: "Dịch chuyển sắc độ, độ bão hòa và độ sáng của vùng chọn.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

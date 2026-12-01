@@ -4,16 +4,21 @@ import {
   applyColorRecipeToBytes,
   type ColorRecipe,
 } from "../../../domain/menuRecolorColor";
+import { isMobileShell } from "../../../utils/platform";
 import type { DiscoveredSprite, SpriteOverride } from "../../../domain/menuRecolor";
 import { effectiveRecolor } from "../../../domain/menuRecolor";
 import { ToolCheckboxField } from "../layout";
 
 const PREVIEW_BOX = 112;
-const CELL_WIDTH = 128;
-const ROW_HEIGHT = 168;
 const GRID_GAP = 8;
+/** PC cells (Sprite grid A) vs Android cells (mock `.spr-grid`: 3 columns, ~96px). */
+const GRID_DIMS = isMobileShell()
+  ? { cellWidth: 92, rowHeight: 112, viewHeight: 420 }
+  : { cellWidth: 128, rowHeight: 168, viewHeight: 520 };
+const CELL_WIDTH = GRID_DIMS.cellWidth;
+const ROW_HEIGHT = GRID_DIMS.rowHeight;
 const ROW_STRIDE = ROW_HEIGHT + GRID_GAP;
-const VIEW_HEIGHT = 520;
+const VIEW_HEIGHT = GRID_DIMS.viewHeight;
 /** Extra rows above/below the viewport to prefetch thumbs. */
 const OVERSCAN_ROWS = 3;
 
@@ -139,7 +144,9 @@ export function MenuRecolorGrid({
           className="tm-menu-recolor-grid-window"
           style={{
             transform: `translateY(${topPad}px)`,
-            gridTemplateColumns: `repeat(${columns}, ${CELL_WIDTH}px)`,
+            gridTemplateColumns: isMobileShell()
+              ? `repeat(${columns}, minmax(0, 1fr))`
+              : `repeat(${columns}, ${CELL_WIDTH}px)`,
           }}
         >
           {visible.map((sprite) => (
@@ -321,6 +328,7 @@ function MenuRecolorTile({
       ) : (
         <canvas ref={canvasRef} className="tm-menu-recolor-thumb" />
       )}
+      {isMobileShell() ? <span className="tm-menu-recolor-name">{sprite.name}</span> : null}
       <span className="tm-menu-recolor-badge">{badge}</span>
       <div
         className="tm-menu-recolor-include"

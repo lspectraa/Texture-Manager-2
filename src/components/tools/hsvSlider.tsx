@@ -1,5 +1,4 @@
-import type { CSSProperties } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useRangeDoubleReset } from "../../hooks/useRangeDoubleReset";
 import type { HsvDelta } from "../../domain/operations";
 
@@ -79,7 +78,7 @@ export function applyHsvDeltaToRgb(color: RgbColor, hsv: HsvDelta): RgbColor {
   return applyValueDeltaRgb(...hsvToRgb(h, s, v), hsv.valDelta);
 }
 
-function rgbCss(color: RgbColor): string {
+export function rgbCss(color: RgbColor): string {
   return `rgb(${color.map((channel) => Math.round(clamp01(channel) * 255)).join(" ")})`;
 }
 
@@ -98,74 +97,24 @@ export function buildHsvTrackGradient(
   return `linear-gradient(90deg, ${stops.join(", ")})`;
 }
 
+type HsvTrackVars = "--tm-geode-track" | "--tm-geode-thumb" | "--hsv-track" | "--hsv-thumb";
+
+/**
+ * Live track + thumb paint for a slider row. `--hsv-*` feeds the PC Slider C
+ * meter (`.tm-sld-hsv`); `--tm-geode-*` feeds the Android range styling.
+ */
 export function sliderTrackStyle(
   gradient: string,
   thumbColor: RgbColor,
-): CSSProperties & Record<"--tm-geode-track" | "--tm-geode-thumb", string> {
+): CSSProperties & Record<HsvTrackVars, string> {
+  const thumb = rgbCss(thumbColor);
   return {
     "--tm-geode-track": gradient,
-    "--tm-geode-thumb": rgbCss(thumbColor),
+    "--tm-geode-thumb": thumb,
+    "--hsv-track": gradient,
+    "--hsv-thumb": thumb,
   };
 }
-
-type FloatStepperProps = {
-  value: number;
-  step: number;
-  min: number;
-  max: number;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-};
-
-export function FloatStepper({ value, step, min, max, disabled = false, onChange }: FloatStepperProps) {
-  const clamp = (next: number): number => Math.min(max, Math.max(min, next));
-  const decimals = Math.max(0, (String(step).split(".")[1] ?? "").length);
-  const roundToStep = (next: number): number => Number(next.toFixed(decimals));
-  return (
-    <div className="tm-number-input-wrap tm-geode-number-wrap">
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => {
-          const next = Number.parseFloat(event.target.value);
-          if (Number.isFinite(next)) {
-            onChange(clamp(roundToStep(next)));
-          }
-        }}
-      />
-      <div className="tm-number-stepper" aria-hidden="true">
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          disabled={disabled}
-          onClick={() => onChange(clamp(roundToStep(value + step)))}
-        >
-          <ChevronUp size={11} />
-        </button>
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          disabled={disabled}
-          onClick={() => onChange(clamp(roundToStep(value - step)))}
-        >
-          <ChevronDown size={11} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const SLIDER_CLASS: Record<HsvChannel, string> = {
-  hueDeg: "tm-geode-slider tm-geode-slider--hue",
-  satDelta: "tm-geode-slider tm-geode-slider--sat",
-  valDelta: "tm-geode-slider tm-geode-slider--val",
-};
 
 type HsvSliderRowProps = {
   label: string;
@@ -180,50 +129,208 @@ type HsvSliderRowProps = {
   onReset: () => void;
 };
 
-export function HsvSliderRow({
+/** Readout units for a channel: hue in degrees, ±1 deltas shown as percent. */
+export function hsvReadoutUnit(channel: HsvChannel): { scale: number; unit: string } {
+  return channel === "hueDeg" ? { scale: 1, unit: "°" } : { scale: 100, unit: "%" };
+}
+
+/** "+80°", "-12%", "0°" — signed, rounded to the readout's whole units. */
+export function formatHsvReadout(value: number, scale: number, unit: string, signed = true): string {
+  const rounded = Math.round(value * scale);
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
+  return `${signed && normalized > 0 ? "+" : ""}${normalized}${unit}`;
+}
+
+/** Parses a typed readout ("+80°", "40", "-12 %") back into the slider's own units. */
+export function parseHsvReadout(text: string, scale: number): number | null {
+  const match = text.replace(",", ".").match(/[-+]?\d*\.?\d+/);
+  if (!match) {
+    return null;
+  }
+  const parsed = Number.parseFloat(match[0]);
+  return Number.isFinite(parsed) ? parsed / scale : null;
+}
+
+type LiveHsvSliderProps = {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  /** Readout scale (100 shows a ±1 delta as ±100%). */
+  scale: number;
+  unit: string;
+  signed?: boolean;
+  trackStyle: CSSProperties;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+  onReset: () => void;
+};
+
+/**
+ * PC live HSV row (Slider C + `.tm-sld-hsv`, SPEC §6 / §7.4): label and an
+ * editable readout on top, the pill meter painted by `--hsv-track` with a
+ * thumb tinted by `--hsv-thumb`. The native range keeps the real min/max/step.
+ */
+export function LiveHsvSlider({
   label,
-  channel,
   min,
   max,
   step,
   value,
+  scale,
+  unit,
+  signed = true,
   trackStyle,
   disabled = false,
   onChange,
   onReset,
-}: HsvSliderRowProps) {
+}: LiveHsvSliderProps) {
   const reset = useRangeDoubleReset(onReset);
-  const write = (valueText: string) => {
-    onChange(Number(valueText));
+  const labelId = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelRef = useRef(false);
+  const selectOnMouseUpRef = useRef(false);
+  const clamp =(next: number): number => Math.min(max, Math.max(min, next));
+  const decimals = Math.max(0, (String(step).split(".")[1] ?? "").length);
+  const roundToStep = (next: number): number => Number((Math.round(next / step) * step).toFixed(decimals));
+  const safe = Number.isFinite(value) ? clamp(value) : clamp(0);
+  const pct = max > min ? ((safe - min) / (max - min)) * 100 : 50;
+  const readout = formatHsvReadout(safe, scale, unit, signed);
+  const style = { ...trackStyle, "--p": `${pct.toFixed(2)}%` } as CSSProperties;
+
+  const commit = () => {
+    if (cancelRef.current) {
+      cancelRef.current = false;
+      setDraft(null);
+      return;
+    }
+    if (draft === null) {
+      return;
+    }
+    const parsed = parseHsvReadout(draft, scale);
+    setDraft(null);
+    if (parsed !== null) {
+      onChange(clamp(roundToStep(parsed)));
+    }
   };
+
+  const onReadoutKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      // Blur commits (onBlur), so Enter and click-away share one path.
+      event.currentTarget.blur();
+    } else if (event.key === "Escape") {
+      cancelRef.current = true;
+      event.currentTarget.blur();
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      setDraft(null);
+      onChange(clamp(roundToStep(safe + (event.key === "ArrowUp" ? step : -step))));
+    }
+  };
+
   return (
-    <div className={`tm-geode-hsv-row${disabled ? " is-disabled" : ""}`}>
-      <label className="tm-geode-hsv-label">
+    <div className={`tm-sld-c tm-sld-hsv${disabled ? " is-disabled" : ""}`} style={style}>
+      <span className="tm-sld-lab" id={labelId}>
         {label}
+      </span>
+      <span className="tm-sld-val">
         <input
-          className={SLIDER_CLASS[channel]}
+          type="text"
+          inputMode="decimal"
+          aria-labelledby={labelId}
+          value={draft ?? readout}
+          disabled={disabled}
+          onFocus={(event) => {
+            // Select synchronously: a deferred select() can land after Enter blurred the field and refocus it.
+            event.currentTarget.select();
+          }}
+          onMouseDown={(event) => {
+            selectOnMouseUpRef.current = document.activeElement !== event.currentTarget;
+          }}
+          onMouseUp={(event) => {
+            // Keep the focus-time selection when focus came from this click.
+            if (selectOnMouseUpRef.current) {
+              selectOnMouseUpRef.current = false;
+              event.preventDefault();
+            }
+          }}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+          onBlur={commit}
+          onKeyDown={onReadoutKey}
+        />
+      </span>
+      <span className="tm-meter">
+        <i />
+        <span className="tm-meter-thumb" aria-hidden="true" />
+        <input
           type="range"
           min={min}
           max={max}
           step={step}
-          value={Number.isFinite(value) ? value : 0}
-          style={trackStyle}
+          value={safe}
           disabled={disabled}
-          onChange={(event) => write(event.currentTarget.value)}
-          onInput={(event) => write(event.currentTarget.value)}
+          aria-labelledby={labelId}
+          aria-valuetext={readout}
+          onChange={(event) => onChange(Number(event.currentTarget.value))}
           {...reset}
         />
-      </label>
-      <div className="tm-geode-hsv-input">
-        <FloatStepper
-          value={value}
-          step={step}
-          min={min}
-          max={max}
-          disabled={disabled}
-          onChange={onChange}
-        />
-      </div>
+      </span>
     </div>
   );
+}
+
+/** Base → live swatch pair above a live HSV group (mock `.hsv-preview`). */
+export function HsvPreviewSwatches({
+  base,
+  live,
+  baseLabel,
+  liveLabel,
+}: {
+  base: RgbColor;
+  live: RgbColor;
+  baseLabel: string;
+  liveLabel: string;
+}) {
+  return (
+    <div className="tm-hsv-preview">
+      <span className="tm-hsv-swatch is-base" style={{ background: rgbCss(base) }} role="img" aria-label={baseLabel} />
+      <span className="tm-hsv-arrow" aria-hidden="true">
+        →
+      </span>
+      <span className="tm-hsv-swatch is-live" style={{ background: rgbCss(live) }} role="img" aria-label={liveLabel} />
+    </div>
+  );
+}
+
+/**
+ * Live HSV row on both shells (SPEC §5.5 / §6): one label-row readout, no in-track
+ * badge, track painted by `--hsv-track`, thumb by `--hsv-thumb`.
+ */
+export function HsvSliderRow(props: HsvSliderRowProps) {
+  const { scale, unit } = hsvReadoutUnit(props.channel);
+  return (
+    <LiveHsvSlider
+      label={props.label}
+      min={props.min}
+      max={props.max}
+      step={props.step}
+      value={props.value}
+      scale={scale}
+      unit={unit}
+      trackStyle={props.trackStyle}
+      disabled={props.disabled}
+      onChange={props.onChange}
+      onReset={props.onReset}
+    />
+  );
+}
+
+/** "+80° · +40% · +20%" summary of a channel triple (sheet row meta on Android). */
+export function formatHsvSummary(hsv: HsvDelta): string {
+  const part = (channel: HsvChannel, value: number) => {
+    const { scale, unit } = hsvReadoutUnit(channel);
+    return formatHsvReadout(value, scale, unit, true);
+  };
+  return `${part("hueDeg", hsv.hueDeg)} · ${part("satDelta", hsv.satDelta)} · ${part("valDelta", hsv.valDelta)}`;
 }

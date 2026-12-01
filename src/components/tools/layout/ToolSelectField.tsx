@@ -1,4 +1,5 @@
 import { AppSelect, type AppSelectOption } from "../../AppSelect";
+import { SegmentedControl } from "./SegmentedControl";
 import { ToolField } from "./ToolField";
 
 type ToolSelectFieldProps = {
@@ -11,6 +12,11 @@ type ToolSelectFieldProps = {
   className?: string;
   selectClassName?: string;
   menuClassName?: string;
+  /**
+   * SPEC §6: few short choices render as Dropdown B (segmented); longer
+   * lists stay Dropdown A (hairline select). Same on both shells.
+   */
+  variant?: "select" | "segmented";
 };
 
 export function ToolSelectField({
@@ -23,10 +29,27 @@ export function ToolSelectField({
   className,
   selectClassName,
   menuClassName,
+  variant = "select",
 }: ToolSelectFieldProps) {
   const selectOptions: AppSelectOption[] = options.map((option) =>
     typeof option === "string" ? { value: option, label: option } : option,
   );
+
+  if (variant === "segmented") {
+    return (
+      <div className={`tm-fld${className ? ` ${className}` : ""}`}>
+        <span className="tm-fld-lab">{label}</span>
+        <SegmentedControl
+          value={value}
+          options={selectOptions}
+          onChange={onChange}
+          disabled={disabled}
+          aria-label={label}
+        />
+        {hint ? <span className="tm-fld-hint">{hint}</span> : null}
+      </div>
+    );
+  }
 
   return (
     <ToolField label={label} hint={hint} className={className}>

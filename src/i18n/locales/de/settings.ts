@@ -10,6 +10,8 @@ const settings = {
     subtitle: "Wähle einen Look",
   },
   theme: "Theme",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Über Texture Manager 2",
   language: {
     title: "Sprache",
     subtitle: "Sprache der App",
@@ -53,7 +55,7 @@ const settings = {
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Der Geometry-Dash-Ordner für Spieldateien und Geode",
-    subtitleMobile: "Geode media folder used for packs and Geode Buttons",
+    subtitleMobile: "Geode-Media-Ordner für Packs und Geode-Sprites",
     notFound: "Nicht gefunden",
     manualOverride: "Manuelle Überschreibung",
     autoDetected: "Automatisch erkannt",

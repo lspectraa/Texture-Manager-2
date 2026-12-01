@@ -2,6 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Color",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Más opciones",
     sourceAndOutput: "Origen y salida",
     sourceAndOutputDescription:
       "Elige de dónde leerá la operación y dónde guardará los resultados",
@@ -78,7 +81,7 @@ const tools: AppLocaleResources["tools"] = {
     previousGameVersion: "Versión anterior del juego",
     concurrentGamesheets: "Gamesheets simultáneos",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "El Conversor necesita la carpeta Resources de Geometry Dash, que no es accesible en Android.",
   },
   glowMaker: {
     parameters: "Parámetros de brillo",
@@ -103,6 +106,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Nuevo icono aleatorio",
     refreshPreviewDisabledCustom: "Borra el icono personalizado para elegir uno aleatorio",
     customIcon: "Icono de vista previa personalizado",
+    randomIconStat: "Icono aleatorio",
     customIconHint: "Gamesheet de icono .plist opcional (se requiere el .png hermano)",
     customIconPlaceholder: "Icono aleatorio del juego (predeterminado)",
     customIconBrowse: "Seleccionar plist",
@@ -360,6 +364,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} familia",
+    familyCount_other: "{{count}} familias",
     sourceDescription:
       "BlankSheet se carga de Steam geode/resources/geode.loader de forma predeterminada; examina para usar un gamesheet personalizado",
     outputFolderRequiredNote:
@@ -368,9 +374,9 @@ const tools: AppLocaleResources["tools"] = {
     customPlist: "Plist personalizado",
     cachedBlankSheet: "BlankSheet en caché",
     resolvingBlankSheet: "Resolviendo BlankSheet…",
-    buttonFamilies: "Familias de botones",
+    buttonFamilies: "Familias de sprites",
     buttonFamiliesDescription:
-      "Selecciona una familia para previsualizar plantillas y ajustar los deltas HSV",
+      "Selecciona una familia de sprites y luego ajusta sus colores.",
     groups: {
       menus: "Menús",
       circle: "Círculo",
@@ -409,8 +415,16 @@ const tools: AppLocaleResources["tools"] = {
     saturation: "Saturación",
     value: "Valor",
     hsvHelp:
-      "Estos deltas se aplican al regenerar fotogramas cuyo sufijo de color corresponde a la variante seleccionada. Haz doble clic en un control deslizante para restablecerlo.",
+      "Estos deltas se aplican a la familia de sprites seleccionada. Haz doble clic en un control deslizante para restablecerlo.",
     previewAlt: "Vista previa de {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Cambia el tono, la saturación y el valor de la familia seleccionada.",
+    resetAdjustments: "Restablecer ajustes",
+    originalColor: "Color original",
+    recoloredColor: "Color nuevo",
+    preview: "Vista previa",
+    hue: "Tono",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -594,6 +608,11 @@ const tools: AppLocaleResources["tools"] = {
   },
 
   menuRecolor: {
+    filters: "Filtros",
+    selectedCount_one: "{{count}} seleccionado",
+    selectedCount_other: "{{count}} seleccionados",
+    spriteOverride: "Ajuste del sprite",
+    hsvSheetHint: "Cambia el tono, la saturación y el valor de la selección.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

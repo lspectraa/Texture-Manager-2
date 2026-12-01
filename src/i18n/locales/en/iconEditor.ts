@@ -59,6 +59,8 @@ const iconEditor = {
     allSaved: "All changes saved",
   },
   viewport: {
+    exportTab: "Export",
+    exportSheetTitle: "File and export",
     panAndZoomHelp:
       "Scroll to pan. Ctrl+wheel to zoom. Middle-click drag to pan.",
     mobilePanAndZoomHelp: "Drag to pan. Pinch to zoom.",

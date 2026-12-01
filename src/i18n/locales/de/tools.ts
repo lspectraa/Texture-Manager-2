@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "Farbe",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Weitere Optionen",
     sourceAndOutput: "Quelle & Ausgabe",
     sourceAndOutputDescription: "Lege fest, woher der Vorgang liest und wohin er schreibt",
     inputDirectory: "Eingabeverzeichnis",
@@ -70,7 +73,7 @@ const tools = {
     previousGameVersion: "Frühere Spielversion",
     concurrentGamesheets: "Parallele Gamesheets",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "Konverter benötigt den Resources-Ordner von Geometry Dash, der unter Android nicht zugänglich ist.",
   },
   glowMaker: {
     parameters: "Glow-Parameter",
@@ -92,6 +95,7 @@ const tools = {
     refreshPreview: "Neues zufälliges Icon",
     refreshPreviewDisabledCustom: "Eigenes Icon entfernen, um ein zufälliges zu wählen",
     customIcon: "Eigenes Vorschau-Icon",
+    randomIconStat: "Zufälliges Icon",
     customIconHint: "Optionale Icon-Gamesheet-.plist (nebenliegende .png erforderlich)",
     customIconPlaceholder: "Zufälliges Spiel-Icon (Standard)",
     customIconBrowse: "Plist wählen",
@@ -349,6 +353,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} Familie",
+    familyCount_other: "{{count}} Familien",
     sourceDescription:
       "BlankSheet wird standardmäßig aus Steam geode/resources/geode.loader geladen; wähle eine Datei, um stattdessen ein eigenes Gamesheet zu nutzen",
     outputFolderRequiredNote:
@@ -357,9 +363,9 @@ const tools = {
     customPlist: "Eigene Plist",
     cachedBlankSheet: "Zwischengespeichertes BlankSheet",
     resolvingBlankSheet: "BlankSheet wird aufgelöst…",
-    buttonFamilies: "Button-Familien",
+    buttonFamilies: "Sprite-Familien",
     buttonFamiliesDescription:
-      "Wähle eine Familie, um Vorlagen zu betrachten und HSV-Deltas anzupassen",
+      "Wähle eine Sprite-Familie und passe dann ihre Farben an.",
     groups: {
       menus: "Menüs",
       circle: "Kreis",
@@ -397,8 +403,16 @@ const tools = {
     saturation: "Sättigung",
     value: "Helligkeit",
     hsvHelp:
-      "Diese Deltas gelten beim Neuerzeugen von Frames, deren Farbsuffix zur gewählten Variante passt. Doppelklicke einen Regler, um ihn zurückzusetzen.",
+      "Diese Deltas gelten für die gewählte Sprite-Familie. Doppelklicke einen Regler, um ihn zurückzusetzen.",
     previewAlt: "Vorschau von {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Farbton, Sättigung und Helligkeit der gewählten Familie verschieben.",
+    resetAdjustments: "Anpassungen zurücksetzen",
+    originalColor: "Originalfarbe",
+    recoloredColor: "Neue Farbe",
+    preview: "Vorschau",
+    hue: "Farbton",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -582,6 +596,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "Filter",
+    selectedCount_one: "{{count}} ausgewählt",
+    selectedCount_other: "{{count}} ausgewählt",
+    spriteOverride: "Sprite-Überschreibung",
+    hsvSheetHint: "Farbton, Sättigung und Helligkeit der Auswahl verschieben.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

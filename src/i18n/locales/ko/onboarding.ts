@@ -9,6 +9,8 @@ const onboarding = {
   languageHint: "번역이 추가되는 대로 더 많은 언어가 여기에 표시됩니다.",
   progressAria: "설정 진행률",
   stepAria: "{{number}}단계: {{id}}",
+  /** PC kicker above the step title. */
+  stepOf: "{{total}}단계 중 {{number}}단계",
   pickYourStyle: "스타일 선택",
   androidStorage: {
     hint:

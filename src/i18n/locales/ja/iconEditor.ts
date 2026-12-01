@@ -60,6 +60,8 @@ const iconEditor = {
     allSaved: "すべての変更を保存しました",
   },
   viewport: {
+    exportTab: "書き出し",
+    exportSheetTitle: "ファイルと書き出し",
     panAndZoomHelp:
       "スクロールで移動、Ctrl+ホイールでズーム、中ボタンドラッグで移動できます。",
     mobilePanAndZoomHelp: "ドラッグで移動。ピンチでズーム。",

@@ -57,7 +57,6 @@ import {
   type ParticleEditorSnapshot,
 } from "../../services/particleEditorHistory";
 import { AppTooltip } from "../AppTooltip";
-import { MobileSheet } from "../mobile/MobileSheet";
 import {
   ParticlePreviewCanvas,
   ICON_PATH_SPEEDS,
@@ -168,6 +167,12 @@ type SliderFieldProps = {
   onCommit?: () => void;
 };
 
+/** Fill percent for the PC Slider C meter (`--p` on the range). */
+function rangeFill(value: number, min: number, max: number): React.CSSProperties {
+  const pct = max > min && Number.isFinite(value) ? ((clamp(value, min, max) - min) / (max - min)) * 100 : 0;
+  return { "--p": `${pct.toFixed(2)}%` } as React.CSSProperties;
+}
+
 function FieldTip({
   label,
   className,
@@ -227,6 +232,7 @@ function SliderField({
             max={max}
             step={step}
             value={value}
+            style={rangeFill(value, min, max)}
             disabled={disabled}
             aria-label={label}
             onChange={(e) => onChange(parseFloat(e.target.value))}
@@ -364,6 +370,7 @@ function ValueVarianceField({
           max={max}
           step={step}
           value={value}
+          style={rangeFill(value, min, max)}
           disabled={disabled}
           aria-label={label}
           onChange={(e) => onChangeValue(parseFloat(e.target.value))}
@@ -433,6 +440,7 @@ function ColorField({
             max={1}
             step={0.01}
             value={a}
+            style={rangeFill(a, 0, 1)}
             aria-label={`${label} — ${alphaLabel}`}
             onChange={(e) => onChange({ r, g, b, a: parseFloat(e.target.value) })}
             onPointerUp={() => onCommit?.()}
@@ -548,7 +556,6 @@ export function ParticleEditorToolPanel() {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [effectMeta, setEffectMeta] = useState<GDParticleEffect | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const [usePlistSourcePosition, setUsePlistSourcePosition] = useState(false);
@@ -1030,64 +1037,62 @@ export function ParticleEditorToolPanel() {
   }, [commitHistory, t, updateConfig]);
 
   return (
-    <div
-      className={`tm-particle-editor${mobileShell ? " tm-particle-editor--mobile" : ""}`}
-    >
+    <div className="tm-particle-editor">
       <header className="tm-pe-toolbar">
         <div className="tm-pe-toolbar-actions">
           <ParticleToolbarTip label={t("particleEditor.toolbar.openTooltip")}>
             <button
               type="button"
-              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={() => {
                 void handleOpen();
               }}
               disabled={busy}
-              aria-label={mobileShell ? t("particleEditor.toolbar.open") : undefined}
+              aria-label={t("particleEditor.toolbar.open")}
             >
               <FolderOpen size={14} aria-hidden />
-              {mobileShell ? null : <span>{t("particleEditor.toolbar.open")}</span>}
+              {<span>{t("particleEditor.toolbar.open")}</span>}
             </button>
           </ParticleToolbarTip>
           <ParticleToolbarTip label={t("particleEditor.toolbar.saveTooltip")}>
             <button
               type="button"
-              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={() => {
                 void handleSave(false);
               }}
               disabled={busy || !filePath}
-              aria-label={mobileShell ? t("particleEditor.toolbar.save") : undefined}
+              aria-label={t("particleEditor.toolbar.save")}
             >
               <Save size={14} aria-hidden />
-              {mobileShell ? null : <span>{t("particleEditor.toolbar.save")}</span>}
+              {<span>{t("particleEditor.toolbar.save")}</span>}
             </button>
           </ParticleToolbarTip>
           <ParticleToolbarTip label={t("particleEditor.toolbar.saveAsTooltip")}>
             <button
               type="button"
-              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={() => {
                 void handleSave(true);
               }}
               disabled={busy}
-              aria-label={mobileShell ? t("particleEditor.toolbar.saveAs") : undefined}
+              aria-label={t("particleEditor.toolbar.saveAs")}
             >
               <SaveAll size={14} aria-hidden />
-              {mobileShell ? null : <span>{t("particleEditor.toolbar.saveAs")}</span>}
+              {<span>{t("particleEditor.toolbar.saveAs")}</span>}
             </button>
           </ParticleToolbarTip>
           <span className="tm-icon-editor-toolbar-divider" aria-hidden />
           <ParticleToolbarTip label={t("particleEditor.toolbar.newTooltip")}>
             <button
               type="button"
-              className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={handleNew}
               disabled={busy}
-              aria-label={mobileShell ? t("particleEditor.toolbar.newParticle") : undefined}
+              aria-label={t("particleEditor.toolbar.newParticle")}
             >
               <FilePlus size={14} aria-hidden />
-              {mobileShell ? null : <span>{t("particleEditor.toolbar.newParticle")}</span>}
+              {<span>{t("particleEditor.toolbar.newParticle")}</span>}
             </button>
           </ParticleToolbarTip>
           <span className="tm-icon-editor-toolbar-divider" aria-hidden />
@@ -1097,12 +1102,13 @@ export function ParticleEditorToolPanel() {
           >
             <button
               type="button"
-              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={undoEdits}
               disabled={!canUndo || busy}
               aria-label={t("particleEditor.toolbar.undo")}
             >
               <Undo2 size={14} aria-hidden />
+              {<span>{t("particleEditor.toolbar.undo")}</span>}
             </button>
           </ParticleToolbarTip>
           <ParticleToolbarTip
@@ -1111,12 +1117,13 @@ export function ParticleEditorToolPanel() {
           >
             <button
               type="button"
-              className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
+              className={`tm-icon-editor-toolbar-btn`}
               onClick={redoEdits}
               disabled={!canRedo || busy}
               aria-label={t("particleEditor.toolbar.redo")}
             >
               <Redo2 size={14} aria-hidden />
+              {<span>{t("particleEditor.toolbar.redo")}</span>}
             </button>
           </ParticleToolbarTip>
         </div>
@@ -1212,16 +1219,6 @@ export function ParticleEditorToolPanel() {
                   </ParticleToolbarTip>
                 </div>
                 )}
-                {mobileShell ? (
-                  <button
-                    type="button"
-                    className={`tm-pe-inspector-toggle${mobileInspectorOpen ? " is-open" : ""}`}
-                    aria-expanded={mobileInspectorOpen}
-                    onClick={() => setMobileInspectorOpen((open) => !open)}
-                  >
-                    {t("particleEditor.stage.inspectorTab")}
-                  </button>
-                ) : null}
                 <ParticleToolbarTip
                   label={
                     running
@@ -1231,7 +1228,7 @@ export function ParticleEditorToolPanel() {
                 >
                   <button
                     type="button"
-                    className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+                    className={`tm-icon-editor-toolbar-btn`}
                     onClick={() => setRunning((r) => !r)}
                     aria-label={
                       running
@@ -1240,19 +1237,17 @@ export function ParticleEditorToolPanel() {
                     }
                   >
                     {running ? <Pause size={14} aria-hidden /> : <Play size={14} aria-hidden />}
-                    {mobileShell ? null : (
-                      <span>
-                        {running
-                          ? t("particleEditor.stage.pause")
-                          : t("particleEditor.stage.play")}
-                      </span>
-                    )}
+                    <span>
+                      {running
+                        ? t("particleEditor.stage.pause")
+                        : t("particleEditor.stage.play")}
+                    </span>
                   </button>
                 </ParticleToolbarTip>
                 <ParticleToolbarTip label={t("particleEditor.stage.restartTooltip")}>
                   <button
                     type="button"
-                    className={`tm-icon-editor-toolbar-btn${mobileShell ? " tm-icon-editor-toolbar-btn--icon-only" : ""}`}
+                    className={`tm-icon-editor-toolbar-btn`}
                     onClick={() => {
                       setResetKey((k) => k + 1);
                       setRunning(true);
@@ -1260,7 +1255,7 @@ export function ParticleEditorToolPanel() {
                     aria-label={t("particleEditor.stage.restart")}
                   >
                     <RotateCcw size={14} aria-hidden />
-                    {mobileShell ? null : <span>{t("particleEditor.stage.restart")}</span>}
+                    {<span>{t("particleEditor.stage.restart")}</span>}
                   </button>
                 </ParticleToolbarTip>
                 {showsPreviewIconControls ? (
@@ -1404,13 +1399,7 @@ export function ParticleEditorToolPanel() {
           </div>
         </section>
 
-        <ParticleInspectorShell
-          mobileShell={mobileShell}
-          mobileOpen={mobileInspectorOpen}
-          onMobileClose={() => setMobileInspectorOpen(false)}
-          title={t("particleEditor.stage.inspectorTab")}
-          ariaLabel={t("particleEditor.stage.inspectorTab")}
-        >
+        <ParticleInspectorShell ariaLabel={t("particleEditor.stage.inspectorTab")}>
           <nav className="tm-pe-tabs" role="tablist">
             {inspectorTabs.map((item) => (
               <button
@@ -2168,35 +2157,15 @@ export function ParticleEditorToolPanel() {
 }
 
 type ParticleInspectorShellProps = {
-  mobileShell: boolean;
-  mobileOpen: boolean;
-  onMobileClose: () => void;
-  title: string;
   ariaLabel: string;
   children: ReactNode;
 };
 
-function ParticleInspectorShell({
-  mobileShell,
-  mobileOpen,
-  onMobileClose,
-  title,
-  ariaLabel,
-  children,
-}: ParticleInspectorShellProps) {
-  if (mobileShell) {
-    return (
-      <MobileSheet
-        open={mobileOpen}
-        onClose={onMobileClose}
-        title={title}
-        className="tm-pe-inspector-sheet"
-      >
-        {children}
-      </MobileSheet>
-    );
-  }
-
+/**
+ * Inspector column: right of the canvas on PC, inline under the pinned preview on
+ * Android (mock `.pe-tabs-row` + sections), never a sheet.
+ */
+function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellProps) {
   return (
     <aside className="tm-pe-inspector" aria-label={ariaLabel}>
       {children}

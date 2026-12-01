@@ -1,0 +1,406 @@
+/* =============================================================================
+   TM2 PC tool page: Texture Pack Installer (Install / Create / Library) (handoff 2026-11-27, mockups/dark/pc/tools.html + light twin).
+   Shared by both shells ([data-shell]); Android single-column sizes are layered on
+   top in mobile-shell.css.
+   ============================================================================= */
+
+/* ---------- In-flow actions (shared PC ToolActionBar): no band, left-aligned ---- */
+[data-shell] .tm-tool-action-bar.tm-pc-actions {
+  padding: 4px 0 0;
+  box-shadow: none;
+  background: transparent;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+/* ---------- Page layout (mock .ws-pack): tabs, stat strip, Source | Plan ---------- */
+[data-shell] .tm-pc-page.tm-pack-pc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+  gap: var(--sp-4);
+}
+[data-shell] .tm-pc-page.tm-pack-pc > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+[data-shell] .tm-pc-page.tm-pack-pc > .tm-pack-source-sec {
+  grid-column: 1;
+}
+[data-shell] .tm-pc-page.tm-pack-pc > .tm-pack-plan-sec {
+  grid-column: 2;
+}
+[data-shell] .tm-pc-page.tm-pack-pc > .tm-pack-library-rail-anchor {
+  display: none;
+}
+@media (max-width: 1240px) {
+  [data-shell] .tm-pc-page.tm-pack-pc > .tm-pack-source-sec,
+  [data-shell] .tm-pc-page.tm-pack-pc > .tm-pack-plan-sec {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Install | Create | Library = Tabs B on glass (mock pack tabs). */
+[data-shell] .tm-pack-pc .tm-pack-mode-toggle {
+  justify-self: start;
+  margin: 0;
+  display: inline-flex;
+  width: max-content;
+  gap: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-pack-pc .tm-pack-mode-btn {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-ui);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-shell] .tm-pack-pc .tm-pack-mode-btn svg {
+  display: none;
+}
+[data-shell] .tm-pack-pc .tm-pack-mode-btn:hover:not(:disabled):not(.tm-pack-mode-btn-active) {
+  color: var(--head);
+  background: transparent;
+}
+[data-shell] .tm-pack-pc .tm-pack-mode-btn-active,
+[data-shell] .tm-pack-pc .tm-pack-mode-btn-active:hover {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell] .tm-pack-pc .tm-pack-mode-btn:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+
+/* Source: File drop C (amber rim, corner bracket, ghost pills). */
+[data-shell] .tm-pack-pc .tm-pack-dropzone {
+  position: relative;
+  gap: 10px;
+  padding: 32px 20px 26px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(4, 8, 20, 0.6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill) 55%, transparent);
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 14px;
+  height: 14px;
+  border-top: 1.5px solid var(--paper);
+  border-left: 1.5px solid var(--paper);
+  opacity: 0.7;
+  pointer-events: none;
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone > svg {
+  display: none;
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone-active {
+  box-shadow:
+    inset 0 0 0 1.5px var(--acc-fill),
+    0 0 28px color-mix(in srgb, var(--acc-fill) 25%, transparent);
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--head);
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+[data-shell] .tm-pack-pc .tm-pack-dropzone-actions {
+  gap: 8px;
+  margin-top: 6px;
+}
+[data-shell] .tm-pack-pc button.tm-tool-path-browse,
+[data-shell] .tm-pack-pc button.tm-pack-link-btn,
+[data-shell] .tm-pack-pc button.tm-pack-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-pack-pc button.tm-tool-path-browse svg {
+  display: none;
+}
+[data-shell] .tm-pack-pc button.tm-tool-path-browse:hover:not(:disabled),
+[data-shell] .tm-pack-pc button.tm-pack-link-btn:hover:not(:disabled),
+[data-shell] .tm-pack-pc button.tm-pack-clear-btn:hover:not(:disabled) {
+  color: var(--paper);
+  background: var(--ghost);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-pack-pc .tm-pack-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Install plan rows (mock .issue): checkbox + label, hairline between rows. */
+[data-shell] .tm-pack-pc .tm-pack-plan-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+[data-shell] .tm-pack-pc .tm-pack-plan-count {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+[data-shell] .tm-pack-pc .tm-pack-unit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+[data-shell] .tm-pack-pc .tm-pack-unit {
+  padding: 12px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--hair-soft, rgba(238, 244, 255, 0.08));
+}
+[data-shell] .tm-pack-pc .tm-pack-unit:hover {
+  background: rgba(238, 244, 255, 0.03);
+}
+[data-shell] .tm-pack-pc .tm-pack-unit.tm-pack-unit-selected,
+[data-shell] .tm-pack-pc .tm-pack-unit.tm-pack-unit-kind-pack.tm-pack-unit-selected,
+[data-shell] .tm-pack-pc .tm-pack-unit.tm-pack-unit-kind-config.tm-pack-unit-selected,
+[data-shell] .tm-pack-pc .tm-pack-unit.tm-pack-unit-kind-mod.tm-pack-unit-selected {
+  border: 0;
+  background: color-mix(in srgb, var(--acc-fill) 8%, transparent);
+  box-shadow:
+    inset 3px 0 0 var(--acc-fill),
+    inset 0 -1px 0 var(--hair-soft, rgba(238, 244, 255, 0.08));
+}
+[data-shell] .tm-pack-pc .tm-pack-unit-label {
+  color: var(--head);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+[data-shell] .tm-pack-pc .tm-pack-unit-count,
+[data-shell] .tm-pack-pc .tm-pack-unit-dest {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+[data-shell] .tm-pack-pc .tm-pack-extras {
+  border: 0;
+  border-radius: 12px;
+  background: rgba(8, 14, 32, 0.45);
+  box-shadow: inset 0 0 0 1px var(--hair-soft, rgba(238, 244, 255, 0.08));
+}
+[data-shell] .tm-pack-pc .tm-pack-extras-toggle-label {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acc);
+}
+
+/* Library cards: Sprite grid A cards with a 4:3 preview (mock library). */
+[data-shell] .tm-pack-pc .tm-pack-library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+[data-shell] .tm-pack-pc .tm-pack-library-card {
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-pack-pc .tm-pack-library-card:not(.is-disabled):hover {
+  transform: none;
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.35);
+}
+[data-shell] .tm-pack-pc .tm-pack-library-card.selected {
+  background: rgba(14, 22, 46, 0.9);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc-fill) 80%, #fff);
+}
+[data-shell] .tm-pack-pc .tm-pack-library-title {
+  color: var(--head);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+[data-shell] .tm-pack-pc .tm-pack-library-meta {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-pack-pc .tm-pack-library-path {
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Pack details / Applied packs rail (PackInstallerMetadataSidebar, PackAppliedOrderPanel). */
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-tool-path-browse,
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-clear-png,
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-applied-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-tool-path-browse:hover:not(:disabled),
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-clear-png:hover:not(:disabled),
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-applied-add-btn:hover:not(:disabled) {
+  color: var(--paper);
+  background: var(--ghost);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: none;
+}
+[data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-save-btn:disabled {
+  opacity: 0.45;
+}
+[data-shell] .tm-tool-rail .tm-pack-rail-tabs {
+  display: inline-flex;
+  width: max-content;
+  gap: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-tool-rail .tm-pack-rail-tab {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-shell] .tm-tool-rail .tm-pack-rail-tab svg {
+  display: none;
+}
+[data-shell] .tm-tool-rail .tm-pack-rail-tab-active,
+[data-shell] .tm-tool-rail .tm-pack-rail-tab-active:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell] .tm-tool-rail .tm-pack-meta-path-label {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell] .tm-pack-pc .tm-pack-library-card,
+  [data-shell] .tm-pack-pc .tm-pack-unit {
+    transition: none;
+  }
+}
+
+/* ---------- Light (sibling of dark) ------------------------------------------ */
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-mode-toggle {
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-dropzone {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill) 70%, transparent);
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-dropzone::before {
+  border-color: var(--ink);
+  opacity: 0.45;
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-unit {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 rgba(26, 39, 68, 0.1);
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-extras {
+  background: rgba(26, 39, 68, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.1);
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-library-card {
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-library-card.selected {
+  box-shadow: 0 0 0 2px var(--acc-fill), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Light active/primary states: tinted accent like the component library (paper is near-white in light). */
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-mode-btn-active,
+[data-shell][data-theme="light"] .tm-pack-pc .tm-pack-mode-btn-active:hover,
+[data-shell][data-theme="light"] .tm-tool-rail .tm-pack-rail-tab-active,
+[data-shell][data-theme="light"] .tm-tool-rail .tm-pack-rail-tab-active:hover {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}
+[data-shell][data-theme="light"] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-save-btn {
+  background: var(--acc-fill, var(--sky-fill));
+  color: #0a1a16;
+  box-shadow:
+    0 8px 22px rgba(40, 70, 140, 0.2),
+    0 0 22px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 36%, transparent);
+}

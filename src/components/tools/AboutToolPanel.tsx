@@ -1,7 +1,9 @@
 import { Info } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { isMobileShell } from "../../utils/platform";
 import { AboutContent, AboutVersionRow } from "../AboutContent";
+import { SectionOrnaments } from "./chrome/SectionOrnaments";
 import { ToolPage } from "./layout";
 
 function scrollPanelBodyToTop(): void {
@@ -12,7 +14,7 @@ function scrollPanelBodyToTop(): void {
   window.scrollTo(0, 0);
 }
 
-/** Mobile About view — same copy as the desktop dialog via AboutContent. */
+/** About view (PC: reached from Settings; Android: from Home) — same copy via AboutContent. */
 export function AboutToolPanel() {
   const { t } = useTranslation("common");
 
@@ -24,6 +26,25 @@ export function AboutToolPanel() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  if (!isMobileShell()) {
+    // PC (mock about): one centered column; the intro card with kicker, display
+    // title and version, then the license / third-party / links sections.
+    return (
+      <ToolPage accent="sky" wide className="tm-about-pc">
+        <div className="tm-about-pc-col">
+          <section className="tm-sec tm-about-pc-card">
+            <SectionOrnaments />
+            <p className="tm-about-pc-kicker">{t("productName")}</p>
+            <h2 className="tm-about-pc-title">{t("about.title")}</h2>
+            <p className="tm-about-pc-desc">{t("about.description")}</p>
+            <AboutVersionRow className="tm-about-pc-version" />
+          </section>
+          <AboutContent hideDescription showVersion={false} />
+        </div>
+      </ToolPage>
+    );
+  }
 
   return (
     <ToolPage accent="sky" wide>

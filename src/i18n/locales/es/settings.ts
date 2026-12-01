@@ -13,6 +13,8 @@ const settings: AppLocaleResources["settings"] = {
       "Elige una apariencia; este mismo selector se usará durante la configuración inicial",
   },
   theme: "Tema",
+  /** PC: link at the foot of Settings to the About page. */
+  aboutLink: "Acerca de Texture Manager 2",
   language: {
     title: "Idioma",
     subtitle: "Idioma de la app",
@@ -56,7 +58,7 @@ const settings: AppLocaleResources["settings"] = {
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "La carpeta de Geometry Dash usada para archivos del juego y Geode",
-    subtitleMobile: "Geode media folder used for packs and Geode Buttons",
+    subtitleMobile: "Carpeta media de Geode usada para packs y Sprites de Geode",
     notFound: "No encontrado",
     manualOverride: "Configuración manual",
     autoDetected: "Detectado automáticamente",

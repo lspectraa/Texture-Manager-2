@@ -61,6 +61,8 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     allSaved: "Đã lưu mọi thay đổi",
   },
   viewport: {
+    exportTab: "Xuất",
+    exportSheetTitle: "Tệp và xuất",
     panAndZoomHelp: "Cuộn để pan. Ctrl+bánh xe để zoom. Kéo chuột giữa để pan.",
     mobilePanAndZoomHelp: "Kéo để pan. Véo để zoom.",
     zoomHudAria: "Thu phóng canvas",

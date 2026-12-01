@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "カラー",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "その他のオプション",
     sourceAndOutput: "入力元と出力先",
     sourceAndOutputDescription: "処理の読み込み元と結果の書き込み先を選択します",
     inputDirectory: "入力ディレクトリ",
@@ -69,7 +72,7 @@ const tools = {
     previousGameVersion: "以前のゲームバージョン",
     concurrentGamesheets: "同時ゲームシート数",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "コンバーターには Geometry Dash の Resources フォルダーが必要ですが、Android ではアクセスできません。",
   },
   glowMaker: {
     parameters: "グロウのパラメーター",
@@ -91,6 +94,7 @@ const tools = {
     refreshPreview: "別のランダムアイコン",
     refreshPreviewDisabledCustom: "ランダム選択するにはカスタムアイコンを解除してください",
     customIcon: "カスタムプレビューアイコン",
+    randomIconStat: "ランダムアイコン",
     customIconHint: "任意のアイコン gamesheet .plist（同名の .png が必要）",
     customIconPlaceholder: "ランダムなゲームアイコン（既定）",
     customIconBrowse: "plist を選択",
@@ -348,6 +352,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} ファミリー",
+    familyCount_other: "{{count}} ファミリー",
     sourceDescription:
       "BlankSheet は既定で Steam の geode/resources/geode.loader から読み込まれます。別のゲームシートを使う場合は参照してください",
     outputFolderRequiredNote:
@@ -356,8 +362,8 @@ const tools = {
     customPlist: "カスタム plist",
     cachedBlankSheet: "キャッシュ済みの BlankSheet",
     resolvingBlankSheet: "BlankSheet を検索中…",
-    buttonFamilies: "ボタンファミリー",
-    buttonFamiliesDescription: "ファミリーを選ぶとテンプレートを確認し、HSV 差分を調整できます",
+    buttonFamilies: "スプライトファミリー",
+    buttonFamiliesDescription: "スプライトファミリーを選んでから、色を調整してください。",
     groups: {
       menus: "メニュー",
       circle: "サークル",
@@ -395,8 +401,16 @@ const tools = {
     saturation: "彩度",
     value: "明度",
     hsvHelp:
-      "この差分は、色のサフィックスが選択したバリアントに対応するフレームを再生成するときに適用されます。スライダーをダブルクリックするとリセットされます。",
+      "この差分は選択したスプライトファミリーに適用されます。スライダーをダブルクリックするとリセットされます。",
     previewAlt: "{{family}} のプレビュー",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "選択したファミリーの色相・彩度・明度を調整します。",
+    resetAdjustments: "調整をリセット",
+    originalColor: "元の色",
+    recoloredColor: "変更後の色",
+    preview: "プレビュー",
+    hue: "色相",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -580,6 +594,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "フィルター",
+    selectedCount_one: "{{count}} 件選択",
+    selectedCount_other: "{{count}} 件選択",
+    spriteOverride: "スプライトの上書き",
+    hsvSheetHint: "選択範囲の色相・彩度・明度を調整します。",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

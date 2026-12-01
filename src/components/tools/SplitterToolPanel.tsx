@@ -1,11 +1,11 @@
 import { Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip, useToolLastRun } from "./chrome/ToolStatStrip";
 import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
 } from "./layout";
@@ -34,10 +34,17 @@ export function SplitterToolPanel({
   pickFolder,
 }: SplitterToolPanelProps) {
   const { t } = useTranslation("tools");
+  const lastRun = useToolLastRun();
 
   return (
     <ToolPage accent="sky">
-      <ToolPageHeader toolId="splitter" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          { label: t("reports:stats.sheets"), value: lastRun ? String(lastRun.processed) : null },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}

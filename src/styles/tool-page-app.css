@@ -1,0 +1,489 @@
+/* =============================================================================
+   TM2 PC tool page: Settings, About, Onboarding (desktop) (handoff 2026-11-27, mockups/dark/pc/tools.html + light twin).
+   Shared by both shells ([data-shell]); Android single-column sizes are layered on
+   top in mobile-shell.css.
+   ============================================================================= */
+
+/* ---------- Settings (mock settings: 2-column grid of sections) ------------- */
+[data-shell] .tm-pc-page .tm-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--sp-4);
+}
+[data-shell] .tm-pc-page .tm-settings-layout .tm-settings-language-select {
+  width: 100%;
+  max-width: none;
+}
+[data-shell] .tm-pc-page .tm-settings-side-stack {
+  display: contents;
+}
+@media (max-width: 1100px) {
+  [data-shell] .tm-pc-page .tm-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Legacy field rows inside Settings read as .fld (mono label, then control). */
+[data-shell] .tm-pc-page .tm-settings-layout .tm-tool-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+[data-shell] .tm-pc-page .tm-settings-layout .tm-tool-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-pc-page .tm-settings-layout .tm-tool-field-label svg {
+  display: none;
+}
+[data-shell] .tm-pc-page .tm-settings-layout input.tm-tool-text-input {
+  height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--head);
+  font-family: var(--f-ui);
+  font-size: 13.5px;
+}
+[data-shell] .tm-pc-page .tm-settings-style-field {
+  margin-bottom: 6px;
+}
+[data-shell] .tm-pc-page .tm-settings-style-pills {
+  display: flex;
+  gap: 8px;
+}
+/* App background tiles = Sprite grid A cards at 16:10. */
+[data-shell] .tm-pc-page .tm-settings-background-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+[data-shell] .tm-pc-page .tm-settings-background-tile,
+[data-shell] .tm-pc-page .tm-settings-background-tile-select {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 7px 9px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--muted);
+  text-align: center;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-pc-page .tm-settings-background-tile:hover {
+  color: var(--head);
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.35);
+}
+[data-shell] .tm-pc-page .tm-settings-background-tile.is-selected {
+  background: rgba(14, 22, 46, 0.9);
+  color: var(--head);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc-fill) 80%, #fff);
+}
+[data-shell] .tm-pc-page .tm-settings-background-preview {
+  aspect-ratio: 16 / 10;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  overflow: hidden;
+}
+[data-shell] .tm-pc-page .tm-settings-background-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: inherit;
+}
+[data-shell] .tm-pc-page .tm-settings-background-meta {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-pc-page .tm-settings-background-opacity {
+  margin-top: 4px;
+}
+/* Action buttons: ghost pills; Updates' check is the primary pill (mock). */
+[data-shell] .tm-pc-page button.tm-settings-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-pc-page button.tm-settings-action-btn svg {
+  display: none;
+}
+[data-shell] .tm-pc-page button.tm-settings-action-btn:hover:not(:disabled) {
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  background: var(--ghost);
+}
+[data-shell] .tm-pc-page button.tm-settings-action-btn:disabled {
+  opacity: 0.45;
+}
+[data-shell] .tm-pc-page .tm-settings-section-updates button.tm-settings-action-btn {
+  height: 40px;
+  padding: 0 18px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell] .tm-pc-page .tm-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell] .tm-pc-page .tm-settings-gd-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell] .tm-pc-page .tm-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+[data-shell] .tm-pc-page .tm-status-chip--success {
+  color: #8ef0c4;
+}
+[data-shell] .tm-pc-page .tm-status-chip--warning {
+  color: var(--amber, #ffd24a);
+}
+[data-shell] .tm-pc-page .tm-status-chip--danger {
+  color: #ff9aa8;
+}
+[data-shell] .tm-pc-page .tm-settings-meta-path,
+[data-shell] .tm-pc-page .tm-settings-layout .tm-tool-section-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-pc-page .tm-settings-about-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ---------- About (mock about: one centered column) ------------------------- */
+[data-shell] .tm-pc-page.tm-about-pc {
+  align-items: center;
+}
+[data-shell] .tm-about-pc-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: min(720px, 100%);
+}
+[data-shell] .tm-about-pc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell] .tm-about-pc-kicker {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--acc);
+}
+[data-shell] .tm-about-pc-title {
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 32px;
+  font-style: italic;
+  font-synthesis: style;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--head);
+}
+[data-shell] .tm-about-pc-desc {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+[data-shell] .tm-about-pc-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  box-shadow: inset 0 -1px 0 var(--hair-soft, rgba(238, 244, 255, 0.08));
+}
+[data-shell] .tm-about-pc-version .tm-about-version-label {
+  color: var(--text);
+}
+[data-shell] .tm-about-pc-version .tm-about-version-value {
+  font-family: var(--f-mono);
+  color: var(--head);
+}
+[data-shell] .tm-about-pc .tm-about-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+[data-shell] .tm-about-pc .tm-about-notice {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-about-pc .tm-about-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+[data-shell] .tm-about-pc .tm-about-link {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  text-decoration: none;
+}
+[data-shell] .tm-about-pc .tm-about-link:hover {
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-about-pc .tm-about-link-label {
+  font-weight: 650;
+  color: var(--head);
+}
+[data-shell] .tm-about-pc .tm-about-link-hint,
+[data-shell] .tm-about-pc .tm-about-summary {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-about-pc .tm-about-spdx {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--acc);
+}
+
+/* ---------- Onboarding (mock onboarding: one .sec card, kicker + display) ---- */
+[data-shell] .tm-onboarding-card {
+  position: relative;
+  gap: 18px;
+  padding: 28px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 24px 60px rgba(2, 4, 14, 0.45);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+[data-shell] .tm-onboarding-card > .tm-glass-frost {
+  display: none;
+}
+[data-shell] .tm-onboarding-header {
+  align-items: flex-start;
+  text-align: left;
+  gap: 8px;
+}
+[data-shell] .tm-onboarding-brand {
+  display: none;
+}
+[data-shell] .tm-onboarding-kicker {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--cyan, #3eefd0);
+}
+[data-shell] .tm-onboarding-title {
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 36px;
+  font-style: italic;
+  font-synthesis: style;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: left;
+  color: var(--head);
+}
+[data-shell] .tm-onboarding-language {
+  max-width: none;
+  margin-inline: 0;
+}
+[data-shell] .tm-onboarding-language-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  max-height: min(300px, 40dvh);
+}
+[data-shell] .tm-onboarding-language-card {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 12px 6px 8px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--text);
+}
+[data-shell] .tm-onboarding-language-card:hover:not(:disabled) {
+  transform: none;
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-onboarding-language-card.selected,
+[data-shell] .tm-onboarding-language-card.selected:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell] .tm-onboarding-language-icon {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+}
+[data-shell] .tm-onboarding-language-label {
+  font-size: 14px;
+  font-weight: 650;
+  color: inherit;
+}
+[data-shell] .tm-onboarding-language-meta {
+  font-size: 11px;
+  color: inherit;
+  opacity: 0.7;
+}
+[data-shell] .tm-onboarding-language-card .tm-status-chip {
+  display: none;
+}
+[data-shell] .tm-onboarding-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-onboarding-nav {
+  justify-content: space-between;
+}
+[data-shell] .tm-onboarding-nav-btn {
+  height: 40px;
+  min-width: 0;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--pill);
+  font-family: var(--f-ui);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+[data-shell] .tm-onboarding-nav-btn svg {
+  display: none;
+}
+[data-shell] .tm-onboarding-nav-btn--ghost {
+  background: var(--ghost);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-onboarding-nav-btn--primary,
+[data-shell] .tm-onboarding-nav-btn--primary:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+[data-shell] .tm-onboarding-nav-btn:disabled {
+  opacity: 0.45;
+}
+[data-shell] .tm-onboarding-progress {
+  justify-content: flex-start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shell] .tm-onboarding-language-card,
+  [data-shell] .tm-onboarding-nav-btn {
+    transition: none;
+  }
+}
+
+/* ---------- Light (siblings of dark; no extra paper boxes) ------------------- */
+[data-shell][data-theme="light"] .tm-onboarding-card {
+  background: rgba(232, 228, 236, 0.62);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: var(--glass-drop);
+}
+[data-shell][data-theme="light"] .tm-onboarding-kicker {
+  color: var(--acc, #0b7d6c);
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-settings-background-tile {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-settings-background-tile.is-selected {
+  box-shadow: 0 0 0 2px var(--acc-fill), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-status-chip--success {
+  color: #0b7d4f;
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-status-chip--warning {
+  color: #8a5a00;
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-status-chip--danger {
+  color: #b3263a;
+}
+
+/* Light active/primary states: tinted accent like the component library (paper is near-white in light). */
+[data-shell][data-theme="light"] .tm-onboarding-language-card.selected,
+[data-shell][data-theme="light"] .tm-onboarding-language-card.selected:hover:not(:disabled) {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}
+[data-shell][data-theme="light"] .tm-pc-page .tm-settings-section-updates button.tm-settings-action-btn,
+[data-shell][data-theme="light"] .tm-onboarding-nav-btn--primary,
+[data-shell][data-theme="light"] .tm-onboarding-nav-btn--primary:hover:not(:disabled) {
+  background: var(--acc-fill, var(--sky-fill));
+  color: #0a1a16;
+  box-shadow:
+    0 8px 22px rgba(40, 70, 140, 0.2),
+    0 0 22px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 36%, transparent);
+}

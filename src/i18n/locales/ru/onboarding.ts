@@ -11,6 +11,8 @@ const onboarding: AppLocaleResources["onboarding"] = {
   languageHint: "По мере добавления переводов здесь будут появляться новые языки.",
   progressAria: "Ход настройки",
   stepAria: "Шаг {{number}}: {{id}}",
+  /** PC kicker above the step title. */
+  stepOf: "Шаг {{number}} из {{total}}",
   pickYourStyle: "Выберите оформление",
   androidStorage: {
     hint:

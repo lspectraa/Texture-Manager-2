@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "颜色",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "更多选项",
     sourceAndOutput: "来源与输出",
     sourceAndOutputDescription: "选择操作从哪里读取，以及把结果写到哪里",
     inputDirectory: "输入目录",
@@ -68,7 +71,7 @@ const tools = {
     previousGameVersion: "此前的游戏版本",
     concurrentGamesheets: "并发 gamesheet 数",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "转换器需要 Geometry Dash 的 Resources 文件夹，而该文件夹在 Android 上无法访问。",
   },
   glowMaker: {
     parameters: "光晕参数",
@@ -89,6 +92,7 @@ const tools = {
     refreshPreview: "换一个随机图标",
     refreshPreviewDisabledCustom: "清除自定义图标后才能随机选择",
     customIcon: "自定义预览图标",
+    randomIconStat: "随机图标",
     customIconHint: "可选图标 gamesheet .plist（需同名 .png）",
     customIconPlaceholder: "随机游戏图标（默认）",
     customIconBrowse: "选择 plist",
@@ -343,6 +347,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} 个系列",
+    familyCount_other: "{{count}} 个系列",
     sourceDescription:
       "BlankSheet 默认从 Steam geode/resources/geode.loader 加载；也可以浏览选择自定义 gamesheet",
     outputFolderRequiredNote: "请指定一个用于保存生成的按钮图集的输出文件夹。",
@@ -350,8 +356,8 @@ const tools = {
     customPlist: "自定义 plist",
     cachedBlankSheet: "已缓存的 BlankSheet",
     resolvingBlankSheet: "正在定位 BlankSheet…",
-    buttonFamilies: "按钮家族",
-    buttonFamiliesDescription: "选择一个家族以预览模板并调整 HSV 偏移",
+    buttonFamilies: "精灵图家族",
+    buttonFamiliesDescription: "选择一个精灵图家族，然后调整它的颜色。",
     groups: {
       menus: "菜单",
       circle: "圆形",
@@ -389,8 +395,16 @@ const tools = {
     saturation: "饱和度",
     value: "明度",
     hsvHelp:
-      "重新生成颜色后缀对应所选变体的帧时会应用这些偏移。双击滑块可将其重置。",
+      "这些偏移会应用到所选的精灵图家族。双击滑块可将其重置。",
     previewAlt: "{{family}} 预览",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "调整所选系列的色相、饱和度和明度。",
+    resetAdjustments: "重置调整",
+    originalColor: "原始颜色",
+    recoloredColor: "新颜色",
+    preview: "预览",
+    hue: "色相",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -574,6 +588,11 @@ const tools = {
   },
 
   menuRecolor: {
+    filters: "筛选",
+    selectedCount_one: "已选 {{count}} 个",
+    selectedCount_other: "已选 {{count}} 个",
+    spriteOverride: "精灵覆盖",
+    hsvSheetHint: "调整所选内容的色相、饱和度和明度。",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

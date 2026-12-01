@@ -26,16 +26,22 @@ import {
   type IconEditorGraphicsTier,
 } from "../../utils/iconEditorGraphicsTier";
 import { isAppSandboxPath } from "../../utils/pathDisplay";
+import { isMobileShell } from "../../utils/platform";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   FolderPathField,
+  PillSlider,
+  SegmentedControl,
   ToolCheckboxField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
 } from "./layout";
+import { ioSummaryHint } from "./layout/ToolPathsSection";
+import { formatHsvSummary } from "./hsvSlider";
+import { MobileSheet } from "../mobile/MobileSheet";
 import { MenuRecolorGrid } from "./menuRecolor/MenuRecolorGrid";
 import { MenuRecolorChannels } from "./menuRecolor/MenuRecolorSliders";
 
@@ -63,7 +69,7 @@ export function MenuRecolorToolPanel({
   pickFolder,
   geometryDashFound,
 }: MenuRecolorToolPanelProps) {
-  const { t } = useTranslation(["tools", "errors"]);
+  const { t } = useTranslation(["tools", "errors", "reports"]);
   const [sprites, setSprites] = useState<DiscoveredSprite[]>([]);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -74,6 +80,8 @@ export function MenuRecolorToolPanel({
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [draftRecipe, setDraftRecipe] = useState<ColorRecipe>(identityRecipe());
   const [channelSlot, setChannelSlot] = useState<HTMLElement | null>(null);
+  /** Android bottom sheet currently open (mock `#mrHsvSheet` / filters sheet). */
+  const [mobileSheet, setMobileSheet] = useState<"filters" | "color" | null>(null);
   const [useCustomInput, setUseCustomInput] = useState(false);
   const [resolvingDefault, setResolvingDefault] = useState(true);
   const anchorRef = useRef<string | null>(null);
@@ -410,89 +418,167 @@ export function MenuRecolorToolPanel({
       assign(path);
     }, { ...folderOptions, importToSandbox: false });
 
-  return (
-    <ToolPage accent="cyan" wide>
-      <ToolPageHeader toolId="menuRecolor" />
-      <ToolSection title={t("common.sourceAndOutput")} icon={FolderInput} columns={2}>
-        <FolderPathField
-          label={t("common.inputDirectory")}
-          value={inputDir}
-          onChange={(value) => {
-            setUseCustomInput(true);
-            onInputDirChange(value);
-          }}
-          pickFolder={pickInputFolder}
-          placeholder={
-            resolvingDefault
-              ? t("menuRecolor.resolvingDefaultSheet")
-              : "C:/path/to/texturepack"
-          }
-          sandboxImported={isAppSandboxPath(inputDir)}
-          onBrowse={(path) => {
-            setUseCustomInput(true);
-            onInputDirChange(path);
-            if (!outputDir.trim()) {
-              onOutputDirChange(path);
-            }
-          }}
+  const statusNotes = (
+    <>
+      {discoverError ? <p className="tm-tool-section-note">{discoverError}</p> : null}
+      {resolvingDefault ? (
+        <p className="tm-tool-section-note">{t("menuRecolor.resolvingDefaultSheet")}</p>
+      ) : null}
+      {!resolvingDefault && !inputDir.trim() ? (
+        <p className="tm-tool-section-note">{t("menuRecolor.discoverEmpty")}</p>
+      ) : null}
+      {inputDir.trim() && !discoverError && sprites.length === 0 ? (
+        <p className="tm-tool-section-note">{t("menuRecolor.discoverNone")}</p>
+      ) : null}
+    </>
+  );
+  const inputField = (
+    <FolderPathField
+      label={t("common.inputDirectory")}
+      value={inputDir}
+      onChange={(value) => {
+        setUseCustomInput(true);
+        onInputDirChange(value);
+      }}
+      pickFolder={pickInputFolder}
+      placeholder={
+        resolvingDefault ? t("menuRecolor.resolvingDefaultSheet") : "C:/path/to/texturepack"
+      }
+      sandboxImported={isAppSandboxPath(inputDir)}
+      onBrowse={(path) => {
+        setUseCustomInput(true);
+        onInputDirChange(path);
+        if (!outputDir.trim()) {
+          onOutputDirChange(path);
+        }
+      }}
+    />
+  );
+  const outputField = (
+    <FolderPathField
+      label={t("common.outputDirectory")}
+      value={outputDir}
+      onChange={onOutputDirChange}
+      pickFolder={(assign, folderOptions) =>
+        pickFolder(assign, { ...folderOptions, importToSandbox: false })
+      }
+      placeholder="C:/path/to/output"
+      sandboxImported={isAppSandboxPath(outputDir)}
+    />
+  );
+  const sheetFilterOptions = [
+    { value: "", label: t("menuRecolor.allSheets") },
+    { value: STANDALONE_SHEET_FILTER, label: t("menuRecolor.standalonePngs") },
+    ...sheetStems.map((stem) => ({ value: stem, label: stem })),
+  ];
+  const graphicsOptions = [
+    { value: "all", label: t("menuRecolor.graphicsAll") },
+    { value: "low", label: t("menuRecolor.graphicsLow") },
+    { value: "hd", label: t("menuRecolor.graphicsMedium") },
+    { value: "uhd", label: t("menuRecolor.graphicsHigh") },
+  ];
+  const onGraphicsFilter = (value: string) => {
+    if (value === "all" || value === "low" || value === "hd" || value === "uhd") {
+      setGraphicsFilter(value);
+    }
+  };
+  const grid = (
+    <MenuRecolorGrid
+      key={inputDir}
+      sprites={filtered}
+      thumbs={thumbs}
+      includes={options.includes}
+      overrides={options.overrides}
+      globalRecipe={options.recipe}
+      selectedIds={selectedSet}
+      onToggleInclude={(id, included) => {
+        const includes = { ...options.includes, [id]: included };
+        if (!included) {
+          setSelectedIds((current) => current.filter((item) => item !== id));
+        }
+        onOptionsChange({
+          ...options,
+          includes,
+          overrides: overridesForIncluded(options.overrides, includes),
+        });
+      }}
+      onSelect={onSelect}
+      onNeedThumbs={onNeedThumbs}
+      includeLabel={t("menuRecolor.include")}
+      badgeLabel={(override) => overrideBadge(t, override)}
+    />
+  );
+
+  if (!isMobileShell()) {
+    // PC (mock `.ws-recolor`): stat strip, Source & Output, then the sprite grid
+    // with its filters. The include rules and the live HSV color mixer sit in the
+    // rail's Channels tab (portaled into #tm-menu-recolor-channels by App.tsx).
+    const railChannels = (
+      <div className="tm-mr-rail">
+        <span className="tm-fld-lab">{t("menuRecolor.settings")}</span>
+        <div className="tm-mr-rules" role="radiogroup" aria-label={t("menuRecolor.settings")}>
+          {MENU_RECOLOR_RULE_SETS.map((id) => {
+            const on = options.ruleSet === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                className={`tm-btn tm-btn--sm${on ? " tm-btn-primary" : ""}`}
+                onClick={() => onRuleSet(id)}
+              >
+                {ruleSetLabel(t, id)}
+              </button>
+            );
+          })}
+        </div>
+        {channels}
+      </div>
+    );
+    return (
+      <ToolPage accent="cyan" wide className="tm-mr-pc">
+        <ToolStatStrip
+          stats={[
+            { label: t("reports:stats.in"), value: inputDir },
+            { label: t("reports:stats.out"), value: outputDir },
+            {
+              label: t("reports:stats.sprites"),
+              value: counts.total > 0 ? `${counts.included} / ${counts.total}` : null,
+            },
+          ]}
         />
-        <FolderPathField
-          label={t("common.outputDirectory")}
-          value={outputDir}
-          onChange={onOutputDirChange}
-          pickFolder={(assign, folderOptions) =>
-            pickFolder(assign, { ...folderOptions, importToSandbox: false })
-          }
-          placeholder="C:/path/to/output"
-          sandboxImported={isAppSandboxPath(outputDir)}
-        />
-      </ToolSection>
-      <ToolSection
-        title={t("menuRecolor.grid")}
-        subtitle={t("menuRecolor.gridDescription")}
-        icon={SlidersHorizontal}
-      >
-        <div className="tm-menu-recolor-filters">
-          <div className="tm-menu-recolor-filter-row">
-            <ToolSelectField
-              label={t("menuRecolor.settings")}
-              value={options.ruleSet}
-              options={MENU_RECOLOR_RULE_SETS.map((id) => ({
-                value: id,
-                label: ruleSetLabel(t, id),
-              }))}
-              onChange={onRuleSet}
-            />
+        <ToolSection
+          className="tm-mr-source"
+          title={t("common.sourceAndOutput")}
+          subtitle={t("menuRecolor.sourceDescription")}
+          columns={2}
+        >
+          {inputField}
+          {outputField}
+        </ToolSection>
+        <ToolSection
+          className="tm-mr-grid"
+          title={t("menuRecolor.grid")}
+          subtitle={t("menuRecolor.gridDescription")}
+        >
+          <div className="tm-mr-filters">
             <ToolSelectField
               className="tm-menu-recolor-sheet-filter"
               selectClassName="tm-menu-recolor-sheet-select"
               menuClassName="tm-menu-recolor-sheet-menu"
               label={t("menuRecolor.sheetFilter")}
               value={sheetFilter}
-              options={[
-                { value: "", label: t("menuRecolor.allSheets") },
-                { value: STANDALONE_SHEET_FILTER, label: t("menuRecolor.standalonePngs") },
-                ...sheetStems.map((stem) => ({ value: stem, label: stem })),
-              ]}
+              options={sheetFilterOptions}
               onChange={setSheetFilter}
             />
             <ToolSelectField
+              variant="segmented"
               label={t("menuRecolor.graphicsFilter")}
               value={graphicsFilter}
-              options={[
-                { value: "all", label: t("menuRecolor.graphicsAll") },
-                { value: "low", label: t("menuRecolor.graphicsLow") },
-                { value: "hd", label: t("menuRecolor.graphicsMedium") },
-                { value: "uhd", label: t("menuRecolor.graphicsHigh") },
-              ]}
-              onChange={(value) => {
-                if (value === "all" || value === "low" || value === "hd" || value === "uhd") {
-                  setGraphicsFilter(value);
-                }
-              }}
+              options={graphicsOptions}
+              onChange={onGraphicsFilter}
             />
-          </div>
-          <div className="tm-menu-recolor-filter-row tm-menu-recolor-filter-row-search">
             <ToolTextField
               className="tm-menu-recolor-search"
               label={t("menuRecolor.search")}
@@ -500,56 +586,215 @@ export function MenuRecolorToolPanel({
               placeholder={t("menuRecolor.searchPlaceholder")}
               onChange={setSearch}
             />
-            <div className="tm-menu-recolor-included">
-              <ToolCheckboxField
-                label={t("menuRecolor.includedOnly")}
-                checked={includedOnly}
-                onChange={setIncludedOnly}
-              />
+          </div>
+          <div className="tm-mr-gridbar">
+            <ToolCheckboxField
+              label={t("menuRecolor.includedOnly")}
+              checked={includedOnly}
+              onChange={setIncludedOnly}
+            />
+            <div className="tm-menu-recolor-chips">
+              <span>{t("menuRecolor.countTotal", { count: counts.total })}</span>
+              <span>{t("menuRecolor.countIncluded", { count: counts.included })}</span>
+              <span>{t("menuRecolor.countExcluded", { count: counts.excluded })}</span>
             </div>
           </div>
-        </div>
-        <div className="tm-menu-recolor-chips">
-          <span>{t("menuRecolor.countTotal", { count: counts.total })}</span>
-          <span>{t("menuRecolor.countIncluded", { count: counts.included })}</span>
-          <span>{t("menuRecolor.countExcluded", { count: counts.excluded })}</span>
-        </div>
-        {discoverError ? <p className="tm-tool-section-note">{discoverError}</p> : null}
-        {resolvingDefault ? (
-          <p className="tm-tool-section-note">{t("menuRecolor.resolvingDefaultSheet")}</p>
-        ) : null}
-        {!resolvingDefault && !inputDir.trim() ? (
-          <p className="tm-tool-section-note">{t("menuRecolor.discoverEmpty")}</p>
-        ) : null}
-        {inputDir.trim() && !discoverError && sprites.length === 0 ? (
-          <p className="tm-tool-section-note">{t("menuRecolor.discoverNone")}</p>
-        ) : null}
-        <MenuRecolorGrid
-          key={inputDir}
-          sprites={filtered}
-          thumbs={thumbs}
-          includes={options.includes}
-          overrides={options.overrides}
-          globalRecipe={options.recipe}
-          selectedIds={selectedSet}
-          onToggleInclude={(id, included) => {
-            const includes = { ...options.includes, [id]: included };
-            if (!included) {
-              setSelectedIds((current) => current.filter((item) => item !== id));
-            }
-            onOptionsChange({
-              ...options,
-              includes,
-              overrides: overridesForIncluded(options.overrides, includes),
-            });
-          }}
-          onSelect={onSelect}
-          onNeedThumbs={onNeedThumbs}
-          includeLabel={t("menuRecolor.include")}
-          badgeLabel={(override) => overrideBadge(t, override)}
+          {statusNotes}
+          {grid}
+        </ToolSection>
+        {channelSlot ? createPortal(railChannels, channelSlot) : null}
+      </ToolPage>
+    );
+  }
+
+  // Android (mock `menuRecolor` page): status line, collapsed I/O, Search, a Filters row,
+  // the sprite grid, then the Color row. Filters and Color open bottom sheets; the Color
+  // sheet keeps the include rules, Sprite override and Reset in its first fold.
+  const overrideIds = includedSelectedIds;
+  const overrideMode = selectedOverride?.mode ?? "inherit";
+  const setOverrideMode = (mode: SpriteOverride["mode"]) => {
+    if (overrideIds.length === 0) {
+      return;
+    }
+    switch (mode) {
+      case "inherit":
+      case "off":
+        commitOverride({ mode }, overrideIds);
+        return;
+      case "strength":
+        commitOverride(
+          { mode: "strength", amount: selectedOverride?.mode === "strength" ? selectedOverride.amount : 1 },
+          overrideIds,
+        );
+        return;
+      case "custom":
+        commitOverride({ mode: "custom", recipe: draftRecipe }, overrideIds);
+        return;
+      default: {
+        const neverMode: never = mode;
+        return neverMode;
+      }
+    }
+  };
+  const sheetFilterLabel =
+    sheetFilterOptions.find((option) => option.value === sheetFilter)?.label ?? t("menuRecolor.allSheets");
+  const graphicsLabel =
+    graphicsOptions.find((option) => option.value === graphicsFilter)?.label ?? t("menuRecolor.graphicsAll");
+  const firstSelected = selectedIds.length > 0 ? sprites.find((sprite) => sprite.id === selectedIds[0]) : undefined;
+  const mobileStatus = firstSelected
+    ? [t("menuRecolor.selectedCount", { count: selectedIds.length }), firstSelected.name].join(" · ")
+    : undefined;
+  const ruleRow = (
+    <div className="tm-fld">
+      <span className="tm-fld-lab">{t("menuRecolor.settings")}</span>
+      <div className="tm-m-hscroll" role="radiogroup" aria-label={t("menuRecolor.settings")}>
+        {MENU_RECOLOR_RULE_SETS.map((id) => {
+          const on = options.ruleSet === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              className={`tm-btn${on ? " tm-btn-primary" : " tm-btn-ghost"}`}
+              onClick={() => onRuleSet(id)}
+            >
+              {ruleSetLabel(t, id)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const overrideRow = (
+    <div className="tm-fld">
+      <span className="tm-fld-lab">{t("menuRecolor.spriteOverride")}</span>
+      <SegmentedControl
+        value={overrideMode}
+        options={(["inherit", "off", "strength", "custom"] as const).map((mode) => ({
+          value: mode,
+          label: overrideBadge(t, { mode } as SpriteOverride),
+        }))}
+        onChange={(value: string) => setOverrideMode(value as SpriteOverride["mode"])}
+        disabled={overrideIds.length === 0}
+        aria-label={t("menuRecolor.spriteOverride")}
+      />
+      {selectedOverride?.mode === "strength" ? (
+        <PillSlider
+          label={t("menuRecolor.overrideStrength")}
+          min={0}
+          max={100}
+          step={5}
+          value={Math.round(selectedOverride.amount * 100)}
+          valueText={`${Math.round(selectedOverride.amount * 100)}%`}
+          onChange={(value: number) => commitOverride({ mode: "strength", amount: value / 100 }, overrideIds)}
         />
+      ) : null}
+      {overrideIds.length === 0 ? <span className="tm-fld-hint">{t("menuRecolor.noSelection")}</span> : null}
+    </div>
+  );
+  return (
+    <ToolPage accent="cyan" wide className="tm-mr-m">
+      <ToolStatStrip stats={[]} mobileStatus={mobileStatus} />
+      <ToolSection
+        title={t("common.sourceAndOutput")}
+        icon={FolderInput}
+        collapsible="closed"
+        hint={ioSummaryHint(inputDir, outputDir)}
+      >
+        {inputField}
+        {outputField}
       </ToolSection>
-      {channelSlot ? createPortal(channels, channelSlot) : null}
+      <ToolTextField
+        className="tm-menu-recolor-search"
+        label={t("menuRecolor.search")}
+        value={search}
+        placeholder={t("menuRecolor.searchPlaceholder")}
+        onChange={setSearch}
+      />
+      <button
+        type="button"
+        className="tm-m-sheet-btn"
+        aria-haspopup="dialog"
+        onClick={() => setMobileSheet("filters")}
+      >
+        <span>{t("menuRecolor.filters")}</span>
+        <span>{`${sheetFilterLabel} · ${graphicsLabel} ›`}</span>
+      </button>
+      <ToolSection
+        className="tm-mr-grid"
+        title={t("menuRecolor.grid")}
+        subtitle={t("menuRecolor.countTotal", { count: counts.total })}
+        icon={SlidersHorizontal}
+      >
+        {statusNotes}
+        {grid}
+      </ToolSection>
+      <button
+        type="button"
+        className="tm-m-sheet-btn"
+        aria-haspopup="dialog"
+        onClick={() => setMobileSheet("color")}
+      >
+        <span>{t("common.color")}</span>
+        <span>{t("common.hsvSummary", { values: formatHsvSummary(sliderRecipe.bands.red) })}</span>
+      </button>
+
+      <MobileSheet
+        open={mobileSheet === "filters"}
+        onClose={() => setMobileSheet(null)}
+        kicker={t("navigation:tools.menuRecolor.label")}
+        title={t("menuRecolor.filters")}
+        className="tm-acc-cyan"
+      >
+        <span className="tm-fld-lab">{t("menuRecolor.sheetFilter")}</span>
+        <div className="tm-m-choice-list" role="radiogroup" aria-label={t("menuRecolor.sheetFilter")}>
+          {sheetFilterOptions.map((option) => (
+            <button
+              key={option.value || "all"}
+              type="button"
+              role="radio"
+              aria-checked={option.value === sheetFilter}
+              className={`tm-m-choice${option.value === sheetFilter ? " is-on" : ""}`}
+              onClick={() => setSheetFilter(option.value)}
+            >
+              <span className="tm-m-choice-label">{option.label}</span>
+            </button>
+          ))}
+        </div>
+        <ToolSelectField
+          variant="segmented"
+          label={t("menuRecolor.graphicsFilter")}
+          value={graphicsFilter}
+          options={graphicsOptions}
+          onChange={onGraphicsFilter}
+        />
+        <ToolCheckboxField
+          label={t("menuRecolor.includedOnly")}
+          checked={includedOnly}
+          onChange={setIncludedOnly}
+        />
+      </MobileSheet>
+
+      <MobileSheet
+        open={mobileSheet === "color"}
+        onClose={() => setMobileSheet(null)}
+        kicker={t("navigation:tools.menuRecolor.label")}
+        title={t("common.color")}
+        className="tm-acc-cyan tm-hsv-sheet"
+      >
+        <MenuRecolorChannels
+          recipe={sliderRecipe}
+          onRecipeChange={onSliderRecipe}
+          selectedCount={includedSelectedIds.length}
+          sheetExtras={
+            <>
+              {ruleRow}
+              {overrideRow}
+            </>
+          }
+        />
+      </MobileSheet>
     </ToolPage>
   );
 }

@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Eye, FileImage, Palette, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { Palette, SlidersHorizontal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getGlowMakerPreviewDataUrl } from "../../services/tauriGlowMaker";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { pickUserFile } from "../../services/tauriPicker";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { ToolRailPortal } from "./chrome/ToolRailSlot";
+import { SectionOrnaments } from "./chrome/SectionOrnaments";
+import { isMobileShell } from "../../utils/platform";
 import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
 } from "./layout";
@@ -142,19 +145,88 @@ export function GlowMakerToolPanel({
   };
 
   const hasCustomIcon = Boolean(customIconPlistPath.trim());
+  const mobile = isMobileShell();
+  const actionClass = "tm-btn tm-btn-ghost tm-btn--sm";
+
+  const previewBody = (
+    <div
+      className={`tm-glow-preview${previewLoading ? " tm-glow-preview--loading" : ""}`}
+      aria-busy={previewLoading}
+    >
+      <div className="tm-glow-preview-actions">
+        <button
+          type="button"
+          className={actionClass}
+          onClick={refreshPreviewIcon}
+          disabled={previewLoading || hasCustomIcon}
+          title={
+            hasCustomIcon
+              ? t("glowMaker.refreshPreviewDisabledCustom")
+              : undefined
+          }
+        >
+          {t("glowMaker.refreshPreview")}
+        </button>
+        <button
+          type="button"
+          className={actionClass}
+          onClick={() => void pickCustomIcon()}
+          disabled={previewLoading}
+          title={t("glowMaker.customIconHint")}
+        >
+          {t("glowMaker.customIcon")}
+        </button>
+        {hasCustomIcon ? (
+          <button
+            type="button"
+            className={actionClass}
+            onClick={clearCustomIcon}
+            disabled={previewLoading}
+            title={t("glowMaker.clearCustomIcon")}
+          >
+            {t("glowMaker.clearCustomIcon")}
+          </button>
+        ) : null}
+      </div>
+      {previewSrc && !previewError ? (
+        <img
+          className="tm-glow-preview-thumb"
+          src={previewSrc}
+          alt={t("glowMaker.previewAlt")}
+        />
+      ) : (
+        <span className="tm-glow-preview-status">
+          {previewError
+            ? previewError
+            : t("glowMaker.previewLoading")}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <ToolPage accent="cyan">
-      <ToolPageHeader toolId="glowMaker" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          {
+            label: t("reports:stats.preview"),
+            value: hasCustomIcon ? t("glowMaker.customIcon") : t("glowMaker.randomIconStat"),
+          },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}
         onInputDirChange={onInputDirChange}
         onOutputDirChange={onOutputDirChange}
         pickFolder={pickFolder}
+        collapsible="closed"
       />
       <ToolSection
         title={t("glowMaker.parameters")}
+        collapsible="open"
         subtitle={t("glowMaker.parametersDescription")}
         icon={SlidersHorizontal}
         columns={2}
@@ -176,86 +248,56 @@ export function GlowMakerToolPanel({
           onChange={onToleranceChange}
         />
       </ToolSection>
-      <ToolSection
-        title={t("glowMaker.generationMode")}
-        subtitle={t("glowMaker.generationModeDescription")}
-        icon={Palette}
-        columns={2}
-      >
-        <ToolCheckboxField
-          label={t("glowMaker.compositeLayers")}
-          checked={compositeLayers}
-          onChange={onCompositeLayersChange}
-        />
-        <ToolCheckboxField
-          label={t("glowMaker.rainbowGlow")}
-          checked={rainbowGlow}
-          onChange={onRainbowGlowChange}
-        />
-      </ToolSection>
-      <ToolSection
-        title={t("glowMaker.preview")}
-        subtitle={t("glowMaker.previewDescription")}
-        icon={Eye}
-        columns={1}
-      >
-        <div
-          className={`tm-glow-preview${previewLoading ? " tm-glow-preview--loading" : ""}`}
-          aria-busy={previewLoading}
-        >
-          <div className="tm-glow-preview-actions">
-            <button
-              type="button"
-              className="tm-glow-preview-action"
-              onClick={refreshPreviewIcon}
-              disabled={previewLoading || hasCustomIcon}
-              title={
-                hasCustomIcon
-                  ? t("glowMaker.refreshPreviewDisabledCustom")
-                  : undefined
-              }
-            >
-              <RefreshCw size={14} aria-hidden />
-              {t("glowMaker.refreshPreview")}
-            </button>
-            <button
-              type="button"
-              className="tm-glow-preview-action"
-              onClick={() => void pickCustomIcon()}
-              disabled={previewLoading}
-              title={t("glowMaker.customIconHint")}
-            >
-              <FileImage size={14} aria-hidden />
-              {t("glowMaker.customIcon")}
-            </button>
-            {hasCustomIcon ? (
-              <button
-                type="button"
-                className="tm-glow-preview-action"
-                onClick={clearCustomIcon}
-                disabled={previewLoading}
-                title={t("glowMaker.clearCustomIcon")}
-              >
-                <X size={14} aria-hidden />
-                {t("glowMaker.clearCustomIcon")}
-              </button>
-            ) : null}
+      {mobile ? (
+        // Android folds generation mode and the preview into one closed "More options" (mock).
+        <ToolSection title={t("common.moreOptions")} icon={Palette} collapsible="closed">
+          <ToolCheckboxField
+            label={t("glowMaker.compositeLayers")}
+            checked={compositeLayers}
+            onChange={onCompositeLayersChange}
+          />
+          <ToolCheckboxField
+            label={t("glowMaker.rainbowGlow")}
+            checked={rainbowGlow}
+            onChange={onRainbowGlowChange}
+          />
+          <div className="tm-fld">
+            <span className="tm-fld-lab">{t("glowMaker.preview")}</span>
+            {previewBody}
           </div>
-          {previewSrc && !previewError ? (
-            <img
-              className="tm-glow-preview-thumb"
-              src={previewSrc}
-              alt={t("glowMaker.previewAlt")}
+        </ToolSection>
+      ) : (
+        <>
+          <ToolSection
+            title={t("glowMaker.generationMode")}
+            subtitle={t("glowMaker.generationModeDescription")}
+            icon={Palette}
+            columns={2}
+          >
+            <ToolCheckboxField
+              label={t("glowMaker.compositeLayers")}
+              checked={compositeLayers}
+              onChange={onCompositeLayersChange}
             />
-          ) : (
-            <span className="tm-glow-preview-status">
-              {previewError
-                ? previewError
-                : t("glowMaker.previewLoading")}
-            </span>
-          )}
-        </div>
-      </ToolSection>
+            <ToolCheckboxField
+              label={t("glowMaker.rainbowGlow")}
+              checked={rainbowGlow}
+              onChange={onRainbowGlowChange}
+            />
+          </ToolSection>
+          {/* PC: the mock puts Preview in the right column above the report console. */}
+          <ToolRailPortal>
+            <section className="tm-sec tm-glow-preview-sec">
+              <SectionOrnaments />
+              <header className="tm-sec-h">
+                <h3>{t("glowMaker.preview")}</h3>
+                <p>{t("glowMaker.previewDescription")}</p>
+              </header>
+              {previewBody}
+            </section>
+          </ToolRailPortal>
+        </>
+      )}
     </ToolPage>
   );
 }

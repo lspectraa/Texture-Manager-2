@@ -2,6 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
+    color: "Цвет",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "Другие параметры",
     sourceAndOutput: "Источник и результат",
     sourceAndOutputDescription:
       "Выберите, откуда операция будет читать данные и куда записывать результаты",
@@ -78,7 +81,7 @@ const tools: AppLocaleResources["tools"] = {
     previousGameVersion: "Предыдущая версия игры",
     concurrentGamesheets: "Одновременно обрабатываемых атласов",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "Конвертеру нужна папка Resources из Geometry Dash, а она недоступна на Android.",
   },
   glowMaker: {
     parameters: "Параметры свечения",
@@ -103,6 +106,7 @@ const tools: AppLocaleResources["tools"] = {
     refreshPreview: "Новая случайная иконка",
     refreshPreviewDisabledCustom: "Сбросьте свой значок, чтобы выбрать случайный",
     customIcon: "Свой значок для превью",
+    randomIconStat: "Случайная иконка",
     customIconHint: "Необязательный gamesheet значка .plist (нужен соседний .png)",
     customIconPlaceholder: "Случайный значок игры (по умолчанию)",
     customIconBrowse: "Выбрать plist",
@@ -360,6 +364,8 @@ const tools: AppLocaleResources["tools"] = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} семейство",
+    familyCount_other: "{{count}} семейств",
     sourceDescription:
       "По умолчанию BlankSheet загружается из Steam geode/resources/geode.loader; выберите файл, чтобы использовать другой атлас",
     outputFolderRequiredNote:
@@ -368,9 +374,9 @@ const tools: AppLocaleResources["tools"] = {
     customPlist: "Пользовательский plist",
     cachedBlankSheet: "Кэшированный BlankSheet",
     resolvingBlankSheet: "Поиск BlankSheet…",
-    buttonFamilies: "Семейства кнопок",
+    buttonFamilies: "Семейства спрайтов",
     buttonFamiliesDescription:
-      "Выберите семейство для просмотра шаблонов и настройки смещений HSV",
+      "Выберите семейство спрайтов, затем настройте его цвета.",
     groups: {
       menus: "Меню",
       circle: "Круглые",
@@ -408,8 +414,16 @@ const tools: AppLocaleResources["tools"] = {
     saturation: "Насыщенность",
     value: "Яркость",
     hsvHelp:
-      "Эти смещения применяются при повторном создании кадров, цветовой суффикс которых соответствует выбранному варианту. Дважды щёлкните ползунок, чтобы сбросить его.",
+      "Эти смещения применяются к выбранному семейству спрайтов. Дважды щёлкните ползунок, чтобы сбросить его.",
     previewAlt: "Предпросмотр {{family}}",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Сдвиг тона, насыщенности и яркости выбранного семейства.",
+    resetAdjustments: "Сбросить настройки",
+    originalColor: "Исходный цвет",
+    recoloredColor: "Новый цвет",
+    preview: "Предпросмотр",
+    hue: "Тон",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -593,6 +607,11 @@ const tools: AppLocaleResources["tools"] = {
   },
 
   menuRecolor: {
+    filters: "Фильтры",
+    selectedCount_one: "Выбрано: {{count}}",
+    selectedCount_other: "Выбрано: {{count}}",
+    spriteOverride: "Переопределение спрайта",
+    hsvSheetHint: "Сдвиньте тон, насыщенность и яркость выбранного.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

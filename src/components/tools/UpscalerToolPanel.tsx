@@ -3,11 +3,11 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { type UpscalerTargetGraphics } from "../../domain/operations";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolPathsSection,
   ToolSection,
   ToolSelectField,
@@ -62,7 +62,13 @@ export function UpscalerToolPanel({
 
   return (
     <ToolPage accent="sky">
-      <ToolPageHeader toolId="upscaler" />
+      <ToolStatStrip
+        stats={[
+          { label: t("reports:stats.in"), value: inputDir },
+          { label: t("reports:stats.out"), value: outputDir },
+          { label: t("reports:stats.target"), value: targetOptions.find((option) => option.value === targetGraphics)?.label ?? targetGraphics },
+        ]}
+      />
       <ToolPathsSection
         inputDir={inputDir}
         outputDir={outputDir}
@@ -81,6 +87,7 @@ export function UpscalerToolPanel({
           value={targetGraphics}
           options={targetOptions}
           onChange={(value) => onTargetGraphicsChange(value as UpscalerTargetGraphics)}
+          variant="segmented"
         />
         <ToolNumberField
           label={t("upscaler.glowLineThickness")}

@@ -1,5 +1,8 @@
 const tools = {
   common: {
+    color: "Color",
+    hsvSummary: "HSV {{values}}",
+    moreOptions: "More options",
     sourceAndOutput: "Source & Output",
     sourceAndOutputDescription: "Choose the folder to read from and the folder to save to.",
     inputDirectory: "Input folder",
@@ -67,7 +70,7 @@ const tools = {
     previousGameVersion: "Previous game version",
     concurrentGamesheets: "Sheets at once",
     desktopOnly:
-      "Convert to New Version needs the Geometry Dash Resources folder, which is not accessible on Android.",
+      "Converter needs the Geometry Dash Resources folder, which is not accessible on Android.",
   },
   glowMaker: {
     parameters: "Glow Parameters",
@@ -88,6 +91,8 @@ const tools = {
     refreshPreview: "New random icon",
     refreshPreviewDisabledCustom: "Clear the custom icon to pick a random one",
     customIcon: "Custom icon",
+    /** PC stat strip value when the preview uses a random game icon. */
+    randomIconStat: "Random icon",
     customIconHint: "Preview using an icon sheet (.plist plus matching .png)",
     customIconPlaceholder: "Random game icon (default)",
     customIconBrowse: "Custom icon",
@@ -345,6 +350,8 @@ const tools = {
     },
   },
   geodeButtons: {
+    familyCount_one: "{{count}} family",
+    familyCount_other: "{{count}} families",
     sourceDescription:
       "Uses Geode’s blank button sheet by default. Browse to use a different sheet.",
     outputFolderRequiredNote:
@@ -353,8 +360,8 @@ const tools = {
     customPlist: "Custom plist",
     cachedBlankSheet: "Cached BlankSheet",
     resolvingBlankSheet: "Resolving BlankSheet…",
-    buttonFamilies: "Button Families",
-    buttonFamiliesDescription: "Pick a button style, then adjust its colors.",
+    buttonFamilies: "Sprite families",
+    buttonFamiliesDescription: "Pick a sprite family, then adjust its colors.",
     groups: {
       menus: "Menus",
       circle: "Circle",
@@ -392,8 +399,16 @@ const tools = {
     saturation: "Saturation",
     value: "Value",
     hsvHelp:
-      "These color shifts apply to the selected button style. Double-click a slider to reset it.",
+      "These color shifts apply to the selected sprite family. Double-click a slider to reset it.",
     previewAlt: "{{family}} preview",
+    /** PC live HSV section (Geode Sprites). */
+    hsvTitle: "HSV",
+    hsvDescription: "Shift hue, saturation, and value for the selected family.",
+    resetAdjustments: "Reset adjustments",
+    originalColor: "Original color",
+    recoloredColor: "Recolored color",
+    preview: "Preview",
+    hue: "Hue",
   },
   packInstaller: {
     modeLabel: "Pack installer mode",
@@ -576,6 +591,11 @@ const tools = {
     pngFilter: "PNG image",
   },
   menuRecolor: {
+    filters: "Filters",
+    selectedCount_one: "{{count}} selected",
+    selectedCount_other: "{{count}} selected",
+    spriteOverride: "Sprite override",
+    hsvSheetHint: "Shift hue, saturation, and value for the selection.",
     settings: "Include rules",
     settingsDescription: "Choose which sprites start included. The color mixer lives in the side panel.",
     sourceDescription:

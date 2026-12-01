@@ -19,12 +19,14 @@ export function ToolTextField({
 }: ToolTextFieldProps) {
   return (
     <ToolField label={label} hint={hint} className={className}>
-      <input
-        className="tm-tool-text-input"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-      />
+      <span className="tm-inp-well">
+        <input
+          className="tm-inp"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+        />
+      </span>
     </ToolField>
   );
 }

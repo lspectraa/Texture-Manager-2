@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 type ToolFieldProps = {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   htmlFor?: string;
   compact?: boolean;
   className?: string;
@@ -17,18 +17,15 @@ export function ToolField({
   className,
   children,
 }: ToolFieldProps) {
+  // `.fld`: mono label above, control, helper below (SPEC §4.4 8px rhythm).
   return (
     <label
-      className={`tm-tool-field${compact ? " tm-tool-field-compact" : ""}${
-        className ? ` ${className}` : ""
-      }`}
+      className={`tm-fld${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
       htmlFor={htmlFor}
     >
-      <span className="tm-tool-field-label">
-        {label}
-        {hint ? <span className="tm-tool-field-hint">{hint}</span> : null}
-      </span>
+      <span className="tm-fld-lab">{label}</span>
       {children}
+      {hint ? <span className="tm-fld-hint">{hint}</span> : null}
     </label>
   );
 }

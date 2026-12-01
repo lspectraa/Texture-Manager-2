@@ -14,11 +14,9 @@ import {
   FileArchive,
   FolderOpen,
   FolderPlus,
-  Layers,
   Library,
   LoaderCircle,
   MoreHorizontal,
-  Package,
   PackageOpen,
   RefreshCw,
   Scissors,
@@ -89,11 +87,11 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
 } from "./layout";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_LIBRARY_SHEET_CONCURRENCY = 5;
@@ -326,7 +324,7 @@ export function TexturePackInstallerToolPanel({
   onAppSettingsUpdated: _onAppSettingsUpdated,
   onOpenMobileSideRail,
 }: TexturePackInstallerToolPanelProps) {
-  const { t } = useTranslation(["tools", "errors", "common"]);
+  const { t } = useTranslation(["tools", "errors", "common", "reports"]);
   const mobileShell = isMobileShell();
   const packIoReady = geometryDashFound;
   const [plan, setPlan] = useState<InstallPlan | null>(null);
@@ -1946,26 +1944,23 @@ export function TexturePackInstallerToolPanel({
         ? t("packInstaller.appliedPanelTitle")
         : t("packInstaller.libraryPanelButtonLabel")
       : t("packInstaller.metadataPanelTitle");
-  const MobileRailPanelIcon =
-    bridge.mode === "library" && bridge.libraryRailTab === "applied" ? Layers : Package;
 
   const mobileMetadataRailButton =
     mobileShell && onOpenMobileSideRail ? (
       <ToolGlassActionButton
         variant="output"
-        className="tm-tool-rail-btn tm-tool-rail-btn--output"
+        className="tm-pack-details-btn"
         onClick={onOpenMobileSideRail}
         aria-label={t("navigation:mobile.showDrawerAria", {
           panel: mobileRailPanelLabel,
         })}
       >
-        <MobileRailPanelIcon size={16} strokeWidth={1.85} />
         {mobileRailPanelLabel}
       </ToolGlassActionButton>
     ) : null;
 
   return (
-    <ToolPage accent="amber" wide>
+    <ToolPage accent="amber" wide className={mobileShell ? "tm-pack-pc tm-pack-m" : "tm-pack-pc"}>
       {overlay ? (
         <div
           className={`tm-progress-overlay tm-progress-state-${overlay.state}`}
@@ -2015,7 +2010,6 @@ export function TexturePackInstallerToolPanel({
         </div>
       ) : null}
 
-      <ToolPageHeader toolId="texturePackInstaller" />
 
       {mobileShell ? null : !geometryDashFound ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -2063,7 +2057,27 @@ export function TexturePackInstallerToolPanel({
 
       {bridge.mode === "install" ? (
         <>
+          <ToolStatStrip
+            stats={[
+              {
+                label: t("reports:stats.source"),
+                value: plan ? shortenPathForDisplay(plan.sourcePath) : null,
+                title: plan?.sourcePath,
+              },
+              {
+                label: t("reports:stats.plan"),
+                value: plan
+                  ? t("packInstaller.unitsSelected", {
+                      selected: plan.units.filter((u) => u.enabled).length,
+                      total: plan.units.length,
+                    })
+                  : null,
+              },
+              { label: t("reports:stats.mode"), value: t("packInstaller.modeInstall") },
+            ]}
+          />
           <ToolSection
+            className="tm-pack-source-sec"
             title={t("packInstaller.source")}
             subtitle={t("packInstaller.sourceDescription")}
             icon={FolderOpen}
@@ -2125,6 +2139,7 @@ export function TexturePackInstallerToolPanel({
           </ToolSection>
 
           <ToolSection
+            className="tm-pack-plan-sec"
             title={t("packInstaller.installPlan")}
             subtitle={t("packInstaller.installPlanDescription")}
             icon={PackageOpen}
