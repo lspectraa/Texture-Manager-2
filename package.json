@@ -48,7 +48,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "html2canvas": "^1.4.1",
     "i18next": "^26.7.2",
-    "lucide-react": "^1.77.0",
+    "lucide-react": "^1.83.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^17.1.13"
@@ -56,13 +56,13 @@
   "devDependencies": {
     "@playwright/test": "^1.65.1",
     "@tauri-apps/cli": "^2.12.6",
-    "@types/node": "^24.19.2",
-    "@types/react": "^19.3.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "~7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^4.1.12"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -2,6 +2,13 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-11-29 — Tauri 2.13 cannot link beside the dialog plugin
+
+- Context: weekly lockfile bump on `release/0.5.0` (zip 9.9.0, Tauri still 2.12.7)
+- Mistake or surprise: `tauri` 2.13.0 and `tauri-build` 2.8.0 require Rust 1.92 and `gtk-sys` 0.19. `tauri-plugin-dialog` 2.8.4 still depends on `rfd` ^0.17, and `rfd` 0.17.2 links `gtk-sys` 0.18. Cargo allows only one crate to set `links = "gtk-3"`. `rfd` 0.18.0 uses `gtk-sys` 0.19, but the dialog plugin does not accept it. `serde_with` 3.25 still declares both `jiff` 0.2 and `jiff` 1. `zip` 9.9.0 only adds an optional `jiff-1` feature.
+- What to do next time: stay on Tauri 2.12.7, `tauri-build` 2.7.6, and the `@tauri-apps/*` 2.12 npm line until dialog and `rfd` share one `gtk-sys`. Keep `rust-version = "1.90"` until that bump. Keep `serde_with = "=3.24.0"`. Leave zip `default-features = false` and `deflate` on so the pack-installer limits stay the extraction policy. Do not add a `pull_request` or `push` workflow.
+- Files involved: `src-tauri/Cargo.toml`, `package.json`, `src-tauri/allowed-duplicate-crates.txt`, `src-tauri/src/core/pack_installer.rs`
+
 ### 2026-11-27 — Redesign tokens: one palette, bundled fonts, legacy light bridge
 
 - Context: PC Path home + dock redesign (theme token layer in `src/styles/tokens.css`)
