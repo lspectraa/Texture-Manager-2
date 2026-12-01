@@ -1634,6 +1634,7 @@ html[data-shell="mobile"] {
 [data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar,
 [data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-track,
 [data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-primary,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-top-bar-secondary,
 [data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-group {
   display: flex;
   flex-direction: column;
@@ -1650,11 +1651,13 @@ html[data-shell="mobile"] {
 [data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-divider {
   display: none;
 }
-[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-btn {
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-toolbar-btn,
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-sheet-check {
   justify-content: flex-start;
   gap: 12px;
   width: 100%;
   min-height: var(--tap);
+  margin: 0;
   padding: 0 14px;
   border: 1px solid var(--rim);
   border-radius: 14px;
@@ -1662,6 +1665,11 @@ html[data-shell="mobile"] {
   color: var(--text);
   font-size: 15px;
   font-weight: 600;
+}
+[data-shell="mobile"] .tm-icon-editor-export-sheet .tm-icon-editor-sheet-check {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
 }
 
 /* ---------- Particle Editor (mock `.pe-filebar` / `.pe-sticky` / `.pe-tabs-row`) ---------- */
@@ -1739,6 +1747,7 @@ html[data-shell="mobile"] {
   top: 0;
   z-index: 4;
   display: block;
+  max-height: none;
   margin: 0 calc(-1 * var(--m-sar)) 0 calc(-1 * var(--m-sal));
   overflow: visible;
   border-block: 1px solid var(--rim);

@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { basenameForDisplay } from "../../utils/pathDisplay";
 import { invoke } from "@tauri-apps/api/core";
 import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services/tauriPicker";
@@ -38,7 +39,6 @@ import {
   Layers3,
   Undo2,
   Redo2,
-  MoreHorizontal,
   AlignJustify,
   Sun,
   FileOutput,
@@ -109,7 +109,7 @@ import { MobileSheet } from "../mobile/MobileSheet";
 type IconLayerRole = "primary" | "secondary" | "extra" | "glow" | "capsule";
 type TintTarget = "primary" | "secondary" | "glow";
 type RobotPartId = "01" | "02" | "03" | "04";
-type IconEditorMobileSurface = "frames" | "inspector" | "colors";
+type IconEditorMobileSurface = "frames" | "inspector" | "colors" | "export";
 
 type BackgroundLayer = {
   id: string;
@@ -1289,11 +1289,11 @@ export function IconEditorToolPanel() {
   const [mobileFramesOpen, setMobileFramesOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [mobileColorsOpen, setMobileColorsOpen] = useState(false);
-  const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
+  /** Android "File and export" sheet. Shares the icon-sheet history entry with the other surfaces. */
+  const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const mobileShell = isMobileShell();
   const toolbarIconSize = mobileShell ? 20 : 15;
   const sheetHistoryPushedRef = useRef(false);
-  const overflowMenuRef = useRef<HTMLDivElement | null>(null);
   const [scrollportSize, setScrollportSize] = useState({ w: STAGE_BASE_WIDTH, h: 660 });
   /** Bumped after each successful sheet load so the scrollport can re-center on the icon anchor. */
   const [viewportFocusGeneration, setViewportFocusGeneration] = useState(0);
@@ -1327,6 +1327,7 @@ export function IconEditorToolPanel() {
     setMobileFramesOpen(false);
     setMobileInspectorOpen(false);
     setMobileColorsOpen(false);
+    setMobileExportOpen(false);
     if (sheetHistoryPushedRef.current) {
       markSuppressNextMobilePopState();
       sheetHistoryPushedRef.current = false;
@@ -1339,24 +1340,32 @@ export function IconEditorToolPanel() {
       window.history.pushState({ tm: "icon-sheet" }, "");
       sheetHistoryPushedRef.current = true;
     }
-    setMobileOverflowOpen(false);
     switch (surface) {
       case "frames":
         setMobileFramesOpen(true);
         setMobileInspectorOpen(false);
         setMobileColorsOpen(false);
+        setMobileExportOpen(false);
         setFramesPanelCollapsed(false);
         break;
       case "inspector":
         setMobileFramesOpen(false);
         setMobileInspectorOpen(true);
         setMobileColorsOpen(false);
+        setMobileExportOpen(false);
         setPlistPanelCollapsed(false);
         break;
       case "colors":
         setMobileFramesOpen(false);
         setMobileInspectorOpen(false);
         setMobileColorsOpen(true);
+        setMobileExportOpen(false);
+        break;
+      case "export":
+        setMobileFramesOpen(false);
+        setMobileInspectorOpen(false);
+        setMobileColorsOpen(false);
+        setMobileExportOpen(true);
         break;
       default: {
         const _exhaustive: never = surface;
@@ -1378,6 +1387,9 @@ export function IconEditorToolPanel() {
         case "colors":
           isOpen = mobileColorsOpen;
           break;
+        case "export":
+          isOpen = mobileExportOpen;
+          break;
         default: {
           const _exhaustive: never = surface;
           return _exhaustive;
@@ -1392,6 +1404,7 @@ export function IconEditorToolPanel() {
     [
       closeMobileSurface,
       mobileColorsOpen,
+      mobileExportOpen,
       mobileFramesOpen,
       mobileInspectorOpen,
       openMobileSurface,
@@ -1411,34 +1424,12 @@ export function IconEditorToolPanel() {
       setMobileFramesOpen(false);
       setMobileInspectorOpen(false);
       setMobileColorsOpen(false);
+      setMobileExportOpen(false);
       window.history.pushState({ tm: "tool" }, "");
     };
     window.addEventListener("popstate", onPopState, true);
     return () => window.removeEventListener("popstate", onPopState, true);
   }, [mobileShell]);
-
-  useEffect(() => {
-    if (!mobileOverflowOpen) {
-      return;
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      const root = overflowMenuRef.current;
-      if (root && !root.contains(event.target as Node)) {
-        setMobileOverflowOpen(false);
-      }
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMobileOverflowOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [mobileOverflowOpen]);
 
   const frameMap = useMemo(() => {
     const map = new Map<string, IconEditorFrameInfo>();
@@ -3392,9 +3383,6 @@ export function IconEditorToolPanel() {
     );
   });
 
-  /** Android "File and export" sheet (mock `#ieExportSheet`): the file toolbar lives here. */
-  const [mobileExportOpen, setMobileExportOpen] = useState(false);
-
   // Android one-screen fit (mock `.ie-fit`): context strip (frame chips + Primary /
   // Secondary / Glow swatches) and the labeled 48px toolbar under the stage.
   const mobileContextStrip = (
@@ -3479,11 +3467,9 @@ export function IconEditorToolPanel() {
       <button
         type="button"
         className={mobileExportOpen ? "is-on" : undefined}
+        aria-expanded={mobileExportOpen}
         aria-haspopup="dialog"
-        onClick={() => {
-          closeMobileSurface();
-          setMobileExportOpen(true);
-        }}
+        onClick={() => toggleMobileSurface("export")}
       >
         <FileOutput size={22} strokeWidth={1.7} aria-hidden />
         <span className="tm-ie-lab">{t("viewport.exportTab")}</span>
@@ -3540,7 +3526,7 @@ export function IconEditorToolPanel() {
     </div>
   );
 
-  // PC: zoom + preview toggles float on the canvas (mock .preview-tools); Android has its zoom HUD and overflow menu.
+  // PC: zoom + preview toggles float on the canvas (mock .preview-tools). Android uses the zoom HUD; Hide glow and Hide border are rows in the Export sheet.
   const canvasTools = (
     <div className="tm-icon-editor-canvas-tools">
       <div className="tm-icon-editor-toolbar-group">
@@ -3764,140 +3750,45 @@ export function IconEditorToolPanel() {
             <>
               <div className="tm-icon-editor-toolbar-divider" aria-hidden />
               <div className="tm-icon-editor-toolbar-group">{saveToolbarButton}</div>
+              <label className="checkbox tm-icon-editor-sheet-check">
+                <input
+                  type="checkbox"
+                  checked={hideGlow}
+                  onChange={(event) => setHideGlow(event.target.checked)}
+                />
+                {t("toolbar.hideGlow")}
+              </label>
+              <label className="checkbox tm-icon-editor-sheet-check">
+                <input
+                  type="checkbox"
+                  checked={hideLayerBorders}
+                  onChange={(event) => setHideLayerBorders(event.target.checked)}
+                />
+                {t("toolbar.hideBorder")}
+              </label>
             </>
-          ) : null}
-          {mobileShell ? (
-            <div className="tm-icon-editor-toolbar-overflow" ref={overflowMenuRef}>
-              <IconEditorToolbarTip label={t("toolbar.moreTooltip")}>
-                <button
-                  type="button"
-                  className="tm-icon-editor-toolbar-btn tm-icon-editor-toolbar-btn--icon-only"
-                  aria-label={t("toolbar.moreAria")}
-                  aria-haspopup="true"
-                  aria-expanded={mobileOverflowOpen}
-                  onClick={() => setMobileOverflowOpen((open) => !open)}
-                >
-                  <MoreHorizontal size={toolbarIconSize} aria-hidden />
-                </button>
-              </IconEditorToolbarTip>
-              {mobileOverflowOpen ? (
-                <div className="tm-icon-editor-overflow-menu" role="menu">
-                  <label className="tm-icon-editor-overflow-rename">
-                    <span className="tm-icon-editor-overflow-label">{t("common:rename")}</span>
-                    <div className="tm-folder-input">
-                      <input
-                        value={renameValue}
-                        onChange={(event) => setRenameValue(event.target.value)}
-                        placeholder="icons-hd"
-                      />
-                      <button
-                        type="button"
-                        className="tm-icon-editor-toolbar-btn"
-                        aria-label={t("toolbar.renameAria")}
-                        disabled={!sheetInfo || isBusy}
-                        onClick={() => {
-                          renameSheet().catch(() => {});
-                          setMobileOverflowOpen(false);
-                        }}
-                      >
-                        <PencilLine size={16} aria-hidden />
-                        {t("common:rename")}
-                      </button>
-                    </div>
-                  </label>
-                  <button
-                    type="button"
-                    className="tm-icon-editor-overflow-item"
-                    role="menuitem"
-                    disabled={!canSaveCopy || isBusy}
-                    onClick={() => {
-                      saveCopy().catch(() => {});
-                      setMobileOverflowOpen(false);
-                    }}
-                  >
-                    <Copy size={16} aria-hidden />
-                    {t("common:saveCopy")}
-                  </button>
-                  <button
-                    type="button"
-                    className="tm-icon-editor-overflow-item"
-                    role="menuitem"
-                    onClick={() => {
-                      resetZoomAndAlignment();
-                      setMobileOverflowOpen(false);
-                    }}
-                  >
-                    <RotateCcw size={16} aria-hidden />
-                    {t("toolbar.resetZoom")}
-                  </button>
-                  <label className="checkbox tm-icon-editor-overflow-check">
-                    <input
-                      type="checkbox"
-                      checked={hideGlow}
-                      onChange={(event) => setHideGlow(event.target.checked)}
-                    />
-                    {t("toolbar.hideGlow")}
-                  </label>
-                  <label className="checkbox tm-icon-editor-overflow-check">
-                    <input
-                      type="checkbox"
-                      checked={hideLayerBorders}
-                      onChange={(event) => setHideLayerBorders(event.target.checked)}
-                    />
-                    {t("toolbar.hideBorder")}
-                  </label>
-                </div>
-              ) : null}
-            </div>
           ) : null}
         </div>
       </div>
     </header>
   );
 
-  return (
-    <div
-      className={`tm-icon-editor${mobileShell ? " tm-icon-editor--mobile" : ""}`}
-      data-frames-open={mobileShell && mobileFramesOpen ? "true" : undefined}
-      data-inspector-open={mobileShell && mobileInspectorOpen ? "true" : undefined}
-      data-colors-open={mobileShell && mobileColorsOpen ? "true" : undefined}
-    >
-      {mobileShell ? (
-        <>
-          <p className="tm-m-status-line" role="status">
-            <i className="tm-m-status-dot" aria-hidden="true" />
-            <span>
-              {[sheetInfo ? basenameForDisplay(sheetInfo.plistPath) : "", t(`roles.${inspectorRole}`), saveStatusLabel]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </p>
-          <MobileSheet
-            open={mobileExportOpen}
-            onClose={() => setMobileExportOpen(false)}
-            kicker={t("navigation:tools.iconEditor.label")}
-            title={t("viewport.exportSheetTitle")}
-            className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-export-sheet"
-          >
-            {iconEditorTopBar}
-          </MobileSheet>
-        </>
-      ) : (
-        iconEditorTopBar
-      )}
-      {toolbarError ? (
-        <p className="error">
-          <Search size={14} />
-          <button
-            type="button"
-            className="tm-icon-editor-error-link"
-            onClick={() => setIsErrorDetailOpen(true)}
-            title={t("dialogs.openErrorDetails")}
-          >
-            {toolbarError}
-          </button>
-        </p>
-      ) : null}
+  const toolbarErrorNotice = toolbarError ? (
+    <p className="error">
+      <Search size={14} />
+      <button
+        type="button"
+        className="tm-icon-editor-error-link"
+        onClick={() => setIsErrorDetailOpen(true)}
+        title={t("dialogs.openErrorDetails")}
+      >
+        {toolbarError}
+      </button>
+    </p>
+  ) : null;
+
+  const blockingDialogs = (
+    <>
       {renameConflict ? (
         <div
           className="tm-icon-editor-confirm-dialog-backdrop"
@@ -3957,6 +3848,47 @@ export function IconEditorToolPanel() {
           </div>
         </div>
       ) : null}
+    </>
+  );
+
+  const portaledBlockingDialogs =
+    mobileShell && typeof document !== "undefined"
+      ? createPortal(blockingDialogs, document.body)
+      : blockingDialogs;
+
+  return (
+    <div
+      className={`tm-icon-editor${mobileShell ? " tm-icon-editor--mobile" : ""}`}
+      data-frames-open={mobileShell && mobileFramesOpen ? "true" : undefined}
+      data-inspector-open={mobileShell && mobileInspectorOpen ? "true" : undefined}
+      data-colors-open={mobileShell && mobileColorsOpen ? "true" : undefined}
+    >
+      {mobileShell ? (
+        <>
+          <p className="tm-m-status-line" role="status">
+            <i className="tm-m-status-dot" aria-hidden="true" />
+            <span>
+              {[sheetInfo ? basenameForDisplay(sheetInfo.plistPath) : "", t(`roles.${inspectorRole}`), saveStatusLabel]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </p>
+          <MobileSheet
+            open={mobileExportOpen}
+            onClose={closeMobileSurface}
+            kicker={t("navigation:tools.iconEditor.label")}
+            title={t("viewport.exportSheetTitle")}
+            className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-export-sheet"
+          >
+            {toolbarErrorNotice}
+            {iconEditorTopBar}
+          </MobileSheet>
+        </>
+      ) : (
+        iconEditorTopBar
+      )}
+      {mobileExportOpen ? null : toolbarErrorNotice}
+      {portaledBlockingDialogs}
       <div className="tm-icon-editor-body">
         <div className="tm-icon-editor-viewport">
           <div className="tm-icon-editor-viewport-main">

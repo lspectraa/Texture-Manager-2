@@ -92,7 +92,7 @@ sequenceDiagram
 
 - Navigation catalog: `src/config/toolNavigation.ts` (`TOOL_NAV_SECTIONS`, `AppToolId`).
 - Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile `mobile/MobileHome.tsx` + `mobile/MobileToolTop.tsx` + `mobile/MobileSheet.tsx` (no dock or drawer on Android).
-- Mobile history states: `history.state.tm`: `grid` | `tool` | `drawer` | `shell`. Navigating from an open grid replaces state (`history.replaceState`) so Back does not get stuck in a loop. `src/utils/mobileHistory.ts` suppresses nested `popstate` races.
+- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `shell` (home), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer; Back closes `mobileSideOpen`, so keep the push), and `icon-sheet` (an Icon Editor sheet, including File and export). Nothing pushes `grid`. `src/utils/mobileHistory.ts` suppresses nested `popstate` races when a sheet closes itself with `history.back()`.
 
 ### Internationalization (i18n)
 

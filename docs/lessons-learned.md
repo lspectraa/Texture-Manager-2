@@ -9,6 +9,13 @@ Newest entry at the top. Written after a session via [[compounding-knowledge]].
 - What to do next time: stay on Tauri 2.12.7, `tauri-build` 2.7.6, and the `@tauri-apps/*` 2.12 npm line until dialog and `rfd` share one `gtk-sys`. Keep `rust-version = "1.90"` until that bump. Keep `serde_with = "=3.24.0"`. Leave zip `default-features = false` and `deflate` on so the pack-installer limits stay the extraction policy. Do not add a `pull_request` or `push` workflow.
 - Files involved: `src-tauri/Cargo.toml`, `package.json`, `src-tauri/allowed-duplicate-crates.txt`, `src-tauri/src/core/pack_installer.rs`
 
+### 2026-11-29 — Deferred select() refocuses a field that Enter just blurred
+
+- Context: inputs that select their text on focus and commit on blur (PC live-HSV readout in `hsvSlider.tsx`)
+- Mistake or surprise: `requestAnimationFrame(() => input.select())` in `onFocus` can run after a fast Enter has already blurred the field, and `select()` puts focus back, so the draft never commits. Playwright's `locator.press("Enter")` also refocuses the element, which hides or fakes the same bug in captures.
+- What to do next time: call `select()` synchronously in `onFocus` (prevent the first `mouseup` so a click keeps the selection), and drive commit-on-Enter checks with `page.keyboard.press`, not `locator.press`.
+- Files involved: `src/components/tools/hsvSlider.tsx`
+
 ### 2026-11-27 — Redesign tokens: one palette, bundled fonts, legacy light bridge
 
 - Context: PC Path home + dock redesign (theme token layer in `src/styles/tokens.css`)
@@ -141,13 +148,6 @@ Newest entry at the top. Written after a session via [[compounding-knowledge]].
 - Mistake or surprise: `reqwest` 0.13 with `rustls` uses `rustls-platform-verifier` by default, which panics on Android if not initialized with JVM/JNI handles. An unhandled panic in a Tauri async command aborts the Tokio task and drops the IPC response channel, leaving the frontend `invoke()` promise permanently hung.
 - What to do next time: configure `reqwest::ClientBuilder` with `webpki-root-certs` via `tls_certs_only` and explicit timeouts, catch panics in command handlers, and add timeout safeguards to frontend updater calls.
 - Files involved: `src-tauri/Cargo.toml`, `src-tauri/src/android_apk_update.rs`, `src/services/tauriUpdater.ts`, `src/App.tsx`
-
-### 2026-11-29 — Deferred select() refocuses a field that Enter just blurred
-
-- Context: inputs that select their text on focus and commit on blur (PC live-HSV readout in `hsvSlider.tsx`)
-- Mistake or surprise: `requestAnimationFrame(() => input.select())` in `onFocus` can run after a fast Enter has already blurred the field, and `select()` puts focus back, so the draft never commits. Playwright's `locator.press("Enter")` also refocuses the element, which hides or fakes the same bug in captures.
-- What to do next time: call `select()` synchronously in `onFocus` (prevent the first `mouseup` so a click keeps the selection), and drive commit-on-Enter checks with `page.keyboard.press`, not `locator.press`.
-- Files involved: `src/components/tools/hsvSlider.tsx`
 
 ### YYYY-MM-DD — short title
 
