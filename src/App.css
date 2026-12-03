@@ -12654,41 +12654,6 @@ body.tm-pack-library-dragging .tm-pack-applied-available-item {
 
 
 
-.tm-mobile-nav-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  background: rgba(6, 10, 22, 0.5);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 280ms var(--tm-shell-slide-ease);
-}
-
-.tm-mobile-nav-backdrop.is-open {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.tm-mobile-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 43;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  background: rgba(6, 10, 22, 0.46);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 220ms var(--tm-shell-slide-ease);
-}
-
-.tm-mobile-drawer-backdrop.is-open {
-  opacity: 1;
-  pointer-events: auto;
-}
 
 
 

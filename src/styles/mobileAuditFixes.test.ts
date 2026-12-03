@@ -42,6 +42,8 @@ describe("mobile audit CSS and history docs", () => {
     expect(appCss).not.toContain(".tm-mobile-edge-tab");
     expect(appCss).not.toContain(".tm-mobile-dock");
     expect(appCss).not.toContain(".tm-sidebar");
+    expect(appCss).not.toContain(".tm-mobile-nav-backdrop");
+    expect(appCss).not.toContain(".tm-mobile-drawer-backdrop");
     expect(appCss).not.toMatch(/\.tm-home\b/);
     expect(mobileShellCss).toContain(".tm-m-home");
   });
