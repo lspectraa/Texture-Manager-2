@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "アイコンプレビューでグロウレイヤーを隠す",
     hideBorder: "枠線を隠す",
     hideBorderTooltip: "アイコンレイヤーの選択枠を隠す",
-    moreTooltip: "その他の操作",
-    moreAria: "アイコンエディターのその他の操作",
   },
   saveStatus: {
     save: "保存",

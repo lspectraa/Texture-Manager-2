@@ -47,8 +47,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hideGlowTooltip: "Ẩn lớp glow trong xem trước icon",
     hideBorder: "Ẩn viền",
     hideBorderTooltip: "Ẩn viền chọn trên lớp icon",
-    moreTooltip: "Thêm thao tác",
-    moreAria: "Thêm thao tác chỉnh sửa icon",
   },
   saveStatus: {
     save: "Lưu",

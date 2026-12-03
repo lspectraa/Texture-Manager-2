@@ -51,8 +51,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hideBorder: "Ocultar borde",
     hideBorderTooltip:
       "Ocultar los bordes de selección de las capas del icono",
-    moreTooltip: "Más acciones",
-    moreAria: "Más acciones del editor de iconos",
   },
   saveStatus: {
     save: "Guardar",

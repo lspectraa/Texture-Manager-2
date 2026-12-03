@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -9,6 +10,16 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTouchSwipeDownDismiss } from "../../hooks/useTouchSwipeDownDismiss";
+import {
+  armStrictHistoryRemount,
+  claimStrictHistoryRemount,
+  isDiscardingMobileHistory,
+  noteMobileHistoryPop,
+  popMobileHistory,
+  popMobileHistoryIfTop,
+  pushMobileHistory,
+  strictHistoryRemountPending,
+} from "../../utils/mobileHistory";
 
 export type MobileSheetSize = "default" | "half";
 
@@ -31,6 +42,12 @@ export type MobileSheetProps = {
   showBackdrop?: boolean;
   /** Swipe down anywhere on the sheet to dismiss (mobile WebView touch). */
   swipeToDismiss?: boolean;
+  /**
+   * Push a shared `sheet` history entry while open so Android Back closes this
+   * sheet instead of leaving the tool. Leave this off for sheets that already
+   * own a token (`icon-sheet`, report `drawer`).
+   */
+  history?: boolean;
 };
 
 const SHEET_EXIT_MS = 320;
@@ -52,6 +69,7 @@ export function MobileSheet({
   size = "default",
   showBackdrop = true,
   swipeToDismiss = true,
+  history = false,
 }: MobileSheetProps) {
   const { t } = useTranslation("navigation");
   const titleId = useId();
@@ -59,10 +77,23 @@ export function MobileSheet({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const historyIdRef = useRef<number | null>(null);
+
+  const requestClose = useCallback((): void => {
+    if (historyRef.current && historyIdRef.current !== null) {
+      historyIdRef.current = null;
+      popMobileHistory();
+    }
+    onCloseRef.current();
+  }, []);
 
   const { surfaceRef, swiping, style: swipeStyle } = useTouchSwipeDownDismiss({
     enabled: open && entered && swipeToDismiss,
-    onDismiss: onClose,
+    onDismiss: requestClose,
     scrollContainerRef: bodyRef,
   });
 
@@ -88,15 +119,59 @@ export function MobileSheet({
       return undefined;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        // The shell's Escape-to-Home listener skips handled events.
-        event.preventDefault();
-        onClose();
+      if (event.key !== "Escape") {
+        return;
       }
+      // The shell's Escape-to-Home listener skips handled events.
+      event.preventDefault();
+      requestClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, open]);
+  }, [open, requestClose]);
+
+  useEffect(() => {
+    if (!history || !open) {
+      return undefined;
+    }
+    const claimed = claimStrictHistoryRemount("sheet");
+    const id = claimed ?? pushMobileHistory("sheet");
+    historyIdRef.current = id;
+
+    const onPopState = (event: PopStateEvent): void => {
+      if (historyIdRef.current === null) {
+        return;
+      }
+      const landed = window.history.state as { id?: number } | null;
+      // A layer pushed above this sheet (the report drawer) was popped.
+      if (!isDiscardingMobileHistory() && landed?.id === historyIdRef.current) {
+        return;
+      }
+      historyIdRef.current = null;
+      if (isDiscardingMobileHistory()) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      noteMobileHistoryPop();
+      onCloseRef.current();
+    };
+    window.addEventListener("popstate", onPopState, true);
+    return () => {
+      window.removeEventListener("popstate", onPopState, true);
+      const pushedId = historyIdRef.current;
+      historyIdRef.current = null;
+      if (pushedId === null || isDiscardingMobileHistory()) {
+        return;
+      }
+      armStrictHistoryRemount(pushedId);
+      queueMicrotask(() => {
+        if (!strictHistoryRemountPending(pushedId) || isDiscardingMobileHistory()) {
+          return;
+        }
+        popMobileHistoryIfTop(pushedId);
+      });
+    };
+  }, [history, open]);
 
   // Unmount after the slide-out; the timeout covers reduced motion / missed events.
   useEffect(() => {
@@ -137,7 +212,7 @@ export function MobileSheet({
           tabIndex={open ? 0 : -1}
           onClick={() => {
             if (open) {
-              onClose();
+              requestClose();
             }
           }}
         />

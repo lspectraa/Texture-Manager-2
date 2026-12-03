@@ -45,8 +45,6 @@ const iconEditor = {
     hideGlowTooltip: "Hide glow layers in the icon preview",
     hideBorder: "Hide border",
     hideBorderTooltip: "Hide selection borders on icon layers",
-    moreTooltip: "More actions",
-    moreAria: "More icon editor actions",
   },
   saveStatus: {
     save: "Save",

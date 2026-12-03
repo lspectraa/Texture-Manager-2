@@ -139,7 +139,7 @@ import {
   isMobileShell,
   isSimulateUpdateEnabled,
 } from "./utils/platform";
-import { consumeSuppressNextMobilePopState } from "./utils/mobileHistory";
+import { useMobileShellHistory, type MobileShellPage } from "./hooks/useMobileShellHistory";
 import {
   exportDirectoryAsZip,
 } from "./services/tauriMobileFs";
@@ -148,22 +148,7 @@ import { changeAppLanguage } from "./i18n";
 import { resolveInitialAppLanguage } from "./i18n/languages";
 import type { PickFolderOptions } from "./components/tools/types";
 
-type PrimaryTool =
-  | "home"
-  | "settings"
-  | "about"
-  | "iconEditor"
-  | "splitter"
-  | "porter"
-  | "merger"
-  | "randomizer"
-  | "convertToNewVersion"
-  | "glowMaker"
-  | "geodeButtons"
-  | "menuRecolor"
-  | "texturePackInstaller"
-  | "particleEditor"
-  | "upscaler";
+type PrimaryTool = MobileShellPage;
 
 type Rgb = [number, number, number];
 
@@ -261,7 +246,7 @@ function toolIdOf(tool: PrimaryTool): AppToolId | null {
 
 function App() {
   const { t } = useTranslation();
-  const [selectedTool, setSelectedTool] = useState<PrimaryTool>("home");
+  const mobileShell = isMobileShell();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -284,28 +269,20 @@ function App() {
   const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
   /** PC Path home: tool previewed in its card (hover / focus); reset on every return Home. */
   const [homePreviewTool, setHomePreviewTool] = useState<AppToolId>(DEFAULT_HOME_PREVIEW_TOOL);
+  const mobileNav = useMobileShellHistory(mobileShell, () => {
+    setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
+  });
+  const selectedTool = mobileNav.selectedTool;
   /** First Path home paint plays the entrance stagger once per session. */
   const [pathEntering, setPathEntering] = useState(true);
-  const mobileShell = isMobileShell();
   /** PC rail slot element (Glow Maker portals its Preview above the report console). */
   const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
   /** Tool whose run produced `report`, for the stat strip's "Last run" cell. */
   const [reportTool, setReportTool] = useState<PrimaryTool | null>(null);
   /** Android: the report / pack-details sheet (fixed overlay over the tool page). */
-  const [mobileSideOpen, setMobileSideOpen] = useState(false);
-  const mobileSideOpenRef = useRef(mobileSideOpen);
-  mobileSideOpenRef.current = mobileSideOpen;
-  const openMobileSideRail = useCallback((): void => {
-    if (!mobileSideOpenRef.current) {
-      window.history.pushState({ tm: "drawer" }, "");
-    }
-    setMobileSideOpen(true);
-  }, []);
-  const closeMobileSideRail = useCallback((): void => {
-    if (mobileSideOpenRef.current) {
-      window.history.back();
-    }
-  }, []);
+  const mobileSideOpen = mobileNav.mobileSideOpen;
+  const openMobileSideRail = mobileNav.openMobileSideRail;
+  const closeMobileSideRail = mobileNav.closeMobileSideRail;
   const [appSettings, setAppSettings] = useState<AppSettingsView>(
     DEFAULT_APP_SETTINGS_VIEW,
   );
@@ -1167,64 +1144,13 @@ function App() {
     }
     // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
     // owner decision (2026-11-28), and Android never animates page switches.
-    if (tool === "home") {
+    if (tool === "home" && !mobileShell) {
       // SPEC §7.1: Home always lands on the Design card / Icon Editor lead.
+      // Mobile Home, Escape, and hardware Back reset it from the history hook.
       setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
     }
-    setSelectedTool(tool);
-    if (mobileShell) {
-      setMobileSideOpen(false);
-      if (tool === "home") {
-        // Home pill: replace the tool entry so Android back from Home leaves the app.
-        window.history.replaceState({ tm: "shell" }, "");
-      } else {
-        window.history.pushState({ tm: "tool" }, "");
-      }
-    }
+    mobileNav.navigate(tool);
   };
-
-  useEffect(() => {
-    if (!mobileShell) {
-      return;
-    }
-    const onPopState = () => {
-      if (consumeSuppressNextMobilePopState()) {
-        return;
-      }
-      if (mobileSideOpen) {
-        setMobileSideOpen(false);
-        window.history.pushState({ tm: "shell" }, "");
-        return;
-      }
-      if (selectedTool !== "home") {
-        setSelectedTool("home");
-        window.history.pushState({ tm: "shell" }, "");
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [mobileShell, mobileSideOpen, selectedTool]);
-
-  // Android: Escape on a tool page returns Home (SPEC §5.5). Sheets and text fields
-  // handle their own Escape first (capture phase / defaultPrevented).
-  useEffect(() => {
-    if (!mobileShell || selectedTool === "home") {
-      return;
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) {
-        return;
-      }
-      setSelectedTool("home");
-      setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mobileShell, selectedTool]);
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
     ? "running"

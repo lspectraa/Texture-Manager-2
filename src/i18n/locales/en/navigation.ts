@@ -1,5 +1,4 @@
 const navigation = {
-  applicationAria: "Application navigation",
   title: "Navigation",
   expandPanelAria: "Expand navigation panel",
   collapsePanelAria: "Collapse navigation panel",
@@ -10,7 +9,6 @@ const navigation = {
   settings: "Settings",
   copyrightAria: "Copyright and about",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Soon",
   comingSoonTitle: "{{tool}} — coming soon",
   homeScreen: {
     eyebrow: "Texture tools",
@@ -68,7 +66,6 @@ const navigation = {
         "Saturday sheet surgery?",
       ],
     },
-    lead: "Choose a tool to get started. They’re grouped by what you want to do.",
     /** Desktop Path home: one-line hint beside the heading. */
     pathLead: "Hover a tool to preview it. Click once to enter.",
     /** Desktop Path home wordmark copyright, rendered after a © glyph. */
@@ -194,15 +191,8 @@ const navigation = {
     openReportAria: "Open report",
     closeSheetAria: "Close",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

@@ -1,7 +1,6 @@
 import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
-  applicationAria: "Điều hướng ứng dụng",
   title: "Điều hướng",
   expandPanelAria: "Mở rộng bảng điều hướng",
   collapsePanelAria: "Thu gọn bảng điều hướng",
@@ -12,7 +11,6 @@ const navigation: AppLocaleResources["navigation"] = {
   settings: "Cài đặt",
   copyrightAria: "Bản quyền và giới thiệu",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Sắp có",
   comingSoonTitle: "{{tool}} — sắp ra mắt",
   homeScreen: {
     eyebrow: "Công cụ texture",
@@ -70,7 +68,6 @@ const navigation: AppLocaleResources["navigation"] = {
         "Phẫu thuật sheet thứ Bảy?",
       ],
     },
-    lead: "Chọn một công cụ để bắt đầu. Chúng được nhóm theo việc bạn muốn làm.",
     pathLead: "Rê chuột lên một công cụ để xem trước. Nhấp một lần để vào.",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -191,15 +188,8 @@ const navigation: AppLocaleResources["navigation"] = {
     openReportAria: "Mở báo cáo",
     closeSheetAria: "Đóng",
     sectionShortcutAria: "{{section}}, mở công cụ đầu tiên",
-    expandAllToolsAria: "Hiện tất cả công cụ",
-    closeGridAria: "Đóng công cụ",
-    allToolsTitle: "Tất cả công cụ",
     backAria: "Quay lại",
-    closeDrawerAria: "Đóng bảng bên",
     showDrawerAria: "{{panel}}: hiện",
-    hideDrawerAria: "{{panel}}: ẩn",
-    editorSurfacesAria: "Giao diện trình chỉnh sửa",
-    geodeBackToFamilies: "Quay lại nhóm",
   },
 };
 

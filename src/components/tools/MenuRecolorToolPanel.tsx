@@ -43,7 +43,7 @@ import { ioSummaryHint } from "./layout/ToolPathsSection";
 import { formatHsvSummary } from "./hsvSlider";
 import { MobileSheet } from "../mobile/MobileSheet";
 import { MenuRecolorGrid } from "./menuRecolor/MenuRecolorGrid";
-import { MenuRecolorChannels } from "./menuRecolor/MenuRecolorSliders";
+import { MenuRecolorChannels, type MenuRecolorMixerBand } from "./menuRecolor/MenuRecolorSliders";
 
 const STANDALONE_SHEET_FILTER = "__standalone__";
 const THUMB_BATCH = 160;
@@ -82,6 +82,7 @@ export function MenuRecolorToolPanel({
   const [channelSlot, setChannelSlot] = useState<HTMLElement | null>(null);
   /** Android bottom sheet currently open (mock `#mrHsvSheet` / filters sheet). */
   const [mobileSheet, setMobileSheet] = useState<"filters" | "color" | null>(null);
+  const [mixerBand, setMixerBand] = useState<MenuRecolorMixerBand>("red");
   const [useCustomInput, setUseCustomInput] = useState(false);
   const [resolvingDefault, setResolvingDefault] = useState(true);
   const anchorRef = useRef<string | null>(null);
@@ -259,7 +260,9 @@ export function MenuRecolorToolPanel({
         target.closest(".tm-menu-recolor-grid") ||
         target.closest(".tm-menu-recolor-channels") ||
         target.closest("#tm-menu-recolor-channels") ||
-        target.closest(".tm-menu-recolor-rail-tabs")
+        target.closest(".tm-menu-recolor-rail-tabs") ||
+        target.closest(".tm-m-sheet-btn") ||
+        target.closest(".tm-m-sheet-root")
       ) {
         return;
       }
@@ -737,10 +740,11 @@ export function MenuRecolorToolPanel({
         onClick={() => setMobileSheet("color")}
       >
         <span>{t("common.color")}</span>
-        <span>{t("common.hsvSummary", { values: formatHsvSummary(sliderRecipe.bands.red) })}</span>
+        <span>{t("common.hsvSummary", { values: formatHsvSummary(sliderRecipe.bands[mixerBand]) })}</span>
       </button>
 
       <MobileSheet
+        history
         open={mobileSheet === "filters"}
         onClose={() => setMobileSheet(null)}
         kicker={t("navigation:tools.menuRecolor.label")}
@@ -777,6 +781,7 @@ export function MenuRecolorToolPanel({
       </MobileSheet>
 
       <MobileSheet
+        history
         open={mobileSheet === "color"}
         onClose={() => setMobileSheet(null)}
         kicker={t("navigation:tools.menuRecolor.label")}
@@ -787,6 +792,8 @@ export function MenuRecolorToolPanel({
           recipe={sliderRecipe}
           onRecipeChange={onSliderRecipe}
           selectedCount={includedSelectedIds.length}
+          band={mixerBand}
+          onBandChange={setMixerBand}
           sheetExtras={
             <>
               {ruleRow}

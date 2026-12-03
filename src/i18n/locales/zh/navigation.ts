@@ -1,5 +1,4 @@
 const navigation = {
-  applicationAria: "应用导航",
   title: "导航",
   expandPanelAria: "展开导航面板",
   collapsePanelAria: "收起导航面板",
@@ -10,7 +9,6 @@ const navigation = {
   settings: "设置",
   copyrightAria: "版权与关于",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "敬请期待",
   comingSoonTitle: "{{tool}} — 即将推出",
   homeScreen: {
     eyebrow: "贴图工具",
@@ -31,7 +29,6 @@ const navigation = {
       friday: ["周五。周末前再收一个包？"],
       weekend: ["周末项目。", "不着急 — 选点有意思的。"],
     },
-    lead: "选一个工具开始。它们按你想做的事情分组。",
     pathLead: "鼠标悬停在工具上可预览，单击一次即可进入。",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -152,15 +149,8 @@ const navigation = {
     openReportAria: "打开报告",
     closeSheetAria: "关闭",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

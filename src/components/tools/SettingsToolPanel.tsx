@@ -715,6 +715,7 @@ function MobileLanguageRow({
         <span>{`${current?.label ?? value} ›`}</span>
       </button>
       <MobileSheet
+        history
         open={open}
         kicker={t("title")}
         title={t("language.title")}
