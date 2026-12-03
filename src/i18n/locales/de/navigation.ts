@@ -1,5 +1,4 @@
 const navigation = {
-  applicationAria: "Anwendungsnavigation",
   title: "Navigation",
   expandPanelAria: "Navigationsbereich ausklappen",
   collapsePanelAria: "Navigationsbereich einklappen",
@@ -10,7 +9,6 @@ const navigation = {
   settings: "Einstellungen",
   copyrightAria: "Copyright und Info",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Bald",
   comingSoonTitle: "{{tool}} — demnächst",
   homeScreen: {
     eyebrow: "Textur-Werkzeuge",
@@ -31,7 +29,6 @@ const navigation = {
       friday: ["Freitag. Noch ein Pack vor dem Wochenende?"],
       weekend: ["Wochenendprojekt.", "Keine Eile — such dir was Schönes aus."],
     },
-    lead: "Wähle ein Werkzeug, um zu starten. Sie sind danach gruppiert, was du tun möchtest.",
     pathLead: "Fahre mit der Maus über ein Werkzeug für eine Vorschau. Klicke einmal, um es zu öffnen.",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -152,15 +149,8 @@ const navigation = {
     openReportAria: "Bericht öffnen",
     closeSheetAria: "Schließen",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

@@ -1,5 +1,4 @@
 const navigation = {
-  applicationAria: "アプリのナビゲーション",
   title: "ナビゲーション",
   expandPanelAria: "ナビゲーションパネルを展開",
   collapsePanelAria: "ナビゲーションパネルを折りたたむ",
@@ -10,7 +9,6 @@ const navigation = {
   settings: "設定",
   copyrightAria: "著作権と情報",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "近日",
   comingSoonTitle: "{{tool}} — 近日公開",
   homeScreen: {
     eyebrow: "テクスチャツール",
@@ -31,7 +29,6 @@ const navigation = {
       friday: ["金曜日。週末前にパックを仕上げる？"],
       weekend: ["週末プロジェクト。", "急がなくていい。楽しいものを選んで。"],
     },
-    lead: "ツールを選んで始めましょう。やりたいことに合わせてグループ分けされています。",
     pathLead: "ツールにカーソルを合わせるとプレビューできます。1 回クリックすると開きます。",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -152,15 +149,8 @@ const navigation = {
     openReportAria: "レポートを開く",
     closeSheetAria: "閉じる",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

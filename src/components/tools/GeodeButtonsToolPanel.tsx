@@ -1172,6 +1172,7 @@ export function GeodeButtonsToolPanel({
       </ToolSection>
 
       <MobileSheet
+        history
         open={mobileAdjustOpen && !hsvDisabled}
         onClose={() => setMobileAdjustOpen(false)}
         kicker={t("navigation:tools.geodeButtons.label")}

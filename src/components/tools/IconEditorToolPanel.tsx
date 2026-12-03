@@ -52,7 +52,10 @@ import { isMobileShell } from "../../utils/platform";
 import { TabsB } from "./layout/TabsB";
 import { contentScaleForPlistPath } from "../../utils/iconEditorGraphicsTier";
 import {
-  markSuppressNextMobilePopState,
+  isDiscardingMobileHistory,
+  noteMobileHistoryPop,
+  popMobileHistory,
+  pushMobileHistory,
 } from "../../utils/mobileHistory";
 import {
   extractIconEditorFrames,
@@ -1294,6 +1297,7 @@ export function IconEditorToolPanel() {
   const mobileShell = isMobileShell();
   const toolbarIconSize = mobileShell ? 20 : 15;
   const sheetHistoryPushedRef = useRef(false);
+  const sheetHistoryIdRef = useRef<number | null>(null);
   const [scrollportSize, setScrollportSize] = useState({ w: STAGE_BASE_WIDTH, h: 660 });
   /** Bumped after each successful sheet load so the scrollport can re-center on the icon anchor. */
   const [viewportFocusGeneration, setViewportFocusGeneration] = useState(0);
@@ -1329,15 +1333,15 @@ export function IconEditorToolPanel() {
     setMobileColorsOpen(false);
     setMobileExportOpen(false);
     if (sheetHistoryPushedRef.current) {
-      markSuppressNextMobilePopState();
       sheetHistoryPushedRef.current = false;
-      window.history.back();
+      sheetHistoryIdRef.current = null;
+      popMobileHistory();
     }
   }, []);
 
   const openMobileSurface = useCallback((surface: IconEditorMobileSurface) => {
     if (!sheetHistoryPushedRef.current) {
-      window.history.pushState({ tm: "icon-sheet" }, "");
+      sheetHistoryIdRef.current = pushMobileHistory("icon-sheet");
       sheetHistoryPushedRef.current = true;
     }
     switch (surface) {
@@ -1419,13 +1423,21 @@ export function IconEditorToolPanel() {
       if (!sheetHistoryPushedRef.current) {
         return;
       }
-      event.stopImmediatePropagation();
+      const landed = window.history.state as { id?: number } | null;
+      if (!isDiscardingMobileHistory() && landed?.id === sheetHistoryIdRef.current) {
+        return;
+      }
       sheetHistoryPushedRef.current = false;
+      sheetHistoryIdRef.current = null;
       setMobileFramesOpen(false);
       setMobileInspectorOpen(false);
       setMobileColorsOpen(false);
       setMobileExportOpen(false);
-      window.history.pushState({ tm: "tool" }, "");
+      if (isDiscardingMobileHistory()) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      noteMobileHistoryPop();
     };
     window.addEventListener("popstate", onPopState, true);
     return () => window.removeEventListener("popstate", onPopState, true);

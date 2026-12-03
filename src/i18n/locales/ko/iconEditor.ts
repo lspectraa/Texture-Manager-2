@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "아이콘 미리보기에서 글로우 레이어 숨기기",
     hideBorder: "테두리 숨기기",
     hideBorderTooltip: "아이콘 레이어의 선택 테두리 숨기기",
-    moreTooltip: "추가 작업",
-    moreAria: "아이콘 편집기 추가 작업",
   },
   saveStatus: {
     save: "저장",

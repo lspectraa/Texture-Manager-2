@@ -6,8 +6,10 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useMobileShellHistory } from "../../hooks/useMobileShellHistory";
 import { ICON_EDITOR_RENAME_TARGET_PLIST_EXISTS } from "../../services/tauriIconEditor";
 import { initAppI18n } from "../../i18n";
+import { resetMobileHistoryForTests } from "../../utils/mobileHistory";
 import { IconEditorToolPanel } from "./IconEditorToolPanel";
 
 const mocks = vi.hoisted(() => ({
@@ -74,6 +76,42 @@ async function goBack(): Promise<void> {
   });
 }
 
+async function rewindHistory(): Promise<void> {
+  resetMobileHistoryForTests();
+  for (let step = 0; step < 40; step += 1) {
+    const marker = { rewind: step };
+    window.history.replaceState(marker, "");
+    window.history.back();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const state = window.history.state as { rewind?: number } | null;
+    if (state?.rewind === step) {
+      window.history.replaceState(null, "", "/?shell=mobile");
+      resetMobileHistoryForTests();
+      return;
+    }
+  }
+  throw new Error("history did not rewind");
+}
+
+function historyToken(): string | null {
+  const state = window.history.state as { tm?: string } | null;
+  return state?.tm ?? null;
+}
+
+function IconEditorHarness(): ReactElement {
+  const nav = useMobileShellHistory(true);
+  return (
+    <div>
+      <button type="button" onClick={() => nav.navigate("iconEditor")}>
+        Open tool
+      </button>
+      <div data-tool={nav.selectedTool} />
+      {nav.selectedTool === "iconEditor" ? <IconEditorToolPanel /> : null}
+    </div>
+  );
+}
+
 async function renderPanel(): Promise<void> {
   await initAppI18n("en");
   container = document.createElement("div");
@@ -84,8 +122,9 @@ async function renderPanel(): Promise<void> {
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+  await rewindHistory();
   window.history.replaceState({ tm: "tool" }, "", "/?shell=mobile");
   document.body.replaceChildren();
   mocks.pickUserFile.mockReset();
@@ -218,5 +257,42 @@ describe("Icon Editor mobile export sheet", () => {
       (glow as HTMLInputElement).click();
     });
     expect((glow as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("returns to the root entry on the second back instead of a buried tool entry", async () => {
+    resetMobileHistoryForTests();
+    window.history.replaceState(null, "", "/?shell=mobile");
+    await initAppI18n("en");
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render((<IconEditorHarness />) as ReactElement);
+    });
+
+    await clickButton("Open tool");
+    expect(historyToken()).toBe("tool");
+    await clickButton("Export");
+    expect(historyToken()).toBe("icon-sheet");
+    expect(document.querySelector(".tm-icon-editor-export-sheet")?.getAttribute("aria-hidden")).toBe(
+      "false",
+    );
+
+    await goBack();
+    expect(document.querySelector("[data-tool]")?.getAttribute("data-tool")).toBe("iconEditor");
+    expect(document.querySelector(".tm-icon-editor-export-sheet")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+    expect(historyToken()).toBe("tool");
+    const lengthAfterSheetClose = window.history.length;
+
+    await goBack();
+    expect(document.querySelector("[data-tool]")?.getAttribute("data-tool")).toBe("home");
+    expect(historyToken()).toBeNull();
+    expect(window.history.length).toBe(lengthAfterSheetClose);
+
+    await goBack();
+    expect(historyToken()).toBeNull();
+    expect(document.querySelector("[data-tool]")?.getAttribute("data-tool")).toBe("home");
   });
 });

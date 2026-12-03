@@ -23,6 +23,7 @@ import {
 /** Lightroom Color Mixer bands. Neutral and gold stay in the recipe, not in this editor. */
 const MIXER_BANDS = ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"] as const;
 type MixerBand = (typeof MIXER_BANDS)[number];
+export type MenuRecolorMixerBand = MixerBand;
 
 const BAND_SWATCH: Record<MixerBand, string> = {
   red: "#e23d3d",
@@ -39,6 +40,9 @@ type MenuRecolorChannelsProps = {
   recipe: ColorRecipe;
   onRecipeChange: (recipe: ColorRecipe) => void;
   selectedCount: number;
+  /** When set, the parent owns the active band (mobile Color row summary). */
+  band?: MixerBand;
+  onBandChange?: (band: MixerBand) => void;
   /**
    * Android Color sheet: include-rule row + Sprite override, placed between the sliders
    * and Reset so all three sit in the first fold (SPEC §5.5). The colour-band picker and
@@ -52,9 +56,18 @@ export function MenuRecolorChannels({
   onRecipeChange,
   selectedCount,
   sheetExtras,
+  band: bandProp,
+  onBandChange,
 }: MenuRecolorChannelsProps) {
   const { t } = useTranslation("tools");
-  const [band, setBand] = useState<MixerBand>("red");
+  const [uncontrolledBand, setUncontrolledBand] = useState<MixerBand>("red");
+  const band = bandProp ?? uncontrolledBand;
+  const setBand = (next: MixerBand): void => {
+    onBandChange?.(next);
+    if (bandProp === undefined) {
+      setUncontrolledBand(next);
+    }
+  };
   const delta = recipe.bands[band];
   const base = useMemo(() => bandBaseColor(band), [band]);
   const tracks = useMemo(() => bandTracks(base, delta), [base, delta]);

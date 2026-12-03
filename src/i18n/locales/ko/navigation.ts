@@ -1,5 +1,4 @@
 const navigation = {
-  applicationAria: "애플리케이션 탐색",
   title: "탐색",
   expandPanelAria: "탐색 패널 펼치기",
   collapsePanelAria: "탐색 패널 접기",
@@ -10,7 +9,6 @@ const navigation = {
   settings: "설정",
   copyrightAria: "저작권 및 정보",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "곧",
   comingSoonTitle: "{{tool}} — 곧 제공",
   homeScreen: {
     eyebrow: "텍스처 도구",
@@ -31,7 +29,6 @@ const navigation = {
       friday: ["금요일. 주말 전에 팩 하나 끝낼까요?"],
       weekend: ["주말 프로젝트.", "서두르지 마세요. 재미있는 걸 고르세요."],
     },
-    lead: "도구를 골라 시작하세요. 하고 싶은 일별로 묶여 있습니다.",
     pathLead: "도구에 마우스를 올리면 미리 볼 수 있습니다. 한 번 클릭하면 열립니다.",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -152,15 +149,8 @@ const navigation = {
     openReportAria: "보고서 열기",
     closeSheetAria: "닫기",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

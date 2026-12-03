@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "Ocultar as camadas de brilho na prévia do ícone",
     hideBorder: "Ocultar borda",
     hideBorderTooltip: "Ocultar as bordas de seleção nas camadas do ícone",
-    moreTooltip: "Mais ações",
-    moreAria: "Mais ações do editor de ícones",
   },
   saveStatus: {
     save: "Salvar",

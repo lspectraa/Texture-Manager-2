@@ -49,8 +49,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hideGlowTooltip: "Скрыть слои свечения в предпросмотре иконки",
     hideBorder: "Скрыть границы",
     hideBorderTooltip: "Скрыть границы выделения слоёв иконки",
-    moreTooltip: "Другие действия",
-    moreAria: "Другие действия редактора иконок",
   },
   saveStatus: {
     save: "Сохранить",

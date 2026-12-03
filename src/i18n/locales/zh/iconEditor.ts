@@ -45,8 +45,6 @@ const iconEditor = {
     hideGlowTooltip: "在图标预览中隐藏光晕图层",
     hideBorder: "隐藏边框",
     hideBorderTooltip: "隐藏图标图层上的选择边框",
-    moreTooltip: "更多操作",
-    moreAria: "图标编辑器的更多操作",
   },
   saveStatus: {
     save: "保存",

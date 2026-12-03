@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "Masquer les couches de glow dans l’aperçu de l’icône",
     hideBorder: "Masquer la bordure",
     hideBorderTooltip: "Masquer les bordures de sélection sur les couches de l’icône",
-    moreTooltip: "Autres actions",
-    moreAria: "Autres actions de l’éditeur d’icônes",
   },
   saveStatus: {
     save: "Enregistrer",

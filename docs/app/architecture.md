@@ -92,7 +92,7 @@ sequenceDiagram
 
 - Navigation catalog: `src/config/toolNavigation.ts` (`TOOL_NAV_SECTIONS`, `AppToolId`).
 - Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile `mobile/MobileHome.tsx` + `mobile/MobileToolTop.tsx` + `mobile/MobileSheet.tsx` (no dock or drawer on Android).
-- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `shell` (home), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer; Back closes `mobileSideOpen`, so keep the push), and `icon-sheet` (an Icon Editor sheet, including File and export). Nothing pushes `grid`. `src/utils/mobileHistory.ts` suppresses nested `popstate` races when a sheet closes itself with `history.back()`.
+- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer), `icon-sheet` (an Icon Editor sheet, including File and export), and `sheet` (Menu Recolor, Geode Sprites, and Settings bottom sheets). Home is the document root. Nothing pushes `shell` or `grid`. `popstate` handlers never call `pushState`. Home and Escape use `history.back()` / `history.go` onto that root. `src/utils/mobileHistory.ts` suppresses the `popstate` from a programmatic back.
 
 ### Internationalization (i18n)
 

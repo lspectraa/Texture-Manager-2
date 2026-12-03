@@ -41,12 +41,13 @@ describe("CSS backdrop-filter declaration ordering", () => {
     expect(appCssContent).toContain("-webkit-backdrop-filter");
   });
 
-  it("ensures .tm-glass-frost and .tm-home-card-frost include both vendor and standard backdrop filters", () => {
+  it("ensures .tm-glass-frost and the mobile sheet include both vendor and standard backdrop filters", () => {
+    const mobileShell = fs.readFileSync(path.resolve(__dirname, "../styles/mobile-shell.css"), "utf8");
     expect(appCssContent).toMatch(
       /\.tm-glass-frost\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(var\(--tm-glass-blur\)\)[^;]*;\s*backdrop-filter:\s*blur\(var\(--tm-glass-blur\)\)/,
     );
-    expect(appCssContent).toMatch(
-      /\.tm-home-card-frost\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(var\(--tm-background-card-blur\)\)[^;]*;\s*backdrop-filter:\s*blur\(var\(--tm-background-card-blur\)\)/,
+    expect(mobileShell).toMatch(
+      /\[data-shell="mobile"\] \.tm-m-sheet\s*\{[^}]*-webkit-backdrop-filter:\s*blur\(20px\);\s*backdrop-filter:\s*blur\(20px\);/,
     );
   });
 });

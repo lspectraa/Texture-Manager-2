@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "Glow-Ebenen in der Icon-Vorschau ausblenden",
     hideBorder: "Rahmen ausblenden",
     hideBorderTooltip: "Auswahlrahmen auf den Icon-Ebenen ausblenden",
-    moreTooltip: "Weitere Aktionen",
-    moreAria: "Weitere Icon-Editor-Aktionen",
   },
   saveStatus: {
     save: "Speichern",

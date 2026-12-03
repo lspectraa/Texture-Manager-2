@@ -39,7 +39,11 @@ describe("mobile audit CSS and history docs", () => {
     expect(appCss).not.toContain(".tm-pe-inspector-toggle");
     expect(appCss).not.toContain(".tm-pe-inspector--drawer");
     expect(appCss).not.toContain(".tm-pe-inspector-drawer-");
-    expect(appCss).toContain(".tm-mobile-edge-tab");
+    expect(appCss).not.toContain(".tm-mobile-edge-tab");
+    expect(appCss).not.toContain(".tm-mobile-dock");
+    expect(appCss).not.toContain(".tm-sidebar");
+    expect(appCss).not.toMatch(/\.tm-home\b/);
+    expect(mobileShellCss).toContain(".tm-m-home");
   });
 
   it("stacks the rename-conflict dialog above the export sheet", () => {
@@ -58,10 +62,12 @@ describe("mobile audit CSS and history docs", () => {
       .find((line) => line.includes("Mobile history states"));
     expect(history).toBeDefined();
     expect(history).toContain("`tool`");
-    expect(history).toContain("`shell`");
     expect(history).toContain("`drawer`");
     expect(history).toContain("`icon-sheet`");
-    expect(history).toContain("Nothing pushes `grid`");
+    expect(history).toContain("`sheet`");
+    expect(history).toContain("Nothing pushes `shell` or `grid`");
+    expect(history).toContain("never call `pushState`");
+    expect(history).not.toContain("keep the push");
     expect(history).not.toContain("`grid` | `tool`");
   });
 

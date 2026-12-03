@@ -1,7 +1,6 @@
 import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
-  applicationAria: "Navegación de la aplicación",
   title: "Navegación",
   expandPanelAria: "Expandir el panel de navegación",
   collapsePanelAria: "Contraer el panel de navegación",
@@ -12,7 +11,6 @@ const navigation: AppLocaleResources["navigation"] = {
   settings: "Configuración",
   copyrightAria: "Derechos de autor y acerca de",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Pronto",
   comingSoonTitle: "{{tool}} — próximamente",
   homeScreen: {
     eyebrow: "Herramientas de texturas",
@@ -33,7 +31,6 @@ const navigation: AppLocaleResources["navigation"] = {
       friday: ["Viernes. ¿Un pack más antes del fin de semana?"],
       weekend: ["Proyecto de fin de semana.", "Sin prisa — elige algo divertido."],
     },
-    lead: "Elige una herramienta para empezar. Están agrupadas por lo que quieres hacer.",
     pathLead: "Pasa el cursor sobre una herramienta para ver una vista previa. Haz clic una vez para entrar.",
     wordmarkCopyright: "{{year}} {{holder}}",
     sectionIndex: "{{index}} · {{count}}",
@@ -154,15 +151,8 @@ const navigation: AppLocaleResources["navigation"] = {
     openReportAria: "Abrir informe",
     closeSheetAria: "Cerrar",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 
