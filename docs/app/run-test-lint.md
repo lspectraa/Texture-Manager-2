@@ -2,7 +2,7 @@
 
 Node **>= 24** (`.nvmrc` / `package.json` engines). Package manager: **npm**. Check: `npm run check:env`.
 
-Rust **>= 1.90** (`src-tauri/Cargo.toml` `rust-version`). Tauri 2.12.7 and its plugins declare 1.90, and `zip` 9.9.0 declares 1.89, so 1.88 cannot build this lockfile. `[package] resolver = "3"` makes `cargo update` skip crates that need a newer compiler. `npm run check:deps` fails when `rustc` is older than that floor. There is no `rust-toolchain.toml`: publish still installs stable with `dtolnay/rust-toolchain@stable`, including the Android and macOS targets that step adds.
+Rust **>= 1.94** (`src-tauri/Cargo.toml` `rust-version`). `tauri` 2.13.0 declares 1.92. `tauri-plugin-dialog` 2.9.0 and `tauri-plugin-fs` 2.8.0 declare 1.94. `[package] resolver = "3"` makes `cargo update` skip crates that need a newer compiler. `npm run check:deps` fails when `rustc` is older than that floor. There is no `rust-toolchain.toml`: publish still installs stable with `dtolnay/rust-toolchain@stable`, including the Android and macOS targets that step adds.
 
 ## Day-to-day
 
