@@ -9,13 +9,13 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { basenameForDisplay } from "../../utils/pathDisplay";
 import { invoke } from "@tauri-apps/api/core";
 import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services/tauriPicker";
 import html2canvas from "html2canvas";
 import { useTranslation } from "react-i18next";
 import { AppTooltip } from "../AppTooltip";
+import { OverlayPortal } from "../OverlayPortal";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
 import { ICON_PLIST_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
 import { GlassFrost } from "../GlassFrost";
@@ -3866,10 +3866,8 @@ export function IconEditorToolPanel() {
     </>
   );
 
-  const portaledBlockingDialogs =
-    mobileShell && typeof document !== "undefined"
-      ? createPortal(blockingDialogs, document.body)
-      : blockingDialogs;
+  // Both shells: Android stacks them above the sheets, PC above the dock.
+  const portaledBlockingDialogs = <OverlayPortal>{blockingDialogs}</OverlayPortal>;
 
   return (
     <div
