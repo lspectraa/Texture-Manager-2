@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "ツールを左にスクロール",
     scrollNextAria: "ツールを右にスクロール",
   },
+  sidePanel: {
+    resizeAria: "サイドパネルの幅を変更",
+  },
   mobile: {
     cards: {
       design: {

@@ -170,6 +170,9 @@ const navigation = {
     scrollPrevAria: "Scroll tools left",
     scrollNextAria: "Scroll tools right",
   },
+  sidePanel: {
+    resizeAria: "Resize side panel",
+  },
   mobile: {
     cards: {
       design: {

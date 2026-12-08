@@ -78,6 +78,12 @@ import { CopyrightDialog } from "./components/CopyrightDialog";
 import { AboutToolPanel } from "./components/tools/AboutToolPanel";
 import { ToolTop } from "./components/tools/chrome/ToolTop";
 import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
+import { PanelResizeHandle } from "./components/tools/chrome/PanelResizeHandle";
+import {
+  PACK_RAIL_WIDTH_KEY,
+  REPORT_RAIL_WIDTH_KEY,
+  useStoredPanelWidth,
+} from "./components/tools/chrome/panelWidth";
 import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
 import { SectionOrnaments } from "./components/tools/chrome/SectionOrnaments";
 import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
@@ -265,6 +271,8 @@ function App() {
   const [isReportCollapsed, setIsReportCollapsed] = useState(() =>
     readStoredCollapsed(REPORT_COLLAPSED_STORAGE_KEY),
   );
+  const reportRailPanel = useStoredPanelWidth(REPORT_RAIL_WIDTH_KEY, 220, 720);
+  const packRailPanel = useStoredPanelWidth(PACK_RAIL_WIDTH_KEY, 220, 720);
   const [menuRecolorRailTab, setMenuRecolorRailTab] = useState<"channels" | "output">("channels");
   const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
   /** PC Path home: tool previewed in its card (hover / focus); reset on every return Home. */
@@ -1196,6 +1204,7 @@ function App() {
     !isPackInstaller;
   const showPackMetadataRail = isPackInstaller;
   const showRightRail = showOperationAndReport || showPackMetadataRail;
+  const activeRailPanel = isPackInstaller ? packRailPanel : reportRailPanel;
   // Android keeps the color mixer in the page's Color sheet, so its report sheet is just the report.
   const showMenuRecolorChannels =
     !mobileShell && selectedTool === "menuRecolor" && menuRecolorRailTab === "channels";
@@ -1977,15 +1986,30 @@ function App() {
         key={chromePage}
         className={`tm-view-tool tm-acc-${chromeAccent}${
           showRightRail ? (isReportCollapsed ? " is-rail-collapsed" : "") : " is-solo"
-        }`}
+        }${updateBanner ? " has-top-notice" : ""}`}
         data-tool-acc={chromeAccent}
         data-page={chromePage}
+        style={
+          activeRailPanel.width == null
+            ? undefined
+            : ({ "--tm-tool-rail-width": `${activeRailPanel.width}px` } as CSSProperties)
+        }
       >
         <ToolTop page={chromePage} onHome={() => navigateTool("home")} />
         <ToolEmblem page={chromePage} />
         <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{toolPanel}</div>
         {showRightRail ? (
-          <aside className="tm-tool-rail">
+          <aside className="tm-tool-rail tm-resizable-panel" data-resize-panel="">
+            {isReportCollapsed ? null : (
+              <PanelResizeHandle
+                ariaLabel={t("navigation:sidePanel.resizeAria")}
+                min={220}
+                max={720}
+                viewportRatio={0.55}
+                onResize={activeRailPanel.setWidth}
+                onReset={activeRailPanel.reset}
+              />
+            )}
             <div className="tm-tool-rail-slot" ref={setRailSlot} />
             <section
               className={`tm-sec tm-report-console ${
@@ -2236,6 +2260,7 @@ function App() {
           previewTool={homePreviewTool}
           onPreview={setHomePreviewTool}
           onOpenTool={navigateTool}
+          onAboutClick={() => navigateTool("about")}
           onCopyrightClick={() => setIsCopyrightOpen(true)}
           entering={pathEntering}
           notices={

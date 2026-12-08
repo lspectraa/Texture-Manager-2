@@ -13,7 +13,7 @@ const settings: AppLocaleResources["settings"] = {
       "Elige una apariencia; este mismo selector se usará durante la configuración inicial",
   },
   theme: "Tema",
-  /** PC: link at the foot of Settings to the About page. */
+  /** Home shortcut to the About page. Android still shows it in Settings. */
   aboutLink: "Acerca de Texture Manager 2",
   language: {
     title: "Idioma",

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -15,6 +16,8 @@ import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services
 import html2canvas from "html2canvas";
 import { useTranslation } from "react-i18next";
 import { AppTooltip } from "../AppTooltip";
+import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
+import { ICON_PLIST_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
 import { GlassFrost } from "../GlassFrost";
 import {
   FolderOpen,
@@ -4830,6 +4833,7 @@ export function IconEditorToolPanel() {
               title={t("plist.title")}
               ariaLabel={t("plist.panelAria")}
               sheetSize="half"
+              panelWidthKey={ICON_PLIST_WIDTH_KEY}
               desktopClassName={`tm-icon-editor-plist-overlay${
                 plistPanelCollapsed ? " tm-icon-editor-side-panel--collapsed" : ""
               }${pcSideTab === "colors" ? " is-colors-tab" : ""}`}
@@ -5174,6 +5178,8 @@ type IconEditorPanelShellProps = {
   desktopHead: ReactNode;
   children: ReactNode;
   sheetSize?: "default" | "half";
+  /** When set, the desktop panel can be dragged wider or narrower. */
+  panelWidthKey?: string;
 };
 
 function IconEditorPanelShell({
@@ -5187,8 +5193,10 @@ function IconEditorPanelShell({
   desktopHead,
   children,
   sheetSize = "default",
+  panelWidthKey,
 }: IconEditorPanelShellProps) {
   const { t } = useTranslation("navigation");
+  const panel = useStoredPanelWidth(panelWidthKey ?? null, 240, 520);
   if (mobileShell) {
     return (
       <MobileSheet
@@ -5204,8 +5212,27 @@ function IconEditorPanelShell({
     );
   }
 
+  const widthStyle =
+    panelWidthKey && panel.width != null
+      ? ({ "--tm-icon-plist-width": `${panel.width}px` } as CSSProperties)
+      : undefined;
+
   return (
-    <aside className={desktopClassName} aria-label={ariaLabel}>
+    <aside
+      className={`${desktopClassName}${panelWidthKey ? " tm-resizable-panel" : ""}`}
+      data-resize-panel={panelWidthKey ? "" : undefined}
+      style={widthStyle}
+      aria-label={ariaLabel}
+    >
+      {panelWidthKey && !collapsed ? (
+        <PanelResizeHandle
+          ariaLabel={t("sidePanel.resizeAria")}
+          min={240}
+          max={520}
+          onResize={panel.setWidth}
+          onReset={panel.reset}
+        />
+      ) : null}
       {desktopHead}
       <div className="tm-icon-editor-side-panel-body" aria-hidden={collapsed}>
         <div className="tm-icon-editor-side-panel-body-inner">{children}</div>

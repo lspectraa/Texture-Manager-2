@@ -4,23 +4,38 @@
    top in mobile-shell.css.
    ============================================================================= */
 
-/* ---------- Settings (mock settings: 2-column grid of sections) ------------- */
+/* ---------- Settings: Appearance alone on the left, every other section stacked on the right. */
 [data-shell] .tm-pc-page .tm-settings-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: start;
   gap: var(--sp-4);
 }
 [data-shell] .tm-pc-page .tm-settings-layout .tm-settings-language-select {
   width: 100%;
   max-width: none;
 }
+[data-shell] .tm-pc-page .tm-settings-section-appearance {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
 [data-shell] .tm-pc-page .tm-settings-side-stack {
-  display: contents;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
 }
 @media (max-width: 1100px) {
   [data-shell] .tm-pc-page .tm-settings-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+  [data-shell] .tm-pc-page .tm-settings-section-appearance,
+  [data-shell] .tm-pc-page .tm-settings-side-stack {
+    grid-column: 1;
+    grid-row: auto;
   }
 }
 /* Legacy field rows inside Settings read as .fld (mono label, then control). */
@@ -192,11 +207,6 @@
   font-size: 12.5px;
   color: var(--dim);
 }
-[data-shell] .tm-pc-page .tm-settings-about-row {
-  display: flex;
-  justify-content: flex-end;
-}
-
 /* ---------- About (mock about: one centered column) ------------------------- */
 [data-shell] .tm-pc-page.tm-about-pc {
   align-items: center;

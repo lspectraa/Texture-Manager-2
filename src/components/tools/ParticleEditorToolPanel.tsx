@@ -21,6 +21,8 @@ import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { usePinchZoom } from "../../hooks/usePinchZoom";
 import { isMobileShell } from "../../utils/platform";
+import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
+import { PARTICLE_INSPECTOR_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
 import {
   openParticleEditor,
   saveParticleEditor,
@@ -70,7 +72,7 @@ import {
 
 type InspectorTab = "basics" | "motion" | "look" | "texture";
 
-const BACKGROUND_ORDER: readonly ParticleBackground[] = ["dark", "checkerboard", "gd"];
+const BACKGROUND_ORDER: readonly ParticleBackground[] = ["gd", "dark", "checkerboard"];
 
 const D = DEFAULT_PARTICLE_CONFIG;
 
@@ -533,7 +535,7 @@ export function ParticleEditorToolPanel() {
   /** How the current texture was obtained — drives whether save embeds and/or writes a sibling PNG. */
   const [textureSource, setTextureSource] = useState<TextureSource>("none");
   const [running, setRunning] = useState(true);
-  const [background, setBackground] = useState<ParticleBackground>("dark");
+  const [background, setBackground] = useState<ParticleBackground>("gd");
   const mobileShell = isMobileShell();
   const [zoom, setZoom] = useState(() =>
     typeof window !== "undefined"
@@ -2166,8 +2168,39 @@ type ParticleInspectorShellProps = {
  * Android (mock `.pe-tabs-row` + sections), never a sheet.
  */
 function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellProps) {
+  const { t } = useTranslation("navigation");
+  const mobileShell = isMobileShell();
+  const panel = useStoredPanelWidth(mobileShell ? null : PARTICLE_INSPECTOR_WIDTH_KEY, 260, 560);
+  const asideRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const parent = asideRef.current?.parentElement;
+    if (!parent) {
+      return;
+    }
+    if (panel.width == null) {
+      parent.style.removeProperty("--tm-pe-inspector-width");
+    } else {
+      parent.style.setProperty("--tm-pe-inspector-width", `${panel.width}px`);
+    }
+  }, [panel.width]);
+
   return (
-    <aside className="tm-pe-inspector" aria-label={ariaLabel}>
+    <aside
+      ref={asideRef}
+      className="tm-pe-inspector tm-resizable-panel"
+      data-resize-panel=""
+      aria-label={ariaLabel}
+    >
+      {mobileShell ? null : (
+        <PanelResizeHandle
+          ariaLabel={t("sidePanel.resizeAria")}
+          min={260}
+          max={560}
+          onResize={panel.setWidth}
+          onReset={panel.reset}
+        />
+      )}
       {children}
     </aside>
   );

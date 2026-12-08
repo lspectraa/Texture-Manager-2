@@ -29,7 +29,7 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(340px, 380px) minmax(0, 1fr) minmax(240px, 280px);
+  grid-template-columns: minmax(340px, 380px) minmax(0, 1fr) minmax(220px, var(--tm-geode-preview-width, 280px));
   gap: var(--sp-4);
 }
 [data-shell="desktop"] .tm-geode-col {
@@ -92,6 +92,9 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+}
+[data-shell="desktop"] .tm-geode-preview {
+  position: relative;
 }
 [data-shell="desktop"] .tm-geode-families > .tm-tool-sec-body {
   flex: 1 1 auto;

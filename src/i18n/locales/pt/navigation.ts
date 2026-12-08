@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "Rolar ferramentas para a esquerda",
     scrollNextAria: "Rolar ferramentas para a direita",
   },
+  sidePanel: {
+    resizeAria: "Redimensionar o painel lateral",
+  },
   mobile: {
     cards: {
       design: {

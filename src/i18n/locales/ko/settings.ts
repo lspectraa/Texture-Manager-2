@@ -10,7 +10,7 @@ const settings = {
     subtitle: "원하는 스타일을 선택하세요",
   },
   theme: "테마",
-  /** PC: link at the foot of Settings to the About page. */
+  /** Home shortcut to the About page. Android still shows it in Settings. */
   aboutLink: "Texture Manager 2 정보",
   language: {
     title: "언어",

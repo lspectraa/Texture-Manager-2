@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "Werkzeuge nach links scrollen",
     scrollNextAria: "Werkzeuge nach rechts scrollen",
   },
+  sidePanel: {
+    resizeAria: "Seitenleiste in der Größe ändern",
+  },
   mobile: {
     cards: {
       design: {

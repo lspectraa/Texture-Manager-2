@@ -10,7 +10,7 @@ const settings = {
     subtitle: "Choisissez un style",
   },
   theme: "Thème",
-  /** PC: link at the foot of Settings to the About page. */
+  /** Home shortcut to the About page. Android still shows it in Settings. */
   aboutLink: "À propos de Texture Manager 2",
   language: {
     title: "Langue",

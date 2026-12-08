@@ -9,6 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { PATH_DOCK_TOOLS } from "../../config/pathHome";
 import { getToolAccent, isUpcomingTool, type AppToolId } from "../../config/toolNavigation";
+import { dockContentNeedsArrows } from "./dockOverflow";
 import { DOCK_HOME_ICON_MARKUP, DOCK_SETTINGS_ICON_MARKUP, PATH_TOOL_ICON_MARKUP } from "./pathArt";
 
 export type PathDockTarget = "home" | "settings" | AppToolId;
@@ -42,7 +43,9 @@ function prefersReducedMotion(): boolean {
 export function PathDock({ current, activeTool, onNavigate, onPreview, entering }: PathDockProps) {
   const { t } = useTranslation("navigation");
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const overflowsRef = useRef(false);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const [overflows, setOverflows] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ pointerId: number; startX: number; startLeft: number; moved: boolean } | null>(
     null,
@@ -61,6 +64,26 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
       const next = { left: left > EDGE_EPSILON_PX, right: left < max - EDGE_EPSILON_PX };
       return previous.left === next.left && previous.right === next.right ? previous : next;
     });
+
+    const dock = scroller.closest(".tm-dock");
+    let arrowBudget = 0;
+    if (overflowsRef.current && dock) {
+      const gap = Number.parseFloat(getComputedStyle(dock).columnGap) || 0;
+      dock.querySelectorAll<HTMLElement>(".tm-dock-arrow").forEach((arrow) => {
+        if (arrow.offsetWidth > 0) {
+          arrowBudget += arrow.offsetWidth + gap;
+        }
+      });
+    }
+    const needs = dockContentNeedsArrows({
+      scrollWidth: scroller.scrollWidth,
+      clientWidth: scroller.clientWidth,
+      arrowBudget,
+    });
+    if (needs !== overflowsRef.current) {
+      overflowsRef.current = needs;
+      setOverflows(needs);
+    }
   }, []);
 
   useLayoutEffect(() => {
@@ -72,8 +95,20 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
     }
     const observer = new ResizeObserver(updateEdges);
     observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [updateEdges]);
+    let cancelled = false;
+    const fontsReady = document.fonts?.ready;
+    if (fontsReady) {
+      void fontsReady.then(() => {
+        if (!cancelled) {
+          updateEdges();
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [updateEdges, overflows]);
 
   // Center the active chip when the page changes (mock scrollDockTo on select). Hover
   // previews must not scroll, or the strip would slide under the pointer.
@@ -196,15 +231,17 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
         </span>
         <span className="tm-dock-lab">{t("home")}</span>
       </button>
-      <button
-        type="button"
-        className="tm-dock-arrow"
-        aria-label={t("dock.scrollPrevAria")}
-        disabled={!edges.left}
-        onClick={() => pageBy(-1)}
-      >
-        {"‹"}
-      </button>
+      {overflows ? (
+        <button
+          type="button"
+          className="tm-dock-arrow"
+          aria-label={t("dock.scrollPrevAria")}
+          disabled={!edges.left}
+          onClick={() => pageBy(-1)}
+        >
+          {"‹"}
+        </button>
+      ) : null}
       <div
         className={`tm-dock-viewport${edges.left ? " show-left" : ""}${edges.right ? " show-right" : ""}`}
       >
@@ -254,15 +291,17 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
         </div>
         <div className="tm-dock-fade right" aria-hidden="true" />
       </div>
-      <button
-        type="button"
-        className="tm-dock-arrow"
-        aria-label={t("dock.scrollNextAria")}
-        disabled={!edges.right}
-        onClick={() => pageBy(1)}
-      >
-        {"›"}
-      </button>
+      {overflows ? (
+        <button
+          type="button"
+          className="tm-dock-arrow"
+          aria-label={t("dock.scrollNextAria")}
+          disabled={!edges.right}
+          onClick={() => pageBy(1)}
+        >
+          {"›"}
+        </button>
+      ) : null}
       <button
         type="button"
         className={`tm-dock-item tm-dock-settings${onSettings ? " is-here" : ""}`}

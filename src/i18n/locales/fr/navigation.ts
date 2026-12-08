@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "Faire défiler les outils vers la gauche",
     scrollNextAria: "Faire défiler les outils vers la droite",
   },
+  sidePanel: {
+    resizeAria: "Redimensionner le panneau latéral",
+  },
   mobile: {
     cards: {
       design: {

@@ -260,7 +260,7 @@
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay {
   grid-column: 3;
-  width: 300px;
+  width: var(--tm-icon-plist-width, 300px);
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay.tm-icon-editor-side-panel--collapsed,
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.tm-icon-editor-side-panel--collapsed {

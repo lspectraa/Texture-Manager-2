@@ -167,6 +167,9 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollPrevAria: "Cuộn công cụ sang trái",
     scrollNextAria: "Cuộn công cụ sang phải",
   },
+  sidePanel: {
+    resizeAria: "Đổi chiều rộng bảng bên",
+  },
   mobile: {
     cards: {
       design: {

@@ -13,7 +13,7 @@ const settings: AppLocaleResources["settings"] = {
       "Выберите оформление — этот же выбор будет доступен при первом запуске",
   },
   theme: "Тема",
-  /** PC: link at the foot of Settings to the About page. */
+  /** Home shortcut to the About page. Android still shows it in Settings. */
   aboutLink: "О Texture Manager 2",
   language: {
     title: "Язык",

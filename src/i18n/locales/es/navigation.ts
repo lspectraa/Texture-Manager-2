@@ -130,6 +130,9 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollPrevAria: "Desplazar herramientas a la izquierda",
     scrollNextAria: "Desplazar herramientas a la derecha",
   },
+  sidePanel: {
+    resizeAria: "Cambiar el ancho del panel lateral",
+  },
   mobile: {
     cards: {
       design: {

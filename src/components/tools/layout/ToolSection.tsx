@@ -18,6 +18,10 @@ type ToolSectionProps = {
   hint?: string;
   /** Draw the corner/tick ornaments (mock `.sec` vs plain workspace panels). */
   ornaments?: boolean;
+  /** Rendered before the header so a resize handle can sit on the section edge. */
+  leading?: ReactNode;
+  /** Marks the section as a draggable right-side panel. */
+  resizable?: boolean;
   children: ReactNode;
 };
 
@@ -30,14 +34,20 @@ export function ToolSection({
   ornaments = true,
   collapsible,
   hint,
+  leading,
+  resizable = false,
   children,
 }: ToolSectionProps) {
+  const resizeClass = resizable ? " tm-resizable-panel" : "";
+  const resizeProps = resizable ? ({ "data-resize-panel": "" } as const) : {};
   if (collapsible && isMobileShell()) {
     return (
       <details
-        className={`tm-sec tm-tool-sec is-collapsible${className ? ` ${className}` : ""}`}
+        className={`tm-sec tm-tool-sec is-collapsible${resizeClass}${className ? ` ${className}` : ""}`}
         open={collapsible === "open"}
+        {...resizeProps}
       >
+        {leading}
         <summary className="tm-sec-h tm-sec-sum">
           {/* Inside the summary so the frame still draws while the section is closed. */}
           {ornaments ? <SectionOrnaments /> : null}
@@ -55,8 +65,10 @@ export function ToolSection({
   // keeps every section open, so I/O is always visible on the simple tools.
   return (
     <section
-      className={`tm-sec tm-tool-sec${ornaments ? "" : " is-plain"}${className ? ` ${className}` : ""}`}
+      className={`tm-sec tm-tool-sec${ornaments ? "" : " is-plain"}${resizeClass}${className ? ` ${className}` : ""}`}
+      {...resizeProps}
     >
+      {leading}
       {ornaments ? <SectionOrnaments /> : null}
       <header className="tm-sec-h">
         <h3>{title}</h3>

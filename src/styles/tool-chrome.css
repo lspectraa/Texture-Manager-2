@@ -12,12 +12,15 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 72px;
+  /* Sit under the window edge. The old 72px top was the home notice band and
+     left an empty gap above the crescent header. */
+  top: 0;
   bottom: calc(var(--dock-h) + 16px);
   z-index: 3;
-  padding: 8px 20px;
+  padding: 12px 20px 8px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  --tm-tool-rail-width: 280px;
+  grid-template-columns: minmax(0, 1fr) clamp(220px, var(--tm-tool-rail-width), min(720px, 55vw));
   grid-template-rows: auto minmax(0, 1fr) auto;
   column-gap: var(--sp-4);
   row-gap: 12px;
@@ -31,6 +34,15 @@
 }
 .tm-shell--path .tm-view-tool.is-rail-collapsed {
   grid-template-columns: minmax(0, 1fr) 64px;
+}
+/* Update banner reclaims the notice band so it does not cover the header. */
+.tm-shell--path .tm-view-tool.has-top-notice {
+  top: 72px;
+}
+/* Pack Installer starts wider than the report rail. A dragged width is an inline
+   custom property and wins over this default. */
+.tm-shell--path .tm-view-tool[data-page="texturePackInstaller"] {
+  --tm-tool-rail-width: 480px;
 }
 .tm-shell--path .tm-view-tool > .tm-tool-top {
   grid-row: 1;
@@ -336,6 +348,60 @@
 }
 .tm-shell--path .tm-tool-rail {
   gap: var(--sp-4);
+}
+
+/* Drag handle on the left edge of a right-side panel. */
+.tm-resizable-panel {
+  position: relative;
+}
+.tm-panel-resize {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  bottom: 10px;
+  left: -11px;
+  width: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.tm-panel-resize::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(180, 215, 255, 0.28);
+}
+.tm-panel-resize:hover::before,
+.tm-panel-resize.is-dragging::before,
+.tm-panel-resize:focus-visible::before {
+  left: 5px;
+  width: 3px;
+  background: color-mix(in srgb, var(--acc, var(--sky-fill)) 78%, white);
+}
+.tm-panel-resize:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+html.tm-panel-resizing,
+html.tm-panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+[data-theme="light"] .tm-panel-resize::before {
+  background: rgba(26, 39, 68, 0.28);
+}
+[data-theme="light"] .tm-panel-resize:hover::before,
+[data-theme="light"] .tm-panel-resize.is-dragging::before,
+[data-theme="light"] .tm-panel-resize:focus-visible::before {
+  background: color-mix(in srgb, var(--acc, #2458b5) 70%, #121a30);
 }
 .tm-shell--path .tm-tool-rail-slot {
   display: flex;
@@ -670,7 +736,7 @@
 }
 
 @media (max-width: 1360px) {
-  .tm-shell--path .tm-view-tool { grid-template-columns: minmax(0, 1fr) 230px; }
+  .tm-shell--path .tm-view-tool { --tm-tool-rail-width: 230px; }
   .tm-tool-top-title { font-size: 22px; }
   .tm-tool-top { min-height: 60px; }
   .tm-tool-emblem { width: min(260px, 80%); }

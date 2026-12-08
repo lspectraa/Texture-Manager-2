@@ -130,6 +130,9 @@ const navigation: AppLocaleResources["navigation"] = {
     scrollPrevAria: "Прокрутить инструменты влево",
     scrollNextAria: "Прокрутить инструменты вправо",
   },
+  sidePanel: {
+    resizeAria: "Изменить ширину боковой панели",
+  },
   mobile: {
     cards: {
       design: {

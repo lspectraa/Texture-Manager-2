@@ -14,7 +14,7 @@ function scrollPanelBodyToTop(): void {
   window.scrollTo(0, 0);
 }
 
-/** About view (PC: reached from Settings; Android: from Home) — same copy via AboutContent. */
+/** About view (PC: reached from Home; Android: from Settings) — same copy via AboutContent. */
 export function AboutToolPanel() {
   const { t } = useTranslation("common");
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { FolderInput, Grid3x3 } from "lucide-react";
 import { pickUserFile } from "../../services/tauriPicker";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,8 @@ import type {
 import type { AppSettingsView } from "../../domain/settings";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
+import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
+import { GEODE_PREVIEW_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
 import { isAppSandboxPath } from "../../utils/pathDisplay";
 import { invokeErrorMessage } from "../../utils/invokeErrorMessage";
 import {
@@ -378,6 +380,7 @@ export function GeodeButtonsToolPanel({
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const mobileShell = isMobileShell();
+  const previewPanel = useStoredPanelWidth(mobileShell ? null : GEODE_PREVIEW_WIDTH_KEY, 220, 480);
   const [previewByFamily, setPreviewByFamily] = useState<Record<string, string>>({});
   const [basePreviewByFamily, setBasePreviewByFamily] = useState<Record<string, string>>({});
   const [trackBaseColor, setTrackBaseColor] = useState<RgbColor>(DEFAULT_TRACK_COLOR);
@@ -853,7 +856,14 @@ export function GeodeButtonsToolPanel({
           </p>
         ) : null}
 
-        <div className="tm-geode-ws">
+        <div
+          className="tm-geode-ws"
+          style={
+            previewPanel.width == null
+              ? undefined
+              : ({ "--tm-geode-preview-width": `${previewPanel.width}px` } as CSSProperties)
+          }
+        >
           <div className="tm-geode-col">
             <ToolSection
               className="tm-geode-source"
@@ -1020,6 +1030,16 @@ export function GeodeButtonsToolPanel({
           <ToolSection
             className="tm-geode-preview"
             ornaments={false}
+            resizable
+            leading={
+              <PanelResizeHandle
+                ariaLabel={t("navigation:sidePanel.resizeAria")}
+                min={220}
+                max={480}
+                onResize={previewPanel.setWidth}
+                onReset={previewPanel.reset}
+              />
+            }
             title={t("geodeButtons.preview")}
             subtitle={selectedFamily?.label ?? t("geodeButtons.noFamilySelected")}
           >

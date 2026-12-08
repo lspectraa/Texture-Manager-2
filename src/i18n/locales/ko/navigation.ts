@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "도구 왼쪽으로 스크롤",
     scrollNextAria: "도구 오른쪽으로 스크롤",
   },
+  sidePanel: {
+    resizeAria: "옆 패널 너비 조절",
+  },
   mobile: {
     cards: {
       design: {

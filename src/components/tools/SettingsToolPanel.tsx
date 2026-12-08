@@ -74,7 +74,7 @@ type SettingsToolPanelProps = {
   onRegenerateSpriteIndex: () => void;
   onResetDefaults: () => void;
   onCheckForUpdates: () => void;
-  /** PC only: the mock's "About Texture Manager 2" ghost button at the foot of Settings. */
+  /** Android only. Desktop Home owns the About shortcut. */
   onAboutClick?: () => void;
   pickFolder: PickFolderFn;
 };
@@ -665,20 +665,12 @@ export function SettingsToolPanel({
           </ToolSection>
         </div>
       </div>
-      {onAboutClick ? (
-        mobileShell ? (
-          <ToolSection title={t("navigation:homeScreen.aboutTitle")} collapsible="closed">
-            <button type="button" className="tm-btn tm-btn-ghost tm-settings-about-link" onClick={onAboutClick}>
-              {t("aboutLink")}
-            </button>
-          </ToolSection>
-        ) : (
-          <div className="tm-settings-about-row">
-            <button type="button" className="tm-btn tm-settings-about-link" onClick={onAboutClick}>
-              {t("aboutLink")}
-            </button>
-          </div>
-        )
+      {mobileShell && onAboutClick ? (
+        <ToolSection title={t("navigation:homeScreen.aboutTitle")} collapsible="closed">
+          <button type="button" className="tm-btn tm-btn-ghost tm-settings-about-link" onClick={onAboutClick}>
+            {t("aboutLink")}
+          </button>
+        </ToolSection>
       ) : null}
     </ToolPage>
   );

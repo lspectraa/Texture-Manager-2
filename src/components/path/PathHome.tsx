@@ -33,6 +33,7 @@ type PathHomeProps = {
   previewTool: AppToolId;
   onPreview: (toolId: AppToolId) => void;
   onOpenTool: (toolId: AppToolId) => void;
+  onAboutClick: () => void;
   onCopyrightClick: () => void;
   /** Play the first-paint entrance (mast surface, staggered card rise). */
   entering: boolean;
@@ -49,6 +50,7 @@ export function PathHome({
   previewTool,
   onPreview,
   onOpenTool,
+  onAboutClick,
   onCopyrightClick,
   entering,
   notices,
@@ -126,6 +128,9 @@ export function PathHome({
                     onClick={() => void openUtilityFolder("save")}
                   >
                     {t("homeScreen.openSaveFolder")}
+                  </button>
+                  <button type="button" className="tm-path-act" onClick={onAboutClick}>
+                    {t("settings:aboutLink")}
                   </button>
                   {utilityError ? (
                     <p className="tm-path-actions-error" role="status">

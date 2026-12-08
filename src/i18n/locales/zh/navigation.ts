@@ -128,6 +128,9 @@ const navigation = {
     scrollPrevAria: "向左滚动工具",
     scrollNextAria: "向右滚动工具",
   },
+  sidePanel: {
+    resizeAria: "调整侧栏宽度",
+  },
   mobile: {
     cards: {
       design: {

@@ -12,7 +12,7 @@ const settings: AppLocaleResources["settings"] = {
     subtitle: "Chọn phong cách",
   },
   theme: "Chủ đề",
-  /** PC: link at the foot of Settings to the About page. */
+  /** Home shortcut to the About page. Android still shows it in Settings. */
   aboutLink: "Giới thiệu Texture Manager 2",
   language: {
     title: "Ngôn ngữ",

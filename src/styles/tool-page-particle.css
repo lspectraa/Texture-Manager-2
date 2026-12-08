@@ -105,7 +105,7 @@
 
 /* ---------- Workspace: canvas | inspector (mock .ws-pe) -------------------- */
 [data-shell] .tm-particle-editor .tm-pe-body {
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) var(--tm-pe-inspector-width, 340px);
   gap: var(--sp-4);
 }
 [data-shell] .tm-particle-editor .tm-pe-stage {
@@ -252,6 +252,7 @@
 
 /* ---------- Inspector (mock .sec + Tabs B + labelled controls) -------------- */
 [data-shell] .tm-particle-editor .tm-pe-inspector {
+  position: relative;
   border: 0;
   border-radius: 14px;
   background: var(--glass);
