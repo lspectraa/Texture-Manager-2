@@ -12,7 +12,7 @@ import type { AppSettingsView } from "../../domain/settings";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
-import { GEODE_PREVIEW_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
+import { PANEL_LIMITS, useStoredPanelWidth } from "./chrome/panelWidth";
 import { isAppSandboxPath } from "../../utils/pathDisplay";
 import { invokeErrorMessage } from "../../utils/invokeErrorMessage";
 import {
@@ -380,7 +380,7 @@ export function GeodeButtonsToolPanel({
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const mobileShell = isMobileShell();
-  const previewPanel = useStoredPanelWidth(mobileShell ? null : GEODE_PREVIEW_WIDTH_KEY, 220, 480);
+  const previewPanel = useStoredPanelWidth(mobileShell ? null : PANEL_LIMITS.geodePreview);
   const [previewByFamily, setPreviewByFamily] = useState<Record<string, string>>({});
   const [basePreviewByFamily, setBasePreviewByFamily] = useState<Record<string, string>>({});
   const [trackBaseColor, setTrackBaseColor] = useState<RgbColor>(DEFAULT_TRACK_COLOR);
@@ -1034,8 +1034,7 @@ export function GeodeButtonsToolPanel({
             leading={
               <PanelResizeHandle
                 ariaLabel={t("navigation:sidePanel.resizeAria")}
-                min={220}
-                max={480}
+                limits={PANEL_LIMITS.geodePreview}
                 onResize={previewPanel.setWidth}
                 onReset={previewPanel.reset}
               />

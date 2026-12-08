@@ -22,7 +22,7 @@ import { isTauriRuntime } from "../../services/tauriOperations";
 import { usePinchZoom } from "../../hooks/usePinchZoom";
 import { isMobileShell } from "../../utils/platform";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
-import { PARTICLE_INSPECTOR_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
+import { PANEL_LIMITS, useStoredPanelWidth } from "./chrome/panelWidth";
 import {
   openParticleEditor,
   saveParticleEditor,
@@ -2170,7 +2170,7 @@ type ParticleInspectorShellProps = {
 function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellProps) {
   const { t } = useTranslation("navigation");
   const mobileShell = isMobileShell();
-  const panel = useStoredPanelWidth(mobileShell ? null : PARTICLE_INSPECTOR_WIDTH_KEY, 260, 560);
+  const panel = useStoredPanelWidth(mobileShell ? null : PANEL_LIMITS.particleInspector);
   const asideRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -2195,8 +2195,7 @@ function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellP
       {mobileShell ? null : (
         <PanelResizeHandle
           ariaLabel={t("sidePanel.resizeAria")}
-          min={260}
-          max={560}
+          limits={PANEL_LIMITS.particleInspector}
           onResize={panel.setWidth}
           onReset={panel.reset}
         />

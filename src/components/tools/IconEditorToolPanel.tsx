@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { AppTooltip } from "../AppTooltip";
 import { OverlayPortal } from "../OverlayPortal";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
-import { ICON_PLIST_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
+import { PANEL_LIMITS, useStoredPanelWidth, type PanelLimits } from "./chrome/panelWidth";
 import { GlassFrost } from "../GlassFrost";
 import {
   FolderOpen,
@@ -4831,7 +4831,7 @@ export function IconEditorToolPanel() {
               title={t("plist.title")}
               ariaLabel={t("plist.panelAria")}
               sheetSize="half"
-              panelWidthKey={ICON_PLIST_WIDTH_KEY}
+              panelLimits={PANEL_LIMITS.iconPlist}
               desktopClassName={`tm-icon-editor-plist-overlay${
                 plistPanelCollapsed ? " tm-icon-editor-side-panel--collapsed" : ""
               }${pcSideTab === "colors" ? " is-colors-tab" : ""}`}
@@ -5176,8 +5176,8 @@ type IconEditorPanelShellProps = {
   desktopHead: ReactNode;
   children: ReactNode;
   sheetSize?: "default" | "half";
-  /** When set, the desktop panel can be dragged wider or narrower. */
-  panelWidthKey?: string;
+  /** When set (a `PANEL_LIMITS` entry), the desktop panel can be dragged wider or narrower. */
+  panelLimits?: PanelLimits;
 };
 
 function IconEditorPanelShell({
@@ -5191,10 +5191,10 @@ function IconEditorPanelShell({
   desktopHead,
   children,
   sheetSize = "default",
-  panelWidthKey,
+  panelLimits,
 }: IconEditorPanelShellProps) {
   const { t } = useTranslation("navigation");
-  const panel = useStoredPanelWidth(panelWidthKey ?? null, 240, 520);
+  const panel = useStoredPanelWidth(panelLimits ?? null);
   if (mobileShell) {
     return (
       <MobileSheet
@@ -5211,22 +5211,21 @@ function IconEditorPanelShell({
   }
 
   const widthStyle =
-    panelWidthKey && panel.width != null
+    panelLimits && panel.width != null
       ? ({ "--tm-icon-plist-width": `${panel.width}px` } as CSSProperties)
       : undefined;
 
   return (
     <aside
-      className={`${desktopClassName}${panelWidthKey ? " tm-resizable-panel" : ""}`}
-      data-resize-panel={panelWidthKey ? "" : undefined}
+      className={`${desktopClassName}${panelLimits ? " tm-resizable-panel" : ""}`}
+      data-resize-panel={panelLimits ? "" : undefined}
       style={widthStyle}
       aria-label={ariaLabel}
     >
-      {panelWidthKey && !collapsed ? (
+      {panelLimits && !collapsed ? (
         <PanelResizeHandle
           ariaLabel={t("sidePanel.resizeAria")}
-          min={240}
-          max={520}
+          limits={panelLimits}
           onResize={panel.setWidth}
           onReset={panel.reset}
         />

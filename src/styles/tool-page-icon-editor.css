@@ -260,6 +260,7 @@
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay {
   grid-column: 3;
+  /* Dragged width is clamped by PANEL_LIMITS.iconPlist (panelWidth.ts). */
   width: var(--tm-icon-plist-width, 300px);
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay.tm-icon-editor-side-panel--collapsed,

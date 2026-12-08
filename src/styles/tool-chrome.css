@@ -20,6 +20,7 @@
   padding: 12px 20px 8px;
   display: grid;
   --tm-tool-rail-width: 280px;
+  /* Rail min / max / 55vw cap mirror PANEL_LIMITS.reportRail and .packRail (panelWidth.ts). */
   grid-template-columns: minmax(0, 1fr) clamp(220px, var(--tm-tool-rail-width), min(720px, 55vw));
   grid-template-rows: auto minmax(0, 1fr) auto;
   column-gap: var(--sp-4);

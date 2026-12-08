@@ -5,25 +5,24 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-
-const KEY_STEP_PX = 16;
-const KEY_STEP_LARGE_PX = 48;
+import {
+  PANEL_KEY_STEP_LARGE_PX,
+  PANEL_KEY_STEP_PX,
+  clampPanelWidth,
+  panelWidthCap,
+  type PanelLimits,
+} from "./panelWidth";
 
 type PanelResizeHandleProps = {
   ariaLabel: string;
-  min: number;
-  max: number;
-  /** Extra cap as a fraction of the window width (the shell rail uses this). */
-  viewportRatio?: number;
+  /** Entry from `PANEL_LIMITS` (min, max, optional window-width cap). */
+  limits: PanelLimits;
   onResize: (width: number) => void;
   onReset: () => void;
 };
 
-function widthCap(min: number, max: number, viewportRatio: number | undefined): number {
-  if (!viewportRatio || typeof window === "undefined") {
-    return max;
-  }
-  return Math.max(min, Math.min(max, Math.round(window.innerWidth * viewportRatio)));
+function widthCap(limits: PanelLimits): number {
+  return panelWidthCap(limits, typeof window === "undefined" ? null : window.innerWidth);
 }
 
 function panelWidth(handle: HTMLElement, fallback: number): number {
@@ -38,23 +37,14 @@ function panelWidth(handle: HTMLElement, fallback: number): number {
  * Left-edge drag handle for a right-side panel. Dragging left widens the panel.
  * Double-click restores the CSS default width.
  */
-export function PanelResizeHandle({
-  ariaLabel,
-  min,
-  max,
-  viewportRatio,
-  onResize,
-  onReset,
-}: PanelResizeHandleProps) {
+export function PanelResizeHandle({ ariaLabel, limits, onResize, onReset }: PanelResizeHandleProps) {
+  const { min } = limits;
   const ref = useRef<HTMLDivElement>(null);
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
   const [valueNow, setValueNow] = useState(min);
 
-  const clamp = (value: number): number => {
-    const cap = widthCap(min, max, viewportRatio);
-    return Math.min(cap, Math.max(min, Math.round(value)));
-  };
+  const clamp = (value: number): number => clampPanelWidth(value, min, widthCap(limits));
 
   useLayoutEffect(() => {
     const node = ref.current;
@@ -105,7 +95,7 @@ export function PanelResizeHandle({
     if (!node) {
       return;
     }
-    const step = event.shiftKey ? KEY_STEP_LARGE_PX : KEY_STEP_PX;
+    const step = event.shiftKey ? PANEL_KEY_STEP_LARGE_PX : PANEL_KEY_STEP_PX;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       onResize(clamp(panelWidth(node, min) + step));
@@ -123,7 +113,7 @@ export function PanelResizeHandle({
       aria-orientation="vertical"
       aria-label={ariaLabel}
       aria-valuemin={min}
-      aria-valuemax={widthCap(min, max, viewportRatio)}
+      aria-valuemax={widthCap(limits)}
       aria-valuenow={valueNow}
       tabIndex={0}
       onPointerDown={onPointerDown}

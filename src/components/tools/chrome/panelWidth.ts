@@ -1,12 +1,49 @@
 import { useCallback, useEffect, useState } from "react";
 
-/** Report / preview rail on batch tools, Menu Recolor, and the other non-pack pages. */
-export const REPORT_RAIL_WIDTH_KEY = "texture-manager-2.rail-width";
-/** Pack Installer metadata rail. Kept separate so it can stay wider than the report rail. */
-export const PACK_RAIL_WIDTH_KEY = "texture-manager-2.pack-rail-width";
-export const PARTICLE_INSPECTOR_WIDTH_KEY = "texture-manager-2.particle-inspector-width";
-export const ICON_PLIST_WIDTH_KEY = "texture-manager-2.icon-plist-width";
-export const GEODE_PREVIEW_WIDTH_KEY = "texture-manager-2.geode-preview-width";
+/** Size limits for one draggable side panel. */
+export type PanelLimits = {
+  /** localStorage key for the dragged width. */
+  key: string;
+  min: number;
+  max: number;
+  /** Extra cap as a fraction of the window width. Mirrored by a `vw` cap in the CSS. */
+  viewportRatio?: number;
+};
+
+/**
+ * Every resizable panel's limits, in one place, so the stored width (hook), the
+ * handle's clamp and its ARIA range cannot drift apart. The CSS defaults and caps
+ * repeat these numbers; each of those rules has a comment pointing back here.
+ */
+export const PANEL_LIMITS = {
+  /** Report / preview rail on batch tools, Menu Recolor, and the other non-pack pages. */
+  reportRail: { key: "texture-manager-2.rail-width", min: 220, max: 720, viewportRatio: 0.55 },
+  /** Pack Installer metadata rail. Kept separate so it can stay wider than the report rail. */
+  packRail: { key: "texture-manager-2.pack-rail-width", min: 220, max: 720, viewportRatio: 0.55 },
+  particleInspector: { key: "texture-manager-2.particle-inspector-width", min: 260, max: 560 },
+  iconPlist: { key: "texture-manager-2.icon-plist-width", min: 240, max: 520 },
+  geodePreview: { key: "texture-manager-2.geode-preview-width", min: 220, max: 480 },
+} satisfies Record<string, PanelLimits>;
+
+/** Arrow-key step for the resize handle; Shift+Arrow uses the large step. */
+export const PANEL_KEY_STEP_PX = 16;
+export const PANEL_KEY_STEP_LARGE_PX = 48;
+
+export function clampPanelWidth(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+/** Largest width allowed at this window width. Never below `min`. */
+export function panelWidthCap(
+  limits: Pick<PanelLimits, "min" | "max" | "viewportRatio">,
+  viewportWidth: number | null,
+): number {
+  const { min, max, viewportRatio } = limits;
+  if (!viewportRatio || viewportWidth == null || !(viewportWidth > 0)) {
+    return max;
+  }
+  return Math.max(min, Math.min(max, Math.round(viewportWidth * viewportRatio)));
+}
 
 export function readStoredPanelWidth(storageKey: string | null): number | null {
   if (!storageKey || typeof window === "undefined") {
@@ -28,16 +65,17 @@ export function readStoredPanelWidth(storageKey: string | null): number | null {
 }
 
 /**
- * Remembers a dragged panel width. `null` means "use the CSS default" so the
+ * Remembers a dragged panel width. `width === null` means "use the CSS default" so the
  * Pack Installer can stay wider than the other rails until the user resizes it.
+ * `limits === null` turns persistence off (the panel is not resizable on this shell).
  */
-export function useStoredPanelWidth(storageKey: string | null, min: number, max: number) {
+export function useStoredPanelWidth(limits: PanelLimits | null) {
+  const storageKey = limits?.key ?? null;
+  const min = limits?.min ?? 0;
+  const max = limits?.max ?? Number.POSITIVE_INFINITY;
   const [width, setWidthState] = useState<number | null>(() => {
     const stored = readStoredPanelWidth(storageKey);
-    if (stored == null) {
-      return null;
-    }
-    return Math.min(max, Math.max(min, stored));
+    return stored == null ? null : clampPanelWidth(stored, min, max);
   });
 
   useEffect(() => {
@@ -57,7 +95,7 @@ export function useStoredPanelWidth(storageKey: string | null, min: number, max:
 
   const setWidth = useCallback(
     (value: number) => {
-      setWidthState(Math.min(max, Math.max(min, Math.round(value))));
+      setWidthState(clampPanelWidth(value, min, max));
     },
     [min, max],
   );
