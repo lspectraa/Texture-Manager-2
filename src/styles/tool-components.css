@@ -921,7 +921,8 @@
   z-index: 0;
   clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%);
 }
-[data-shell] .tm-sec > *:not(.tm-sec-orn) {
+/* The resize handle keeps its own absolute edge position (tool-chrome.css). */
+[data-shell] .tm-sec > *:not(.tm-sec-orn):not(.tm-panel-resize) {
   position: relative;
   z-index: 2;
 }
