@@ -1,6 +1,6 @@
 # Purpose and flows
 
-**Texture Manager 2** (`com.spectra.texturemanager2`) is Geometry Dash texture tooling: edit icons, split/merge/port sheets, glow, Geode buttons, particles, pack install/library, randomize, convert, and (desktop) AI upscale.
+**Texture Manager 2** (`com.spectra.texturemanager2`) is Geometry Dash texture tooling: edit icons, split/merge/port sheets, glow, Geode Sprites, particles, pack install/library, randomize, convert, and (desktop) AI upscale.
 
 Stack: Tauri 2 · React 19 · TypeScript · Vite · Rust. Version lives in root `package.json` (synced into Tauri/Cargo). Built by Spectra. GPL-3.0-or-later; upscaler third-party binaries keep their own licenses (`src-tauri/resources/upscaler/NOTICE`).
 

@@ -2664,7 +2664,7 @@ where
     if !game_files.geometry_dash_found() || !game_files.resources.is_dir() {
         issues.push(ReportIssue {
             level: ReportLevel::Warning,
-            message: "Geometry Dash is not configured or Resources was not found. Set the install path in Settings, then re-run Convert to New Version.".to_string(),
+            message: "Geometry Dash is not configured or Resources was not found. Set the install path in Settings, then run Converter again.".to_string(),
             file: None,
         });
     }

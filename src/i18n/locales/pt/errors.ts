@@ -8,6 +8,8 @@ const errors = {
     filePickerUnavailable: "O seletor de arquivos só está disponível no runtime do Tauri.",
     importFailed: "Could not import the selected files into the app.",
     upscalerAndroidUnavailable: "Upscaler is not available on Android.",
+    geodeSpritesRuntimeRequired:
+      "A ferramenta Sprites Geode só está disponível no runtime do Tauri.",
   },
   validation: {
     splitterPathsRequired: "O Divisor exige os diretórios de entrada e de saída.",

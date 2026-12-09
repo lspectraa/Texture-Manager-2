@@ -214,7 +214,7 @@ where
     #[cfg(target_os = "android")]
     if matches!(plan.kind, OperationKind::ConvertToNewVersion) {
         return Err(AppError::InvalidOperation(
-            "Convert to New Version is not available on Android (Geometry Dash Resources are inaccessible)",
+            "Converter is not available on Android (Geometry Dash Resources are inaccessible)",
         ));
     }
 
@@ -381,7 +381,7 @@ where
             elapsed_ms: started_at.elapsed().as_millis(),
             issues: vec![ReportIssue {
                 level: ReportLevel::Warning,
-                message: "No matching sheets found for Geode Buttons.".to_string(),
+                message: "No matching sheets found for Geode Sprites.".to_string(),
                 file: None,
             }],
             ..Default::default()
