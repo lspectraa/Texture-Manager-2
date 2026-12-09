@@ -2,12 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
   title: "Navegación",
-  expandPanelAria: "Expandir el panel de navegación",
-  collapsePanelAria: "Contraer el panel de navegación",
   showPanel: "Mostrar navegación",
   hidePanel: "Ocultar navegación",
   home: "Inicio",
-  homeHint: "Todas las herramientas",
   settings: "Configuración",
   copyrightAria: "Derechos de autor y acerca de",
   copyrightTitle: "© {{holder}} {{year}}",

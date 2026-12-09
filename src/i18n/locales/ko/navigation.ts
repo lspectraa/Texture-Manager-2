@@ -1,11 +1,8 @@
 const navigation = {
   title: "탐색",
-  expandPanelAria: "탐색 패널 펼치기",
-  collapsePanelAria: "탐색 패널 접기",
   showPanel: "탐색 표시",
   hidePanel: "탐색 숨기기",
   home: "홈",
-  homeHint: "모든 도구",
   settings: "설정",
   copyrightAria: "저작권 및 정보",
   copyrightTitle: "© {{holder}} {{year}}",

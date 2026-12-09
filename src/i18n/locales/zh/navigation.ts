@@ -1,11 +1,8 @@
 const navigation = {
   title: "导航",
-  expandPanelAria: "展开导航面板",
-  collapsePanelAria: "收起导航面板",
   showPanel: "显示导航",
   hidePanel: "隐藏导航",
   home: "主页",
-  homeHint: "全部工具",
   settings: "设置",
   copyrightAria: "版权与关于",
   copyrightTitle: "© {{holder}} {{year}}",

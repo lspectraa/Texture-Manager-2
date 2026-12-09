@@ -545,7 +545,6 @@ body {
 
 .tm-layout {
   --tm-shell-rail-width: 98px;
-  --tm-layout-nav-width: 272px;
   --tm-layout-report-width: 430px;
   --tm-shell-slide-duration: 340ms;
   --tm-shell-slide-ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -556,7 +555,7 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--tm-layout-nav-width) minmax(0, 1fr) var(--tm-layout-report-width);
+  grid-template-columns: minmax(0, 1fr) var(--tm-layout-report-width);
   gap: 16px;
   align-items: stretch;
   transition: grid-template-columns var(--tm-shell-slide-duration) var(--tm-shell-slide-ease);
@@ -565,11 +564,7 @@ body {
 }
 
 .tm-layout.tm-layout-icon-editor {
-  grid-template-columns: var(--tm-layout-nav-width) minmax(0, 1fr);
-}
-
-.tm-layout.tm-layout-nav-collapsed {
-  --tm-layout-nav-width: var(--tm-shell-rail-width);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tm-layout.tm-layout-report-collapsed {
@@ -6411,12 +6406,7 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
 /* Tighten side columns on mid-width desktops — keep the report rail on the right. */
 @media (max-width: 1500px) {
   .tm-layout {
-    --tm-layout-nav-width: 252px;
     --tm-layout-report-width: 360px;
-  }
-
-  .tm-layout.tm-layout-nav-collapsed {
-    --tm-layout-nav-width: var(--tm-shell-rail-width);
   }
 
   .tm-layout.tm-layout-report-collapsed {
@@ -6454,13 +6444,12 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
 
   .tm-layout {
     flex: initial;
-    --tm-layout-nav-width: var(--tm-shell-rail-width);
     --tm-layout-report-width: min(300px, 32vw);
-    grid-template-columns: var(--tm-layout-nav-width) minmax(0, 1fr) var(--tm-layout-report-width);
+    grid-template-columns: minmax(0, 1fr) var(--tm-layout-report-width);
   }
 
   .tm-layout.tm-layout-icon-editor {
-    grid-template-columns: var(--tm-layout-nav-width) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .tm-layout.tm-layout-report-collapsed {
@@ -12464,7 +12453,6 @@ body.tm-pack-library-dragging .tm-pack-applied-available-item {
 
 [data-shell="mobile"] .tm-layout,
 [data-shell="mobile"] .tm-layout.tm-layout-icon-editor,
-[data-shell="mobile"] .tm-layout.tm-layout-nav-collapsed,
 [data-shell="mobile"] .tm-layout.tm-layout-report-collapsed {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

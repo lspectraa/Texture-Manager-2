@@ -2,12 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
   title: "Навигация",
-  expandPanelAria: "Развернуть панель навигации",
-  collapsePanelAria: "Свернуть панель навигации",
   showPanel: "Показать навигацию",
   hidePanel: "Скрыть навигацию",
   home: "Главная",
-  homeHint: "Все инструменты",
   settings: "Настройки",
   copyrightAria: "Авторские права и сведения о программе",
   copyrightTitle: "© {{holder}} {{year}}",

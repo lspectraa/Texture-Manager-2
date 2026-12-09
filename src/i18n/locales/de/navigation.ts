@@ -1,11 +1,8 @@
 const navigation = {
   title: "Navigation",
-  expandPanelAria: "Navigationsbereich ausklappen",
-  collapsePanelAria: "Navigationsbereich einklappen",
   showPanel: "Navigation anzeigen",
   hidePanel: "Navigation ausblenden",
   home: "Start",
-  homeHint: "Alle Werkzeuge",
   settings: "Einstellungen",
   copyrightAria: "Copyright und Info",
   copyrightTitle: "© {{holder}} {{year}}",

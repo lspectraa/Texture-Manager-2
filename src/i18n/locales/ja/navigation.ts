@@ -1,11 +1,8 @@
 const navigation = {
   title: "ナビゲーション",
-  expandPanelAria: "ナビゲーションパネルを展開",
-  collapsePanelAria: "ナビゲーションパネルを折りたたむ",
   showPanel: "ナビゲーションを表示",
   hidePanel: "ナビゲーションを隠す",
   home: "ホーム",
-  homeHint: "すべてのツール",
   settings: "設定",
   copyrightAria: "著作権と情報",
   copyrightTitle: "© {{holder}} {{year}}",
