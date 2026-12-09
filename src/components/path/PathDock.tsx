@@ -165,6 +165,8 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // A new press is never the click that ended an earlier drag.
+    suppressClickRef.current = false;
     if (event.pointerType !== "mouse" || event.button !== 0) {
       return;
     }
@@ -203,12 +205,24 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    if (drag.moved) {
-      suppressClickRef.current = true;
-      scrollerRef.current?.releasePointerCapture?.(event.pointerId);
-    }
     dragRef.current = null;
     setDragging(false);
+    if (!drag.moved) {
+      return;
+    }
+    const scroller = scrollerRef.current;
+    if (scroller?.hasPointerCapture?.(event.pointerId)) {
+      scroller.releasePointerCapture(event.pointerId);
+    }
+    // Only a pointerup is followed by a click, and only by the one dispatched right
+    // after it. pointercancel / lostpointercapture never are, so they must not arm
+    // the suppression, and the timeout drops it if no click comes at all.
+    if (event.type === "pointerup") {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
   };
 
   const onHome = current === "home";
@@ -254,6 +268,7 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
           onClickCapture={(event) => {
             if (suppressClickRef.current) {
               suppressClickRef.current = false;
