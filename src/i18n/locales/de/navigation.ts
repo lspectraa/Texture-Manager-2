@@ -130,6 +130,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "Seitenleiste in der Größe ändern",
+    resizeValue: "{{px}} Pixel breit",
   },
   mobile: {
     cards: {

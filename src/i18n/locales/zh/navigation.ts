@@ -130,6 +130,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "调整侧栏宽度",
+    resizeValue: "宽 {{px}} 像素",
   },
   mobile: {
     cards: {

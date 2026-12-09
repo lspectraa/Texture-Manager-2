@@ -130,6 +130,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "サイドパネルの幅を変更",
+    resizeValue: "幅 {{px}} ピクセル",
   },
   mobile: {
     cards: {

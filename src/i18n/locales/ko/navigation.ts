@@ -130,6 +130,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "옆 패널 너비 조절",
+    resizeValue: "너비 {{px}}픽셀",
   },
   mobile: {
     cards: {

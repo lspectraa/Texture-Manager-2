@@ -132,6 +132,7 @@ const navigation: AppLocaleResources["navigation"] = {
   },
   sidePanel: {
     resizeAria: "Cambiar el ancho del panel lateral",
+    resizeValue: "{{px}} píxeles de ancho",
   },
   mobile: {
     cards: {

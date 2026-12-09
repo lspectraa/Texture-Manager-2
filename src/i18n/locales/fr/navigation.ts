@@ -130,6 +130,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "Redimensionner le panneau latéral",
+    resizeValue: "{{px}} pixels de large",
   },
   mobile: {
     cards: {

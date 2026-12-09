@@ -172,6 +172,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "Resize side panel",
+    resizeValue: "{{px}} pixels wide",
   },
   mobile: {
     cards: {

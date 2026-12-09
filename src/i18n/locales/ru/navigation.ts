@@ -132,6 +132,7 @@ const navigation: AppLocaleResources["navigation"] = {
   },
   sidePanel: {
     resizeAria: "Изменить ширину боковой панели",
+    resizeValue: "Ширина в пикселях: {{px}}",
   },
   mobile: {
     cards: {

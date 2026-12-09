@@ -169,6 +169,7 @@ const navigation: AppLocaleResources["navigation"] = {
   },
   sidePanel: {
     resizeAria: "Đổi chiều rộng bảng bên",
+    resizeValue: "Rộng {{px}} pixel",
   },
   mobile: {
     cards: {
