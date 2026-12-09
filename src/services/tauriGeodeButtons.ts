@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import i18n from "i18next";
 import { isTauriRuntime } from "./tauriOperations";
 
 export type GeodeButtonsTargetSize = {
@@ -23,7 +24,7 @@ export const getGeodeButtonsTargetIndex = async (
   options?: { useGameFilesCache?: boolean },
 ): Promise<GeodeButtonsTargetGroup[]> => {
   if (!isTauriRuntime()) {
-    throw new Error("Geode Buttons target index requires Tauri runtime.");
+    throw new Error(i18n.t("errors:runtime.geodeSpritesRuntimeRequired"));
   }
   return invoke<GeodeButtonsTargetGroup[]>("geode_buttons_target_index_cmd", {
     plistPath,
@@ -35,7 +36,7 @@ export const autoSelectGeodeButtonsPlist = async (
   inputDir: string,
 ): Promise<string | null> => {
   if (!isTauriRuntime()) {
-    throw new Error("Geode Buttons plist autoselect requires Tauri runtime.");
+    throw new Error(i18n.t("errors:runtime.geodeSpritesRuntimeRequired"));
   }
   const result = await invoke<string | null>("geode_buttons_autoselect_plist_cmd", {
     inputDir,
@@ -69,7 +70,7 @@ export const getGameFilesLayout = async (): Promise<GameFilesLayout> => {
 
 export const getGeodeButtonsDefaultInputDir = async (): Promise<string> => {
   if (!isTauriRuntime()) {
-    throw new Error("Geode Buttons default input requires Tauri runtime.");
+    throw new Error(i18n.t("errors:runtime.geodeSpritesRuntimeRequired"));
   }
   return invoke<string>("geode_buttons_default_input_dir_cmd");
 };

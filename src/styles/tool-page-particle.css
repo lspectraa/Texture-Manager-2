@@ -105,7 +105,9 @@
 
 /* ---------- Workspace: canvas | inspector (mock .ws-pe) -------------------- */
 [data-shell] .tm-particle-editor .tm-pe-body {
-  grid-template-columns: minmax(0, 1fr) var(--tm-pe-inspector-width, 340px);
+  /* Dragged width is clamped by PANEL_LIMITS.particleInspector (panelWidth.ts); the
+     40vw cap mirrors its viewportRatio so a saved width shrinks with the window. */
+  grid-template-columns: minmax(0, 1fr) min(var(--tm-pe-inspector-width, 340px), 40vw);
   gap: var(--sp-4);
 }
 [data-shell] .tm-particle-editor .tm-pe-stage {

@@ -20,6 +20,7 @@
   padding: 12px 20px 8px;
   display: grid;
   --tm-tool-rail-width: 280px;
+  /* Rail min / max / 55vw cap mirror PANEL_LIMITS.reportRail and .packRail (panelWidth.ts). */
   grid-template-columns: minmax(0, 1fr) clamp(220px, var(--tm-tool-rail-width), min(720px, 55vw));
   grid-template-rows: auto minmax(0, 1fr) auto;
   column-gap: var(--sp-4);
@@ -350,7 +351,9 @@
   gap: var(--sp-4);
 }
 
-/* Drag handle on the left edge of a right-side panel. */
+/* Drag handle on the left edge of a right-side panel. It sits inside the panel's
+   border box: the particle inspector, icon plist overlay and Geode preview clip
+   overflow, which would cut a handle (and its line and focus ring) hanging outside. */
 .tm-resizable-panel {
   position: relative;
 }
@@ -359,8 +362,8 @@
   z-index: 6;
   top: 10px;
   bottom: 10px;
-  left: -11px;
-  width: 14px;
+  left: 0;
+  width: 10px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -374,7 +377,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 6px;
+  left: 4px;
   width: 2px;
   border-radius: 2px;
   background: rgba(180, 215, 255, 0.28);
@@ -382,13 +385,14 @@
 .tm-panel-resize:hover::before,
 .tm-panel-resize.is-dragging::before,
 .tm-panel-resize:focus-visible::before {
-  left: 5px;
+  left: 4px;
   width: 3px;
   background: color-mix(in srgb, var(--acc, var(--sky-fill)) 78%, white);
 }
+/* Inset ring: a clipping panel must never hide the focus indicator (SPEC §8). */
 .tm-panel-resize:focus-visible {
   outline: 2px solid var(--paper);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 html.tm-panel-resizing,
 html.tm-panel-resizing * {
@@ -737,6 +741,9 @@ html.tm-panel-resizing * {
 
 @media (max-width: 1360px) {
   .tm-shell--path .tm-view-tool { --tm-tool-rail-width: 230px; }
+  /* Pack Installer stays wider than the report rail, but 480px left ~490px for the
+     main column at the 1024px minimum window. A dragged width still wins. */
+  .tm-shell--path .tm-view-tool[data-page="texturePackInstaller"] { --tm-tool-rail-width: 360px; }
   .tm-tool-top-title { font-size: 22px; }
   .tm-tool-top { min-height: 60px; }
   .tm-tool-emblem { width: min(260px, 80%); }

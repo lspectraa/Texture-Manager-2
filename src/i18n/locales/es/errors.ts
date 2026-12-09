@@ -14,6 +14,8 @@ const errors: AppLocaleResources["errors"] = {
       "El selector de archivos solo está disponible en el entorno de ejecución de Tauri.",
     importFailed: "Could not import the selected files into the app.",
     upscalerAndroidUnavailable: "Upscaler is not available on Android.",
+    geodeSpritesRuntimeRequired:
+      "La herramienta Sprites de Geode solo está disponible en el entorno de ejecución de Tauri.",
   },
   validation: {
     splitterPathsRequired:

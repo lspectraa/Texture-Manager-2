@@ -17,4 +17,4 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `convertToNewVersion` | `ConvertToNewVersionToolPanel.tsx` | Displayed as **Converter**. Batch `convertToNewVersion` (desktop-only) | [[architecture]] |
 | `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress` | [[architecture]] |
 
-Non-tool surfaces: `home`, `settings`, `about` (mobile About page; desktop copyright dialog). Shell wiring: [[architecture]].
+Non-tool surfaces: `home`, `settings`, `about`. `about` is the About page (Android: Settings → About; PC: Home → About). The copyright dialog is separate (Home → copyright). Shell wiring: [[architecture]].

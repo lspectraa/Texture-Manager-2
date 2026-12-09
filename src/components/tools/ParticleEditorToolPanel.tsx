@@ -22,7 +22,7 @@ import { isTauriRuntime } from "../../services/tauriOperations";
 import { usePinchZoom } from "../../hooks/usePinchZoom";
 import { isMobileShell } from "../../utils/platform";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
-import { PARTICLE_INSPECTOR_WIDTH_KEY, useStoredPanelWidth } from "./chrome/panelWidth";
+import { PANEL_LIMITS, useStoredPanelWidth } from "./chrome/panelWidth";
 import {
   openParticleEditor,
   saveParticleEditor,
@@ -537,6 +537,7 @@ export function ParticleEditorToolPanel() {
   const [running, setRunning] = useState(true);
   const [background, setBackground] = useState<ParticleBackground>("gd");
   const mobileShell = isMobileShell();
+  const inspectorPanel = useStoredPanelWidth(mobileShell ? null : PANEL_LIMITS.particleInspector);
   const [zoom, setZoom] = useState(() =>
     typeof window !== "undefined"
       ? computeAutoResolutionZoom(window.innerHeight, isMobileShell())
@@ -1163,7 +1164,14 @@ export function ParticleEditorToolPanel() {
         </div>
       ) : null}
 
-      <div className="tm-pe-body">
+      <div
+        className="tm-pe-body"
+        style={
+          inspectorPanel.width == null
+            ? undefined
+            : ({ "--tm-pe-inspector-width": `${inspectorPanel.width}px` } as React.CSSProperties)
+        }
+      >
         <section className="tm-pe-stage" aria-label={t("particleEditor.stage.title")}>
           <div className="tm-pe-stage-card">
             <div className="tm-pe-stage-top">
@@ -1401,7 +1409,10 @@ export function ParticleEditorToolPanel() {
           </div>
         </section>
 
-        <ParticleInspectorShell ariaLabel={t("particleEditor.stage.inspectorTab")}>
+        <ParticleInspectorShell
+          ariaLabel={t("particleEditor.stage.inspectorTab")}
+          panel={inspectorPanel}
+        >
           <nav className="tm-pe-tabs" role="tablist">
             {inspectorTabs.map((item) => (
               <button
@@ -2160,6 +2171,8 @@ export function ParticleEditorToolPanel() {
 
 type ParticleInspectorShellProps = {
   ariaLabel: string;
+  /** Stored inspector width; the panel writes it onto `.tm-pe-body` during render. */
+  panel: ReturnType<typeof useStoredPanelWidth>;
   children: ReactNode;
 };
 
@@ -2167,27 +2180,12 @@ type ParticleInspectorShellProps = {
  * Inspector column: right of the canvas on PC, inline under the pinned preview on
  * Android (mock `.pe-tabs-row` + sections), never a sheet.
  */
-function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellProps) {
+function ParticleInspectorShell({ ariaLabel, panel, children }: ParticleInspectorShellProps) {
   const { t } = useTranslation("navigation");
   const mobileShell = isMobileShell();
-  const panel = useStoredPanelWidth(mobileShell ? null : PARTICLE_INSPECTOR_WIDTH_KEY, 260, 560);
-  const asideRef = useRef<HTMLElement>(null);
-
-  useLayoutEffect(() => {
-    const parent = asideRef.current?.parentElement;
-    if (!parent) {
-      return;
-    }
-    if (panel.width == null) {
-      parent.style.removeProperty("--tm-pe-inspector-width");
-    } else {
-      parent.style.setProperty("--tm-pe-inspector-width", `${panel.width}px`);
-    }
-  }, [panel.width]);
 
   return (
     <aside
-      ref={asideRef}
       className="tm-pe-inspector tm-resizable-panel"
       data-resize-panel=""
       aria-label={ariaLabel}
@@ -2195,8 +2193,8 @@ function ParticleInspectorShell({ ariaLabel, children }: ParticleInspectorShellP
       {mobileShell ? null : (
         <PanelResizeHandle
           ariaLabel={t("sidePanel.resizeAria")}
-          min={260}
-          max={560}
+          limits={PANEL_LIMITS.particleInspector}
+          value={panel.width}
           onResize={panel.setWidth}
           onReset={panel.reset}
         />

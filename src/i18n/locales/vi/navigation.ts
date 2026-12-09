@@ -2,12 +2,9 @@ import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
   title: "Điều hướng",
-  expandPanelAria: "Mở rộng bảng điều hướng",
-  collapsePanelAria: "Thu gọn bảng điều hướng",
   showPanel: "Hiện điều hướng",
   hidePanel: "Ẩn điều hướng",
   home: "Trang chủ",
-  homeHint: "Tất cả công cụ",
   settings: "Cài đặt",
   copyrightAria: "Bản quyền và giới thiệu",
   copyrightTitle: "© {{holder}} {{year}}",
@@ -169,6 +166,7 @@ const navigation: AppLocaleResources["navigation"] = {
   },
   sidePanel: {
     resizeAria: "Đổi chiều rộng bảng bên",
+    resizeValue: "Rộng {{px}} pixel",
   },
   mobile: {
     cards: {

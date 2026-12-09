@@ -1,6 +1,6 @@
 # Purpose and flows
 
-**Texture Manager 2** (`com.spectra.texturemanager2`) is Geometry Dash texture tooling: edit icons, split/merge/port sheets, glow, Geode buttons, particles, pack install/library, randomize, convert, and (desktop) AI upscale.
+**Texture Manager 2** (`com.spectra.texturemanager2`) is Geometry Dash texture tooling: edit icons, split/merge/port sheets, glow, Geode Sprites, particles, pack install/library, randomize, convert, and (desktop) AI upscale.
 
 Stack: Tauri 2 · React 19 · TypeScript · Vite · Rust. Version lives in root `package.json` (synced into Tauri/Cargo). Built by Spectra. GPL-3.0-or-later; upscaler third-party binaries keep their own licenses (`src-tauri/resources/upscaler/NOTICE`).
 
@@ -29,7 +29,7 @@ Desktop-only (omitted on mobile shell): **Upscaler** (Vulkan sidecars), **Conver
 2. **Home → tool** — desktop Path home (hover previews, one click enters) or bottom dock; on Android, stacked Path cards (the gear opens Settings). Set folders, then run.
 3. **Self-contained tools** — Icon Editor, Particle Editor, Pack Installer use dedicated Tauri invokes (not the shared operation rail). Geode Sprites is hybrid: panel owns preview/index; generation still uses shared Run → `run_operation`.
 4. **Batch operation** — App builds the request → `run_operation` → progress overlay → report rail (issues CSV; Android can zip-export output). Porter’s operation kind is `porterSplitter`, not `porter`.
-5. **Settings / About** — theme, language, concurrency, GD path, backgrounds, updates. Desktop About is a copyright dialog; mobile About is a tool page (both use `AboutContent`).
+5. **Settings / About** — theme, language, concurrency, GD path, backgrounds, updates. About is a tool page on both shells (Android: Settings → About; PC: Home → About). The PC copyright dialog (Home → copyright) is separate. Both use `AboutContent`.
 6. **Updates** — desktop Tauri updater + `latest.json`; Android APK + `android-latest.json`.
 
 ## Platform notes

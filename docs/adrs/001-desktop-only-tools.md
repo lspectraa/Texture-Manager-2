@@ -11,7 +11,7 @@ Android shares most tools but cannot host Vulkan AI sidecars or reliably reach t
 ## Options
 
 1. Ship all 11 tools on Android with degraded stubs.
-2. Omit Upscaler and Convert to New Version from the mobile shell listing and block navigation.
+2. Omit Upscaler and Converter (`convertToNewVersion`) from the mobile shell listing and block navigation.
 
 ## Decision
 

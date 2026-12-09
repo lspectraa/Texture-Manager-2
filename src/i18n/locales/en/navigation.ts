@@ -1,11 +1,8 @@
 const navigation = {
   title: "Navigation",
-  expandPanelAria: "Expand navigation panel",
-  collapsePanelAria: "Collapse navigation panel",
   showPanel: "Show navigation",
   hidePanel: "Hide navigation",
   home: "Home",
-  homeHint: "All tools",
   settings: "Settings",
   copyrightAria: "Copyright and about",
   copyrightTitle: "© {{holder}} {{year}}",
@@ -172,6 +169,7 @@ const navigation = {
   },
   sidePanel: {
     resizeAria: "Resize side panel",
+    resizeValue: "{{px}} pixels wide",
   },
   mobile: {
     cards: {

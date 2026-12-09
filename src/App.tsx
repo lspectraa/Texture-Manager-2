@@ -80,8 +80,7 @@ import { ToolTop } from "./components/tools/chrome/ToolTop";
 import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
 import { PanelResizeHandle } from "./components/tools/chrome/PanelResizeHandle";
 import {
-  PACK_RAIL_WIDTH_KEY,
-  REPORT_RAIL_WIDTH_KEY,
+  PANEL_LIMITS,
   useStoredPanelWidth,
 } from "./components/tools/chrome/panelWidth";
 import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
@@ -271,8 +270,8 @@ function App() {
   const [isReportCollapsed, setIsReportCollapsed] = useState(() =>
     readStoredCollapsed(REPORT_COLLAPSED_STORAGE_KEY),
   );
-  const reportRailPanel = useStoredPanelWidth(REPORT_RAIL_WIDTH_KEY, 220, 720);
-  const packRailPanel = useStoredPanelWidth(PACK_RAIL_WIDTH_KEY, 220, 720);
+  const reportRailPanel = useStoredPanelWidth(PANEL_LIMITS.reportRail);
+  const packRailPanel = useStoredPanelWidth(PANEL_LIMITS.packRail);
   const [menuRecolorRailTab, setMenuRecolorRailTab] = useState<"channels" | "output">("channels");
   const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
   /** PC Path home: tool previewed in its card (hover / focus); reset on every return Home. */
@@ -2003,9 +2002,8 @@ function App() {
             {isReportCollapsed ? null : (
               <PanelResizeHandle
                 ariaLabel={t("navigation:sidePanel.resizeAria")}
-                min={220}
-                max={720}
-                viewportRatio={0.55}
+                limits={isPackInstaller ? PANEL_LIMITS.packRail : PANEL_LIMITS.reportRail}
+                value={activeRailPanel.width}
                 onResize={activeRailPanel.setWidth}
                 onReset={activeRailPanel.reset}
               />

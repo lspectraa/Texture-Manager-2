@@ -41,7 +41,7 @@ function prefersReducedMotion(): boolean {
  * Settings pinned right. No wash above it — a hairline rim only. Not rendered on Android.
  */
 export function PathDock({ current, activeTool, onNavigate, onPreview, entering }: PathDockProps) {
-  const { t } = useTranslation("navigation");
+  const { t, i18n } = useTranslation("navigation");
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const overflowsRef = useRef(false);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -95,6 +95,12 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
     }
     const observer = new ResizeObserver(updateEdges);
     observer.observe(scroller);
+    // The scroller box can stay the same while its content changes width (light
+    // chips flex 76-104px, dark chips are fixed), e.g. on a theme switch. Watch
+    // the chips too, so scrollWidth changes re-run the edge / arrow check.
+    scroller.querySelectorAll<HTMLElement>(".tm-dock-item").forEach((chip) => {
+      observer.observe(chip);
+    });
     let cancelled = false;
     const fontsReady = document.fonts?.ready;
     if (fontsReady) {
@@ -109,6 +115,20 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
       observer.disconnect();
     };
   }, [updateEdges, overflows]);
+
+  // Labels change with the language; re-check once the new text has laid out.
+  useEffect(() => {
+    let frame = 0;
+    const onLanguageChanged = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(updateEdges);
+    };
+    i18n.on("languageChanged", onLanguageChanged);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      i18n.off("languageChanged", onLanguageChanged);
+    };
+  }, [i18n, updateEdges]);
 
   // Center the active chip when the page changes (mock scrollDockTo on select). Hover
   // previews must not scroll, or the strip would slide under the pointer.
@@ -165,6 +185,8 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // A new press is never the click that ended an earlier drag.
+    suppressClickRef.current = false;
     if (event.pointerType !== "mouse" || event.button !== 0) {
       return;
     }
@@ -203,12 +225,24 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    if (drag.moved) {
-      suppressClickRef.current = true;
-      scrollerRef.current?.releasePointerCapture?.(event.pointerId);
-    }
     dragRef.current = null;
     setDragging(false);
+    if (!drag.moved) {
+      return;
+    }
+    const scroller = scrollerRef.current;
+    if (scroller?.hasPointerCapture?.(event.pointerId)) {
+      scroller.releasePointerCapture(event.pointerId);
+    }
+    // Only a pointerup is followed by a click, and only by the one dispatched right
+    // after it. pointercancel / lostpointercapture never are, so they must not arm
+    // the suppression, and the timeout drops it if no click comes at all.
+    if (event.type === "pointerup") {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
   };
 
   const onHome = current === "home";
@@ -254,6 +288,7 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
           onClickCapture={(event) => {
             if (suppressClickRef.current) {
               suppressClickRef.current = false;

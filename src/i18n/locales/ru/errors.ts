@@ -13,6 +13,8 @@ const errors: AppLocaleResources["errors"] = {
       "Выбор файла доступен только в среде выполнения Tauri.",
     importFailed: "Could not import the selected files into the app.",
     upscalerAndroidUnavailable: "Upscaler is not available on Android.",
+    geodeSpritesRuntimeRequired:
+      "Инструмент «Спрайты Geode» доступен только в среде выполнения Tauri.",
   },
   validation: {
     splitterPathsRequired:

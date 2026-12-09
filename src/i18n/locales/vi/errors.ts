@@ -10,6 +10,8 @@ const errors: AppLocaleResources["errors"] = {
     filePickerUnavailable: "Trình chọn tệp chỉ có trong runtime Tauri.",
     importFailed: "Không nhập được các tệp đã chọn vào ứng dụng.",
     upscalerAndroidUnavailable: "Phóng nét không khả dụng trên Android.",
+    geodeSpritesRuntimeRequired:
+      "Sprite Geode chỉ có trong runtime Tauri.",
   },
   validation: {
     splitterPathsRequired: "Tách sheet cần cả thư mục đầu vào và đầu ra.",

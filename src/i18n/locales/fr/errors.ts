@@ -9,6 +9,8 @@ const errors = {
       "Le sélecteur de fichier est disponible uniquement dans le runtime Tauri.",
     importFailed: "Could not import the selected files into the app.",
     upscalerAndroidUnavailable: "Upscaler is not available on Android.",
+    geodeSpritesRuntimeRequired:
+      "« Sprites Geode » est disponible uniquement dans le runtime Tauri.",
   },
   validation: {
     splitterPathsRequired: "Le Découpeur nécessite un dossier d’entrée et un dossier de sortie.",

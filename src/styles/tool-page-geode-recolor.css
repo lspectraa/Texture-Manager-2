@@ -29,7 +29,10 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(340px, 380px) minmax(0, 1fr) minmax(220px, var(--tm-geode-preview-width, 280px));
+  /* Preview min and 30vw cap mirror PANEL_LIMITS.geodePreview (panelWidth.ts). */
+  grid-template-columns:
+    minmax(340px, 380px) minmax(0, 1fr)
+    minmax(220px, min(var(--tm-geode-preview-width, 280px), 30vw));
   gap: var(--sp-4);
 }
 [data-shell="desktop"] .tm-geode-col {
@@ -208,6 +211,11 @@
   [data-shell="desktop"] .tm-geode-ws .tm-geode-preview {
     grid-column: 1 / -1;
     min-height: 260px;
+  }
+  /* The preview spans the row here and ignores --tm-geode-preview-width, so the
+     handle would only save a width nobody sees. */
+  [data-shell="desktop"] .tm-geode-ws .tm-panel-resize {
+    display: none;
   }
 }
 
