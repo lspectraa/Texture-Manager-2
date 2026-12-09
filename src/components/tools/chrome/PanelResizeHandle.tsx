@@ -6,9 +6,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
-  PANEL_KEY_STEP_LARGE_PX,
-  PANEL_KEY_STEP_PX,
   clampPanelWidth,
+  nextKeyboardWidth,
   panelWidthCap,
   type PanelLimits,
 } from "./panelWidth";
@@ -17,43 +16,65 @@ type PanelResizeHandleProps = {
   ariaLabel: string;
   /** Entry from `PANEL_LIMITS` (min, max, optional window-width cap). */
   limits: PanelLimits;
+  /** Stored width from `useStoredPanelWidth`; `null` = CSS default (measured from layout). */
+  value: number | null;
   onResize: (width: number) => void;
   onReset: () => void;
 };
 
-function widthCap(limits: PanelLimits): number {
-  return panelWidthCap(limits, typeof window === "undefined" ? null : window.innerWidth);
+function resizePanel(handle: HTMLElement | null): HTMLElement | null {
+  const panel = handle?.closest("[data-resize-panel]");
+  return panel instanceof HTMLElement ? panel : null;
 }
 
-function panelWidth(handle: HTMLElement, fallback: number): number {
-  const panel = handle.closest("[data-resize-panel]");
-  if (panel instanceof HTMLElement && panel.offsetWidth > 0) {
-    return panel.offsetWidth;
-  }
-  return fallback;
+function renderedWidth(handle: HTMLElement | null): number | null {
+  const panel = resizePanel(handle);
+  return panel && panel.offsetWidth > 0 ? panel.offsetWidth : null;
+}
+
+function windowWidth(): number | null {
+  return typeof window === "undefined" ? null : window.innerWidth;
 }
 
 /**
  * Left-edge drag handle for a right-side panel. Dragging left widens the panel.
  * Double-click restores the CSS default width.
+ *
+ * Keyboard steps and the ARIA value come from `value` (React state), not from layout,
+ * so a CSS width transition cannot shorten a step or leave `aria-valuenow` behind.
+ * Only the CSS default (`value === null`) is measured, and kept current with a
+ * ResizeObserver; the window-width cap follows `resize`.
  */
-export function PanelResizeHandle({ ariaLabel, limits, onResize, onReset }: PanelResizeHandleProps) {
-  const { min } = limits;
+export function PanelResizeHandle({ ariaLabel, limits, value, onResize, onReset }: PanelResizeHandleProps) {
   const ref = useRef<HTMLDivElement>(null);
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
-  const [valueNow, setValueNow] = useState(min);
-
-  const clamp = (value: number): number => clampPanelWidth(value, min, widthCap(limits));
+  const [measured, setMeasured] = useState<number | null>(null);
+  const [viewport, setViewport] = useState<number | null>(windowWidth);
 
   useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) {
-      return;
+    const handle = ref.current;
+    const update = () => {
+      setMeasured(renderedWidth(handle));
+      setViewport(windowWidth());
+    };
+    update();
+    window.addEventListener("resize", update);
+    const panel = resizePanel(handle);
+    const observer =
+      panel && typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    if (panel) {
+      observer?.observe(panel);
     }
-    const next = panelWidth(node, min);
-    setValueNow((previous) => (previous === next ? previous : next));
-  });
+    return () => {
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const { min } = limits;
+  const cap = panelWidthCap(limits, viewport);
+  const current = clampPanelWidth(value ?? measured ?? min, min, cap);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || event.detail > 1) {
@@ -63,12 +84,14 @@ export function PanelResizeHandle({ ariaLabel, limits, onResize, onReset }: Pane
     event.stopPropagation();
     const handle = event.currentTarget;
     const startX = event.clientX;
-    const startWidth = panelWidth(handle, min);
+    // Drag from what is on screen, so the edge does not jump under the pointer.
+    const startWidth = clampPanelWidth(renderedWidth(handle) ?? current, min, cap);
     handle.classList.add("is-dragging");
     document.documentElement.classList.add("tm-panel-resizing");
 
     const onMove = (ev: PointerEvent) => {
-      onResizeRef.current(clamp(startWidth + (startX - ev.clientX)));
+      const dragCap = panelWidthCap(limits, windowWidth());
+      onResizeRef.current(clampPanelWidth(startWidth + (startX - ev.clientX), min, dragCap));
     };
     const onUp = (ev: PointerEvent) => {
       if (handle.hasPointerCapture?.(ev.pointerId)) {
@@ -91,18 +114,13 @@ export function PanelResizeHandle({ ariaLabel, limits, onResize, onReset }: Pane
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const node = ref.current;
-    if (!node) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
       return;
     }
-    const step = event.shiftKey ? PANEL_KEY_STEP_LARGE_PX : PANEL_KEY_STEP_PX;
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      onResize(clamp(panelWidth(node, min) + step));
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      onResize(clamp(panelWidth(node, min) - step));
-    }
+    event.preventDefault();
+    // The handle is on the panel's left edge: Left widens, Right narrows.
+    const direction = event.key === "ArrowLeft" ? 1 : -1;
+    onResize(nextKeyboardWidth(current, direction, event.shiftKey, min, cap));
   };
 
   return (
@@ -113,8 +131,8 @@ export function PanelResizeHandle({ ariaLabel, limits, onResize, onReset }: Pane
       aria-orientation="vertical"
       aria-label={ariaLabel}
       aria-valuemin={min}
-      aria-valuemax={widthCap(limits)}
-      aria-valuenow={valueNow}
+      aria-valuemax={cap}
+      aria-valuenow={current}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}

@@ -2003,6 +2003,7 @@ function App() {
               <PanelResizeHandle
                 ariaLabel={t("navigation:sidePanel.resizeAria")}
                 limits={isPackInstaller ? PANEL_LIMITS.packRail : PANEL_LIMITS.reportRail}
+                value={activeRailPanel.width}
                 onResize={activeRailPanel.setWidth}
                 onReset={activeRailPanel.reset}
               />

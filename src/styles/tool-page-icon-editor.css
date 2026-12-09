@@ -263,6 +263,10 @@
   /* Dragged width is clamped by PANEL_LIMITS.iconPlist (panelWidth.ts). */
   width: var(--tm-icon-plist-width, 300px);
 }
+/* Follow the pointer while the resize handle is dragged (no 320ms width animation). */
+html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay {
+  transition: none;
+}
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-roles-overlay.tm-icon-editor-side-panel--collapsed,
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.tm-icon-editor-side-panel--collapsed {
   width: 52px;

@@ -210,6 +210,11 @@
     grid-column: 1 / -1;
     min-height: 260px;
   }
+  /* The preview spans the row here and ignores --tm-geode-preview-width, so the
+     handle would only save a width nobody sees. */
+  [data-shell="desktop"] .tm-geode-ws .tm-panel-resize {
+    display: none;
+  }
 }
 
 /* ---------- Menu Recolor (mock .ws-recolor) --------------------------------- */

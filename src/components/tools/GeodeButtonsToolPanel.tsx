@@ -1035,6 +1035,7 @@ export function GeodeButtonsToolPanel({
               <PanelResizeHandle
                 ariaLabel={t("navigation:sidePanel.resizeAria")}
                 limits={PANEL_LIMITS.geodePreview}
+                value={previewPanel.width}
                 onResize={previewPanel.setWidth}
                 onReset={previewPanel.reset}
               />

@@ -52,4 +52,21 @@ describe("panel resize handle CSS", () => {
     expect(sectionChildRule).not.toBeNull();
     expect(sectionChildRule?.[1]).toContain(":not(.tm-panel-resize)");
   });
+
+  // Dec7-T2: at <=1360px the Geode preview spans the row and ignores its width variable.
+  it("hides the Geode handle where the preview width has no effect", () => {
+    const geodeCss = readRepoFile("src/styles/tool-page-geode-recolor.css");
+    const media = geodeCss.indexOf("@media (max-width: 1360px)");
+    expect(media).toBeGreaterThanOrEqual(0);
+    const block = geodeCss.slice(media, geodeCss.indexOf("\n}\n", media));
+    expect(block).toMatch(/\.tm-geode-ws \.tm-panel-resize\s*\{\s*display:\s*none;/);
+  });
+
+  // Dec7-T3: the plist overlay's 320ms width transition must not run during a drag.
+  it("turns off the icon plist width transition while a panel is being resized", () => {
+    const iconCss = readRepoFile("src/styles/tool-page-icon-editor.css");
+    expect(iconCss).toMatch(
+      /html\.tm-panel-resizing[^{]*\.tm-icon-editor-plist-overlay\s*\{\s*transition:\s*none;/,
+    );
+  });
 });

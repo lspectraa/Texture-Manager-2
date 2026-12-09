@@ -5226,6 +5226,7 @@ function IconEditorPanelShell({
         <PanelResizeHandle
           ariaLabel={t("sidePanel.resizeAria")}
           limits={panelLimits}
+          value={panel.width}
           onResize={panel.setWidth}
           onReset={panel.reset}
         />

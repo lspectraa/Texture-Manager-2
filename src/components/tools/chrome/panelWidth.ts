@@ -45,6 +45,21 @@ export function panelWidthCap(
   return Math.max(min, Math.min(max, Math.round(viewportWidth * viewportRatio)));
 }
 
+/**
+ * Width after one arrow-key step from `current`. `direction` 1 widens the panel, -1
+ * narrows it; `large` is Shift. The result stays within `[min, cap]`.
+ */
+export function nextKeyboardWidth(
+  current: number,
+  direction: 1 | -1,
+  large: boolean,
+  min: number,
+  cap: number,
+): number {
+  const step = large ? PANEL_KEY_STEP_LARGE_PX : PANEL_KEY_STEP_PX;
+  return clampPanelWidth(current + direction * step, min, cap);
+}
+
 export function readStoredPanelWidth(storageKey: string | null): number | null {
   if (!storageKey || typeof window === "undefined") {
     return null;
