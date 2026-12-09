@@ -741,6 +741,9 @@ html.tm-panel-resizing * {
 
 @media (max-width: 1360px) {
   .tm-shell--path .tm-view-tool { --tm-tool-rail-width: 230px; }
+  /* Pack Installer stays wider than the report rail, but 480px left ~490px for the
+     main column at the 1024px minimum window. A dragged width still wins. */
+  .tm-shell--path .tm-view-tool[data-page="texturePackInstaller"] { --tm-tool-rail-width: 360px; }
   .tm-tool-top-title { font-size: 22px; }
   .tm-tool-top { min-height: 60px; }
   .tm-tool-emblem { width: min(260px, 80%); }

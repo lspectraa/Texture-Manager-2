@@ -20,9 +20,21 @@ export const PANEL_LIMITS = {
   reportRail: { key: "texture-manager-2.rail-width", min: 220, max: 720, viewportRatio: 0.55 },
   /** Pack Installer metadata rail. Kept separate so it can stay wider than the report rail. */
   packRail: { key: "texture-manager-2.pack-rail-width", min: 220, max: 720, viewportRatio: 0.55 },
-  particleInspector: { key: "texture-manager-2.particle-inspector-width", min: 260, max: 560 },
+  /** 40% of the window keeps the canvas >= ~550px at the 1024px minimum window. */
+  particleInspector: {
+    key: "texture-manager-2.particle-inspector-width",
+    min: 260,
+    max: 560,
+    viewportRatio: 0.4,
+  },
   iconPlist: { key: "texture-manager-2.icon-plist-width", min: 240, max: 520 },
-  geodePreview: { key: "texture-manager-2.geode-preview-width", min: 220, max: 480 },
+  /** Only resizable above 1360px; 30% keeps the middle column >= ~500px there. */
+  geodePreview: {
+    key: "texture-manager-2.geode-preview-width",
+    min: 220,
+    max: 480,
+    viewportRatio: 0.3,
+  },
 } satisfies Record<string, PanelLimits>;
 
 /** Arrow-key step for the resize handle; Shift+Arrow uses the large step. */

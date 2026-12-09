@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { PANEL_LIMITS, panelWidthCap } from "../components/tools/chrome/panelWidth";
 
 const repoRoot = path.resolve(__dirname, "../..");
 
@@ -67,6 +68,41 @@ describe("panel resize handle CSS", () => {
     const iconCss = readRepoFile("src/styles/tool-page-icon-editor.css");
     expect(iconCss).toMatch(
       /html\.tm-panel-resizing[^{]*\.tm-icon-editor-plist-overlay\s*\{\s*transition:\s*none;/,
+    );
+  });
+
+  // Dec7-T7 / Dec7-T8: the CSS vw caps must match PANEL_LIMITS so the rendered track,
+  // the stored width and the handle's ARIA range agree.
+  it("mirrors every PANEL_LIMITS viewportRatio as a vw cap in the CSS", () => {
+    const particleCss = readRepoFile("src/styles/tool-page-particle.css");
+    const geodeCss = readRepoFile("src/styles/tool-page-geode-recolor.css");
+    const vw = (ratio: number | undefined) => `${Math.round((ratio ?? 0) * 100)}vw`;
+
+    expect(toolChromeCss).toContain(
+      `min(${PANEL_LIMITS.reportRail.max}px, ${vw(PANEL_LIMITS.reportRail.viewportRatio)})`,
+    );
+    expect(PANEL_LIMITS.packRail.viewportRatio).toBe(PANEL_LIMITS.reportRail.viewportRatio);
+    expect(particleCss).toContain(
+      `min(var(--tm-pe-inspector-width, 340px), ${vw(PANEL_LIMITS.particleInspector.viewportRatio)})`,
+    );
+    expect(geodeCss).toContain(
+      `minmax(${PANEL_LIMITS.geodePreview.min}px, min(var(--tm-geode-preview-width, 280px), ${vw(PANEL_LIMITS.geodePreview.viewportRatio)}))`,
+    );
+  });
+
+  it("leaves the particle canvas and Geode middle column room at small windows", () => {
+    // 1024px is the Tauri minWidth; 1361px is the first width where Geode is resizable.
+    expect(panelWidthCap(PANEL_LIMITS.particleInspector, 1024)).toBe(410);
+    expect(panelWidthCap(PANEL_LIMITS.geodePreview, 1361)).toBe(408);
+    expect(panelWidthCap(PANEL_LIMITS.geodePreview, 1920)).toBe(PANEL_LIMITS.geodePreview.max);
+  });
+
+  it("narrows the Pack Installer rail default at <=1360px", () => {
+    const media = toolChromeCss.indexOf("@media (max-width: 1360px)");
+    expect(media).toBeGreaterThanOrEqual(0);
+    const block = toolChromeCss.slice(media, toolChromeCss.indexOf("\n}\n", media));
+    expect(block).toMatch(
+      /\.tm-shell--path \.tm-view-tool\[data-page="texturePackInstaller"\]\s*\{\s*--tm-tool-rail-width:\s*360px;/,
     );
   });
 });
