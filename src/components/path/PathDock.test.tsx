@@ -6,7 +6,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { initAppI18n } from "../../i18n";
+import { changeAppLanguage, initAppI18n } from "../../i18n";
 import { PathDock } from "./PathDock";
 
 let container: HTMLDivElement;
@@ -147,5 +147,84 @@ describe("PathDock drag-scroll click suppression (Nov27-T2)", () => {
     pointer("pointerup", enabledChip(), 11);
     click(enabledChip());
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("PathDock arrow / fade edges (Nov27-T3)", () => {
+  type Observed = { callback: ResizeObserverCallback; targets: Element[] };
+  let observers: Observed[];
+  let size: { scrollWidth: number; clientWidth: number };
+
+  beforeEach(() => {
+    observers = [];
+    size = { scrollWidth: 500, clientWidth: 500 };
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private entry: Observed;
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: [] };
+          observers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.targets = [];
+        }
+      },
+    );
+  });
+
+  function sizeScroller() {
+    const el = scroller();
+    Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => size.scrollWidth });
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => size.clientWidth });
+  }
+
+  function nextArrow(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>('.tm-dock-arrow[aria-label="Scroll tools right"]');
+  }
+
+  function arrowCount(): number {
+    return container.querySelectorAll(".tm-dock-arrow").length;
+  }
+
+  it("re-checks the edges when the chips change width but the scroller box does not", () => {
+    renderDock();
+    sizeScroller();
+    expect(arrowCount()).toBe(0);
+
+    // Theme switch: chips stop flexing, content overflows, scroller box unchanged.
+    size.scrollWidth = 900;
+    const chipObserver = observers.find((o) =>
+      o.targets.some((target) => target.classList.contains("tm-dock-item")),
+    );
+    expect(chipObserver).toBeDefined();
+    act(() => {
+      chipObserver?.callback([], {} as ResizeObserver);
+    });
+    expect(arrowCount()).toBe(2);
+    expect(nextArrow()?.disabled).toBe(false);
+  });
+
+  it("re-checks the edges after a language change", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    renderDock();
+    sizeScroller();
+    expect(arrowCount()).toBe(0);
+
+    size.scrollWidth = 900;
+    await act(async () => {
+      await changeAppLanguage("de");
+    });
+    expect(arrowCount()).toBe(2);
+    await act(async () => {
+      await changeAppLanguage("en");
+    });
   });
 });
