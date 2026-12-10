@@ -25,6 +25,7 @@ pub mod pipeline;
 pub mod plist;
 pub mod plist_assets;
 pub mod porter;
+pub mod progress_throttle;
 pub mod randomizer;
 pub mod report;
 pub mod safe_fs;

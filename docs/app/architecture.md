@@ -58,6 +58,8 @@ Texture Manager 2 uses two distinct execution patterns:
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
 
+`operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
+
 ---
 
 ## 2. Frontend Shell & Navigation
