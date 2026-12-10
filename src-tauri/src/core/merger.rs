@@ -449,6 +449,9 @@ fn pack_sprites_maxrects(placements: &mut [SpritePlacement], target_width: u32) 
         w: inner_w,
         h: INITIAL_FREE_HEIGHT,
     }];
+    // Parallel to `free_rects`: true for rects created since the last prune
+    // (split children and expansion bands). See `prune_free_list`.
+    let mut is_new: Vec<bool> = vec![true];
 
     let mut max_right = 1_u32;
     let mut max_bottom = 1_u32;
@@ -477,6 +480,7 @@ fn pack_sprites_maxrects(placements: &mut [SpritePlacement], target_width: u32) 
                 w: inner_w,
                 h: INITIAL_FREE_HEIGHT,
             });
+            is_new.push(true);
         };
 
         placement.x = px;
@@ -492,7 +496,7 @@ fn pack_sprites_maxrects(placements: &mut [SpritePlacement], target_width: u32) 
             h: ph,
         };
 
-        maxrects_place_rect(&mut free_rects, used);
+        maxrects_place_rect(&mut free_rects, &mut is_new, used);
     }
 
     (
@@ -509,17 +513,24 @@ struct FreeRect {
     h: u32,
 }
 
-fn maxrects_place_rect(free_rects: &mut Vec<FreeRect>, used: FreeRect) {
-    let mut next: Vec<FreeRect> = Vec::new();
-    for free in free_rects.drain(..) {
+/// Split every free rect that overlaps `used`, then prune. `is_new` runs parallel to
+/// `free_rects`: untouched rects keep their flag, split children are marked new.
+fn maxrects_place_rect(free_rects: &mut Vec<FreeRect>, is_new: &mut Vec<bool>, used: FreeRect) {
+    debug_assert_eq!(free_rects.len(), is_new.len());
+    let mut next: Vec<FreeRect> = Vec::with_capacity(free_rects.len());
+    let mut next_is_new: Vec<bool> = Vec::with_capacity(free_rects.len());
+    for (free, was_new) in free_rects.drain(..).zip(is_new.drain(..)) {
         if !free_rect_intersects(free, used) {
             next.push(free);
+            next_is_new.push(was_new);
             continue;
         }
         maxrects_split_free_node(free, used, &mut next);
+        next_is_new.resize(next.len(), true);
     }
     *free_rects = next;
-    prune_free_list(free_rects);
+    *is_new = next_is_new;
+    prune_free_list(free_rects, is_new);
 }
 
 fn free_rect_intersects(a: FreeRect, b: FreeRect) -> bool {
@@ -603,7 +614,43 @@ fn maxrects_split_free_node(free: FreeRect, used: FreeRect, out: &mut Vec<FreeRe
     }
 }
 
-fn prune_free_list(free_rects: &mut Vec<FreeRect>) {
+/// Drop every free rect that lies inside a *different* free rect, keeping list order.
+///
+/// Incremental (PERF-03): after every prune no survivor is contained in a different survivor,
+/// so a rect that is not new can only have become redundant because of a rect created since
+/// the last prune. Old rects are therefore checked against the new rects only; new rects are
+/// checked against the whole list. The per-rect predicate (including `other != rect` for exact
+/// duplicates) and the `retain` order are the same as the full all-pairs check
+/// (`prune_free_list_reference`), so the free list, placements and atlas are identical, but a
+/// placement costs O(n) instead of O(n²). Clears every `is_new` flag.
+fn prune_free_list(free_rects: &mut Vec<FreeRect>, is_new: &mut Vec<bool>) {
+    debug_assert_eq!(free_rects.len(), is_new.len());
+    let all: &[FreeRect] = free_rects;
+    let new_rects: Vec<FreeRect> = all
+        .iter()
+        .zip(is_new.iter())
+        .filter(|(_, &new)| new)
+        .map(|(&rect, _)| rect)
+        .collect();
+    let keep: Vec<bool> = all
+        .iter()
+        .zip(is_new.iter())
+        .map(|(&rect, &new)| {
+            let pool: &[FreeRect] = if new { all } else { &new_rects };
+            !pool
+                .iter()
+                .any(|&other| other != rect && rect_contained_in(rect, other))
+        })
+        .collect();
+    let mut keep_flags = keep.into_iter();
+    free_rects.retain(|_| keep_flags.next().unwrap_or(true));
+    is_new.clear();
+    is_new.resize(free_rects.len(), false);
+}
+
+/// The original all-pairs prune, kept as the golden reference for `prune_free_list`.
+#[cfg(test)]
+fn prune_free_list_reference(free_rects: &mut Vec<FreeRect>) {
     let snapshot = free_rects.clone();
     free_rects.retain(|&rect| {
         !snapshot
@@ -831,4 +878,356 @@ fn recursive_find_file_named(root: &Path, wanted_file_name: &str) -> Option<Path
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Small deterministic generator: the same seed gives the same list on every platform and
+    /// for every `rand` version, so a failing case can be replayed exactly.
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn next_u32(&mut self) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as u32
+        }
+
+        fn range(&mut self, low: u32, high_inclusive: u32) -> u32 {
+            low + self.next_u32() % (high_inclusive - low + 1)
+        }
+    }
+
+    fn sized_placements(sizes: &[(u32, u32)]) -> Vec<SpritePlacement> {
+        sizes
+            .iter()
+            .enumerate()
+            .map(|(index, &(width, height))| SpritePlacement {
+                name: format!("frame_{index:05}"),
+                image: RgbaImage::new(0, 0),
+                width,
+                height,
+                x: 0,
+                y: 0,
+            })
+            .collect()
+    }
+
+    fn layout_of(placements: &[SpritePlacement]) -> Vec<(String, u32, u32, u32, u32)> {
+        placements
+            .iter()
+            .map(|p| (p.name.clone(), p.x, p.y, p.width, p.height))
+            .collect()
+    }
+
+    fn random_sizes(rng: &mut Lcg, count: usize, max_side: u32) -> Vec<(u32, u32)> {
+        (0..count)
+            .map(|_| (rng.range(1, max_side), rng.range(1, max_side)))
+            .collect()
+    }
+
+    fn has_exact_duplicates(rects: &[FreeRect]) -> bool {
+        rects
+            .iter()
+            .enumerate()
+            .any(|(index, rect)| rects[index + 1..].contains(rect))
+    }
+
+    #[derive(Default)]
+    struct ReferenceStats {
+        expansions: usize,
+    }
+
+    /// Pre-PERF-03 `maxrects_place_rect`: split, then the full all-pairs prune.
+    fn maxrects_place_rect_reference(free_rects: &mut Vec<FreeRect>, used: FreeRect) {
+        let mut next: Vec<FreeRect> = Vec::new();
+        for free in free_rects.drain(..) {
+            if !free_rect_intersects(free, used) {
+                next.push(free);
+                continue;
+            }
+            maxrects_split_free_node(free, used, &mut next);
+        }
+        *free_rects = next;
+        prune_free_list_reference(free_rects);
+    }
+
+    /// Pre-PERF-03 `pack_sprites_maxrects`, verbatim apart from the instrumentation: it also runs
+    /// the production incremental free list in lockstep and asserts that both free lists are
+    /// identical after every placement (not just the final layout).
+    fn pack_sprites_maxrects_reference(
+        placements: &mut [SpritePlacement],
+        target_width: u32,
+        stats: &mut ReferenceStats,
+    ) -> (u32, u32) {
+        placements.sort_by(|left, right| {
+            let left_area = u64::from(left.width) * u64::from(left.height);
+            let right_area = u64::from(right.width) * u64::from(right.height);
+            right_area
+                .cmp(&left_area)
+                .then_with(|| right.height.cmp(&left.height))
+                .then_with(|| right.width.cmp(&left.width))
+        });
+
+        let min_width = placements
+            .iter()
+            .map(|placement| placement.width.saturating_add(PACK_SPRITE_INTER_GAP_PX))
+            .max()
+            .unwrap_or(1)
+            .saturating_add(2);
+        let packing_width = target_width.max(min_width);
+
+        if placements.is_empty() {
+            return (2, 2);
+        }
+
+        let inner_w = packing_width.saturating_sub(2).max(1);
+        const INITIAL_FREE_HEIGHT: u32 = 16_777_216;
+
+        let mut free_rects: Vec<FreeRect> = vec![FreeRect {
+            x: 1,
+            y: 1,
+            w: inner_w,
+            h: INITIAL_FREE_HEIGHT,
+        }];
+        let mut shadow_rects = free_rects.clone();
+        let mut shadow_is_new = vec![true];
+
+        let mut max_right = 1_u32;
+        let mut max_bottom = 1_u32;
+
+        for (step, placement) in placements.iter_mut().enumerate() {
+            let pw = placement.width.saturating_add(PACK_SPRITE_INTER_GAP_PX);
+            let ph = placement.height.saturating_add(PACK_SPRITE_INTER_GAP_PX);
+
+            let mut expansions = 0_u32;
+            let (px, py) = loop {
+                if let Some(pos) = find_position_best_area_fit(&free_rects, pw, ph) {
+                    break pos;
+                }
+                expansions += 1;
+                assert!(
+                    expansions < 10_000,
+                    "maxrects: could not place sprite {}x{} in bin width {}",
+                    pw,
+                    ph,
+                    packing_width
+                );
+                let y_band = max_bottom.max(1);
+                let band = FreeRect {
+                    x: 1,
+                    y: y_band,
+                    w: inner_w,
+                    h: INITIAL_FREE_HEIGHT,
+                };
+                free_rects.push(band);
+                shadow_rects.push(band);
+                shadow_is_new.push(true);
+                stats.expansions += 1;
+            };
+
+            placement.x = px;
+            placement.y = py;
+
+            max_right = max_right.max(px.saturating_add(pw));
+            max_bottom = max_bottom.max(py.saturating_add(ph));
+
+            let used = FreeRect {
+                x: px,
+                y: py,
+                w: pw,
+                h: ph,
+            };
+
+            maxrects_place_rect_reference(&mut free_rects, used);
+            maxrects_place_rect(&mut shadow_rects, &mut shadow_is_new, used);
+            assert_eq!(
+                shadow_rects, free_rects,
+                "incremental free list diverged from the reference after placement {step}"
+            );
+        }
+
+        (
+            max_right.saturating_add(1).max(2),
+            max_bottom.saturating_add(1).max(2),
+        )
+    }
+
+    /// Packs `sizes` with the production packer and with the reference; asserts identical
+    /// `(x, y)` for every placement (in the same order) and identical atlas size.
+    fn assert_pack_matches_reference(
+        label: &str,
+        sizes: &[(u32, u32)],
+        dimensions: Option<&DimensionOverride>,
+    ) -> ReferenceStats {
+        let mut production = sized_placements(sizes);
+        let mut reference = sized_placements(sizes);
+        let production_width = resolve_target_width(&production, dimensions);
+        let reference_width = resolve_target_width(&reference, dimensions);
+        assert_eq!(production_width, reference_width);
+
+        let mut stats = ReferenceStats::default();
+        let production_size = pack_sprites_maxrects(&mut production, production_width);
+        let reference_size =
+            pack_sprites_maxrects_reference(&mut reference, reference_width, &mut stats);
+
+        assert_eq!(production_size, reference_size, "{label}: atlas size");
+        assert_eq!(
+            layout_of(&production),
+            layout_of(&reference),
+            "{label}: placements"
+        );
+        stats
+    }
+
+    #[test]
+    fn maxrects_incremental_prune_matches_reference_on_seeded_random_lists() {
+        for seed in 1_u64..=4 {
+            for count in [0_usize, 1, 2, 3, 5, 13, 64, 250, 600] {
+                let mut rng = Lcg(seed * 7_919 + count as u64);
+                let sizes = random_sizes(&mut rng, count, 200);
+                assert_pack_matches_reference(&format!("seed {seed}, n={count}"), &sizes, None);
+            }
+        }
+    }
+
+    #[test]
+    fn maxrects_incremental_prune_matches_reference_with_many_equal_sizes() {
+        let palette = [(16, 16), (32, 32), (32, 16), (16, 32), (64, 64), (8, 40)];
+        for seed in 1_u64..=4 {
+            let mut rng = Lcg(seed);
+            let sizes: Vec<(u32, u32)> = (0..300)
+                .map(|_| palette[rng.range(0, palette.len() as u32 - 1) as usize])
+                .collect();
+            assert_pack_matches_reference(&format!("equal sizes seed {seed}"), &sizes, None);
+        }
+        let all_same = vec![(24_u32, 24_u32); 400];
+        assert_pack_matches_reference("400 equal sprites", &all_same, None);
+    }
+
+    #[test]
+    fn maxrects_incremental_prune_matches_reference_with_expansion_bands_and_over_wide_sprite() {
+        // A sprite wider than the requested width forces the min-width path.
+        let narrow = DimensionOverride {
+            width: 64,
+            height: 64,
+        };
+        let mut rng = Lcg(99);
+        let mut sizes = random_sizes(&mut rng, 120, 40);
+        sizes.push((300, 20));
+        assert_pack_matches_reference("over-wide sprite", &sizes, Some(&narrow));
+
+        // Sprites taller than half the initial free height cannot stack in one band, so the
+        // packer has to push expansion bands (the only way to reach that branch).
+        let tall = 9_000_000_u32;
+        let mut sizes = vec![(60_u32, tall); 3];
+        sizes.extend(random_sizes(&mut rng, 80, 30));
+        let stats = assert_pack_matches_reference(
+            "expansion bands",
+            &sizes,
+            Some(&DimensionOverride {
+                width: 100,
+                height: 100,
+            }),
+        );
+        assert!(stats.expansions > 0, "expected expansion bands");
+    }
+
+    #[test]
+    fn maxrects_incremental_prune_matches_reference_with_dimension_override() {
+        for (seed, width) in [(5_u64, 256_u32), (6, 1024), (7, 4096), (8, 2)] {
+            let mut rng = Lcg(seed);
+            let sizes = random_sizes(&mut rng, 300, 120);
+            let dimensions = DimensionOverride { width, height: 0 };
+            assert_pack_matches_reference(&format!("override {width}"), &sizes, Some(&dimensions));
+        }
+    }
+
+    #[test]
+    fn maxrects_incremental_prune_matches_reference_on_real_gamesheet_sizes() {
+        // Frame sizes (width height per line) of the real GJ_GameSheet02-uhd plist; no pixels.
+        let sizes: Vec<(u32, u32)> = include_str!("testdata/gj_gamesheet02_uhd_frame_sizes.txt")
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.split_whitespace().map(str::parse::<u32>);
+                Some((parts.next()?.ok()?, parts.next()?.ok()?))
+            })
+            .collect();
+        assert_eq!(sizes.len(), 585);
+        assert_pack_matches_reference("GJ_GameSheet02-uhd", &sizes, None);
+    }
+
+    /// The split rules practically never produce two identical free rects, so the packer tests
+    /// above cannot reach the `other != rect` duplicate rule. This drives `prune_free_list`
+    /// directly with exact duplicates (of old and of new rects) and with new rects that contain
+    /// old ones, at random positions in the list.
+    #[test]
+    fn incremental_prune_matches_reference_prune_on_random_free_lists() {
+        fn random_rect(rng: &mut Lcg) -> FreeRect {
+            FreeRect {
+                x: rng.range(0, 12),
+                y: rng.range(0, 12),
+                w: rng.range(1, 10),
+                h: rng.range(1, 10),
+            }
+        }
+        let mut lists_with_duplicates = 0;
+        for seed in 1_u64..=2_000 {
+            let mut rng = Lcg(seed);
+            // Old part: a reference-pruned list, which is the incremental prune's precondition
+            // (no survivor inside a different survivor; exact duplicates may remain).
+            let mut old: Vec<FreeRect> = (0..rng.range(0, 25))
+                .map(|_| random_rect(&mut rng))
+                .collect();
+            prune_free_list_reference(&mut old);
+
+            let mut list = old.clone();
+            let mut is_new = vec![false; old.len()];
+            for _ in 0..rng.range(0, 10) {
+                let rect = match (rng.range(0, 3), old.is_empty(), list.is_empty()) {
+                    (1, false, _) => old[rng.range(0, old.len() as u32 - 1) as usize],
+                    (2, false, _) => {
+                        let inner = old[rng.range(0, old.len() as u32 - 1) as usize];
+                        let grow_left = rng.range(0, inner.x.min(2));
+                        let grow_top = rng.range(0, inner.y.min(2));
+                        FreeRect {
+                            x: inner.x - grow_left,
+                            y: inner.y - grow_top,
+                            w: inner.w + grow_left + rng.range(0, 2),
+                            h: inner.h + grow_top + rng.range(0, 2),
+                        }
+                    }
+                    (3, _, false) => list[rng.range(0, list.len() as u32 - 1) as usize],
+                    _ => random_rect(&mut rng),
+                };
+                // New rects can sit anywhere in the list (split children replace their parent).
+                let at = rng.range(0, list.len() as u32) as usize;
+                list.insert(at, rect);
+                is_new.insert(at, true);
+            }
+
+            if has_exact_duplicates(&list) {
+                lists_with_duplicates += 1;
+            }
+
+            let mut expected = list.clone();
+            prune_free_list_reference(&mut expected);
+            let mut actual = list.clone();
+            prune_free_list(&mut actual, &mut is_new);
+            assert_eq!(actual, expected, "seed {seed}");
+            assert_eq!(
+                is_new,
+                vec![false; actual.len()],
+                "seed {seed}: flags reset"
+            );
+        }
+        assert!(
+            lists_with_duplicates > 100,
+            "duplicate rule barely exercised"
+        );
+    }
 }
