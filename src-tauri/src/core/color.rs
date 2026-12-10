@@ -370,11 +370,14 @@ fn mixed_deltas(r: f32, g: f32, b: f32, recipe: &ColorRecipe, strength: f32) -> 
 
 /// Weighted hue-band mixer. `strength` is 0..1 and scales every delta.
 /// Original alpha is kept. Fully transparent pixels are left untouched.
-pub fn apply_color_recipe(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f32) {
+/// Returns whether any byte of the image changed (PERF-12: callers no longer keep a copy to
+/// compare against).
+pub fn apply_color_recipe(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f32) -> bool {
     let strength = clamp01(strength);
     if strength <= 1e-6 || recipe.bands.values().all(|delta| delta.is_noop()) {
-        return;
+        return false;
     }
+    let mut changed = false;
     for pixel in img.pixels_mut() {
         let a = pixel[3];
         if a == 0 {
@@ -392,10 +395,19 @@ pub fn apply_color_recipe(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f
         let v = clamp01(v);
         let (nr, ng, nb) = hsv_to_rgb(h, s, v);
         let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
-        pixel[0] = (clamp01(vr) * 255.0).round() as u8;
-        pixel[1] = (clamp01(vg) * 255.0).round() as u8;
-        pixel[2] = (clamp01(vb) * 255.0).round() as u8;
+        let rgb = [
+            (clamp01(vr) * 255.0).round() as u8,
+            (clamp01(vg) * 255.0).round() as u8,
+            (clamp01(vb) * 255.0).round() as u8,
+        ];
+        if rgb != [pixel[0], pixel[1], pixel[2]] {
+            changed = true;
+            pixel[0] = rgb[0];
+            pixel[1] = rgb[1];
+            pixel[2] = rgb[2];
+        }
     }
+    changed
 }
 
 fn set_all_chromatic(recipe: &mut ColorRecipe, hue_deg: f32, sat_delta: f32, val_delta: f32) {
@@ -632,5 +644,119 @@ mod tests {
         assert_eq!(out[0], out[1]);
         assert_eq!(out[1], out[2]);
         assert_eq!(out[3], 255);
+    }
+
+    /// Verbatim body of `apply_color_recipe` before PERF-12 (no `changed` result).
+    fn apply_color_recipe_reference(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f32) {
+        let strength = clamp01(strength);
+        if strength <= 1e-6 || recipe.bands.values().all(|delta| delta.is_noop()) {
+            return;
+        }
+        for pixel in img.pixels_mut() {
+            let a = pixel[3];
+            if a == 0 {
+                continue;
+            }
+            let r = pixel[0] as f32 / 255.0;
+            let g = pixel[1] as f32 / 255.0;
+            let b = pixel[2] as f32 / 255.0;
+            let Some((hue_deg, sat_delta, val_delta)) = mixed_deltas(r, g, b, recipe, strength)
+            else {
+                continue;
+            };
+            let (h, s, v) = rgb_to_hsv(r, g, b);
+            let h = (h + hue_deg / 360.0).rem_euclid(1.0);
+            let s = clamp01(s + sat_delta);
+            let v = clamp01(v);
+            let (nr, ng, nb) = hsv_to_rgb(h, s, v);
+            let (vr, vg, vb) =
+                apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
+            pixel[0] = (clamp01(vr) * 255.0).round() as u8;
+            pixel[1] = (clamp01(vg) * 255.0).round() as u8;
+            pixel[2] = (clamp01(vb) * 255.0).round() as u8;
+        }
+    }
+
+    /// xorshift64*: deterministic random numbers for the property test.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn unit(&mut self) -> f32 {
+            (self.next() >> 40) as f32 / (1u64 << 24) as f32
+        }
+
+        fn range(&mut self, low: f32, high: f32) -> f32 {
+            low + (high - low) * self.unit()
+        }
+    }
+
+    fn random_recipe(rng: &mut Rng) -> ColorRecipe {
+        let mut recipe = ColorRecipe::identity();
+        // Tiny deltas often round back to the same bytes: both outcomes get covered.
+        let scale = [0.0005, 0.01, 1.0][(rng.next() % 3) as usize];
+        for band in ALL_BANDS {
+            if rng.next().is_multiple_of(2) {
+                continue;
+            }
+            recipe.bands.insert(
+                band,
+                BandDelta {
+                    hue_deg: rng.range(-180.0, 180.0) * scale,
+                    sat_delta: rng.range(-1.0, 1.0) * scale,
+                    val_delta: rng.range(-1.0, 1.0) * scale,
+                    radius_deg: rng.range(0.0, 60.0),
+                    radius_low_deg: rng.range(0.0, 60.0),
+                    radius_high_deg: rng.range(0.0, 60.0),
+                },
+            );
+        }
+        recipe.locks.neutral = rng.next().is_multiple_of(2);
+        if rng.next().is_multiple_of(2) {
+            recipe = recipe.normalized();
+        }
+        recipe
+    }
+
+    fn random_image(rng: &mut Rng) -> RgbaImage {
+        let (w, h) = (1 + (rng.next() % 6) as u32, 1 + (rng.next() % 6) as u32);
+        RgbaImage::from_fn(w, h, |_, _| {
+            let v = rng.next().to_le_bytes();
+            match v[7] % 4 {
+                0 => Rgba([v[0], v[1], v[2], 0]),
+                1 => Rgba([v[0], v[0], v[0], v[3]]),
+                _ => Rgba([v[0], v[1], v[2], v[3]]),
+            }
+        })
+    }
+
+    #[test]
+    fn changed_flag_matches_a_byte_compare_and_pixels_match_the_previous_code() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let (mut changed_cases, mut unchanged_cases) = (0, 0);
+        for _ in 0..4000 {
+            let recipe = random_recipe(&mut rng);
+            let strength = [0.0, 1e-7, rng.unit(), 1.0, 1.5, -0.5][(rng.next() % 6) as usize];
+            let before = random_image(&mut rng);
+            let mut after = before.clone();
+            let changed = apply_color_recipe(&mut after, &recipe, strength);
+            assert_eq!(changed, after.as_raw() != before.as_raw());
+            let mut reference = before.clone();
+            apply_color_recipe_reference(&mut reference, &recipe, strength);
+            assert_eq!(after.as_raw(), reference.as_raw());
+            if changed {
+                changed_cases += 1;
+            } else {
+                unchanged_cases += 1;
+            }
+        }
+        assert!(changed_cases > 500, "{changed_cases}");
+        assert!(unchanged_cases > 500, "{unchanged_cases}");
     }
 }
