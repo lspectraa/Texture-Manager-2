@@ -475,11 +475,16 @@ fn cancel_operation(cancel: tauri::State<'_, OperationCancel>) {
     cancel.request_cancel();
 }
 
+/// Async + `run_blocking` (PERF-11): Tauri runs sync commands on the main thread, and the
+/// Android import copies a whole picked folder, which froze the window.
 #[tauri::command]
-fn import_user_path(source_path: String) -> Result<String, String> {
-    import_user_path_core(&source_path)
-        .map(|path| path.to_string_lossy().into_owned())
-        .map_err(|err| err.to_string())
+async fn import_user_path(source_path: String) -> Result<String, String> {
+    run_blocking(move || {
+        import_user_path_core(&source_path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -489,9 +494,14 @@ fn allocate_output_dir(tool_id: String) -> Result<String, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Async + `run_blocking` (PERF-11): zipping a large output folder took seconds on the main
+/// thread, which froze the window.
 #[tauri::command]
-fn export_directory_as_zip(source_dir: String, zip_path: String) -> Result<(), String> {
-    export_directory_as_zip_core(&source_dir, &zip_path).map_err(|err| err.to_string())
+async fn export_directory_as_zip(source_dir: String, zip_path: String) -> Result<(), String> {
+    run_blocking(move || {
+        export_directory_as_zip_core(&source_dir, &zip_path).map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
