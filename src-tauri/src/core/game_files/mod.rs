@@ -1317,6 +1317,8 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
     let unpaired = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
     // One plist-name index per mapped source folder for the whole loop (PERF-01).
     let mut lookup = CurrentSheetLookup::new(layout);
+    // Vanilla sheets found, for best-effort sprite indexing in one batch after the loop (PERF-06).
+    let mut found_vanilla = Vec::new();
     for entry in unpaired {
         let lookup_dir = if vanilla_relative_prefix.as_os_str().is_empty() {
             entry.relative_dir.clone()
@@ -1326,16 +1328,23 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
             vanilla_relative_prefix.join(&entry.relative_dir)
         };
         // Same as `find_current_sheet_for_input`: locate, then best-effort sprite indexing.
-        let Some(vanilla) = lookup.locate(&lookup_dir, &entry.stem)? else {
+        let located = match lookup.locate(&lookup_dir, &entry.stem) {
+            Ok(located) => located,
+            Err(err) => {
+                // The sheets found before the error are still indexed, as before PERF-06.
+                crate::core::sprite_index::try_index_sheet_pairs(layout, &found_vanilla);
+                return Err(err);
+            }
+        };
+        let Some(vanilla) = located else {
             continue;
         };
-        crate::core::sprite_index::try_index_sheet_pair(
-            layout,
-            &lookup_dir,
-            &entry.stem,
-            &vanilla.plist_path,
-            &vanilla.png_path,
-        );
+        found_vanilla.push((
+            lookup_dir,
+            entry.stem.clone(),
+            vanilla.plist_path.clone(),
+            vanilla.png_path,
+        ));
         if !vanilla.plist_path.is_file() {
             continue;
         }
@@ -1346,6 +1355,9 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
             png_path: entry.png_path,
         });
     }
+    // One index load and at most one save for the whole loop; same final index as indexing
+    // each found sheet in turn.
+    crate::core::sprite_index::try_index_sheet_pairs(layout, &found_vanilla);
 
     pairs.sort_by(|left, right| {
         left.relative_dir
@@ -1472,22 +1484,13 @@ fn split_cache_manifest_lock() -> &'static std::sync::Mutex<()> {
     LOCK.get_or_init(|| std::sync::Mutex::new(()))
 }
 
-fn sha256_file(path: &Path) -> Result<String, AppError> {
-    use sha2::{Digest, Sha256};
-    let bytes = fs::read(path).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to read `{}` for hashing: {err}",
-            path.to_string_lossy()
-        ))
-    })?;
-    let digest = Sha256::digest(&bytes);
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
+/// Session-cached SHA-256 of both files (PERF-06): re-hashed only when a file's length or
+/// modification time changes.
 fn hash_sheet_pair(pair: &SheetCandidate) -> Result<SplitCacheHashEntry, AppError> {
+    use crate::core::file_hash_cache::sha256_file_cached;
     Ok(SplitCacheHashEntry {
-        plist_sha256: sha256_file(&pair.plist_path)?,
-        png_sha256: sha256_file(&pair.png_path)?,
+        plist_sha256: sha256_file_cached(&pair.plist_path)?,
+        png_sha256: sha256_file_cached(&pair.png_path)?,
     })
 }
 
@@ -2594,6 +2597,86 @@ mod tests {
             discover_sheet_pairs_with_game_plist_fallback(&pack, &layout).expect("discover");
         assert_eq!(walks() - before, 2);
         assert!(!pairs.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discovery_indexes_found_vanilla_sheets_with_one_save() {
+        use crate::core::sprite_index::index_test_hooks::saves;
+        use crate::core::sprite_index::test_fixtures::{write_test_sheet, BLUE, GOLD, GREEN, RED};
+
+        let root = temp_game_files_root("discovery_one_save");
+        let gd = root.join("Geometry Dash");
+        let icons_res = gd.join("Resources").join("icons");
+        let pack_icons = root.join("pack").join("icons");
+        fs::create_dir_all(&pack_icons).expect("pack/icons");
+        fs::create_dir_all(&icons_res).expect("resources/icons");
+        fs::write(gd.join("GeometryDash.exe"), b"mz").expect("exe");
+        for (number, colour) in [RED, GREEN, BLUE, GOLD].into_iter().enumerate() {
+            let stem = format!("player_0{}-uhd", number + 1);
+            write_test_sheet(&icons_res, &stem, &[("frame.png", colour)], 600);
+            fs::write(pack_icons.join(format!("{stem}.png")), b"pack").expect("pack png");
+        }
+        let layout = test_layout(&root, &gd);
+
+        let saves0 = saves();
+        let pairs = discover_sheet_pairs_with_game_plist_fallback_in(
+            &pack_icons,
+            &layout,
+            Path::new("icons"),
+        )
+        .expect("discover");
+        assert_eq!(pairs.len(), 4);
+        assert_eq!(
+            saves() - saves0,
+            1,
+            "one sprite-index save for the whole discovery"
+        );
+        let index = crate::core::sprite_index::load_index(&layout).expect("index");
+        assert_eq!(index.indexed_sheets.len(), 4);
+        assert_eq!(index.sprites.len(), 4);
+
+        let saves1 = saves();
+        discover_sheet_pairs_with_game_plist_fallback_in(&pack_icons, &layout, Path::new("icons"))
+            .expect("discover again");
+        assert_eq!(saves() - saves1, 0, "nothing new to index");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn split_cache_hashes_are_reused_while_the_sheet_is_unchanged() {
+        use crate::core::file_hash_cache::test_hooks::{hashes, set_file_age};
+
+        let root = temp_game_files_root("split_hash_reuse");
+        fs::create_dir_all(&root).expect("root");
+        let pair = SheetCandidate {
+            stem: "GJ_GameSheet-uhd".to_string(),
+            relative_dir: PathBuf::new(),
+            plist_path: root.join("GJ_GameSheet-uhd.plist"),
+            png_path: root.join("GJ_GameSheet-uhd.png"),
+        };
+        fs::write(&pair.plist_path, b"plist").expect("plist");
+        fs::write(&pair.png_path, b"png").expect("png");
+        set_file_age(&pair.plist_path, 600);
+        set_file_age(&pair.png_path, 600);
+
+        let before = hashes();
+        let first = hash_sheet_pair(&pair).expect("hash");
+        assert_eq!(hash_sheet_pair(&pair).expect("hash"), first);
+        assert_eq!(hashes() - before, 2, "the second check reuses both hashes");
+
+        fs::write(&pair.png_path, b"new png").expect("png");
+        set_file_age(&pair.png_path, 300);
+        let changed = hash_sheet_pair(&pair).expect("hash");
+        assert_eq!(
+            hashes() - before,
+            3,
+            "only the changed file is hashed again"
+        );
+        assert_eq!(changed.plist_sha256, first.plist_sha256);
+        assert_ne!(changed.png_sha256, first.png_sha256);
 
         let _ = fs::remove_dir_all(&root);
     }

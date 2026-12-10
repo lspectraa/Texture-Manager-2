@@ -292,7 +292,7 @@ flowchart LR
 - `texture_loader_packs`: `{GD}/geode/config/geode.texture-loader/packs`.
 - `current_split`: `{root}/split-cache`.
 - `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`).
-- `sprite-index.json`: Sprite hash index for Upscaler deduplication.
+- `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
 ### Tauri Capabilities and Permissions
 - `capabilities/default.json`: Core commands, dialog, opener restricted to official links (GitHub/YouTube/Discord).

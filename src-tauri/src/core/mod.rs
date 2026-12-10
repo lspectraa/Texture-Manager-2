@@ -4,6 +4,7 @@ pub mod convert_to_new_version;
 pub mod discovery;
 pub mod errors;
 pub mod executor;
+pub mod file_hash_cache;
 pub mod game_files;
 pub mod geode_buttons;
 pub mod glow;
