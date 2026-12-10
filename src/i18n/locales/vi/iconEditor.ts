@@ -47,8 +47,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hideGlowTooltip: "Ẩn lớp glow trong xem trước icon",
     hideBorder: "Ẩn viền",
     hideBorderTooltip: "Ẩn viền chọn trên lớp icon",
-    moreTooltip: "Thêm thao tác",
-    moreAria: "Thêm thao tác chỉnh sửa icon",
   },
   saveStatus: {
     save: "Lưu",
@@ -61,6 +59,8 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     allSaved: "Đã lưu mọi thay đổi",
   },
   viewport: {
+    exportTab: "Xuất",
+    exportSheetTitle: "Tệp và xuất",
     panAndZoomHelp: "Cuộn để pan. Ctrl+bánh xe để zoom. Kéo chuột giữa để pan.",
     mobilePanAndZoomHelp: "Kéo để pan. Véo để zoom.",
     zoomHudAria: "Thu phóng canvas",

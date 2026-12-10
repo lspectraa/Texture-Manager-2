@@ -1,6 +1,6 @@
 import { FolderInput } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { isAppSandboxPath } from "../../../utils/pathDisplay";
+import { basenameForDisplay, isAppSandboxPath } from "../../../utils/pathDisplay";
 import { PickFolderFn } from "../types";
 import { FolderPathField } from "./FolderPathField";
 import { ToolSection } from "./ToolSection";
@@ -16,6 +16,8 @@ type ToolPathsSectionProps = {
   inputPlaceholder?: string;
   outputPlaceholder?: string;
   mirrorOutputOnInputBrowse?: boolean;
+  /** Android: collapse I/O behind a summary row (Glow Maker, Menu Recolor, Geode). */
+  collapsible?: "open" | "closed";
 };
 
 export function ToolPathsSection({
@@ -29,6 +31,7 @@ export function ToolPathsSection({
   inputPlaceholder = "C:/path/to/texturepack",
   outputPlaceholder = "C:/path/to/output",
   mirrorOutputOnInputBrowse = true,
+  collapsible,
 }: ToolPathsSectionProps) {
   const { t } = useTranslation("tools");
 
@@ -57,6 +60,8 @@ export function ToolPathsSection({
       subtitle={t("common.sourceAndOutputDescription")}
       icon={FolderInput}
       columns={2}
+      collapsible={collapsible}
+      hint={ioSummaryHint(inputDir, outputDir)}
     >
       <FolderPathField
         label={t("common.inputDirectory")}
@@ -82,8 +87,19 @@ export function ToolPathsSection({
         pickFolder={resolveOutputFolder}
         placeholder={outputPlaceholder}
         sandboxImported={isAppSandboxPath(outputDir)}
+        // The mirroring note is the Output field's helper (mock `.fld-hint` rhythm).
+        hint={t("common.outputMirroringNote")}
       />
-      <p className="tm-tool-section-note">{t("common.outputMirroringNote")}</p>
     </ToolSection>
   );
+}
+
+/** "MyPack → MyPack-glow" summary for a collapsed I/O section; empty until a path is set. */
+export function ioSummaryHint(inputDir: string, outputDir: string): string | undefined {
+  const input = inputDir.trim() ? basenameForDisplay(inputDir) : "";
+  const output = outputDir.trim() ? basenameForDisplay(outputDir) : "";
+  if (!input && !output) {
+    return undefined;
+  }
+  return `${input || "…"} → ${output || "…"}`;
 }

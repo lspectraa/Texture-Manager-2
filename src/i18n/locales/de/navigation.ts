@@ -1,16 +1,11 @@
 const navigation = {
-  applicationAria: "Anwendungsnavigation",
   title: "Navigation",
-  expandPanelAria: "Navigationsbereich ausklappen",
-  collapsePanelAria: "Navigationsbereich einklappen",
   showPanel: "Navigation anzeigen",
   hidePanel: "Navigation ausblenden",
   home: "Start",
-  homeHint: "Alle Werkzeuge",
   settings: "Einstellungen",
   copyrightAria: "Copyright und Info",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Bald",
   comingSoonTitle: "{{tool}} — demnächst",
   homeScreen: {
     eyebrow: "Textur-Werkzeuge",
@@ -31,7 +26,9 @@ const navigation = {
       friday: ["Freitag. Noch ein Pack vor dem Wochenende?"],
       weekend: ["Wochenendprojekt.", "Keine Eile — such dir was Schönes aus."],
     },
-    lead: "Wähle ein Werkzeug, um zu starten. Sie sind danach gruppiert, was du tun möchtest.",
+    pathLead: "Fahre mit der Maus über ein Werkzeug für eine Vorschau. Klicke einmal, um es zu öffnen.",
+    wordmarkCopyright: "{{year}} {{holder}}",
+    sectionIndex: "{{index}} · {{count}}",
     toolsReady: "Werkzeuge bereit",
     toolsAvailableAria: "{{count}} Werkzeuge verfügbar",
     comingSoonCount: "+{{count}} demnächst",
@@ -64,19 +61,25 @@ const navigation = {
   tools: {
     iconEditor: {
       label: "Icon-Editor",
-      description: "Teile, Farben und Position eines Icons ändern.",
+      description: "Teile, Farben und Position eines Icons bearbeiten.",
     },
     glowMaker: {
       label: "Glow-Maker",
       description: "Einen Glow um deine Icons legen.",
     },
     geodeButtons: {
-      label: "Geode-Buttons erstellen",
-      shortLabel: "Geode-Buttons",
-      description: "Das Geode-Menübutton-Gamesheet erstellen",
+      label: "Geode-Sprites",
+      shortLabel: "Geode-Sprites",
+      description: "Das Geode-Menüsprite-Gamesheet erstellen.",
+    },
+    menuRecolor: {
+      label: "Menu Recolor",
+      shortLabel: "Recolor",
+      description: "Recolor menu sprites with hue bands.",
     },
     particleEditor: {
       label: "Partikel-Editor",
+      shortLabel: "Partikel",
       description: "Partikeleffekte erstellen und anpassen.",
     },
     splitter: {
@@ -93,15 +96,15 @@ const navigation = {
     },
     upscaler: {
       label: "Upscaler",
-      description: "Sprites schärfer und größer machen. Optional für die neueste Spielversion aktualisieren.",
+      description: "Sprites schärfer und größer machen oder für die neueste Spielversion aktualisieren.",
     },
     randomizer: {
       label: "Randomizer",
-      description: "Icons mischen. Den Code merken, wenn du dieselbe Mischung später willst.",
+      description: "Icons mischen. Den Code speichern, um dieselbe Mischung wiederzuverwenden.",
     },
     convertToNewVersion: {
-      label: "In neue Version konvertieren",
-      shortLabel: "Neue Version",
+      label: "Konverter",
+      shortLabel: "Konverter",
       description: "Fehlende Sprites ergänzen, damit ein Pack im neuesten Spiel funktioniert.",
     },
     texturePackInstaller: {
@@ -110,17 +113,45 @@ const navigation = {
       description: "Texture Packs in Geometry Dash hinzufügen.",
     },
   },
+  appPages: {
+    kicker: "App",
+    settingsDescription: "Darstellung, Sprache, Pfade und Updates.",
+    aboutDescription: "Version, Copyright und Links.",
+    onboardingTitle: "Willkommen",
+    onboardingDescription: "Ersteinrichtung für Sprache, Stil und Geometry Dash.",
+  },
+  dock: {
+    aria: "Werkzeuge",
+    scrollPrevAria: "Werkzeuge nach links scrollen",
+    scrollNextAria: "Werkzeuge nach rechts scrollen",
+  },
+  sidePanel: {
+    resizeAria: "Seitenleiste in der Größe ändern",
+    resizeValue: "{{px}} Pixel breit",
+  },
   mobile: {
+    cards: {
+      design: {
+        name: "Icons & Effekte",
+        description: "Icons, Glows, Menü-Sprites und Partikel bearbeiten.",
+      },
+      sheets: {
+        name: "Schneiden & zusammenfügen",
+        description: "Ein Sheet zerlegen, Sprites zusammenführen oder ein Pack portieren.",
+      },
+      packs: {
+        name: "Mischen & installieren",
+        description: "Icons mischen oder ein Texturpaket installieren.",
+      },
+    },
+    openPacks: "Packs öffnen",
+    openGeodeFiles: "Geode-Dateien öffnen",
+    storageAccess: "Speicherzugriff",
+    openReportAria: "Bericht öffnen",
+    closeSheetAria: "Schließen",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

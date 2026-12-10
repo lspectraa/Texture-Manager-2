@@ -6,6 +6,12 @@ description = "Geometry Dash texture tooling remake"
 authors = ["Spectra"]
 license = "GPL-3.0-or-later"
 edition = "2021"
+# tauri 2.13.0 declares rust-version 1.92. tauri-plugin-dialog 2.9.0 and
+# tauri-plugin-fs 2.8.0 declare 1.94. Dialog 2.9 links rfd 0.18 / gtk-sys 0.19,
+# the same gtk 0.19 stack as tauri 2.13 (glib 0.22). resolver 3 makes
+# `cargo update` skip crates that need a newer compiler.
+rust-version = "1.94"
+resolver = "3"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -30,23 +36,27 @@ name = "texture_manager_2_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2.5"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-opener = "2.7.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# serde_with 3.25 locks a second jiff 1.0 tree (jiff-core, jiff-static, jiff-tzdb)
+# even though tauri-utils never enables the jiff features. Keep 3.24, which has
+# only the unused jiff 0.2 optional dependency, until upstream settles on one jiff.
+serde_with = "=3.24.0"
 image = { version = "0.25", features = ["tiff"] }
 plist = "1"
 flate2 = "1"
 rayon = "1.12"
-tauri-plugin-dialog = "2.7"
+tauri-plugin-dialog = "2.9.0"
 base64 = "0.23"
 regex = "1"
 rand = "0.10"
 sha2 = "0.11"
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
@@ -58,6 +68,6 @@ futures-util = "0.3"
 tokio = { version = "1", default-features = false, features = ["fs", "io-util"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2.11"
-tauri-plugin-process = "2"
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-process = "2.4"
 

@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
-import { ChevronDown, ChevronUp, FileImage, FolderInput, Grid3x3, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { FolderInput, Grid3x3 } from "lucide-react";
 import { pickUserFile } from "../../services/tauriPicker";
 import { useTranslation } from "react-i18next";
 import type {
@@ -12,6 +11,8 @@ import type {
 import type { AppSettingsView } from "../../domain/settings";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
+import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
+import { PANEL_LIMITS, useStoredPanelWidth } from "./chrome/panelWidth";
 import { isAppSandboxPath } from "../../utils/pathDisplay";
 import { invokeErrorMessage } from "../../utils/invokeErrorMessage";
 import {
@@ -22,16 +23,27 @@ import {
   GeodeButtonsTargetGroup,
 } from "../../services/tauriGeodeButtons";
 import { PickFolderFn } from "./types";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
   FolderPathField,
   ToolFilePathField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
 } from "./layout";
-import { MobileEdgeTab } from "../mobile/MobileEdgeTab";
 import { MobileSheet } from "../mobile/MobileSheet";
-import { useRangeDoubleReset } from "../../hooks/useRangeDoubleReset";
+import {
+  applyHsvDeltaToRgb,
+  applyValueDeltaRgb,
+  buildHsvTrackGradient,
+  clamp01,
+  HsvPreviewSwatches,
+  HsvSliderRow,
+  formatHsvSummary,
+  hsvToRgb,
+  rgbToHsv,
+  sliderTrackStyle,
+  type RgbColor,
+} from "./hsvSlider";
 
 type GeodeButtonsToolPanelProps = {
   inputDir: string;
@@ -136,102 +148,7 @@ function groupLabelKey(groupId: FamilyGroupId): string {
   }
 }
 
-function clamp01(v: number): number {
-  return Math.min(1, Math.max(0, v));
-}
-
-function applyValueDeltaRgb(r: number, g: number, b: number, valDelta: number): [number, number, number] {
-  const d = clamp01(Math.abs(valDelta));
-  if (valDelta >= 0) {
-    // Photoshop-like brightness: +1.0 pushes every channel to white.
-    return [r + (1 - r) * d, g + (1 - g) * d, b + (1 - b) * d];
-  }
-  // -1.0 pushes every channel to black.
-  return [r * (1 - d), g * (1 - d), b * (1 - d)];
-}
-
-function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const delta = max - min;
-  const v = max;
-  const s = max <= 1e-6 ? 0 : delta / max;
-  let h = 0;
-  if (delta > 1e-6) {
-    if (max === r) h = ((g - b) / delta) % 6;
-    else if (max === g) h = (b - r) / delta + 2;
-    else h = (r - g) / delta + 4;
-    h /= 6;
-    if (h < 0) h += 1;
-  }
-  return [h, s, v];
-}
-
-function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
-  const h6 = ((h % 1) + 1) % 1 * 6;
-  const i = Math.floor(h6);
-  const f = h6 - i;
-  const p = v * (1 - s);
-  const q = v * (1 - f * s);
-  const t = v * (1 - (1 - f) * s);
-  switch (i) {
-    case 0:
-      return [v, t, p];
-    case 1:
-      return [q, v, p];
-    case 2:
-      return [p, v, t];
-    case 3:
-      return [p, q, v];
-    case 4:
-      return [t, p, v];
-    default:
-      return [v, p, q];
-  }
-}
-
-type RgbColor = [number, number, number];
-type HsvChannel = keyof HsvDelta;
-
 const DEFAULT_TRACK_COLOR: RgbColor = [0.18, 0.72, 0.64];
-const TRACK_STOP_COUNT = 13;
-
-function applyHsvDeltaToRgb(color: RgbColor, hsv: HsvDelta): RgbColor {
-  let [h, s, v] = rgbToHsv(...color);
-  h = ((h + hsv.hueDeg / 360) % 1 + 1) % 1;
-  s = clamp01(s + hsv.satDelta);
-  v = clamp01(v);
-  return applyValueDeltaRgb(...hsvToRgb(h, s, v), hsv.valDelta);
-}
-
-function rgbCss(color: RgbColor): string {
-  return `rgb(${color.map((channel) => Math.round(clamp01(channel) * 255)).join(" ")})`;
-}
-
-function buildHsvTrackGradient(
-  baseColor: RgbColor,
-  selectedHsv: HsvDelta,
-  channel: HsvChannel,
-  min: number,
-  max: number,
-): string {
-  const stops = Array.from({ length: TRACK_STOP_COUNT }, (_, index) => {
-    const position = index / (TRACK_STOP_COUNT - 1);
-    const hsv = { ...selectedHsv, [channel]: min + (max - min) * position };
-    return `${rgbCss(applyHsvDeltaToRgb(baseColor, hsv))} ${Math.round(position * 100)}%`;
-  });
-  return `linear-gradient(90deg, ${stops.join(", ")})`;
-}
-
-function sliderTrackStyle(
-  gradient: string,
-  thumbColor: RgbColor,
-): CSSProperties & Record<"--tm-geode-track" | "--tm-geode-thumb", string> {
-  return {
-    "--tm-geode-track": gradient,
-    "--tm-geode-thumb": rgbCss(thumbColor),
-  };
-}
 
 async function sampleRepresentativeColor(src: string): Promise<RgbColor | null> {
   if (!src.trim()) return null;
@@ -431,53 +348,9 @@ async function previewForGroupSource(
   return null;
 }
 
-type FloatStepperProps = {
-  value: number;
-  step: number;
-  min: number;
-  max: number;
-  onChange: (value: number) => void;
-};
-
-function FloatStepper({ value, step, min, max, onChange }: FloatStepperProps) {
-  const clamp = (v: number): number => Math.min(max, Math.max(min, v));
-  const decimals = Math.max(0, (String(step).split(".")[1] ?? "").length);
-  const roundToStep = (v: number): number => Number(v.toFixed(decimals));
-  return (
-    <div className="tm-number-input-wrap tm-geode-number-wrap">
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => {
-          const next = Number.parseFloat(event.target.value);
-          if (Number.isFinite(next)) {
-            onChange(clamp(roundToStep(next)));
-          }
-        }}
-      />
-      <div className="tm-number-stepper" aria-hidden="true">
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          onClick={() => onChange(clamp(roundToStep(value + step)))}
-        >
-          <ChevronUp size={11} />
-        </button>
-        <button
-          type="button"
-          className="tm-number-step-btn"
-          tabIndex={-1}
-          onClick={() => onChange(clamp(roundToStep(value - step)))}
-        >
-          <ChevronDown size={11} />
-        </button>
-      </div>
-    </div>
-  );
+function fileNameOf(path: string): string {
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return slash >= 0 ? path.slice(slash + 1) : path;
 }
 
 function stemAndParentFromPlistPath(plist: string): { stem: string; parent: string } {
@@ -507,6 +380,7 @@ export function GeodeButtonsToolPanel({
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
   const [mobileAdjustOpen, setMobileAdjustOpen] = useState(false);
   const mobileShell = isMobileShell();
+  const previewPanel = useStoredPanelWidth(mobileShell ? null : PANEL_LIMITS.geodePreview);
   const [previewByFamily, setPreviewByFamily] = useState<Record<string, string>>({});
   const [basePreviewByFamily, setBasePreviewByFamily] = useState<Record<string, string>>({});
   const [trackBaseColor, setTrackBaseColor] = useState<RgbColor>(DEFAULT_TRACK_COLOR);
@@ -554,7 +428,6 @@ export function GeodeButtonsToolPanel({
     ].filter((group) => group.items.length > 0);
   }, [t, targets]);
 
-  const selectedVariant = useMemo(() => parseVariantFromFamilyId(selectedFamilyId), [selectedFamilyId]);
   const selectedAdjustVariant = useMemo(
     () => resolveAdjustVariant(selectedFamilyId),
     [selectedFamilyId],
@@ -925,9 +798,10 @@ export function GeodeButtonsToolPanel({
   const resetHue = useCallback(() => setHsvField({ hueDeg: 0 }), [setHsvField]);
   const resetSat = useCallback(() => setHsvField({ satDelta: 0 }), [setHsvField]);
   const resetVal = useCallback(() => setHsvField({ valDelta: 0 }), [setHsvField]);
-  const hueDoubleReset = useRangeDoubleReset(resetHue);
-  const satDoubleReset = useRangeDoubleReset(resetSat);
-  const valDoubleReset = useRangeDoubleReset(resetVal);
+  const resetAllHsv = useCallback(
+    () => setHsvField({ hueDeg: 0, satDelta: 0, valDelta: 0 }),
+    [setHsvField],
+  );
 
   const currentTemplatePath = useMemo(() => {
     if (!selectedFamilyId) return "";
@@ -956,129 +830,253 @@ export function GeodeButtonsToolPanel({
     [onOptionsChange, options],
   );
 
-  const selectedVariantLabel = selectedVariant
-    ? t(`geodeButtons.variants.${selectedVariant}`)
-    : t("geodeButtons.notAvailable");
+  if (!mobileShell) {
+    // PC (mock `.ws-geode`): Source & Output + live HSV on the left, the sprite
+    // family grid in the middle, the selected family's preview on the right.
+    const selectedPreview = selectedFamilyId ? previewByFamily[selectedFamilyId] ?? "" : "";
+    const liveColor = applyHsvDeltaToRgb(trackBaseColor, selectedHsv);
+    const hsvDisabled = !selectedFamilyId;
+    return (
+      <ToolPage accent="cyan" wide className="tm-geode-pc">
+        <ToolStatStrip
+          stats={[
+            {
+              label: t("reports:stats.sheet"),
+              value: plistPath ? fileNameOf(plistPath) : null,
+              title: plistPath || undefined,
+            },
+            { label: t("reports:stats.out"), value: outputDir },
+            { label: t("reports:stats.families"), value: targets ? String(targets.length) : null },
+          ]}
+        />
 
-  const geodeAdjustSubtitle = t("geodeButtons.adjustSubtitle", {
-    family: selectedFamily?.label ?? t("geodeButtons.noFamilySelected"),
-    variant: selectedVariantLabel,
-  });
+        {targetsError ? (
+          <p className="tm-tool-inline-error" role="alert">
+            {targetsError}
+          </p>
+        ) : null}
 
-  const geodeAdjustControls = (
-    <>
-      <ToolFilePathField
-        label={t("geodeButtons.templatePng")}
-        hint={t("geodeButtons.perFamily")}
-        value={currentTemplatePath}
-        placeholder={t("geodeButtons.selectTemplatePng")}
-        browseIcon={FileImage}
-        disabled={!selectedFamilyId}
-        onBrowse={() => {
-          const familyId = selectedFamilyId ?? "";
-          if (!familyId) return;
-          pickTemplate((path) => setFamilyTemplatePath(familyId, path));
-        }}
-      />
+        <div
+          className="tm-geode-ws"
+          style={
+            previewPanel.width == null
+              ? undefined
+              : ({ "--tm-geode-preview-width": `${previewPanel.width}px` } as CSSProperties)
+          }
+        >
+          <div className="tm-geode-col">
+            <ToolSection
+              className="tm-geode-source"
+              title={t("common.sourceAndOutput")}
+              subtitle={t("geodeButtons.sourceDescription")}
+            >
+              <ToolFilePathField
+                label={t("geodeButtons.inputGamesheet")}
+                hint={
+                  useCustomSheet
+                    ? t("geodeButtons.customPlist")
+                    : t("geodeButtons.cachedBlankSheet")
+                }
+                value={plistPath}
+                placeholder={t("geodeButtons.resolvingBlankSheet")}
+                browseLabel={t("common:browse")}
+                onBrowse={() => {
+                  void pickGamesheet();
+                }}
+              />
+              <FolderPathField
+                label={t("common.outputDirectory")}
+                value={outputDir}
+                onChange={onOutputDirChange}
+                pickFolder={(assign, options) =>
+                  pickFolder(assign, { ...options, importToSandbox: false })
+                }
+                placeholder="C:/path/to/output"
+                sandboxImported={isAppSandboxPath(outputDir)}
+              />
+              <ToolFilePathField
+                label={t("geodeButtons.templatePng")}
+                hint={t("geodeButtons.perFamily")}
+                value={currentTemplatePath}
+                placeholder={t("geodeButtons.selectTemplatePng")}
+                disabled={!selectedFamilyId}
+                onBrowse={() => {
+                  const familyId = selectedFamilyId ?? "";
+                  if (!familyId) return;
+                  pickTemplate((path) => setFamilyTemplatePath(familyId, path));
+                }}
+              />
+              {outputDir.trim() ? null : (
+                <p className="tm-fld-hint tm-geode-output-note">
+                  {t("geodeButtons.outputFolderRequiredNote")}
+                </p>
+              )}
+            </ToolSection>
 
-      <div className="tm-geode-hsv-block">
-        <div className="tm-geode-block-title">{t("geodeButtons.hsvDelta")}</div>
-
-        <div className="tm-geode-hsv-row">
-          <label className="tm-geode-hsv-label">
-            {t("geodeButtons.hueDegrees")}
-            <input
-              className="tm-geode-slider tm-geode-slider--hue"
-              type="range"
-              min={-180}
-              max={180}
-              step={1}
-              value={selectedHsv.hueDeg}
-              style={sliderStyles.hue}
-              onChange={(e) => setHsvField({ hueDeg: Number(e.target.value) })}
-              onInput={(e) =>
-                setHsvField({ hueDeg: Number((e.target as HTMLInputElement).value) })
-              }
-              {...hueDoubleReset}
-            />
-          </label>
-          <div className="tm-geode-hsv-input">
-            <FloatStepper
-              value={selectedHsv.hueDeg}
-              step={1}
-              min={-180}
-              max={180}
-              onChange={(value) => setHsvField({ hueDeg: value })}
-            />
+            <ToolSection
+              className="tm-geode-hsv"
+              title={t("geodeButtons.hsvTitle")}
+              subtitle={t("geodeButtons.hsvDescription")}
+            >
+              <div className="tm-geode-hsv-tool" data-hsv-tool="geode" title={t("geodeButtons.hsvHelp")}>
+                <HsvPreviewSwatches
+                  base={trackBaseColor}
+                  live={liveColor}
+                  baseLabel={t("geodeButtons.originalColor")}
+                  liveLabel={t("geodeButtons.recoloredColor")}
+                />
+                <HsvSliderRow
+                  label={t("geodeButtons.hue")}
+                  channel="hueDeg"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={selectedHsv.hueDeg}
+                  trackStyle={sliderStyles.hue}
+                  disabled={hsvDisabled}
+                  onChange={(hueDeg) => setHsvField({ hueDeg })}
+                  onReset={resetHue}
+                />
+                <HsvSliderRow
+                  label={t("geodeButtons.saturation")}
+                  channel="satDelta"
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  value={selectedHsv.satDelta}
+                  trackStyle={sliderStyles.saturation}
+                  disabled={hsvDisabled}
+                  onChange={(satDelta) => setHsvField({ satDelta })}
+                  onReset={resetSat}
+                />
+                <HsvSliderRow
+                  label={t("geodeButtons.value")}
+                  channel="valDelta"
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  value={selectedHsv.valDelta}
+                  trackStyle={sliderStyles.value}
+                  disabled={hsvDisabled}
+                  onChange={(valDelta) => setHsvField({ valDelta })}
+                  onReset={resetVal}
+                />
+                <button
+                  type="button"
+                  className="tm-btn tm-btn--sm tm-geode-hsv-reset"
+                  disabled={hsvDisabled}
+                  onClick={resetAllHsv}
+                >
+                  {t("geodeButtons.resetAdjustments")}
+                </button>
+              </div>
+            </ToolSection>
           </div>
+
+          <ToolSection
+            className="tm-geode-families"
+            ornaments={false}
+            title={t("geodeButtons.buttonFamilies")}
+            subtitle={t("geodeButtons.buttonFamiliesDescription")}
+          >
+            {groupedTargets.map((section) => (
+              <div key={section.id} className="tm-geode-fam-group">
+                {groupedTargets.length > 1 ? (
+                  <div className="tm-geode-fam-group-title">{section.label}</div>
+                ) : null}
+                <div className="tm-spr-grid">
+                  {section.items.map((group) => {
+                    const isSelected = group.id === selectedFamilyId;
+                    const hasTemplate = Boolean(options.templates.familyTemplates[group.id]);
+                    const previewSrc = previewByFamily[group.id] ?? "";
+                    const meta = `${t("geodeButtons.frames", { count: group.frames.length })} • ${
+                      hasTemplate ? t("geodeButtons.templateSet") : t("geodeButtons.usingDefault")
+                    }`;
+                    return (
+                      <button
+                        key={group.id}
+                        type="button"
+                        className={`tm-spr tm-geode-fam${isSelected ? " is-on" : ""}${
+                          hasTemplate ? " has-template" : ""
+                        }`}
+                        aria-pressed={isSelected}
+                        title={`${group.label} — ${meta}`}
+                        onClick={() => {
+                          setSelectedFamilyId(group.id);
+                        }}
+                      >
+                        {previewSrc ? (
+                          <img className="tm-spr-ico" src={previewSrc} alt="" />
+                        ) : (
+                          <span className="tm-spr-ico is-missing" aria-hidden="true" />
+                        )}
+                        <span className="tm-spr-name">{group.label}</span>
+                        <span className="tm-geode-fam-meta">{meta}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            {targets === null ? (
+              <div className="tm-geode-grid-empty">
+                {plistPath.trim()
+                  ? t("geodeButtons.loadingTargets")
+                  : t("geodeButtons.waitingForGamesheet")}
+              </div>
+            ) : null}
+          </ToolSection>
+
+          <ToolSection
+            className="tm-geode-preview"
+            ornaments={false}
+            resizable
+            leading={
+              <PanelResizeHandle
+                ariaLabel={t("navigation:sidePanel.resizeAria")}
+                limits={PANEL_LIMITS.geodePreview}
+                value={previewPanel.width}
+                onResize={previewPanel.setWidth}
+                onReset={previewPanel.reset}
+              />
+            }
+            title={t("geodeButtons.preview")}
+            subtitle={selectedFamily?.label ?? t("geodeButtons.noFamilySelected")}
+          >
+            <div className="tm-preview-frame">
+              <div className="tm-preview-c tm-geode-preview-stage">
+                {selectedPreview ? (
+                  <img
+                    className="tm-geode-preview-img"
+                    src={selectedPreview}
+                    alt={t("geodeButtons.previewAlt", { family: selectedFamily?.label ?? "" })}
+                  />
+                ) : (
+                  <span className="tm-geode-preview-empty">{t("geodeButtons.noPreview")}</span>
+                )}
+              </div>
+              <div className="tm-preview-lip" aria-hidden="true" />
+            </div>
+          </ToolSection>
         </div>
+      </ToolPage>
+    );
+  }
 
-        <div className="tm-geode-hsv-row">
-          <label className="tm-geode-hsv-label">
-            {t("geodeButtons.saturation")}
-            <input
-              className="tm-geode-slider tm-geode-slider--sat"
-              type="range"
-              min={-1}
-              max={1}
-              step={0.01}
-              value={selectedHsv.satDelta}
-              style={sliderStyles.saturation}
-              onChange={(e) => setHsvField({ satDelta: Number(e.target.value) })}
-              onInput={(e) =>
-                setHsvField({ satDelta: Number((e.target as HTMLInputElement).value) })
-              }
-              {...satDoubleReset}
-            />
-          </label>
-          <div className="tm-geode-hsv-input">
-            <FloatStepper
-              value={selectedHsv.satDelta}
-              step={0.01}
-              min={-1}
-              max={1}
-              onChange={(value) => setHsvField({ satDelta: value })}
-            />
-          </div>
-        </div>
-
-        <div className="tm-geode-hsv-row">
-          <label className="tm-geode-hsv-label">
-            {t("geodeButtons.value")}
-            <input
-              className="tm-geode-slider tm-geode-slider--val"
-              type="range"
-              min={-1}
-              max={1}
-              step={0.01}
-              value={selectedHsv.valDelta}
-              style={sliderStyles.value}
-              onChange={(e) => setHsvField({ valDelta: Number(e.target.value) })}
-              onInput={(e) =>
-                setHsvField({ valDelta: Number((e.target as HTMLInputElement).value) })
-              }
-              {...valDoubleReset}
-            />
-          </label>
-          <div className="tm-geode-hsv-input">
-            <FloatStepper
-              value={selectedHsv.valDelta}
-              step={0.01}
-              min={-1}
-              max={1}
-              onChange={(value) => setHsvField({ valDelta: value })}
-            />
-          </div>
-        </div>
-
-        <p className="tm-tool-section-note">{t("geodeButtons.hsvHelp")}</p>
-      </div>
-    </>
-  );
-
+  // Android (mock `geodeButtons` page): status line, collapsed I/O, the sprite-family
+  // grid, a sticky preview with the Color row, and the HSV bottom sheet.
+  const selectedPreview = selectedFamilyId ? previewByFamily[selectedFamilyId] ?? "" : "";
+  const liveColor = applyHsvDeltaToRgb(trackBaseColor, selectedHsv);
+  const hsvDisabled = !selectedFamilyId;
+  const mobileStatus = [
+    plistPath ? fileNameOf(plistPath) : "",
+    targets ? t("geodeButtons.familyCount", { count: targets.length }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <ToolPage accent="cyan" wide>
-      <ToolPageHeader toolId="geodeButtons" />
+    <ToolPage accent="cyan" wide className="tm-geode-m">
+      <ToolStatStrip stats={[]} mobileStatus={mobileStatus || undefined} />
 
       {targetsError ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -1088,21 +1086,15 @@ export function GeodeButtonsToolPanel({
 
       <ToolSection
         title={t("common.sourceAndOutput")}
-        subtitle={t("geodeButtons.sourceDescription")}
         icon={FolderInput}
-        columns={2}
+        collapsible="closed"
+        hint={outputDir.trim() ? fileNameOf(outputDir) : undefined}
       >
         <ToolFilePathField
           label={t("geodeButtons.inputGamesheet")}
-          hint={
-            useCustomSheet
-              ? t("geodeButtons.customPlist")
-              : t("geodeButtons.cachedBlankSheet")
-          }
+          hint={useCustomSheet ? t("geodeButtons.customPlist") : t("geodeButtons.cachedBlankSheet")}
           value={plistPath}
           placeholder={t("geodeButtons.resolvingBlankSheet")}
-          browseLabel={t("common:browse")}
-          browseIcon={FileImage}
           onBrowse={() => {
             void pickGamesheet();
           }}
@@ -1111,120 +1103,148 @@ export function GeodeButtonsToolPanel({
           label={t("common.outputDirectory")}
           value={outputDir}
           onChange={onOutputDirChange}
-          pickFolder={(assign, options) =>
-            pickFolder(assign, { ...options, importToSandbox: false })
-          }
-          placeholder="C:/path/to/output"
+          pickFolder={(assign, options) => pickFolder(assign, { ...options, importToSandbox: false })}
           sandboxImported={isAppSandboxPath(outputDir)}
+          hint={outputDir.trim() ? undefined : t("geodeButtons.outputFolderRequiredNote")}
         />
-        <p className="tm-tool-section-note">
-          {t("geodeButtons.outputFolderRequiredNote", {
-            defaultValue:
-              "Specify an output folder where the generated button sheets will be saved.",
-          })}
-        </p>
+        <ToolFilePathField
+          label={t("geodeButtons.templatePng")}
+          hint={t("geodeButtons.perFamily")}
+          value={currentTemplatePath}
+          placeholder={t("geodeButtons.selectTemplatePng")}
+          disabled={!selectedFamilyId}
+          onBrowse={() => {
+            const familyId = selectedFamilyId ?? "";
+            if (!familyId) return;
+            pickTemplate((path) => setFamilyTemplatePath(familyId, path));
+          }}
+        />
       </ToolSection>
 
-      <div className="tm-geode-workspace">
-        <ToolSection
-          title={t("geodeButtons.buttonFamilies")}
-          subtitle={t("geodeButtons.buttonFamiliesDescription")}
-          icon={Grid3x3}
-        >
-          {groupedTargets.map((section) => (
-            <div key={section.id} className="tm-geode-family-section">
-              <div className="tm-geode-family-section-title">{section.label}</div>
-              <div className="tm-geode-family-grid">
-                {section.items.map((group) => {
-                  const isSelected = group.id === selectedFamilyId;
-                  const hasTemplate = Boolean(options.templates.familyTemplates[group.id]);
-                  const previewSrc = previewByFamily[group.id] ?? "";
-                  return (
-                    <button
-                      key={group.id}
-                      type="button"
-                      className={`tm-geode-family-card${isSelected ? " selected" : ""}`}
-                      onClick={() => {
-                        setSelectedFamilyId(group.id);
-                      }}
-                    >
-                      <div className="tm-geode-family-preview">
-                        {previewSrc ? (
-                          <img
-                            className="tm-geode-family-thumb"
-                            src={previewSrc}
-                            alt={t("geodeButtons.previewAlt", {
-                              family: group.label,
-                            })}
-                          />
-                        ) : (
-                          <span className="tm-geode-cell-missing">
-                            {t("geodeButtons.noPreview")}
-                          </span>
-                        )}
-                      </div>
-                      <div className="tm-geode-family-title">{group.label}</div>
-                      <div className="tm-geode-family-meta">
-                        {t("geodeButtons.frames", {
-                          count: group.frames.length,
-                        })}{" "}
-                        •{" "}
-                        <span className={hasTemplate ? "ok" : "missing"}>
-                          {hasTemplate
-                            ? t("geodeButtons.templateSet")
-                            : t("geodeButtons.usingDefault")}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+      <ToolSection
+        className="tm-geode-families"
+        title={t("geodeButtons.buttonFamilies")}
+        subtitle={t("geodeButtons.buttonFamiliesDescription")}
+        icon={Grid3x3}
+      >
+        {groupedTargets.map((section) => (
+          <div key={section.id} className="tm-geode-fam-group">
+            {groupedTargets.length > 1 ? <div className="tm-fld-lab">{section.label}</div> : null}
+            <div className="tm-spr-grid">
+              {section.items.map((group) => {
+                const isSelected = group.id === selectedFamilyId;
+                const previewSrc = previewByFamily[group.id] ?? "";
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    className={`tm-spr tm-geode-fam${isSelected ? " is-on" : ""}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedFamilyId(group.id)}
+                  >
+                    {previewSrc ? (
+                      <img className="tm-spr-ico" src={previewSrc} alt="" />
+                    ) : (
+                      <span className="tm-spr-ico is-missing" aria-hidden="true" />
+                    )}
+                    <span className="tm-spr-name">{group.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          ))}
-          {targets === null ? (
-            <div className="tm-geode-grid-empty">
-              {plistPath.trim()
-                ? t("geodeButtons.loadingTargets")
-                : t("geodeButtons.waitingForGamesheet")}
-            </div>
-          ) : null}
-        </ToolSection>
+          </div>
+        ))}
+        {targets === null ? (
+          <div className="tm-geode-grid-empty">
+            {plistPath.trim() ? t("geodeButtons.loadingTargets") : t("geodeButtons.waitingForGamesheet")}
+          </div>
+        ) : null}
+      </ToolSection>
 
-        {mobileShell ? (
-          <>
-            <MobileEdgeTab
-              label={t("geodeButtons.adjust")}
-              icon={<SlidersHorizontal size={16} strokeWidth={2} />}
-              open={mobileAdjustOpen && Boolean(selectedFamilyId)}
-              disabled={!selectedFamilyId}
-              onOpen={() => setMobileAdjustOpen(true)}
-              onClose={() => setMobileAdjustOpen(false)}
-              className="tm-geode-adjust-edge-tab"
-            />
-            <MobileSheet
-              open={mobileAdjustOpen && Boolean(selectedFamilyId)}
-              onClose={() => setMobileAdjustOpen(false)}
-              title={t("geodeButtons.adjust")}
-              className="tm-geode-adjust-sheet"
-              size="half"
-            >
-              <p className="tm-tool-section-note tm-geode-adjust-sheet-subtitle">
-                {geodeAdjustSubtitle}
-              </p>
-              {geodeAdjustControls}
-            </MobileSheet>
-          </>
-        ) : (
-          <ToolSection
-            className="tm-geode-adjust-panel"
-            title={t("geodeButtons.adjust")}
-            subtitle={geodeAdjustSubtitle}
-            icon={SlidersHorizontal}
-          >
-            {geodeAdjustControls}
-          </ToolSection>
-        )}
-      </div>
+      <ToolSection
+        className="tm-geode-preview tm-geode-preview-m"
+        title={t("geodeButtons.preview")}
+        subtitle={selectedFamily?.label ?? t("geodeButtons.noFamilySelected")}
+      >
+        <div className="tm-preview-frame">
+          <div className="tm-preview-c tm-geode-preview-stage">
+            {selectedPreview ? (
+              <img
+                className="tm-geode-preview-img"
+                src={selectedPreview}
+                alt={t("geodeButtons.previewAlt", { family: selectedFamily?.label ?? "" })}
+              />
+            ) : (
+              <span className="tm-geode-preview-empty">{t("geodeButtons.noPreview")}</span>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="tm-m-sheet-btn"
+          disabled={hsvDisabled}
+          aria-haspopup="dialog"
+          onClick={() => setMobileAdjustOpen(true)}
+        >
+          <span>{t("common.color")}</span>
+          <span>{t("common.hsvSummary", { values: formatHsvSummary(selectedHsv) })}</span>
+        </button>
+      </ToolSection>
+
+      <MobileSheet
+        history
+        open={mobileAdjustOpen && !hsvDisabled}
+        onClose={() => setMobileAdjustOpen(false)}
+        kicker={t("navigation:tools.geodeButtons.label")}
+        title={t("common.color")}
+        className="tm-acc-cyan tm-hsv-sheet"
+      >
+        <div className="tm-geode-hsv-tool" data-hsv-tool="geode">
+          <HsvPreviewSwatches
+            base={trackBaseColor}
+            live={liveColor}
+            baseLabel={t("geodeButtons.originalColor")}
+            liveLabel={t("geodeButtons.recoloredColor")}
+          />
+          <p className="tm-fld-hint">{t("geodeButtons.hsvHelp")}</p>
+          <HsvSliderRow
+            label={t("geodeButtons.hue")}
+            channel="hueDeg"
+            min={-180}
+            max={180}
+            step={1}
+            value={selectedHsv.hueDeg}
+            trackStyle={sliderStyles.hue}
+            onChange={(hueDeg) => setHsvField({ hueDeg })}
+            onReset={resetHue}
+          />
+          <HsvSliderRow
+            label={t("geodeButtons.saturation")}
+            channel="satDelta"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={selectedHsv.satDelta}
+            trackStyle={sliderStyles.saturation}
+            onChange={(satDelta) => setHsvField({ satDelta })}
+            onReset={resetSat}
+          />
+          <HsvSliderRow
+            label={t("geodeButtons.value")}
+            channel="valDelta"
+            min={-1}
+            max={1}
+            step={0.01}
+            value={selectedHsv.valDelta}
+            trackStyle={sliderStyles.value}
+            onChange={(valDelta) => setHsvField({ valDelta })}
+            onReset={resetVal}
+          />
+          <button type="button" className="tm-btn tm-btn-ghost tm-geode-hsv-reset" onClick={resetAllHsv}>
+            {t("geodeButtons.resetAdjustments")}
+          </button>
+        </div>
+      </MobileSheet>
     </ToolPage>
   );
 }

@@ -1,0 +1,419 @@
+/* =============================================================================
+   TM2 PC tool page: Geode Sprites + Menu Recolor (live HSV) (handoff 2026-11-27, mockups/dark/pc/tools.html + light twin).
+   PC shell only ([data-shell="desktop"]); Android keeps its own markup and styles.
+   ============================================================================= */
+
+/* ---------- Shared: live HSV group ------------------------------------------ */
+[data-shell="desktop"] [data-hsv-tool] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+/* Mock rhythm: swatches + 10px, then 44px per row (label line, 4px, 22px meter). */
+[data-shell="desktop"] [data-hsv-tool] .tm-hsv-preview {
+  margin: 0 0 6px;
+}
+[data-shell="desktop"] [data-hsv-tool] .tm-sld-c.tm-sld-hsv {
+  gap: 4px 12px;
+}
+[data-shell="desktop"] [data-hsv-tool] .tm-sld-c.is-disabled .tm-sld-val input {
+  cursor: default;
+}
+
+/* ---------- Geode Sprites (mock .ws-geode) ---------------------------------- */
+[data-shell="desktop"] .tm-geode-pc {
+  height: 100%;
+}
+[data-shell="desktop"] .tm-geode-ws {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  /* Preview min and 30vw cap mirror PANEL_LIMITS.geodePreview (panelWidth.ts). */
+  grid-template-columns:
+    minmax(340px, 380px) minmax(0, 1fr)
+    minmax(220px, min(var(--tm-geode-preview-width, 280px), 30vw));
+  gap: var(--sp-4);
+}
+[data-shell="desktop"] .tm-geode-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+  min-width: 0;
+}
+/* Source scrolls inside the column; the HSV inspector stays pinned below it. */
+[data-shell="desktop"] .tm-geode-ws .tm-geode-source {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-geode-source > .tm-tool-sec-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-width: thin;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-geode-hsv {
+  flex: 0 0 auto;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-geode-source .tm-tool-sec-body,
+[data-shell="desktop"] .tm-geode-ws .tm-geode-hsv .tm-tool-sec-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell="desktop"] .tm-geode-ws .tm-sec-h {
+  align-items: flex-start;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-sec-h > h3 {
+  flex: 0 0 auto;
+  max-width: 45%;
+}
+/* Narrow column: paths wrap under the label, Browse sits below the well. */
+[data-shell="desktop"] .tm-geode-ws .tm-fld-path {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-fld-path .tm-inp-well {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-geode-ws .tm-inp-well input {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  letter-spacing: -0.01em;
+}
+[data-shell="desktop"] .tm-geode-hsv-reset {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+[data-shell="desktop"] .tm-geode-families,
+[data-shell="desktop"] .tm-geode-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-geode-preview {
+  position: relative;
+}
+[data-shell="desktop"] .tm-geode-families > .tm-tool-sec-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
+  padding: 2px;
+  margin: -2px;
+  scrollbar-width: thin;
+}
+[data-shell="desktop"] .tm-geode-fam-group + .tm-geode-fam-group {
+  margin-top: 14px;
+}
+[data-shell="desktop"] .tm-geode-fam-group-title {
+  margin: 0 0 8px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell="desktop"] .tm-geode-ws .tm-spr-grid {
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+}
+[data-shell="desktop"] .tm-spr .tm-spr-ico {
+  display: block;
+  width: 56px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+[data-shell="desktop"] .tm-spr .tm-spr-ico.is-missing {
+  width: 40px;
+  background: repeating-conic-gradient(#1a2440 0 25%, #0e1628 0 50%) 0 0 / 12px 12px;
+}
+/* Real family labels ("Category Dark Aqua") are longer than the mock's file
+   stems, so names get two lines before they ellipsize. */
+[data-shell="desktop"] .tm-geode-fam .tm-spr-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  font-size: 10px;
+}
+[data-shell="desktop"] .tm-geode-fam.has-template .tm-spr-name::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 5px 1px 0;
+  border-radius: 50%;
+  background: var(--acc-fill, var(--accent));
+  vertical-align: middle;
+}
+[data-shell="desktop"] .tm-geode-fam-meta {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+[data-shell="desktop"] .tm-geode-fam {
+  position: relative;
+}
+[data-shell="desktop"] .tm-geode-grid-empty {
+  padding: 24px 4px;
+  color: var(--dim);
+  font-size: 13px;
+}
+[data-shell="desktop"] .tm-geode-preview > .tm-tool-sec-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+[data-shell="desktop"] .tm-geode-preview .tm-sec-h > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+}
+[data-shell="desktop"] .tm-geode-preview-stage {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+}
+[data-shell="desktop"] .tm-geode-preview-img {
+  max-width: 78%;
+  max-height: 60%;
+  object-fit: contain;
+  image-rendering: auto;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}
+[data-shell="desktop"] .tm-geode-preview-empty {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+@media (max-width: 1360px) {
+  [data-shell="desktop"] .tm-geode-ws {
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr);
+  }
+  [data-shell="desktop"] .tm-geode-ws .tm-geode-preview {
+    grid-column: 1 / -1;
+    min-height: 260px;
+  }
+  /* The preview spans the row here and ignores --tm-geode-preview-width, so the
+     handle would only save a width nobody sees. */
+  [data-shell="desktop"] .tm-geode-ws .tm-panel-resize {
+    display: none;
+  }
+}
+
+/* ---------- Menu Recolor (mock .ws-recolor) --------------------------------- */
+/* The left column scrolls as one composed page (mock .tool-scroll.composed). */
+[data-shell="desktop"] .tm-mr-pc {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 2px 4px 2px 0;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-sec-h > h3 {
+  flex: 0 0 auto;
+}
+[data-shell="desktop"] .tm-mr-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: start;
+}
+[data-shell="desktop"] .tm-mr-filters .tm-app-select,
+[data-shell="desktop"] .tm-mr-filters .tm-menu-recolor-sheet-select {
+  width: 100%;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-mr-gridbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  margin: 2px 0;
+}
+[data-shell="desktop"] .tm-mr-gridbar .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-chips span {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--pill, 999px);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+[data-shell="desktop"] .tm-mr-pc .tm-tool-section-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+/* Sprite grid: tiles take the Sprite grid A look; the virtual window keeps its JS sizes. */
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-grid {
+  height: clamp(340px, calc(100vh - 430px), 680px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin: 0 -2px;
+  scrollbar-width: thin;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-grid-window {
+  padding: 2px;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-tile {
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-tile:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.35);
+  color: var(--head);
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-tile.is-selected {
+  background: rgba(14, 22, 46, 0.9);
+  color: var(--head);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc-fill, var(--accent)) 80%, #fff);
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-tile:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 2px;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-badge {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--head);
+  background: rgba(7, 10, 23, 0.72);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-include .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-include .tm-chk-lab {
+  font-size: 12px;
+}
+
+/* Rail Channels tab: include rules as chips, then the color mixer. */
+[data-shell="desktop"] .tm-mr-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+}
+[data-shell="desktop"] .tm-mr-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+[data-shell="desktop"] .tm-mr-rules .tm-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-channels {
+  gap: 8px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-tool-section-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--acc);
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-band-picker {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 0;
+  margin-bottom: 4px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch {
+  width: 22px;
+  gap: 4px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch-disc {
+  width: 20px;
+  height: 20px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch:focus-visible {
+  outline: none;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch.is-selected .tm-menu-recolor-swatch-mark {
+  background: var(--head);
+}
+[data-shell="desktop"] .tm-menu-recolor-reset {
+  width: 100%;
+  margin: 8px 0 4px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-band-size {
+  gap: 6px;
+  margin-top: 8px;
+}
+[data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-band-spectrum {
+  height: 10px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  margin-bottom: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch-disc {
+    transition: none;
+  }
+  [data-shell="desktop"] .tm-mr-rail .tm-menu-recolor-swatch:hover .tm-menu-recolor-swatch-disc {
+    transform: none;
+  }
+}
+
+/* ---------- Light (sibling of dark; no extra paper boxes) -------------------- */
+[data-shell="desktop"][data-theme="light"] .tm-mr-pc .tm-menu-recolor-tile {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell="desktop"][data-theme="light"] .tm-mr-pc .tm-menu-recolor-tile.is-selected {
+  color: var(--head);
+  box-shadow: 0 0 0 2px var(--acc-fill, var(--cyan-fill)), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell="desktop"][data-theme="light"] .tm-mr-pc .tm-menu-recolor-badge {
+  color: var(--head);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+}
+[data-shell="desktop"][data-theme="light"] .tm-mr-pc .tm-menu-recolor-chips span {
+  color: var(--text);
+}
+[data-shell="desktop"][data-theme="light"] .tm-mr-pc .tm-menu-recolor-thumb {
+  background-color: rgba(26, 39, 68, 0.04);
+}

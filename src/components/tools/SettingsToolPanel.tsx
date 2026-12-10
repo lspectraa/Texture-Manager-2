@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  CheckCircle2,
   FolderOpen,
   Gauge,
   Globe,
@@ -9,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Settings2,
   Shuffle,
   Sparkles,
   Trash2,
@@ -42,11 +40,12 @@ import type { AppTheme } from "../../utils/theme";
 import { applyTheme, setStoredTheme } from "../../utils/theme";
 import { AppSelect, type AppSelectOption } from "../AppSelect";
 import { LanguageFlag } from "../LanguageFlag";
-import { ThemeStylePicker } from "../ThemeStylePicker";
+import { MobileSheet } from "../mobile/MobileSheet";
 import { TranslationQualityNotice } from "../TranslationQualityNotice";
 import { PickFolderFn } from "./types";
 import {
   FolderPathField,
+  PillSlider,
   ToolNumberField,
   ToolPage,
   ToolSection,
@@ -75,6 +74,8 @@ type SettingsToolPanelProps = {
   onRegenerateSpriteIndex: () => void;
   onResetDefaults: () => void;
   onCheckForUpdates: () => void;
+  /** Android only. Desktop Home owns the About shortcut. */
+  onAboutClick?: () => void;
   pickFolder: PickFolderFn;
 };
 
@@ -146,7 +147,6 @@ export function SettingsToolPanel({
   settings,
   busy,
   error,
-  appVersion,
   updateStatusMessage,
   updateStatusTone,
   updateCheckBusy,
@@ -166,6 +166,7 @@ export function SettingsToolPanel({
   onResetDefaults,
   onCheckForUpdates,
   pickFolder,
+  onAboutClick,
 }: SettingsToolPanelProps) {
   const { t } = useTranslation("settings");
   const mobileShell = isMobileShell();
@@ -224,38 +225,7 @@ export function SettingsToolPanel({
 
   return (
     <ToolPage accent="sky" wide>
-      <header className="tm-settings-hero">
-        <div className="tm-settings-hero-main">
-          <span className="tm-settings-hero-icon" aria-hidden>
-            <Settings2 size={22} strokeWidth={1.75} />
-          </span>
-          <div className="tm-settings-hero-copy">
-            <h2 className="tm-settings-hero-title">{t("title")}</h2>
-            <p className="tm-settings-hero-desc">{t("description")}</p>
-          </div>
-        </div>
-        <div className="tm-settings-hero-chips" aria-label={t("statusAria")}>
-          <StatusChip tone="info">v{appVersion}</StatusChip>
-          <StatusChip tone={settings.theme === "light" ? "info" : "neutral"}>
-            {t("themeChip", {
-              theme: t(`common:${settings.theme}`),
-            })}
-          </StatusChip>
-          <StatusChip tone="info">
-            <Gauge size={12} strokeWidth={2.2} aria-hidden />
-            {t("concurrentChip", {
-              count: settings.defaultSheetConcurrency,
-            })}
-          </StatusChip>
-          <StatusChip tone={gdStatus.tone}>
-            {gdStatus.tone === "success" ? (
-              <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden />
-            ) : null}
-            {t("gdChip", { status: gdStatus.label })}
-          </StatusChip>
-        </div>
-      </header>
-
+      {/* The tool header already names the page; status lives in each section. */}
       {error ? (
         <p className="tm-tool-inline-error" role="alert">
           {error}
@@ -268,15 +238,29 @@ export function SettingsToolPanel({
           subtitle={t("appearance.subtitle")}
           icon={Sparkles}
           className="tm-settings-section-appearance"
+          collapsible="open"
         >
-          <ThemeStylePicker
-            value={settings.theme}
-            onChange={handleThemeChange}
-            variant="settings"
-            showTitle={false}
-          />
+          {
+            <div className="tm-fld tm-settings-style-field">
+              <span className="tm-fld-lab">{t("theme")}</span>
+              <div className="tm-settings-style-pills" role="radiogroup" aria-label={t("theme")}>
+                {(["dark", "light"] as const).map((theme) => (
+                  <button
+                    key={theme}
+                    type="button"
+                    role="radio"
+                    aria-checked={settings.theme === theme}
+                    className={`tm-btn${settings.theme === theme ? " tm-btn-primary" : ""}`}
+                    onClick={() => handleThemeChange(theme)}
+                  >
+                    {t(`common:${theme}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          }
 
-          {mobileShell ? null : (
+          {
           <div className="tm-tool-field tm-settings-background-field">
             <span className="tm-tool-field-label">
               <Image size={14} strokeWidth={1.9} aria-hidden />
@@ -412,30 +396,31 @@ export function SettingsToolPanel({
               )}
             </div>
 
-            <label className="tm-settings-background-opacity">
-              <span>
-                {t("background.opacity")}
-                <output>{Math.round(settings.appBackgroundOpacity * 100)}%</output>
-              </span>
-              <input
-                type="range"
-                className="tm-settings-opacity-slider"
-                min={MIN_APP_BACKGROUND_OPACITY * 100}
-                max={MAX_APP_BACKGROUND_OPACITY * 100}
-                step={5}
-                value={Math.round(settings.appBackgroundOpacity * 100)}
-                disabled={busy || !hasAnyBackground}
-                onChange={(event) =>
-                  onAppBackgroundOpacityChange(Number(event.target.value) / 100)
-                }
-              />
-            </label>
+            <PillSlider
+              className="tm-settings-background-opacity"
+              label={t("background.opacity")}
+              min={MIN_APP_BACKGROUND_OPACITY * 100}
+              max={MAX_APP_BACKGROUND_OPACITY * 100}
+              step={5}
+              value={Math.round(settings.appBackgroundOpacity * 100)}
+              valueText={`${Math.round(settings.appBackgroundOpacity * 100)}%`}
+              disabled={busy || !hasAnyBackground}
+              onChange={(value) => onAppBackgroundOpacityChange(value / 100)}
+            />
           </div>
-          )}
+          }
 
         </ToolSection>
 
         <div className="tm-settings-side-stack">
+          {mobileShell ? (
+            <MobileLanguageRow
+              value={settings.language}
+              options={languageOptions}
+              disabled={busy}
+              onChange={onLanguageChange}
+            />
+          ) : (
           <ToolSection
             title={t("language.title")}
             subtitle={t("language.subtitle")}
@@ -459,11 +444,13 @@ export function SettingsToolPanel({
             </div>
             <TranslationQualityNotice variant="inline" />
           </ToolSection>
+          )}
 
           <ToolSection
             title={t("performance.title")}
             subtitle={t("performance.subtitle")}
             icon={Gauge}
+            collapsible="closed"
           >
             <ToolNumberField
               label={t("performance.concurrentGamesheets")}
@@ -479,6 +466,7 @@ export function SettingsToolPanel({
             title={t("cache.title")}
             subtitle={t("cache.subtitle")}
             icon={HardDrive}
+            collapsible="closed"
           >
             <div className="tm-settings-path-stack">
               <div className="tm-tool-field">
@@ -541,6 +529,8 @@ export function SettingsToolPanel({
             title={t("updates.title")}
             subtitle={t("updates.subtitle")}
             icon={Download}
+            className="tm-settings-section-updates"
+            collapsible="closed"
           >
             <div className="tm-settings-actions">
               <button
@@ -587,6 +577,8 @@ export function SettingsToolPanel({
             }
             icon={HardDrive}
             className="tm-settings-section-gd"
+            collapsible="closed"
+            hint={mobileShell ? gdStatus.label : undefined}
           >
             <div className="tm-settings-gd-status">
               <StatusChip tone={gdStatus.tone}>{gdStatus.label}</StatusChip>
@@ -673,6 +665,76 @@ export function SettingsToolPanel({
           </ToolSection>
         </div>
       </div>
+      {mobileShell && onAboutClick ? (
+        <ToolSection title={t("navigation:homeScreen.aboutTitle")} collapsible="closed">
+          <button type="button" className="tm-btn tm-btn-ghost tm-settings-about-link" onClick={onAboutClick}>
+            {t("aboutLink")}
+          </button>
+        </ToolSection>
+      ) : null}
     </ToolPage>
+  );
+}
+
+/**
+ * Android Language row (mock `#langRow` sheet button): shows the current language and
+ * opens a bottom sheet with every locale as a 48px choice.
+ */
+function MobileLanguageRow({
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  value: AppLanguage;
+  options: AppSelectOption<AppLanguage>[];
+  disabled: boolean;
+  onChange: (language: AppLanguage) => void;
+}) {
+  const { t } = useTranslation("settings");
+  const [open, setOpen] = useState(false);
+  const current = options.find((option) => option.value === value);
+  return (
+    <>
+      <button
+        type="button"
+        className="tm-m-sheet-btn"
+        disabled={disabled}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <span>{t("language.title")}</span>
+        <span>{`${current?.label ?? value} ›`}</span>
+      </button>
+      <MobileSheet
+        history
+        open={open}
+        kicker={t("title")}
+        title={t("language.title")}
+        className="tm-acc-sky"
+        onClose={() => setOpen(false)}
+      >
+        <div className="tm-m-choice-list" role="radiogroup" aria-label={t("language.aria")}>
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={option.value === value}
+              className={`tm-m-choice${option.value === value ? " is-on" : ""}`}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+            >
+              {option.leading}
+              <span className="tm-m-choice-label">{option.label}</span>
+              {option.description ? <span className="tm-m-choice-meta">{option.description}</span> : null}
+            </button>
+          ))}
+        </div>
+        <TranslationQualityNotice variant="inline" />
+      </MobileSheet>
+    </>
   );
 }

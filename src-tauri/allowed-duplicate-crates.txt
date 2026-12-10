@@ -1,0 +1,30 @@
+# Activated crates that resolve to more than one version.
+# Generated from `cargo tree -d --locked --target all` (host plus every
+# target in the lockfile). `npm run check:deps` fails when this set changes.
+# jiff is not listed: serde_with is pinned to 3.24 so only unused jiff 0.2
+# remains, and tauri-utils does not enable that feature.
+base64 0.21.7 0.23.1
+core-foundation 0.9.4 0.10.1
+getrandom 0.2.17 0.3.4 0.4.3
+hashbrown 0.12.3 0.17.2
+indexmap 1.9.3 2.14.2
+jni 0.21.1 0.22.4
+jni-sys 0.3.1 0.4.1
+miniz_oxide 0.8.9 0.9.1
+r-efi 5.3.0 6.0.0
+rand 0.9.5 0.10.4
+rand_core 0.9.5 0.10.1
+syn 2.0.119 3.0.10
+system-deps 7.0.8 9.0.1
+thiserror 1.0.69 2.0.21
+thiserror-impl 1.0.69 2.0.21
+windows-link 0.2.1 0.101.0
+windows-sys 0.45.0 0.52.0 0.61.2 0.101.0
+windows-targets 0.42.2 0.52.6
+windows_aarch64_gnullvm 0.42.2 0.52.6
+windows_aarch64_msvc 0.42.2 0.52.6
+windows_i686_gnu 0.42.2 0.52.6
+windows_i686_msvc 0.42.2 0.52.6
+windows_x86_64_gnu 0.42.2 0.52.6
+windows_x86_64_gnullvm 0.42.2 0.52.6
+windows_x86_64_msvc 0.42.2 0.52.6

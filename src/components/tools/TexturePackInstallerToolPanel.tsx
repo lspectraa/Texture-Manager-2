@@ -14,11 +14,9 @@ import {
   FileArchive,
   FolderOpen,
   FolderPlus,
-  Layers,
   Library,
   LoaderCircle,
   MoreHorizontal,
-  Package,
   PackageOpen,
   RefreshCw,
   Scissors,
@@ -89,11 +87,12 @@ import {
   ToolCheckboxField,
   ToolNumberField,
   ToolPage,
-  ToolPageHeader,
   ToolSection,
   ToolSelectField,
   ToolTextField,
 } from "./layout";
+import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { OverlayPortal } from "../OverlayPortal";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_LIBRARY_SHEET_CONCURRENCY = 5;
@@ -326,7 +325,7 @@ export function TexturePackInstallerToolPanel({
   onAppSettingsUpdated: _onAppSettingsUpdated,
   onOpenMobileSideRail,
 }: TexturePackInstallerToolPanelProps) {
-  const { t } = useTranslation(["tools", "errors", "common"]);
+  const { t } = useTranslation(["tools", "errors", "common", "reports"]);
   const mobileShell = isMobileShell();
   const packIoReady = geometryDashFound;
   const [plan, setPlan] = useState<InstallPlan | null>(null);
@@ -1946,76 +1945,75 @@ export function TexturePackInstallerToolPanel({
         ? t("packInstaller.appliedPanelTitle")
         : t("packInstaller.libraryPanelButtonLabel")
       : t("packInstaller.metadataPanelTitle");
-  const MobileRailPanelIcon =
-    bridge.mode === "library" && bridge.libraryRailTab === "applied" ? Layers : Package;
 
   const mobileMetadataRailButton =
     mobileShell && onOpenMobileSideRail ? (
       <ToolGlassActionButton
         variant="output"
-        className="tm-tool-rail-btn tm-tool-rail-btn--output"
+        className="tm-pack-details-btn"
         onClick={onOpenMobileSideRail}
         aria-label={t("navigation:mobile.showDrawerAria", {
           panel: mobileRailPanelLabel,
         })}
       >
-        <MobileRailPanelIcon size={16} strokeWidth={1.85} />
         {mobileRailPanelLabel}
       </ToolGlassActionButton>
     ) : null;
 
   return (
-    <ToolPage accent="amber" wide>
+    <ToolPage accent="amber" wide className={mobileShell ? "tm-pack-pc tm-pack-m" : "tm-pack-pc"}>
+      {/* PC: overlays render at the body so they stack above the dock. */}
       {overlay ? (
-        <div
-          className={`tm-progress-overlay tm-progress-state-${overlay.state}`}
-          role="alertdialog"
-          aria-busy={overlay.state === "working"}
-          aria-live="polite"
-          aria-label={overlay.title}
-        >
+        <OverlayPortal inline={mobileShell}>
           <div
-            className={`tm-progress-card ${
-              overlay.state !== "working" ? "tm-progress-complete" : ""
-            }`}
+            className={`tm-progress-overlay tm-progress-state-${overlay.state}`}
+            role="alertdialog"
+            aria-busy={overlay.state === "working"}
+            aria-live="polite"
+            aria-label={overlay.title}
           >
-            {overlay.state !== "working" ? (
-              <svg
-                className={`tm-progress-check ${completionCheckClass}`}
-                viewBox="0 0 64 64"
-                aria-hidden="true"
-              >
-                <circle className="tm-progress-check-circle" cx="32" cy="32" r="26" />
-                <path className="tm-progress-check-mark" d="M18 33.5 28.5 44 46 24" />
-              </svg>
-            ) : (
-              <div className="tm-progress-spinner" />
-            )}
-            <p className="tm-progress-title">{overlay.title}</p>
-            {overlay.detail ? (
-              <p className="tm-progress-count">{overlay.detail}</p>
-            ) : overlay.state === "working" ? (
-              <p className="tm-progress-muted">{t("packInstaller.overlayPreparing")}</p>
-            ) : null}
-            {overlay.state === "working" && overlayProgressTotal > 0 ? (
-              <div
-                className="tm-pack-progress-track"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={overlayProgressTotal}
-                aria-valuenow={overlayProgressCompleted}
-              >
+            <div
+              className={`tm-progress-card ${
+                overlay.state !== "working" ? "tm-progress-complete" : ""
+              }`}
+            >
+              {overlay.state !== "working" ? (
+                <svg
+                  className={`tm-progress-check ${completionCheckClass}`}
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                >
+                  <circle className="tm-progress-check-circle" cx="32" cy="32" r="26" />
+                  <path className="tm-progress-check-mark" d="M18 33.5 28.5 44 46 24" />
+                </svg>
+              ) : (
+                <div className="tm-progress-spinner" />
+              )}
+              <p className="tm-progress-title">{overlay.title}</p>
+              {overlay.detail ? (
+                <p className="tm-progress-count">{overlay.detail}</p>
+              ) : overlay.state === "working" ? (
+                <p className="tm-progress-muted">{t("packInstaller.overlayPreparing")}</p>
+              ) : null}
+              {overlay.state === "working" && overlayProgressTotal > 0 ? (
                 <div
-                  className="tm-pack-progress-fill"
-                  style={{ width: `${overlayProgressRatio * 100}%` }}
-                />
-              </div>
-            ) : null}
+                  className="tm-pack-progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={overlayProgressTotal}
+                  aria-valuenow={overlayProgressCompleted}
+                >
+                  <div
+                    className="tm-pack-progress-fill"
+                    style={{ width: `${overlayProgressRatio * 100}%` }}
+                  />
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
+        </OverlayPortal>
       ) : null}
 
-      <ToolPageHeader toolId="texturePackInstaller" />
 
       {mobileShell ? null : !geometryDashFound ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -2063,7 +2061,27 @@ export function TexturePackInstallerToolPanel({
 
       {bridge.mode === "install" ? (
         <>
+          <ToolStatStrip
+            stats={[
+              {
+                label: t("reports:stats.source"),
+                value: plan ? shortenPathForDisplay(plan.sourcePath) : null,
+                title: plan?.sourcePath,
+              },
+              {
+                label: t("reports:stats.plan"),
+                value: plan
+                  ? t("packInstaller.unitsSelected", {
+                      selected: plan.units.filter((u) => u.enabled).length,
+                      total: plan.units.length,
+                    })
+                  : null,
+              },
+              { label: t("reports:stats.mode"), value: t("packInstaller.modeInstall") },
+            ]}
+          />
           <ToolSection
+            className="tm-pack-source-sec"
             title={t("packInstaller.source")}
             subtitle={t("packInstaller.sourceDescription")}
             icon={FolderOpen}
@@ -2125,6 +2143,7 @@ export function TexturePackInstallerToolPanel({
           </ToolSection>
 
           <ToolSection
+            className="tm-pack-plan-sec"
             title={t("packInstaller.installPlan")}
             subtitle={t("packInstaller.installPlanDescription")}
             icon={PackageOpen}
@@ -2711,74 +2730,78 @@ export function TexturePackInstallerToolPanel({
       ) : null}
 
       {libraryContextMenu ? (
-        <PackLibraryContextMenu
-          pack={libraryContextMenu.pack}
-          x={libraryContextMenu.x}
-          y={libraryContextMenu.y}
-          disabled={busy !== null}
-          hideOpenFolder={mobileShell}
-          hideConvert={mobileShell}
-          onAction={handleLibraryContextAction}
-          onClose={() => setLibraryContextMenu(null)}
-        />
+        <OverlayPortal inline={mobileShell}>
+          <PackLibraryContextMenu
+            pack={libraryContextMenu.pack}
+            x={libraryContextMenu.x}
+            y={libraryContextMenu.y}
+            disabled={busy !== null}
+            hideOpenFolder={mobileShell}
+            hideConvert={mobileShell}
+            onAction={handleLibraryContextAction}
+            onClose={() => setLibraryContextMenu(null)}
+          />
+        </OverlayPortal>
       ) : null}
 
       {libraryDeleteConfirm ? (
-        <div
-          className="tm-icon-editor-confirm-dialog-backdrop"
-          onClick={() => {
-            if (busy === null) {
-              setLibraryDeleteConfirm(null);
-              setLibraryDeleteError(null);
-            }
-          }}
-          role="presentation"
-        >
+        <OverlayPortal inline={mobileShell}>
           <div
-            className="tm-icon-editor-confirm-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t("packInstaller.libraryDeleteConfirmAria")}
-            onClick={(event) => event.stopPropagation()}
+            className="tm-icon-editor-confirm-dialog-backdrop"
+            onClick={() => {
+              if (busy === null) {
+                setLibraryDeleteConfirm(null);
+                setLibraryDeleteError(null);
+              }
+            }}
+            role="presentation"
           >
-            <h3>{t("packInstaller.libraryDeleteConfirmTitle")}</h3>
-            <p>
-              {t("packInstaller.libraryDeleteConfirmDescription", {
-                name: libraryPackTitle(libraryDeleteConfirm),
-              })}
-            </p>
-            {libraryDeleteError ? (
-              <p className="tm-tool-inline-error" role="alert">
-                {libraryDeleteError}
+            <div
+              className="tm-icon-editor-confirm-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label={t("packInstaller.libraryDeleteConfirmAria")}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h3>{t("packInstaller.libraryDeleteConfirmTitle")}</h3>
+              <p>
+                {t("packInstaller.libraryDeleteConfirmDescription", {
+                  name: libraryPackTitle(libraryDeleteConfirm),
+                })}
               </p>
-            ) : null}
-            <div className="tm-icon-editor-confirm-dialog-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  setLibraryDeleteConfirm(null);
-                  setLibraryDeleteError(null);
-                }}
-                disabled={busy !== null}
-              >
-                {t("common:cancel")}
-              </button>
-              <button
-                type="button"
-                className="tm-icon-editor-confirm-dialog-primary tm-pack-library-delete-confirm"
-                onClick={() => void confirmDeleteLibraryPack()}
-                disabled={busy !== null}
-              >
-                {busy === "library" ? (
-                  <LoaderCircle size={14} className="tm-pack-spin" />
-                ) : (
-                  <Trash2 size={14} />
-                )}
-                {t("packInstaller.libraryActionDelete")}
-              </button>
+              {libraryDeleteError ? (
+                <p className="tm-tool-inline-error" role="alert">
+                  {libraryDeleteError}
+                </p>
+              ) : null}
+              <div className="tm-icon-editor-confirm-dialog-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLibraryDeleteConfirm(null);
+                    setLibraryDeleteError(null);
+                  }}
+                  disabled={busy !== null}
+                >
+                  {t("common:cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="tm-icon-editor-confirm-dialog-primary tm-pack-library-delete-confirm"
+                  onClick={() => void confirmDeleteLibraryPack()}
+                  disabled={busy !== null}
+                >
+                  {busy === "library" ? (
+                    <LoaderCircle size={14} className="tm-pack-spin" />
+                  ) : (
+                    <Trash2 size={14} />
+                  )}
+                  {t("packInstaller.libraryActionDelete")}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </OverlayPortal>
       ) : null}
 
       {statusMessage &&

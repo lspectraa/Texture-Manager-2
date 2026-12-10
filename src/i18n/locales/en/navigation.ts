@@ -1,16 +1,11 @@
 const navigation = {
-  applicationAria: "Application navigation",
   title: "Navigation",
-  expandPanelAria: "Expand navigation panel",
-  collapsePanelAria: "Collapse navigation panel",
   showPanel: "Show navigation",
   hidePanel: "Hide navigation",
   home: "Home",
-  homeHint: "All tools",
   settings: "Settings",
   copyrightAria: "Copyright and about",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Soon",
   comingSoonTitle: "{{tool}} — coming soon",
   homeScreen: {
     eyebrow: "Texture tools",
@@ -68,7 +63,12 @@ const navigation = {
         "Saturday sheet surgery?",
       ],
     },
-    lead: "Choose a tool to get started. They’re grouped by what you want to do.",
+    /** Desktop Path home: one-line hint beside the heading. */
+    pathLead: "Hover a tool to preview it. Click once to enter.",
+    /** Desktop Path home wordmark copyright, rendered after a © glyph. */
+    wordmarkCopyright: "{{year}} {{holder}}",
+    /** Section card index, e.g. "01 · 5" (section number · tool count). */
+    sectionIndex: "{{index}} · {{count}}",
     toolsReady: "tools ready",
     toolsAvailableAria: "{{count}} tools available",
     comingSoonCount: "+{{count}} coming soon",
@@ -101,19 +101,25 @@ const navigation = {
   tools: {
     iconEditor: {
       label: "Icon Editor",
-      description: "Change an icon’s parts, colors, and placement.",
+      description: "Edit an icon’s parts, colors, and placement.",
     },
     glowMaker: {
       label: "Glow Maker",
       description: "Add a glow around your icons.",
     },
     geodeButtons: {
-      label: "Create Geode Buttons",
-      shortLabel: "Geode Buttons",
-      description: "Create the Geode menu buttons gamesheet",
+      label: "Geode Sprites",
+      shortLabel: "Geode Sprites",
+      description: "Build the Geode menu-sprite gamesheet.",
+    },
+    menuRecolor: {
+      label: "Menu Recolor",
+      shortLabel: "Recolor",
+      description: "Recolor menu sprites with hue bands.",
     },
     particleEditor: {
       label: "Particle Editor",
+      shortLabel: "Particles",
       description: "Make and tweak particle effects.",
     },
     splitter: {
@@ -130,15 +136,15 @@ const navigation = {
     },
     upscaler: {
       label: "Upscaler",
-      description: "Make sprites sharper and larger. You can also update them for the newest game.",
+      description: "Sharpen and enlarge sprites, or update them for the newest game.",
     },
     randomizer: {
       label: "Randomizer",
-      description: "Mix up icons. Save the code if you want the same mix later.",
+      description: "Mix up icons. Save the code to reuse the same mix.",
     },
     convertToNewVersion: {
-      label: "Convert to New Version",
-      shortLabel: "New Version",
+      label: "Converter",
+      shortLabel: "Converter",
       description: "Add missing sprites so a pack works on the newest game.",
     },
     texturePackInstaller: {
@@ -147,17 +153,47 @@ const navigation = {
       description: "Add texture packs to Geometry Dash.",
     },
   },
+  /** PC crescent header for the app pages (kicker "00  App"). */
+  appPages: {
+    kicker: "App",
+    settingsDescription: "Appearance, language, paths, and updates.",
+    aboutDescription: "Version, copyright, and links.",
+    onboardingTitle: "Welcome",
+    onboardingDescription: "First-run setup for language, style, and Geometry Dash.",
+  },
+  /** PC Traverse page transition title card. */
+  dock: {
+    aria: "Tools",
+    scrollPrevAria: "Scroll tools left",
+    scrollNextAria: "Scroll tools right",
+  },
+  sidePanel: {
+    resizeAria: "Resize side panel",
+    resizeValue: "{{px}} pixels wide",
+  },
   mobile: {
+    cards: {
+      design: {
+        name: "Icons & effects",
+        description: "Edit icons, glows, menu sprites, and particles.",
+      },
+      sheets: {
+        name: "Cut & join",
+        description: "Cut a sheet up, merge sprites, or port a pack.",
+      },
+      packs: {
+        name: "Mix & install",
+        description: "Mix icons, or install a texture pack.",
+      },
+    },
+    openPacks: "Open packs",
+    openGeodeFiles: "Open Geode files",
+    storageAccess: "Storage access",
+    openReportAria: "Open report",
+    closeSheetAria: "Close",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

@@ -1,16 +1,11 @@
 const navigation = {
-  applicationAria: "アプリのナビゲーション",
   title: "ナビゲーション",
-  expandPanelAria: "ナビゲーションパネルを展開",
-  collapsePanelAria: "ナビゲーションパネルを折りたたむ",
   showPanel: "ナビゲーションを表示",
   hidePanel: "ナビゲーションを隠す",
   home: "ホーム",
-  homeHint: "すべてのツール",
   settings: "設定",
   copyrightAria: "著作権と情報",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "近日",
   comingSoonTitle: "{{tool}} — 近日公開",
   homeScreen: {
     eyebrow: "テクスチャツール",
@@ -31,7 +26,9 @@ const navigation = {
       friday: ["金曜日。週末前にパックを仕上げる？"],
       weekend: ["週末プロジェクト。", "急がなくていい。楽しいものを選んで。"],
     },
-    lead: "ツールを選んで始めましょう。やりたいことに合わせてグループ分けされています。",
+    pathLead: "ツールにカーソルを合わせるとプレビューできます。1 回クリックすると開きます。",
+    wordmarkCopyright: "{{year}} {{holder}}",
+    sectionIndex: "{{index}} · {{count}}",
     toolsReady: "個のツールが利用可能",
     toolsAvailableAria: "{{count}} 個のツールが利用可能",
     comingSoonCount: "+{{count}} 個が近日公開",
@@ -64,19 +61,25 @@ const navigation = {
   tools: {
     iconEditor: {
       label: "アイコンエディター",
-      description: "アイコンのパーツ、色、位置を変更します。",
+      description: "アイコンのパーツ、色、位置を編集します。",
     },
     glowMaker: {
       label: "グロウメーカー",
       description: "アイコンの周りにグロウを付けます。",
     },
     geodeButtons: {
-      label: "Geode ボタンを作成",
-      shortLabel: "Geode ボタン",
-      description: "Geode メニューボタンのゲームシートを作成",
+      label: "Geode スプライト",
+      shortLabel: "Geode スプライト",
+      description: "Geode メニュースプライトのゲームシートを作成します。",
+    },
+    menuRecolor: {
+      label: "Menu Recolor",
+      shortLabel: "Recolor",
+      description: "Recolor menu sprites with hue bands.",
     },
     particleEditor: {
       label: "パーティクルエディター",
+      shortLabel: "パーティクル",
       description: "パーティクルエフェクトを作って調整します。",
     },
     splitter: {
@@ -93,15 +96,15 @@ const navigation = {
     },
     upscaler: {
       label: "Upscaler",
-      description: "スプライトをより大きくはっきりさせます。最新のゲーム向けに更新することもできます。",
+      description: "スプライトをより大きくはっきりさせるか、最新のゲーム向けに更新します。",
     },
     randomizer: {
       label: "ランダマイザー",
-      description: "アイコンを混ぜます。同じ結果が欲しいときはコードを保存してください。",
+      description: "アイコンを混ぜます。コードを保存すると同じ組み合わせを再利用できます。",
     },
     convertToNewVersion: {
-      label: "新しいバージョンへ変換",
-      shortLabel: "新バージョン",
+      label: "コンバーター",
+      shortLabel: "コンバーター",
       description: "足りないスプライトを足して、パックを最新のゲームで使えるようにします。",
     },
     texturePackInstaller: {
@@ -110,17 +113,45 @@ const navigation = {
       description: "テクスチャパックを Geometry Dash に追加します。",
     },
   },
+  appPages: {
+    kicker: "アプリ",
+    settingsDescription: "外観、言語、パス、アップデート。",
+    aboutDescription: "バージョン、著作権、リンク。",
+    onboardingTitle: "ようこそ",
+    onboardingDescription: "言語、スタイル、Geometry Dash の初回設定。",
+  },
+  dock: {
+    aria: "ツール",
+    scrollPrevAria: "ツールを左にスクロール",
+    scrollNextAria: "ツールを右にスクロール",
+  },
+  sidePanel: {
+    resizeAria: "サイドパネルの幅を変更",
+    resizeValue: "幅 {{px}} ピクセル",
+  },
   mobile: {
+    cards: {
+      design: {
+        name: "アイコンとエフェクト",
+        description: "アイコン、グロー、メニュースプライト、パーティクルを編集します。",
+      },
+      sheets: {
+        name: "分割と結合",
+        description: "シートを分割、スプライトを結合、またはパックを移植します。",
+      },
+      packs: {
+        name: "ミックスとインストール",
+        description: "アイコンをミックスするか、テクスチャパックをインストールします。",
+      },
+    },
+    openPacks: "パックを開く",
+    openGeodeFiles: "Geode ファイルを開く",
+    storageAccess: "ストレージへのアクセス",
+    openReportAria: "レポートを開く",
+    closeSheetAria: "閉じる",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

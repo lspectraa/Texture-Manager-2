@@ -10,6 +10,8 @@ const errors: AppLocaleResources["errors"] = {
     filePickerUnavailable: "Trình chọn tệp chỉ có trong runtime Tauri.",
     importFailed: "Không nhập được các tệp đã chọn vào ứng dụng.",
     upscalerAndroidUnavailable: "Phóng nét không khả dụng trên Android.",
+    geodeSpritesRuntimeRequired:
+      "Sprite Geode chỉ có trong runtime Tauri.",
   },
   validation: {
     splitterPathsRequired: "Tách sheet cần cả thư mục đầu vào và đầu ra.",
@@ -20,10 +22,11 @@ const errors: AppLocaleResources["errors"] = {
     mergerPathsRequired: "Gộp sheet cần cả thư mục đầu vào và đầu ra.",
     glowMakerPathsRequired: "Tạo glow cần cả thư mục đầu vào và đầu ra.",
     convertPathsRequired:
-      "Chuyển sang phiên bản mới cần cả thư mục đầu vào và đầu ra.",
-    convertVersionRequired: "Chuyển sang phiên bản mới cần phiên bản game trước đó.",
+      "Bộ chuyển đổi cần cả thư mục đầu vào và đầu ra.",
+    convertVersionRequired: "Bộ chuyển đổi cần phiên bản game trước đó.",
     randomizerPathsRequired: "Xáo trộn cần cả thư mục đầu vào và đầu ra.",
-    geodeButtonsPathsRequired: "Tạo nút Geode cần cả thư mục đầu vào và đầu ra.",
+    geodeButtonsPathsRequired: "Sprite Geode cần cả thư mục đầu vào và đầu ra.",
+    menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "Chưa tạo yêu cầu thao tác.",
   },
   operation: {

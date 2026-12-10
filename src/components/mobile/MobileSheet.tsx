@@ -1,5 +1,5 @@
-import { X } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -10,19 +10,30 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useTouchSwipeDownDismiss } from "../../hooks/useTouchSwipeDownDismiss";
-import { GlassFrost } from "../GlassFrost";
+import {
+  armStrictHistoryRemount,
+  claimStrictHistoryRemount,
+  isDiscardingMobileHistory,
+  noteMobileHistoryPop,
+  popMobileHistory,
+  popMobileHistoryIfTop,
+  pushMobileHistory,
+  strictHistoryRemountPending,
+} from "../../utils/mobileHistory";
 
 export type MobileSheetSize = "default" | "half";
 
 export type MobileSheetProps = {
   open: boolean;
   title: string;
+  /** Mono accent kicker above the title (mock `.sheet .kicker`, e.g. the tool name). */
+  kicker?: string;
   onClose: () => void;
   children: ReactNode;
-  /** Optional footer actions (sticky above dock clearance). */
+  /** Optional footer actions below the scrolling body. */
   footer?: ReactNode;
   className?: string;
-  /** `half` keeps more of the preview visible (inspector / colors). */
+  /** `half` keeps more of the page visible (inspector / colors). */
   size?: MobileSheetSize;
   /**
    * When false, the dimming layer is omitted so a parent can own a shared
@@ -31,17 +42,26 @@ export type MobileSheetProps = {
   showBackdrop?: boolean;
   /** Swipe down anywhere on the sheet to dismiss (mobile WebView touch). */
   swipeToDismiss?: boolean;
+  /**
+   * Push a shared `sheet` history entry while open so Android Back closes this
+   * sheet instead of leaving the tool. Leave this off for sheets that already
+   * own a token (`icon-sheet`, report `drawer`).
+   */
+  history?: boolean;
 };
 
-const SHEET_EXIT_MS = 360;
+const SHEET_EXIT_MS = 320;
 
 /**
- * Shared bottom sheet for mobile secondary surfaces (inspector, frames, etc.).
+ * Android bottom sheet (mock `.sheet`, SPEC §5.5): scrim, 24px top radius, glass,
+ * handle, mono kicker, italic title and a scrolling body. Fixed overlay, so it never
+ * adds page scroll height. Closes on scrim tap, swipe down or Escape.
  * Desktop callers should not mount this — gate with isMobileShell().
  */
 export function MobileSheet({
   open,
   title,
+  kicker,
   onClose,
   children,
   footer,
@@ -49,6 +69,7 @@ export function MobileSheet({
   size = "default",
   showBackdrop = true,
   swipeToDismiss = true,
+  history = false,
 }: MobileSheetProps) {
   const { t } = useTranslation("navigation");
   const titleId = useId();
@@ -56,12 +77,24 @@ export function MobileSheet({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const historyIdRef = useRef<number | null>(null);
+
+  const requestClose = useCallback((): void => {
+    if (historyRef.current && historyIdRef.current !== null) {
+      historyIdRef.current = null;
+      popMobileHistory();
+    }
+    onCloseRef.current();
+  }, []);
 
   const { surfaceRef, swiping, style: swipeStyle } = useTouchSwipeDownDismiss({
     enabled: open && entered && swipeToDismiss,
-    onDismiss: onClose,
+    onDismiss: requestClose,
     scrollContainerRef: bodyRef,
-    excludeSelector: ".tm-mobile-sheet-close",
   });
 
   const setSheetRef = (node: HTMLElement | null): void => {
@@ -81,7 +114,66 @@ export function MobileSheet({
     return undefined;
   }, [open]);
 
-  // Unmount after close animation; timeout covers reduced-motion / missed events.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      // The shell's Escape-to-Home listener skips handled events.
+      event.preventDefault();
+      requestClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, requestClose]);
+
+  useEffect(() => {
+    if (!history || !open) {
+      return undefined;
+    }
+    const claimed = claimStrictHistoryRemount("sheet");
+    const id = claimed ?? pushMobileHistory("sheet");
+    historyIdRef.current = id;
+
+    const onPopState = (event: PopStateEvent): void => {
+      if (historyIdRef.current === null) {
+        return;
+      }
+      const landed = window.history.state as { id?: number } | null;
+      // A layer pushed above this sheet (the report drawer) was popped.
+      if (!isDiscardingMobileHistory() && landed?.id === historyIdRef.current) {
+        return;
+      }
+      historyIdRef.current = null;
+      if (isDiscardingMobileHistory()) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      noteMobileHistoryPop();
+      onCloseRef.current();
+    };
+    window.addEventListener("popstate", onPopState, true);
+    return () => {
+      window.removeEventListener("popstate", onPopState, true);
+      const pushedId = historyIdRef.current;
+      historyIdRef.current = null;
+      if (pushedId === null || isDiscardingMobileHistory()) {
+        return;
+      }
+      armStrictHistoryRemount(pushedId);
+      queueMicrotask(() => {
+        if (!strictHistoryRemountPending(pushedId) || isDiscardingMobileHistory()) {
+          return;
+        }
+        popMobileHistoryIfTop(pushedId);
+      });
+    };
+  }, [history, open]);
+
+  // Unmount after the slide-out; the timeout covers reduced motion / missed events.
   useEffect(() => {
     if (open || entered || !mounted) {
       return;
@@ -91,10 +183,7 @@ export function MobileSheet({
   }, [entered, mounted, open]);
 
   const onSheetTransitionEnd = (event: TransitionEvent<HTMLElement>): void => {
-    if (event.target !== sheetRef.current) {
-      return;
-    }
-    if (event.propertyName !== "transform") {
+    if (event.target !== sheetRef.current || event.propertyName !== "transform") {
       return;
     }
     if (!open) {
@@ -108,58 +197,50 @@ export function MobileSheet({
 
   return createPortal(
     <div
-      className={`tm-mobile-sheet-root${entered || open ? " is-open" : ""}${
-        size === "half" ? " tm-mobile-sheet-root--half" : ""
-      }${showBackdrop ? "" : " tm-mobile-sheet-root--no-backdrop"}${
-        swiping ? " is-swiping" : ""
-      }${className ? ` ${className}` : ""}`}
+      className={`tm-m-sheet-root${entered && open ? " is-open" : ""}${
+        size === "half" ? " is-half" : ""
+      }${showBackdrop ? "" : " no-backdrop"}${swiping ? " is-swiping" : ""}${
+        className ? ` ${className}` : ""
+      }`}
       aria-hidden={!open}
     >
       {showBackdrop ? (
         <button
           type="button"
-          className={`tm-mobile-sheet-backdrop${entered ? " is-open" : ""}`}
-          aria-label={t("mobile.closeDrawerAria")}
+          className="tm-m-sheet-back"
+          aria-label={t("mobile.closeSheetAria")}
           tabIndex={open ? 0 : -1}
           onClick={() => {
             if (open) {
-              onClose();
+              requestClose();
             }
           }}
         />
       ) : null}
       <section
         ref={setSheetRef}
-        className={`tm-mobile-sheet tm-glass-card${entered ? " is-open" : ""}${
-          swiping ? " is-swiping" : ""
-        }`}
+        className="tm-m-sheet"
         style={swipeStyle}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         onTransitionEnd={onSheetTransitionEnd}
       >
-        <GlassFrost />
-        <div className="tm-mobile-sheet-handle" aria-hidden>
-          <span className="tm-mobile-sheet-handle-bar" />
-        </div>
-        <header className="tm-mobile-sheet-head">
-          <h2 id={titleId} className="tm-mobile-sheet-title">
-            {title}
-          </h2>
-          <button
-            type="button"
-            className="tm-mobile-sheet-close"
-            aria-label={t("mobile.closeDrawerAria")}
-            onClick={onClose}
-          >
-            <X size={18} strokeWidth={2} aria-hidden />
-          </button>
-        </header>
-        <div className="tm-mobile-sheet-body" ref={bodyRef}>
+        <span className="tm-m-sheet-corners" aria-hidden="true">
+          <i className="tl" />
+          <i className="tr" />
+          <i className="bl" />
+          <i className="br" />
+        </span>
+        <div className="tm-m-sheet-handle" aria-hidden="true" />
+        {kicker ? <p className="tm-m-kicker">{kicker}</p> : null}
+        <h2 id={titleId} className="tm-m-sheet-title">
+          {title}
+        </h2>
+        <div className="tm-m-sheet-body" ref={bodyRef}>
           {children}
         </div>
-        {footer ? <footer className="tm-mobile-sheet-footer">{footer}</footer> : null}
+        {footer ? <footer className="tm-m-sheet-footer">{footer}</footer> : null}
       </section>
     </div>,
     document.body,

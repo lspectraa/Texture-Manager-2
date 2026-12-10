@@ -12,6 +12,8 @@ const settings: AppLocaleResources["settings"] = {
     subtitle: "Chọn phong cách",
   },
   theme: "Chủ đề",
+  /** Home shortcut to the About page. Android still shows it in Settings. */
+  aboutLink: "Giới thiệu Texture Manager 2",
   language: {
     title: "Ngôn ngữ",
     subtitle: "Ngôn ngữ dùng trong ứng dụng",
@@ -55,7 +57,7 @@ const settings: AppLocaleResources["settings"] = {
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Thư mục Geometry Dash dùng cho tệp game và Geode",
-    subtitleMobile: "Thư mục media Geode dùng cho pack và Nút Geode",
+    subtitleMobile: "Thư mục media Geode dùng cho pack và Sprite Geode",
     notFound: "Không tìm thấy",
     manualOverride: "Ghi đè thủ công",
     autoDetected: "Tự phát hiện",

@@ -1,5 +1,7 @@
 const common = {
   browse: "찾아보기",
+  decrease: "줄이기",
+  increase: "늘리기",
   cancel: "취소",
   close: "닫기",
   remove: "제거",

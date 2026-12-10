@@ -1,0 +1,1430 @@
+/* =============================================================================
+   TM2 tool component library — locked picks (handoff 2026-11-27, SPEC §6).
+   Lifted from mockups/dark/pc/tools.html (pass 7) and the light twin
+   (LIGHT-PASS-2 … 11 final computed values). Shared by both shells: every
+   rule is scoped to html[data-shell] (same specificity as the old desktop-only
+   scope); Android sizes (48px targets, 32px section padding) are layered on
+   top in mobile-shell.css, which loads after this file.
+
+   Picks: text/path C inset well · stepper A · slider C pill meter (+ live HSV)
+   · dropdown B segmented / A hairline select · toggle B gate · checkbox A
+   · file drop C · preview A+C lip plate · sprite grid A · buttons A
+   · tabs B segmented pill · progress B tick track.
+
+   Section accent arrives as --acc (type/ornament: neon dark, AA ink light)
+   and --acc-fill (always neon) from .tm-acc-* on the tool view.
+   ============================================================================= */
+
+/* ---------- Buttons A (Home pill) ----------------------------------------- */
+[data-shell] .tm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--ghost);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-weight: 600;
+  font-size: 13.5px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  transition: box-shadow 0.15s ease, color 0.15s ease, transform 0.15s var(--ease), filter 0.15s ease;
+}
+[data-shell] .tm-btn:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--paper);
+}
+[data-shell] .tm-btn:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+[data-shell] .tm-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+[data-shell] .tm-btn--sm {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+[data-shell] .tm-btn-primary {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell] .tm-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  color: var(--ink);
+  box-shadow: none;
+}
+[data-shell] .tm-btn-acc {
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 18%, transparent);
+  color: var(--head);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, transparent);
+}
+[data-shell] .tm-btn svg {
+  flex: 0 0 auto;
+}
+
+/* ---------- Fields (.fld) -------------------------------------------------- */
+[data-shell] .tm-fld {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+[data-shell] .tm-fld-lab {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+  line-height: 1.45;
+}
+[data-shell] .tm-fld-hint {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hint);
+  line-height: 1.45;
+}
+[data-shell] .tm-fld-lab-spacer {
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ---------- Text / path input C — inset well with corner ticks ------------ */
+[data-shell] .tm-fld-path {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  min-width: 0;
+}
+[data-shell] .tm-inp-well {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 2px;
+}
+[data-shell] .tm-inp-well::before,
+[data-shell] .tm-inp-well::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: solid color-mix(in srgb, var(--acc-fill, var(--accent)) 70%, #fff);
+  pointer-events: none;
+  z-index: 2;
+}
+[data-shell] .tm-inp-well::before {
+  top: 0;
+  left: 0;
+  border-width: 1px 0 0 1px;
+}
+[data-shell] .tm-inp-well::after {
+  bottom: 0;
+  right: 0;
+  border-width: 0 1px 1px 0;
+}
+[data-shell] .tm-inp-well .tm-inp,
+[data-shell] .tm-inp-well > input,
+[data-shell] .tm-inp-well > .tm-inp-static {
+  display: block;
+  height: 42px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--well-inset);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  font: inherit;
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 42px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-shell] .tm-inp-well .tm-inp::placeholder,
+[data-shell] .tm-inp-well > input::placeholder {
+  color: var(--dim);
+  opacity: 0.8;
+}
+[data-shell] .tm-inp-well .tm-inp:hover:not(:disabled),
+[data-shell] .tm-inp-well > input:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-hover);
+}
+[data-shell] .tm-inp-well .tm-inp:focus,
+[data-shell] .tm-inp-well > input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-inp-well .tm-inp:disabled,
+[data-shell] .tm-inp-well > input:disabled {
+  opacity: 0.4;
+}
+[data-shell] .tm-inp-well--mono .tm-inp,
+[data-shell] .tm-inp-well--mono > input,
+[data-shell] .tm-inp-well--mono > .tm-inp-static {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  letter-spacing: -0.01em;
+}
+[data-shell] .tm-inp-static.is-empty {
+  color: var(--dim);
+}
+
+/* ---------- Stepper A — transparent row, three separate wells ------------- */
+[data-shell] .tm-step {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+[data-shell] .tm-step .tm-inp {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--well);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  text-align: center;
+  font-family: var(--f-mono);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+[data-shell] .tm-step .tm-inp::-webkit-outer-spin-button,
+[data-shell] .tm-step .tm-inp::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+[data-shell] .tm-step .tm-inp:focus,
+[data-shell] .tm-step .tm-inp:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--accent)) 75%, #fff);
+}
+[data-shell] .tm-step .tm-inp:disabled {
+  opacity: 0.4;
+}
+[data-shell] .tm-step-btn {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--head);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-family: var(--f-ui);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+[data-shell] .tm-step-btn:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-step-btn:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-step-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- Slider C — pill meter ----------------------------------------- */
+[data-shell] .tm-sld-c {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+  min-width: 0;
+}
+[data-shell] .tm-sld-lab {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-sld-val {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--head);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* Plain pill meter keeps the value inside the track; the row readout is for assistive tech. */
+[data-shell] .tm-sld-c:not(.tm-sld-hsv) .tm-sld-val {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+[data-shell] .tm-meter {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 22px;
+  border-radius: 99px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  overflow: hidden;
+}
+[data-shell] .tm-meter > i {
+  display: block;
+  height: 100%;
+  width: var(--p, 40%);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, #0c1224);
+  pointer-events: none;
+}
+[data-shell] .tm-meter > .tm-meter-badge {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--head);
+  pointer-events: none;
+}
+[data-shell] .tm-meter > input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+[data-shell] .tm-meter > input[type="range"]:disabled {
+  cursor: default;
+}
+[data-shell] .tm-meter:has(input:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--accent)) 75%, #fff);
+}
+[data-shell] .tm-sld-c.is-disabled {
+  opacity: 0.45;
+}
+/* Forever: the duration meter reads as a complete state, not 0% (pass 4). */
+[data-shell] .tm-sld-c.is-forever {
+  --p: 100%;
+}
+[data-shell] .tm-sld-c.is-forever .tm-meter > i {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--acc-fill, var(--cyan)) 80%, #fff) 0 6px,
+    color-mix(in srgb, var(--acc-fill, var(--cyan)) 25%, transparent) 6px 12px
+  );
+}
+[data-shell] .tm-sld-c.is-forever .tm-meter-badge {
+  color: var(--acc);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Live HSV (pass 6): label-row readout, no in-track badge, track painted by
+   buildHsvTrackGradient via --hsv-track, thumb tinted via --hsv-thumb. */
+[data-shell] .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+[data-shell] .tm-sld-hsv .tm-sld-val input {
+  width: 4.6ch;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+[data-shell] .tm-sld-hsv .tm-sld-val input::-webkit-outer-spin-button,
+[data-shell] .tm-sld-hsv .tm-sld-val input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+[data-shell] .tm-sld-hsv .tm-sld-val input:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-sld-hsv .tm-sld-val input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 75%, #fff);
+}
+[data-shell] .tm-sld-c.tm-sld-hsv .tm-meter {
+  background: var(--hsv-track, var(--well));
+  overflow: visible;
+}
+[data-shell] .tm-sld-c.tm-sld-hsv .tm-meter > i,
+[data-shell] .tm-sld-c.tm-sld-hsv .tm-meter-badge {
+  display: none;
+}
+[data-shell] .tm-sld-hsv .tm-meter-thumb {
+  position: absolute;
+  top: 50%;
+  left: var(--p, 50%);
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: var(--hsv-thumb, var(--paper));
+  box-shadow: 0 0 0 2px rgba(7, 10, 23, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.85);
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+[data-shell] .tm-hsv-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+[data-shell] .tm-hsv-swatch {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+[data-shell] .tm-hsv-arrow {
+  color: var(--muted);
+  font-size: 14px;
+}
+/* Light keeps the live track (SPEC §7.4 — never painted over by a frost well). */
+[data-shell][data-theme="light"] .tm-sld-c.tm-sld-hsv .tm-meter {
+  background: var(--hsv-track, rgba(226, 224, 234, 0.72)) !important;
+  background-image: var(--hsv-track, none) !important;
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12) !important;
+  overflow: visible;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* …and the HSV grouping wrapper never becomes a second glass slab. */
+[data-shell][data-theme="light"] [data-hsv-tool]:not(.tm-sheet):not(.tm-sec):not(.tm-card) {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  filter: none !important;
+}
+
+/* ---------- Dropdown B — segmented (few short choices) -------------------- */
+[data-shell] .tm-seg-b {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 3px;
+  min-width: 0;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-seg-b > button {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-ui);
+  font-weight: 600;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell] .tm-seg-b > button:hover:not(:disabled):not(.is-on) {
+  color: var(--head);
+}
+[data-shell] .tm-seg-b > button.is-on {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell] .tm-seg-b > button:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-seg-b > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- Dropdown A — hairline select (AppSelect) ---------------------- */
+[data-shell] .tm-app-select-trigger {
+  min-height: 40px;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--well);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-family: var(--f-ui);
+  font-weight: 500;
+  font-size: 15px;
+}
+[data-shell] .tm-app-select-trigger:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-hover);
+  background: var(--well);
+}
+[data-shell] .tm-app-select-trigger:focus-visible,
+[data-shell] .tm-app-select.is-open .tm-app-select-trigger {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--accent)) 75%, #fff);
+}
+[data-shell] .tm-app-select-caret {
+  color: var(--dim);
+}
+[data-shell] .tm-app-select-menu {
+  padding: 6px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(8, 14, 32, 0.94);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 16px 32px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+[data-shell] .tm-app-select-option {
+  border-radius: 10px;
+  color: var(--muted);
+  font-weight: 550;
+}
+[data-shell] .tm-app-select-option:hover,
+[data-shell] .tm-app-select-option.is-highlighted {
+  background: rgba(238, 244, 255, 0.06);
+  color: var(--head);
+}
+[data-shell] .tm-app-select-option.is-selected {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell] .tm-app-select-option.is-selected .tm-app-select-label,
+[data-shell] .tm-app-select-option.is-selected .tm-app-select-check {
+  color: var(--ink);
+}
+
+/* ---------- Toggle B — gate ----------------------------------------------- */
+[data-shell] .tm-tog {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+[data-shell] .tm-tog > input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+[data-shell] .tm-tog-ui {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  flex: 0 0 42px;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: background 0.15s ease;
+}
+[data-shell] .tm-tog-ui::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--muted);
+  transition: transform 0.16s var(--snap), background 0.16s ease;
+}
+[data-shell] .tm-tog > input:checked + .tm-tog-ui {
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, #0c1224);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 70%, #fff);
+}
+[data-shell] .tm-tog > input:checked + .tm-tog-ui::after {
+  transform: translateX(18px);
+  background: var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-tog > input:focus-visible + .tm-tog-ui {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+[data-shell] .tm-tog > input:disabled + .tm-tog-ui {
+  opacity: 0.4;
+}
+[data-shell] .tm-tog-lab {
+  font-weight: 550;
+  color: var(--muted);
+}
+[data-shell] .tm-tog > input:checked ~ .tm-tog-lab {
+  color: var(--head);
+}
+
+/* ---------- Checkbox A — rounded square (radio as ring) ------------------- */
+[data-shell] .tm-chk {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-height: 24px;
+  cursor: pointer;
+  user-select: none;
+}
+[data-shell] .tm-chk > input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+[data-shell] .tm-chk-ui {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin-top: 1px;
+  border-radius: 6px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-chk > input:checked + .tm-chk-ui {
+  background: var(--paper);
+  box-shadow: none;
+}
+[data-shell] .tm-chk > input:checked + .tm-chk-ui::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 6px;
+  height: 10px;
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+[data-shell] .tm-chk > input:focus-visible + .tm-chk-ui {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+[data-shell] .tm-chk > input:disabled + .tm-chk-ui,
+[data-shell] .tm-chk > input:disabled ~ .tm-chk-lab {
+  opacity: 0.45;
+}
+[data-shell] .tm-chk-lab {
+  font-weight: 550;
+  color: var(--muted);
+  line-height: 1.35;
+}
+[data-shell] .tm-chk > input:checked ~ .tm-chk-lab {
+  color: var(--head);
+}
+[data-shell] .tm-chk-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+[data-shell] .tm-chk-copy .tm-fld-hint {
+  font-weight: 500;
+}
+[data-shell] .tm-chk--radio .tm-chk-ui {
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+[data-shell] .tm-chk--radio > input:checked + .tm-chk-ui {
+  background: var(--ink);
+  box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 1px var(--paper);
+}
+[data-shell] .tm-chk--radio > input:checked + .tm-chk-ui::after {
+  display: none;
+}
+/* Label-above-control rows: the spacer lines a checkbox up with a stepper (pass 5). */
+[data-shell] .tm-fld-chk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+/* No labelled neighbour in the row → no spacer (Glow Maker's two checkboxes sit at the top). */
+[data-shell] .tm-sec-grid:not(:has(> .tm-fld)) > .tm-fld-chk > .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell] .tm-sec-grid:not(:has(> .tm-fld)) > .tm-fld-chk > .tm-chk {
+  min-height: 24px;
+}
+[data-shell] .tm-fld-chk > .tm-chk {
+  min-height: 40px;
+  align-items: center;
+}
+[data-shell] .tm-fld-chk > .tm-chk .tm-chk-ui {
+  margin-top: 0;
+}
+
+/* ---------- Tabs B — segmented pill --------------------------------------- */
+[data-shell] .tm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 3px;
+  width: max-content;
+  max-width: 100%;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-ui);
+  font-weight: 600;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell] .tm-tab:hover:not(.is-on):not(:disabled) {
+  color: var(--head);
+}
+[data-shell] .tm-tab.is-on {
+  background: var(--paper);
+  color: var(--ink);
+}
+[data-shell] .tm-tab:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+
+/* ---------- Progress B — tick track --------------------------------------- */
+[data-shell] .tm-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+[data-shell] .tm-prog-meta {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell] .tm-prog-track {
+  position: relative;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: repeating-linear-gradient(90deg, rgba(180, 215, 255, 0.22) 0 2px, transparent 2px 10px), rgba(8, 14, 32, 0.55);
+}
+[data-shell] .tm-prog-fill {
+  height: 100%;
+  width: var(--p, 0%);
+  border-radius: 2px;
+  background: var(--acc-fill, var(--accent));
+}
+
+/* ---------- File drop C — ornamented tile --------------------------------- */
+[data-shell] .tm-drop-c {
+  position: relative;
+  min-height: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 18px 22px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(6, 10, 22, 0.55);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 40%, rgba(180, 215, 255, 0.3));
+  text-align: center;
+}
+[data-shell] .tm-drop-c::before,
+[data-shell] .tm-drop-c::after {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: solid color-mix(in srgb, var(--acc-fill, var(--accent)) 70%, #fff);
+  pointer-events: none;
+}
+[data-shell] .tm-drop-c::before {
+  top: 8px;
+  left: 8px;
+  border-width: 1px 0 0 1px;
+}
+[data-shell] .tm-drop-c::after {
+  bottom: 8px;
+  right: 8px;
+  border-width: 0 1px 1px 0;
+}
+[data-shell] .tm-drop-c.is-over {
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 10%, rgba(8, 14, 32, 0.5));
+}
+
+/* ---------- Preview A controls + C lip-plate frame ------------------------ */
+[data-shell] .tm-preview-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+[data-shell] .tm-preview-c {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  border-radius: 16px 16px 8px 8px;
+  overflow: hidden;
+  background: rgba(6, 10, 24, 0.72);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-preview-lip {
+  flex: 0 0 8px;
+  height: 8px;
+  margin: 0 10%;
+  border-radius: 0 0 8px 8px;
+  background: var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-preview-tools {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  display: flex;
+  gap: var(--sp-2);
+  z-index: 3;
+}
+
+/* ---------- Sprite grid A — hairline cells -------------------------------- */
+[data-shell] .tm-spr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--sp-2);
+}
+[data-shell] .tm-spr {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  cursor: pointer;
+}
+[data-shell] .tm-spr:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.35);
+  color: var(--head);
+}
+[data-shell] .tm-spr.is-on {
+  background: rgba(14, 22, 46, 0.9);
+  color: var(--head);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc-fill, var(--accent)) 80%, #fff);
+}
+[data-shell] .tm-spr-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- Sections (.sec) + Path ornament ------------------------------- */
+[data-shell] .tm-sec {
+  position: relative;
+  flex-shrink: 0;
+  min-height: min-content;
+  padding: var(--sp-5) var(--sp-5) var(--sp-6);
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  transition: box-shadow 0.2s ease;
+}
+[data-shell] .tm-sec:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.3);
+}
+/* Offset layered edge, accent slash side only. */
+[data-shell] .tm-sec::after {
+  content: "";
+  position: absolute;
+  inset: -3px -4px -5px 40%;
+  border: 1px solid color-mix(in srgb, var(--acc-fill, var(--accent)) 26%, transparent);
+  border-radius: 16px;
+  pointer-events: none;
+  opacity: 0.45;
+  z-index: 0;
+  clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%);
+}
+/* The resize handle keeps its own absolute edge position (tool-chrome.css). */
+[data-shell] .tm-sec > *:not(.tm-sec-orn):not(.tm-panel-resize) {
+  position: relative;
+  z-index: 2;
+}
+[data-shell] .tm-sec-orn {
+  position: absolute !important;
+  inset: 0;
+  z-index: 1 !important;
+  pointer-events: none;
+  overflow: hidden;
+  color: rgba(238, 244, 255, 0.55);
+}
+[data-shell] .tm-sec-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+}
+[data-shell] .tm-sec-corner svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+[data-shell] .tm-sec-corner.tl { top: 6px; left: 6px; }
+[data-shell] .tm-sec-corner.tr { top: 6px; right: 6px; transform: scaleX(-1); }
+[data-shell] .tm-sec-corner.bl { bottom: 6px; left: 6px; transform: scaleY(-1); }
+[data-shell] .tm-sec-corner.br { bottom: 6px; right: 6px; transform: scale(-1); }
+[data-shell] .tm-sec-claw {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 12px;
+}
+[data-shell] .tm-sec-claw svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+[data-shell] .tm-sec-claw.west { left: 5px; transform: translateY(-50%); }
+[data-shell] .tm-sec-claw.east { right: 5px; transform: translateY(-50%) scaleX(-1); }
+[data-shell] .tm-sec-ticks {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  height: 6px;
+  opacity: 0.7;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(238, 244, 255, 0.28) 0 1px, transparent 1px 7px,
+    rgba(238, 244, 255, 0.28) 7px 8px, transparent 8px 14px,
+    rgba(238, 244, 255, 0.28) 14px 15px, transparent 15px 21px,
+    rgba(238, 244, 255, 0.4) 21px 22px, transparent 22px 28px
+  );
+}
+[data-shell] .tm-sec-ticks.top { top: 7px; }
+[data-shell] .tm-sec-ticks.bot { bottom: 7px; transform: scaleY(-1); }
+[data-shell] .tm-sec-diamond {
+  position: absolute;
+  top: 10px;
+  right: 28px;
+  width: 5px;
+  height: 5px;
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 70%, #fff);
+  transform: rotate(45deg);
+  opacity: 0.55;
+}
+[data-shell] .tm-sec-arcs {
+  position: absolute;
+  right: -20px;
+  bottom: -30px;
+  width: 140px;
+  height: 140px;
+  border: 1px solid color-mix(in srgb, var(--acc-fill, var(--accent)) 50%, transparent);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 12px transparent,
+    0 0 0 1px rgba(197, 184, 255, 0.12),
+    inset 0 0 0 18px rgba(197, 184, 255, 0.06);
+  opacity: 0.28;
+  pointer-events: none;
+}
+/* Section header band: accent wash, mono kicker title, helper on the right. */
+[data-shell] .tm-sec-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: calc(var(--sp-5) * -1) calc(var(--sp-5) * -1) var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 16%, transparent) 0%, transparent 74%);
+  box-shadow: inset 0 -1px 0 var(--hair-soft);
+}
+[data-shell] .tm-sec-h > h3,
+[data-shell] .tm-sec-title {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acc);
+  line-height: 1.45;
+}
+[data-shell] .tm-sec-h > p,
+[data-shell] .tm-sec-sub {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dim);
+  text-align: right;
+  line-height: 1.45;
+}
+[data-shell] .tm-sec-grid {
+  display: grid;
+  gap: var(--sp-3);
+}
+[data-shell] .tm-sec-grid.cols-2 {
+  grid-template-columns: 1fr 1fr;
+}
+[data-shell] .tm-sec-grid.cols-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+/* Sparse 2-col settings (checkbox + stepper) hug content, no vacant mid-panel (pass 4/5). */
+[data-shell] .tm-sec-grid.cols-2:has(> .tm-fld-chk):has(> .tm-fld:not(.tm-fld-chk)) {
+  grid-template-columns: max-content minmax(220px, 1fr);
+  justify-content: start;
+  gap: 16px 32px;
+  align-items: start;
+  max-width: 640px;
+}
+
+/* ---------- Stats strip ---------------------------------------------------- */
+[data-shell] .tm-stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  flex: 0 0 auto;
+}
+[data-shell] .tm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: 10px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-stat-k {
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--acc);
+  line-height: 1.45;
+}
+[data-shell] .tm-stat-v {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.45;
+}
+[data-shell] .tm-stat-v.is-empty {
+  color: var(--dim);
+  font-weight: 500;
+  font-style: italic;
+  /* Outfit ships no italic; the mock shows the synthesized slant (App.css disables synthesis). */
+  font-synthesis: style;
+}
+
+/* ---------- Toolbar row ---------------------------------------------------- */
+[data-shell] .tm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+[data-shell] .tm-toolbar .tm-btn {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+[data-shell] .tm-toolbar-status {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* ---------- Kinetic hover / press (pass 11; dark gets the same motion) ----- */
+@media (hover: hover) {
+  [data-shell] .tm-btn-ghost:hover:not(:disabled),
+  [data-shell] .tm-btn-primary:hover:not(:disabled) {
+    transform: translate(-1px, -2px) skewX(-2deg);
+  }
+  [data-shell] .tm-btn-primary:active:not(:disabled),
+  [data-shell] .tm-btn-ghost:active:not(:disabled) {
+    transform: translate(1px, 2px) skewX(2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-shell] .tm-btn,
+  [data-shell] .tm-tog-ui,
+  [data-shell] .tm-tog-ui::after,
+  [data-shell] .tm-sec {
+    transition: none !important;
+  }
+  [data-shell] .tm-btn:hover,
+  [data-shell] .tm-btn:active {
+    transform: none !important;
+  }
+}
+
+/* =============================================================================
+   Light — sibling of dark (passes 9–11 final computed values).
+   Wells become tinted frost, selected states become accent glass, type is ink.
+   ============================================================================= */
+[data-shell][data-theme="light"] .tm-btn {
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell][data-theme="light"] .tm-btn:hover:not(:disabled) {
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 0 0 1px rgba(26, 39, 68, 0.16),
+    0 8px 18px rgba(70, 90, 140, 0.16),
+    0 0 20px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 24%, transparent);
+}
+[data-shell][data-theme="light"] .tm-btn:focus-visible,
+[data-shell][data-theme="light"] .tm-step-btn:focus-visible,
+[data-shell][data-theme="light"] .tm-seg-b > button:focus-visible,
+[data-shell][data-theme="light"] .tm-tab:focus-visible,
+[data-shell][data-theme="light"] .tm-chk > input:focus-visible + .tm-chk-ui,
+[data-shell][data-theme="light"] .tm-tog > input:focus-visible + .tm-tog-ui {
+  outline-color: var(--head);
+}
+/* Primary in light: the section neon with ink type and a bloom (no paper slab). */
+[data-shell][data-theme="light"] .tm-btn-primary {
+  background: var(--acc-fill, var(--sky-fill));
+  color: #0a1a16;
+  box-shadow:
+    0 8px 22px rgba(40, 70, 140, 0.2),
+    0 0 22px color-mix(in srgb, var(--sky-fill) 36%, transparent),
+    0 0 48px color-mix(in srgb, var(--sky-fill) 22%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.65);
+  backdrop-filter: blur(20px) saturate(1.65);
+}
+[data-shell][data-theme="light"] .tm-btn-primary:hover:not(:disabled) {
+  color: #0a1a16;
+  filter: brightness(1.05);
+  box-shadow:
+    0 8px 22px rgba(40, 70, 140, 0.2),
+    0 0 22px color-mix(in srgb, var(--sky-fill) 36%, transparent),
+    0 0 48px color-mix(in srgb, var(--sky-fill) 22%, transparent);
+}
+[data-shell][data-theme="light"] .tm-fld-lab,
+[data-shell][data-theme="light"] .tm-sld-lab {
+  font-size: 11px;
+  font-weight: 700;
+}
+[data-shell][data-theme="light"] .tm-inp-well::before,
+[data-shell][data-theme="light"] .tm-inp-well::after {
+  border-color: color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 58%, #243056);
+}
+[data-shell][data-theme="light"] .tm-inp-well .tm-inp:focus,
+[data-shell][data-theme="light"] .tm-inp-well > input:focus {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 60%, #243056);
+}
+[data-shell][data-theme="light"] .tm-step .tm-inp,
+[data-shell][data-theme="light"] .tm-step-btn {
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--text);
+}
+[data-shell][data-theme="light"] .tm-step .tm-inp:focus {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 60%, #243056);
+}
+[data-shell][data-theme="light"] .tm-meter {
+  background: rgba(226, 224, 234, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12);
+}
+[data-shell][data-theme="light"] .tm-meter > i {
+  background: color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 80%, #fff);
+}
+[data-shell][data-theme="light"] .tm-meter > .tm-meter-badge,
+[data-shell][data-theme="light"] .tm-sld-hsv .tm-sld-val {
+  color: var(--head);
+}
+[data-shell][data-theme="light"] .tm-sld-hsv .tm-meter-thumb {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 55%, #243056),
+    0 0 14px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 70%, transparent);
+}
+/* Segmented / tab tracks: --glass frost; selected = accent glass, unselected = type on track. */
+[data-shell][data-theme="light"] .tm-seg-b,
+[data-shell][data-theme="light"] .tm-tabs {
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell][data-theme="light"] .tm-seg-b > button:not(.is-on),
+[data-shell][data-theme="light"] .tm-tab:not(.is-on) {
+  color: var(--text);
+}
+[data-shell][data-theme="light"] .tm-seg-b > button.is-on,
+[data-shell][data-theme="light"] .tm-tab.is-on {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}
+[data-shell][data-theme="light"] .tm-app-select-menu {
+  background: rgba(240, 238, 244, 0.94);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14), 0 16px 32px rgba(70, 90, 140, 0.22);
+}
+[data-shell][data-theme="light"] .tm-app-select-option {
+  color: var(--text);
+}
+[data-shell][data-theme="light"] .tm-app-select-option:hover,
+[data-shell][data-theme="light"] .tm-app-select-option.is-highlighted {
+  background: rgba(26, 39, 68, 0.06);
+  color: var(--head);
+}
+[data-shell][data-theme="light"] .tm-app-select-option.is-selected {
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 52%, #fff) 70%, transparent);
+  color: var(--head);
+}
+[data-shell][data-theme="light"] .tm-app-select-option.is-selected .tm-app-select-label,
+[data-shell][data-theme="light"] .tm-app-select-option.is-selected .tm-app-select-check {
+  color: var(--head);
+}
+[data-shell][data-theme="light"] .tm-tog-ui {
+  background: rgba(226, 224, 234, 0.82);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.14);
+}
+[data-shell][data-theme="light"] .tm-tog-ui::after {
+  background: rgba(26, 39, 68, 0.45);
+}
+[data-shell][data-theme="light"] .tm-tog > input:checked + .tm-tog-ui {
+  background: color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 45%, #fff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #243056);
+}
+[data-shell][data-theme="light"] .tm-tog > input:checked + .tm-tog-ui::after {
+  background: #fff;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 60%, #243056);
+}
+[data-shell][data-theme="light"] .tm-tog-lab,
+[data-shell][data-theme="light"] .tm-chk-lab {
+  color: #1f2c48;
+}
+[data-shell][data-theme="light"] .tm-tog > input:checked ~ .tm-tog-lab,
+[data-shell][data-theme="light"] .tm-chk > input:checked ~ .tm-chk-lab {
+  color: var(--head);
+}
+[data-shell][data-theme="light"] .tm-chk-ui {
+  background: rgba(240, 238, 244, 0.92);
+  box-shadow: inset 0 0 0 1.5px rgba(26, 39, 68, 0.22);
+}
+[data-shell][data-theme="light"] .tm-chk > input:checked + .tm-chk-ui {
+  background: var(--acc-fill, var(--sky-fill));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 50%, #fff);
+}
+[data-shell][data-theme="light"] .tm-chk > input:checked + .tm-chk-ui::after {
+  border-color: #0a1a16;
+}
+[data-shell][data-theme="light"] .tm-chk--radio > input:checked + .tm-chk-ui {
+  background: #0a1a16;
+  box-shadow: inset 0 0 0 4px var(--acc-fill, var(--sky-fill)), inset 0 0 0 1px var(--acc-fill, var(--sky-fill));
+}
+[data-shell][data-theme="light"] .tm-prog-track {
+  background: repeating-linear-gradient(90deg, rgba(26, 39, 68, 0.2) 0 2px, transparent 2px 10px), rgba(240, 238, 244, 0.58);
+}
+[data-shell][data-theme="light"] .tm-prog-meta {
+  color: var(--hint);
+}
+[data-shell][data-theme="light"] .tm-drop-c {
+  background: rgba(255, 255, 255, 0.48);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 55%, rgba(26, 39, 68, 0.2));
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+}
+[data-shell][data-theme="light"] .tm-drop-c::before,
+[data-shell][data-theme="light"] .tm-drop-c::after {
+  border-color: color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 58%, #243056);
+}
+[data-shell][data-theme="light"] .tm-preview-c {
+  background: var(--glass);
+  box-shadow:
+    inset 0 0 0 1px rgba(26, 39, 68, 0.12),
+    inset 0 1px 0 var(--hair-hi),
+    0 14px 32px rgba(70, 90, 140, 0.16),
+    0 0 28px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 16%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+}
+[data-shell][data-theme="light"] .tm-preview-lip {
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 40%, transparent),
+    0 0 36px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 26%, transparent);
+}
+[data-shell][data-theme="light"] .tm-spr {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-spr.is-on {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--head);
+  box-shadow: 0 0 0 2px var(--acc-fill, var(--sky-fill)), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-sec {
+  background: rgba(232, 228, 236, 0.46);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: var(--glass-drop);
+}
+[data-shell][data-theme="light"] .tm-sec-h {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 16%, transparent) 0%, transparent 74%);
+  box-shadow: inset 0 -1px 0 rgba(180, 215, 255, 0.1);
+}
+[data-shell][data-theme="light"] .tm-sec-h > h3,
+[data-shell][data-theme="light"] .tm-sec-title {
+  padding-left: 12px;
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--acc-fill, var(--sky-fill));
+}
+[data-shell][data-theme="light"] .tm-sec-h > p,
+[data-shell][data-theme="light"] .tm-sec-sub {
+  color: var(--hint);
+}
+/* Tick rails slightly heavier than dark so they read on frost (accepted nit, SPEC §9). */
+[data-shell][data-theme="light"] .tm-sec-ticks {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 45%, #1a2744) 0 1.5px,
+    transparent 1.5px 7px
+  );
+  box-shadow: 0 0 12px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 22%, transparent);
+  opacity: 1;
+}
+[data-shell][data-theme="light"] .tm-sec-orn path {
+  stroke: color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 58%, #243056);
+  stroke-opacity: 1;
+}
+[data-shell][data-theme="light"] .tm-sec-orn rect,
+[data-shell][data-theme="light"] .tm-sec-diamond {
+  fill: color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 70%, #2a3a68);
+  background: color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 70%, #2a3a68);
+  opacity: 1;
+}
+[data-shell][data-theme="light"] .tm-sec-arcs {
+  background: rgba(120, 160, 220, 0.14);
+  border-color: rgba(26, 39, 68, 0.28);
+  opacity: 0.88;
+}
+[data-shell][data-theme="light"] .tm-stat {
+  background: rgba(232, 228, 236, 0.46);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell][data-theme="light"] .tm-stat-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+[data-shell][data-theme="light"] .tm-stat-k::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acc-fill, var(--sky-fill));
+  flex: 0 0 auto;
+}
+[data-shell][data-theme="light"] .tm-stat-v {
+  color: #243250;
+}
+@media (hover: hover) {
+  [data-shell][data-theme="light"] .tm-btn-primary:hover:not(:disabled) {
+    transform: translate(-1px, -2px) skewX(-3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-shell][data-theme="light"] .tm-btn:hover,
+  [data-shell][data-theme="light"] .tm-btn:active {
+    transform: none !important;
+    filter: none !important;
+  }
+}

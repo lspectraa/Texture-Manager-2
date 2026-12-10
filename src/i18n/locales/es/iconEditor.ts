@@ -51,8 +51,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hideBorder: "Ocultar borde",
     hideBorderTooltip:
       "Ocultar los bordes de selección de las capas del icono",
-    moreTooltip: "Más acciones",
-    moreAria: "Más acciones del editor de iconos",
   },
   saveStatus: {
     save: "Guardar",
@@ -65,6 +63,8 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     allSaved: "Todos los cambios están guardados",
   },
   viewport: {
+    exportTab: "Exportar",
+    exportSheetTitle: "Archivo y exportación",
     panAndZoomHelp:
       "Desplázate para mover la vista. Usa Ctrl+rueda para acercar o alejar. Arrastra con el botón central para mover la vista.",
     mobilePanAndZoomHelp: "Arrastra para mover. Pellizca para zoom.",

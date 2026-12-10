@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "アイコンプレビューでグロウレイヤーを隠す",
     hideBorder: "枠線を隠す",
     hideBorderTooltip: "アイコンレイヤーの選択枠を隠す",
-    moreTooltip: "その他の操作",
-    moreAria: "アイコンエディターのその他の操作",
   },
   saveStatus: {
     save: "保存",
@@ -60,6 +58,8 @@ const iconEditor = {
     allSaved: "すべての変更を保存しました",
   },
   viewport: {
+    exportTab: "書き出し",
+    exportSheetTitle: "ファイルと書き出し",
     panAndZoomHelp:
       "スクロールで移動、Ctrl+ホイールでズーム、中ボタンドラッグで移動できます。",
     mobilePanAndZoomHelp: "ドラッグで移動。ピンチでズーム。",

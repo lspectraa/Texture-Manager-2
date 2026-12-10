@@ -46,8 +46,6 @@ const iconEditor = {
     hideGlowTooltip: "Glow-Ebenen in der Icon-Vorschau ausblenden",
     hideBorder: "Rahmen ausblenden",
     hideBorderTooltip: "Auswahlrahmen auf den Icon-Ebenen ausblenden",
-    moreTooltip: "Weitere Aktionen",
-    moreAria: "Weitere Icon-Editor-Aktionen",
   },
   saveStatus: {
     save: "Speichern",
@@ -60,6 +58,8 @@ const iconEditor = {
     allSaved: "Alle Änderungen gespeichert",
   },
   viewport: {
+    exportTab: "Export",
+    exportSheetTitle: "Datei und Export",
     panAndZoomHelp:
       "Scrollen zum Verschieben. Strg+Mausrad zum Zoomen. Mittlere Maustaste zum Ziehen.",
     mobilePanAndZoomHelp: "Ziehen zum Verschieben. Zwei Finger zum Zoomen.",

@@ -1,0 +1,165 @@
+/**
+ * @vitest-environment jsdom
+ */
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+import { act, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resetMobileHistoryForTests } from "../utils/mobileHistory";
+import { useMobileShellHistory } from "./useMobileShellHistory";
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function historyToken(): string | null {
+  const state = window.history.state as { tm?: string } | null;
+  return state?.tm ?? null;
+}
+
+async function flushHistory(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function rewindHistory(): Promise<void> {
+  resetMobileHistoryForTests();
+  for (let step = 0; step < 40; step += 1) {
+    const marker = { rewind: step };
+    window.history.replaceState(marker, "");
+    window.history.back();
+    await flushHistory();
+    const state = window.history.state as { rewind?: number } | null;
+    if (state?.rewind === step) {
+      window.history.replaceState(null, "", "/?shell=mobile");
+      resetMobileHistoryForTests();
+      return;
+    }
+  }
+  throw new Error("history did not rewind");
+}
+
+async function goBack(): Promise<void> {
+  await act(async () => {
+    window.history.back();
+    await flushHistory();
+  });
+}
+
+function ShellHarness(): ReactElement {
+  const nav = useMobileShellHistory(true);
+  return (
+    <div>
+      <button type="button" onClick={() => nav.navigate("splitter")}>
+        Open tool
+      </button>
+      <button type="button" onClick={() => nav.navigate("home")}>
+        Home
+      </button>
+      <button type="button" onClick={() => nav.openMobileSideRail()}>
+        Report
+      </button>
+      <div data-tool={nav.selectedTool} />
+      <div data-report={nav.mobileSideOpen ? "open" : "closed"} />
+    </div>
+  );
+}
+
+function tool(): string | null {
+  return document.querySelector("[data-tool]")?.getAttribute("data-tool") ?? null;
+}
+
+function report(): string | null {
+  return document.querySelector("[data-report]")?.getAttribute("data-report") ?? null;
+}
+
+async function click(name: string): Promise<void> {
+  const button = [...document.querySelectorAll("button")].find((candidate) =>
+    candidate.textContent?.includes(name),
+  );
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`missing button: ${name}`);
+  }
+  await act(async () => {
+    button.click();
+    await flushHistory();
+  });
+}
+
+async function renderHarness(): Promise<void> {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render((<ShellHarness />) as ReactElement);
+  });
+}
+
+beforeEach(async () => {
+  await rewindHistory();
+  document.body.replaceChildren();
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root?.unmount();
+  });
+  root = null;
+  container?.remove();
+  container = null;
+});
+
+describe("mobile shell history", () => {
+  it("closes the report sheet without pushing another entry", async () => {
+    await renderHarness();
+    await click("Open tool");
+    expect(historyToken()).toBe("tool");
+    await click("Report");
+    expect(historyToken()).toBe("drawer");
+    expect(report()).toBe("open");
+    const lengthAfterOpen = window.history.length;
+
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      await goBack();
+      expect(historyToken()).toBe("tool");
+      expect(report()).toBe("closed");
+      expect(tool()).toBe("splitter");
+      await click("Report");
+      expect(historyToken()).toBe("drawer");
+      expect(window.history.length).toBe(lengthAfterOpen);
+    }
+  });
+
+  it("lands Home on the root entry for the pill and for hardware Back", async () => {
+    await renderHarness();
+    await click("Open tool");
+    await click("Home");
+    expect(tool()).toBe("home");
+    expect(historyToken()).toBeNull();
+    const lengthAtHome = window.history.length;
+    await goBack();
+    expect(historyToken()).toBeNull();
+    expect(tool()).toBe("home");
+    expect(window.history.length).toBe(lengthAtHome);
+
+    await click("Open tool");
+    await goBack();
+    expect(tool()).toBe("home");
+    expect(historyToken()).toBeNull();
+    await goBack();
+    expect(historyToken()).toBeNull();
+    expect(tool()).toBe("home");
+  });
+
+  it("sends Escape home onto the root entry", async () => {
+    await renderHarness();
+    await click("Open tool");
+    expect(historyToken()).toBe("tool");
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flushHistory();
+    });
+    expect(tool()).toBe("home");
+    expect(historyToken()).toBeNull();
+  });
+});

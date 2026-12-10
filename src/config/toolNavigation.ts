@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Scissors,
   Shuffle,
+  Palette,
   Sparkles,
   Wand2,
   WandSparkles,
@@ -24,6 +25,7 @@ export type AppToolId =
   | "glowMaker"
   | "convertToNewVersion"
   | "geodeButtons"
+  | "menuRecolor"
   | "texturePackInstaller"
   | "particleEditor"
   | "upscaler";
@@ -34,6 +36,8 @@ export type ToolNavEntry = {
   id: AppToolId;
   label: string;
   shortLabel?: string;
+  /** PC dock label (SPEC §5.1 short names); falls back to `label`. */
+  dockLabel?: string;
   description: string;
   icon: LucideIcon;
   featured?: boolean;
@@ -78,8 +82,16 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         icon: Sparkles,
       },
       {
+        id: "menuRecolor",
+        label: "tools.menuRecolor.label",
+        shortLabel: "tools.menuRecolor.shortLabel",
+        description: "tools.menuRecolor.description",
+        icon: Palette,
+      },
+      {
         id: "particleEditor",
         label: "tools.particleEditor.label",
+        dockLabel: "tools.particleEditor.shortLabel",
         description: "tools.particleEditor.description",
         icon: Wind,
       },
@@ -142,6 +154,7 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         id: "texturePackInstaller",
         label: "tools.texturePackInstaller.label",
         shortLabel: "tools.texturePackInstaller.shortLabel",
+        dockLabel: "tools.texturePackInstaller.shortLabel",
         description: "tools.texturePackInstaller.description",
         icon: PackageOpen,
       },
@@ -183,6 +196,7 @@ export function isUpcomingTool(toolId: AppToolId): boolean {
   return getToolMeta(toolId)?.upcoming === true;
 }
 
+// ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
 /**
  * Tools omitted from the mobile shell.
  * - `upscaler`: desktop Vulkan sidecars

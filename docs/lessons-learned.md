@@ -2,12 +2,61 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-12-05 — Tauri 2.13 links once dialog is 2.9
+
+- Context: weekly maintenance on `release/0.5.0`. The 2026-11-29 entry blocked Tauri 2.13 because dialog 2.8.4 pulled `rfd` 0.17 / `gtk-sys` 0.18.
+- Mistake or surprise: `tauri-plugin-dialog` 2.9.0 now depends on `rfd` 0.18 (`gtk-sys` 0.19, `glib-sys` 0.22) and declares rust-version 1.94, same gtk 0.19 stack as `tauri` 2.13.0. That drops glib 0.18 (RUSTSEC-2024-0429) and `proc-macro-error` (RUSTSEC-2024-0370). `paste`, `chrono`, and the zbus 5 crates (`zvariant`, `zvariant_derive`, `zbus_names`) stay: no patched release, and Cargo.lock v4 still records optional deps (`chrono` via pinned `serde_with` 3.24, `paste` via image/rav1e). Turning image's avif feature off does not remove `paste` from the lockfile. `tauri-plugin-opener` 2.7.3 is still the latest and still depends on zbus 5.
+- What to do next time: keep Tauri 2.13 / dialog 2.9 / `rust-version = "1.94"` while those are the latest stable 2.x. Do not jump to Tauri 3 alphas. Keep `serde_with = "=3.24.0"`. Leave zip `default-features = false` and `deflate` on. Do not add a `pull_request` or `push` workflow.
+- Files involved: `src-tauri/Cargo.toml`, `src-tauri/.cargo/audit.toml`, `src-tauri/allowed-duplicate-crates.txt`, `package.json`, `docs/app/run-test-lint.md`
+
+### 2026-11-29 — Tauri 2.13 cannot link beside the dialog plugin
+
+- Context: weekly lockfile bump on `release/0.5.0` (zip 9.9.0, Tauri still 2.12.7)
+- Mistake or surprise: `tauri` 2.13.0 and `tauri-build` 2.8.0 require Rust 1.92 and `gtk-sys` 0.19. `tauri-plugin-dialog` 2.8.4 still depends on `rfd` ^0.17, and `rfd` 0.17.2 links `gtk-sys` 0.18. Cargo allows only one crate to set `links = "gtk-3"`. `rfd` 0.18.0 uses `gtk-sys` 0.19, but the dialog plugin does not accept it. `serde_with` 3.25 still declares both `jiff` 0.2 and `jiff` 1. `zip` 9.9.0 only adds an optional `jiff-1` feature.
+- What to do next time: this block lifted on 2026-12-05, when dialog 2.9.0 moved to `rfd` 0.18. Follow the 2026-12-05 entry. Keep `serde_with = "=3.24.0"`. Leave zip `default-features = false` and `deflate` on so the pack-installer limits stay the extraction policy. Do not add a `pull_request` or `push` workflow.
+- Files involved: `src-tauri/Cargo.toml`, `package.json`, `src-tauri/allowed-duplicate-crates.txt`, `src-tauri/src/core/pack_installer.rs`
+
+### 2026-11-29 — Deferred select() refocuses a field that Enter just blurred
+
+- Context: inputs that select their text on focus and commit on blur (PC live-HSV readout in `hsvSlider.tsx`)
+- Mistake or surprise: `requestAnimationFrame(() => input.select())` in `onFocus` can run after a fast Enter has already blurred the field, and `select()` puts focus back, so the draft never commits. Playwright's `locator.press("Enter")` also refocuses the element, which hides or fakes the same bug in captures.
+- What to do next time: call `select()` synchronously in `onFocus` (prevent the first `mouseup` so a click keeps the selection), and drive commit-on-Enter checks with `page.keyboard.press`, not `locator.press`.
+- Files involved: `src/components/tools/hsvSlider.tsx`
+
+### 2026-11-27 — Redesign tokens: one palette, bundled fonts, legacy light bridge
+
+- Context: PC Path home + dock redesign (theme token layer in `src/styles/tokens.css`)
+- Mistake or surprise: the mockups load Figtree / Outfit / IBM Plex Mono / Cinzel from Google Fonts, but the Tauri CSP (`default-src 'self' customprotocol:`, `style-src 'unsafe-inline' 'self'`) blocks that stylesheet and font host, so copying the `<link>` would fall back to system fonts in the app. Legacy `--tm-*` rules in `App.css` hardcode navy wells and pale text, and those became unreadable once `[data-theme="light"]` switched to frost + ink tokens.
+- What to do next time: bundle fonts via `@fontsource` imports in `main.tsx`. Add new colors as tokens in `tokens.css` (dark `:root`, light `[data-theme="light"]`) and map legacy `--tm-*` vars onto them rather than adding a second palette. When restyling a tool page, delete its entries from the light bridge block in `App.css` instead of layering over it. New CSS files in `src/styles/` are covered by the backdrop-filter order test.
+- Files involved: `src/styles/tokens.css`, `src/main.tsx`, `src/App.css`, `src/utils/cssBackdropFilter.test.ts`
+
+### 2026-11-25 — MSRV is 1.90; dependency checks stay off Actions
+
+- Context: audit of the 2026-11-22 lockfile bump (zip 9.8, Tauri 2.12.7)
+- Mistake or surprise: `rust-version = "1.88"` was already false — `tauri` 2.12.7 declares 1.90. `serde_with` 3.25 records both `jiff` 0.2 and `jiff` 1.0 even though tauri-utils enables neither jiff feature. The only Actions trigger is the `v*` tag publish.
+- What to do next time: keep `resolver = "3"` and raise `rust-version` when a locked crate's rust-version rises. Do not add `rust-toolchain.toml` or a `pull_request` / `push` workflow; a toolchain file would override the stable toolchain (and its Android/macOS targets) that `publish.yml` installs. Run `npm run check:deps` by hand. Keep the `serde_with = "=3.24.0"` pin until one jiff major is enough. Pass `-- --locked` on publish Cargo builds. Name every ignored RustSec ID in `src-tauri/.cargo/audit.toml`.
+- Files involved: `src-tauri/Cargo.toml`, `src-tauri/.cargo/audit.toml`, `.github/workflows/publish.yml`, `scripts/check-deps.mjs`, `src-tauri/src/core/pack_installer.rs`
+
+### 2026-10-09 — Large features end with QA; parallel by default; hardcoded values warned
+
+- Context: agents finished large features without the pre-review checklist, walked independent work serially, and left inline copy and lookup maps unremarked
+- Mistake: "review when asked" let large work skip [[pre-review-qa]]; sub-agents stayed unused; hardcoded strings had no WARNING variant
+- What to do next time: run pre-review QA before reporting a large change done; launch sub-agents and parallel tool calls unless steps depend or share mutable state ([[parallel-operations]]); report new inline strings and mappings with the [[report-hardcoded-strings]] block
+- Files involved: `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/agent-knowledge-base.mdc`, `docs/processes/pre-review-qa.md`, `docs/rules/parallel-operations.md`, `docs/rules/report-hardcoded-strings.md`
+
 ### 2026-10-05 — Unsigned macOS bundles show as damaged on Apple Silicon
 
 - Context: GitHub release DMGs built by `publish.yml` with no Apple signing identity
 - Mistake or surprise: Tauri 2 skips `.app` signing when neither `bundle.macOS.signingIdentity` nor `APPLE_SIGNING_IDENTITY` is set. The binary stays linker-signed only, with no sealed `CodeResources`. Quarantined Apple Silicon installs then fail with "damaged" until `xattr -cr`.
 - What to do next time: keep `signingIdentity` set to `-` for ad-hoc signing, and keep the macOS `codesign --verify --deep --strict` step. Ad-hoc is not notarization; document the unidentified-developer prompt and the `xattr` fallback. Do not treat updater `TAURI_SIGNING_PRIVATE_KEY` as macOS code signing.
 - Files involved: `src-tauri/tauri.conf.json`, `.github/workflows/publish.yml`, `README.md`, `docs/app/publish.md`
+
+### 2026-10-05 — Menu Recolor color math is duplicated on purpose
+
+- Context: first-pass Menu Recolor (hue-band mixer, grid preview, batch write)
+- Mistake or surprise: the write path lives in `src-tauri/src/core/color.rs` and the tile preview lives in `src/domain/menuRecolorColor.ts`. They are two copies of the same mixer. Create Geode Buttons now calls `apply_hsv_delta` from `color.rs`; that function has to stay behavior-identical to the old in-file version.
+- What to do next time: change band centers, neutral/gold thresholds, and Value application in both files together and keep the gray-lock, gold-lock, hue-wrap, and alpha tests. Menu chrome excludes `font` (Fonts is its own rule set). `points` stays `[]`. Do not add a sprite catalog or HD/UHD grouping.
+- Files involved: `src-tauri/src/core/color.rs`, `src-tauri/src/core/menu_recolor.rs`, `src/domain/menuRecolorColor.ts`, `src/components/tools/MenuRecolorToolPanel.tsx`
 
 ### 2026-09-06 — Declare vendor-prefixed CSS before standard properties to avoid minifier stripping
 
@@ -27,8 +76,8 @@ Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
 - Context: agent latency, token bloat, and file read loops caused by vault fragmentation and mandatory pre-flight checklists
 - Mistake or surprise: prompting agents to pre-read multiple vault files before starting work added 15k–25k tokens of context and 15–30s of turn latency on every task; redundant alwaysApply rules and duplicate skill trees compounded the problem
-- What to do next time: enforce strict just-in-time doc lookups; keep rules concise and non-redundant; scope browser/node rules to UI globs; consolidate micro-notes into unified architecture guides; maintain skills directly in `.cursor/skills/`
-- Files involved: `AGENTS.md`, `.cursor/rules/agent-knowledge-base.mdc`, `.cursor/rules/ironbee-devtools-use.mdc`, `.cursor/hooks/session-start.cjs`, `docs/app/architecture.md`, `.cursor/skills/`
+- What to do next time: enforce strict just-in-time doc lookups; keep rules concise and non-redundant; scope browser/node rules to UI globs; consolidate micro-notes into unified architecture guides; keep one skill tree at `skills/` (do not copy bodies under `.cursor/skills/`)
+- Files involved: `AGENTS.md`, `.cursor/rules/agent-knowledge-base.mdc`, `.cursor/rules/ironbee-devtools-use.mdc`, `.cursor/hooks/session-start.cjs`, `docs/app/architecture.md`, `skills/`
 
 ### 2026-09-06 — Reviews only on major changes; no git checks by default
 

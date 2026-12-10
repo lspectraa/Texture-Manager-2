@@ -1,6 +1,8 @@
 # Architecture and Systems
 
-Comprehensive guide to Texture Manager 2 internal systems, pipelines, and architecture.
+Single systems guide for Texture Manager 2. Keep new subsystem detail in this file. Do not add `docs/app/systems/*.md`.
+
+Product shape, screen layout, and the tool catalog stay in [[purpose-and-flows]], [[layout]], and [[tools]] until a human asks to fold them here. IPC: [[invoke-surface]]. Env names: [[config-env]]. Release: [[publish]].
 
 ```mermaid
 flowchart TB
@@ -31,12 +33,12 @@ Texture Manager 2 uses two distinct execution patterns:
 1. **Batch Pipeline (`run_operation`)**:
    - Shared folder-in / folder-out jobs.
    - App builds an `OperationRequest` DTO $\rightarrow$ `run_operation` $\rightarrow$ emits `operation-progress` events $\rightarrow$ returns `OperationReport` displayed in the report rail.
-   - Used by Splitter, Merger, Porter, Upscaler (desktop-only), Randomizer, Convert to New Version (desktop-only), and Glow Maker batch mode.
+   - Used by Splitter, Merger, Porter, Upscaler (desktop-only), Randomizer, Converter (`convertToNewVersion`, desktop-only), and Glow Maker batch mode.
 2. **Dedicated Commands**:
    - Interactive or specialized panels invoke dedicated Tauri commands directly (e.g., Icon Editor, Particle Editor, Pack Installer).
    - Pack Installer emits its own `pack-install-progress` event and manages its own right-rail metadata/library state.
 3. **Hybrid**:
-   - Geode Buttons: panel owns template indexing and preview generation via dedicated commands; final texture generation delegates to the shared batch `run_operation` engine (with `showOperationAndReport` hidden in the UI).
+   - Geode Sprites (`geodeButtons`): panel owns template indexing and preview generation via dedicated commands; final texture generation delegates to the shared batch `run_operation` engine (with `showOperationAndReport` hidden in the UI).
 
 ### Desktop vs. Android Runtime
 
@@ -55,6 +57,8 @@ Texture Manager 2 uses two distinct execution patterns:
 | `operation-progress` | `OperationProgress` | Batch operation progress overlay |
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
+
+`operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
 
 ---
 
@@ -84,13 +88,13 @@ sequenceDiagram
 - **Render Phases**:
   1. Boot: Background only until `settingsHydrated`.
   2. Onboarding: Full-screen `OnboardingFlow` displayed if stored onboarding version is lower than required (desktop 1, mobile 2).
-  3. Main Shell: Background (`.tm-bg` with `AppGameBackground`), optional update banner, sidebar/dock, and active tool view.
+  3. Main Shell: Background (`ShellBackdrop`: `.tm-bg` with `AppGameBackground`, or the procedural Path scene when no art loads), optional update banner, PC dock (desktop only), and active tool view (PC Home is `PathHome`, Android Home is `MobileHome`).
 
 ### Navigation and History
 
 - Navigation catalog: `src/config/toolNavigation.ts` (`TOOL_NAV_SECTIONS`, `AppToolId`).
-- Surfaces: Desktop `AppSidebar.tsx`, Mobile dock `MobileBottomDock.tsx`, Mobile drawer `MobileSideDrawer.tsx`.
-- Mobile history states: `history.state.tm`: `grid` | `tool` | `drawer` | `shell`. Navigating from an open grid replaces state (`history.replaceState`) so Back does not get stuck in a loop. `src/utils/mobileHistory.ts` suppresses nested `popstate` races.
+- Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile `mobile/MobileHome.tsx` + `mobile/MobileToolTop.tsx` + `mobile/MobileSheet.tsx` (no dock or drawer on Android).
+- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer), `icon-sheet` (an Icon Editor sheet, including File and export), and `sheet` (Menu Recolor, Geode Sprites, and Settings bottom sheets). Home is the document root. Nothing pushes `shell` or `grid`. `popstate` handlers never call `pushState`. Home and Escape use `history.back()` / `history.go` onto that root. `src/utils/mobileHistory.ts` suppresses the `popstate` from a programmatic back.
 
 ### Internationalization (i18n)
 
@@ -125,6 +129,7 @@ flowchart LR
 | `randomizer` | `randomizer` | Seeded icon sheet shuffle | `Randomized/` |
 | `glowMaker` | `glowMaker` | Batch generates missing `_glow_*` frames | `GeneratedGlow/` |
 | `geodeButtons` | `geodeButtons` | Recolor Geode button sprite families with HSV adjustments | Tool output dir |
+| `menuRecolor` | `menuRecolor` | Hue-band recolor of discovered menu sprites, with per-sprite overrides | Tool output dir |
 | `upscaler` | `upscaler` | AI upscale pipeline with sidecars (desktop only) | `Upscaled/` |
 
 - **Concurrency**: Upscaler concurrency is strictly clamped to `1`. Other operations clamp sheet concurrency between 1 and 64 (default `5` from settings).
@@ -142,9 +147,29 @@ flowchart LR
 - **Files**: `src/components/tools/ParticleEditorToolPanel.tsx`, `src/services/tauriParticleEditor.ts`, `src-tauri/src/core/particle_editor.rs`.
 - **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust.
 
-### Geode Buttons (Hybrid)
+### Geode Sprites (`geodeButtons`, Hybrid)
 - **Files**: `src/components/tools/GeodeButtonsToolPanel.tsx`, `src/services/tauriGeodeButtons.ts`, `src-tauri/src/core/geode_buttons.rs`.
 - Resolves BlankSheet templates from GD `Resources` or Android Geode media. Generates HSV family variations. On Android, prefers Geode media over split-cache.
+- Whole-sprite HSV lives in `src-tauri/src/core/color.rs` (`apply_hsv_delta`). Geode Buttons behavior is unchanged.
+
+### Menu Recolor
+- **Files**: `src/components/tools/MenuRecolorToolPanel.tsx`, `src/services/tauriMenuRecolor.ts`, `src-tauri/src/core/menu_recolor.rs`, `src-tauri/src/core/color.rs`.
+- Opening the tool applies the cached default menu folder the same way Geode Buttons applies its default input directory (`menu_recolor_default_input_cmd`). Sheets are resolved with `find_current_sheet_for_input` (Resources, then `geode.loader`) and split with `ensure_sheet_split_cached`. That cache holds only the default gamesheets (GJ_GameSheet03 and 04, Launch Sheet, Gauntlet, shop sheets, and Geode loader sheets when present). The unnumbered `GJ_GameSheet` and `GJ_GameSheet02` are exempt and are not discovered or recolored. Matching standalone PNGs are included (`GJ_button_*`, squares including `GJ_squareB_01`, fonts, sliders, `edit_barBG_001`, `loadingCircle`, `smallDot`, Geode buttons). The Menus rule set also covers the menu labels, ropes, corners, completion banners, and mode buttons that menu packs recolor; stars, coins, and the other symbol sprites stay in their own set. High (`-uhd`) is preferred, then medium (`-hd`), then low. A manifest skips the rebuild when those vanilla files are unchanged, and an existing cache is reused even when Geometry Dash is not detected on that open. A custom folder replaces that default for the visit and is not copied into the cache. Split-cache folders keep an orphan plist so loose frames still get a `sheet:<stem>` tag.
+- Discovers plist frames and loose PNGs, tags them (`chrome`, `symbols`, `faces`, `font`, `editor`, `shop`, `gauntlet`, `objects`, `fx`, `icons`, `geode`, `logos`, `sheet:<stem>`), and applies a rule set plus per-sprite overrides. Menus is structural buttons, panels, squares, sliders, labels, ropes, corners, completion banners, the green/cyan/pink menu arrows, the info icon, the pause-menu Build/Delete/Edit buttons, the Geometry Dash wordmark, the Lost Gauntlets label, Geode's Blank Sheet, and the API sheet mod-list frames and update circles. GameSheet03 controller buttons, shard title plates, the name prompt, the ad rope, the white achievement glow, and the video, NCS, paint, clean-pause, folder, checkpoint, remove-checkpoint, and level-leaderboard buttons stay out of that set. Stars, coins, locks, and other symbol sprites stay in their own set.
+- Grid filters: search, sheet (including Standalone PNGs), graphics level (low / medium `-hd` / high `-uhd`; default high), included-only.
+- Color is a weighted HSV band mixer with Lightroom hue centers (Neutral and Gold locks on by default). Each band has separate lower-hue and higher-hue falloff. Green starts at 56° on both sides; the other bands start at 40°. Value uses `apply_value_delta_rgb`. `points` stays empty. TS (`menuRecolorColor.ts`) and Rust (`color.rs`) stay aligned.
+- An excluded sprite is left unchanged, including any custom override. Unchecking include, switching rule sets, and loading a recipe drop overrides for sprites that are not included.
+- The right-rail Color Mixer edits the eight Lightroom bands (red through magenta). Each band's falloff is two widths, lower hues and higher hues (8°–90°, green starting at 56° and the others at 40°), drawn on a hue-colored track. Neutral and gold stay in the recipe as locks, not as mixer channels. Channels is the tab shown when the tool opens. Clicking a sprite writes a custom override seeded from its existing custom recipe, or from the global recipe, and the mixer edits that override. With no sprite selected the mixer edits the global recipe. Clicking outside the grid and mixer clears the selection.
+- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped). Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), decodes each sheet once, frees it when its group is done, and reports issues in source order (PERF-12).
+
+```mermaid
+flowchart LR
+  Input[input dir] --> Discover[menu_recolor discover]
+  Discover --> Tags[tag and rule set]
+  Tags --> Recipe[ColorRecipe plus overrides]
+  Recipe --> Apply[apply_color_recipe]
+  Apply --> Write[changed PNGs]
+```
 
 ---
 
@@ -267,7 +292,7 @@ flowchart LR
 - `texture_loader_packs`: `{GD}/geode/config/geode.texture-loader/packs`.
 - `current_split`: `{root}/split-cache`.
 - `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`).
-- `sprite-index.json`: Sprite hash index for Upscaler deduplication.
+- `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
 ### Tauri Capabilities and Permissions
 - `capabilities/default.json`: Core commands, dialog, opener restricted to official links (GitHub/YouTube/Discord).

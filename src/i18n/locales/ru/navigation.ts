@@ -1,18 +1,13 @@
 import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
-  applicationAria: "Навигация по приложению",
   title: "Навигация",
-  expandPanelAria: "Развернуть панель навигации",
-  collapsePanelAria: "Свернуть панель навигации",
   showPanel: "Показать навигацию",
   hidePanel: "Скрыть навигацию",
   home: "Главная",
-  homeHint: "Все инструменты",
   settings: "Настройки",
   copyrightAria: "Авторские права и сведения о программе",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Скоро",
   comingSoonTitle: "{{tool}} — скоро",
   homeScreen: {
     eyebrow: "Инструменты для текстур",
@@ -33,7 +28,9 @@ const navigation: AppLocaleResources["navigation"] = {
       friday: ["Пятница. Пак до выходных?"],
       weekend: ["Проект на выходные.", "Без спешки — выберите что-то приятное."],
     },
-    lead: "Выберите инструмент, чтобы начать. Они сгруппированы по тому, что вы хотите сделать.",
+    pathLead: "Наведите курсор на инструмент для предпросмотра. Щёлкните один раз, чтобы открыть.",
+    wordmarkCopyright: "{{year}} {{holder}}",
+    sectionIndex: "{{index}} · {{count}}",
     toolsReady: "инструментов готово",
     toolsAvailableAria: "Доступно инструментов: {{count}}",
     comingSoonCount: "+{{count}} скоро",
@@ -66,19 +63,25 @@ const navigation: AppLocaleResources["navigation"] = {
   tools: {
     iconEditor: {
       label: "Редактор иконок",
-      description: "Меняйте части, цвета и положение иконки.",
+      description: "Редактируйте части, цвета и положение иконки.",
     },
     glowMaker: {
       label: "Создание свечения",
       description: "Добавьте свечение вокруг иконок.",
     },
     geodeButtons: {
-      label: "Создание кнопок Geode",
-      shortLabel: "Кнопки Geode",
-      description: "Создать gamesheet кнопок меню Geode",
+      label: "Спрайты Geode",
+      shortLabel: "Спрайты Geode",
+      description: "Соберите gamesheet спрайтов меню Geode.",
+    },
+    menuRecolor: {
+      label: "Menu Recolor",
+      shortLabel: "Recolor",
+      description: "Recolor menu sprites with hue bands.",
     },
     particleEditor: {
       label: "Редактор частиц",
+      shortLabel: "Частицы",
       description: "Создавайте и настраивайте эффекты частиц.",
     },
     splitter: {
@@ -95,15 +98,15 @@ const navigation: AppLocaleResources["navigation"] = {
     },
     upscaler: {
       label: "Upscaler",
-      description: "Сделайте спрайты чётче и больше. Можно также обновить их под новую версию игры.",
+      description: "Сделайте спрайты чётче и больше или обновите их под новую версию игры.",
     },
     randomizer: {
       label: "Рандомизатор",
-      description: "Перемешайте иконки. Сохраните код, если нужна та же смесь позже.",
+      description: "Перемешайте иконки. Сохраните код, чтобы повторить ту же смесь.",
     },
     convertToNewVersion: {
-      label: "Конвертация в новую версию",
-      shortLabel: "Новая версия",
+      label: "Конвертер",
+      shortLabel: "Конвертер",
       description: "Добавьте недостающие спрайты, чтобы пак работал в новой версии игры.",
     },
     texturePackInstaller: {
@@ -112,17 +115,45 @@ const navigation: AppLocaleResources["navigation"] = {
       description: "Добавьте текстур-паки в Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "Приложение",
+    settingsDescription: "Оформление, язык, пути и обновления.",
+    aboutDescription: "Версия, авторские права и ссылки.",
+    onboardingTitle: "Добро пожаловать",
+    onboardingDescription: "Первая настройка: язык, стиль и Geometry Dash.",
+  },
+  dock: {
+    aria: "Инструменты",
+    scrollPrevAria: "Прокрутить инструменты влево",
+    scrollNextAria: "Прокрутить инструменты вправо",
+  },
+  sidePanel: {
+    resizeAria: "Изменить ширину боковой панели",
+    resizeValue: "Ширина в пикселях: {{px}}",
+  },
   mobile: {
+    cards: {
+      design: {
+        name: "Иконки и эффекты",
+        description: "Редактируйте иконки, свечение, спрайты меню и частицы.",
+      },
+      sheets: {
+        name: "Разрезать и собрать",
+        description: "Разрежьте лист, соберите спрайты или портируйте пак.",
+      },
+      packs: {
+        name: "Смешать и установить",
+        description: "Смешайте иконки или установите текстурпак.",
+      },
+    },
+    openPacks: "Открыть паки",
+    openGeodeFiles: "Открыть файлы Geode",
+    storageAccess: "Доступ к хранилищу",
+    openReportAria: "Открыть отчёт",
+    closeSheetAria: "Закрыть",
     sectionShortcutAria: "{{section}}, open first tool",
-    expandAllToolsAria: "Show all tools",
-    closeGridAria: "Close tools",
-    allToolsTitle: "All tools",
     backAria: "Back",
-    closeDrawerAria: "Close side panel",
     showDrawerAria: "Show {{panel}}",
-    hideDrawerAria: "Hide {{panel}}",
-    editorSurfacesAria: "Editor views",
-    geodeBackToFamilies: "Back to families",
   },
 } as const;
 

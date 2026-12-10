@@ -8,6 +8,8 @@ const errors = {
     filePickerUnavailable: "파일 선택기는 Tauri 런타임에서만 사용할 수 있습니다.",
     importFailed: "Could not import the selected files into the app.",
     upscalerAndroidUnavailable: "Upscaler is not available on Android.",
+    geodeSpritesRuntimeRequired:
+      "Geode 스프라이트는 Tauri 런타임에서만 사용할 수 있습니다.",
   },
   validation: {
     splitterPathsRequired: "분할기에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
@@ -17,11 +19,12 @@ const errors = {
       "Upscaler convert-to-latest requires a previous game version.",
     mergerPathsRequired: "병합기에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
     glowMakerPathsRequired: "글로우 메이커에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
-    convertPathsRequired: "새 버전으로 변환에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
-    convertVersionRequired: "새 버전으로 변환에는 이전 게임 버전이 필요합니다.",
+    convertPathsRequired: "변환기에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
+    convertVersionRequired: "변환기에는 이전 게임 버전이 필요합니다.",
     randomizerPathsRequired: "랜덤라이저에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
     geodeButtonsPathsRequired:
-      "Geode 버튼 만들기에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
+      "Geode 스프라이트에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
+    menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "생성된 작업 요청이 없습니다.",
   },
   operation: {

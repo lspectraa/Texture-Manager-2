@@ -13,6 +13,8 @@ const settings: AppLocaleResources["settings"] = {
       "Выберите оформление — этот же выбор будет доступен при первом запуске",
   },
   theme: "Тема",
+  /** Home shortcut to the About page. Android still shows it in Settings. */
+  aboutLink: "О Texture Manager 2",
   language: {
     title: "Язык",
     subtitle: "Выберите язык интерфейса приложения",
@@ -60,7 +62,7 @@ const settings: AppLocaleResources["settings"] = {
     title: "Geometry Dash",
     subtitle:
       "Установка Steam, используемая для стандартных Resources и путей Geode",
-    subtitleMobile: "Geode media folder used for packs and Geode Buttons",
+    subtitleMobile: "Папка media Geode для паков и «Спрайтов Geode»",
     notFound: "Не найдено",
     manualOverride: "Указано вручную",
     autoDetected: "Обнаружено автоматически",

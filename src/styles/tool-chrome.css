@@ -1,0 +1,888 @@
+/* =============================================================================
+   TM2 PC tool chrome (handoff 2026-11-27, SPEC §5.3 / §7.1).
+   Crescent-moon header (.tool-top), emblem watermark, in-flow Run / Install,
+   framed report console. Tool switches and Home are an instant cut: the mock's
+   Traverse overlay and panel entry were dropped by owner decision (2026-11-28).
+   Lifted from mockups/dark/pc/tools.html pass 3–7 and the light twin.
+   PC shell only (.tm-shell--path); Android never gets the dock.
+   ============================================================================= */
+
+/* ---------- Tool view: header / body / run rows ---------------------------- */
+.tm-shell--path .tm-view-tool {
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* Sit under the window edge. The old 72px top was the home notice band and
+     left an empty gap above the crescent header. */
+  top: 0;
+  bottom: calc(var(--dock-h) + 16px);
+  z-index: 3;
+  padding: 12px 20px 8px;
+  display: grid;
+  --tm-tool-rail-width: 280px;
+  /* Rail min / max / 55vw cap mirror PANEL_LIMITS.reportRail and .packRail (panelWidth.ts). */
+  grid-template-columns: minmax(0, 1fr) clamp(220px, var(--tm-tool-rail-width), min(720px, 55vw));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: var(--sp-4);
+  row-gap: 12px;
+  font-family: var(--f-ui);
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.tm-shell--path .tm-view-tool.is-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tm-shell--path .tm-view-tool.is-rail-collapsed {
+  grid-template-columns: minmax(0, 1fr) 64px;
+}
+/* Update banner reclaims the notice band so it does not cover the header. */
+.tm-shell--path .tm-view-tool.has-top-notice {
+  top: 72px;
+}
+/* Pack Installer starts wider than the report rail. A dragged width is an inline
+   custom property and wins over this default. */
+.tm-shell--path .tm-view-tool[data-page="texturePackInstaller"] {
+  --tm-tool-rail-width: 480px;
+}
+.tm-shell--path .tm-view-tool > .tm-tool-top {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+.tm-shell--path .tm-view-tool > .tm-tool-emblem-bg {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.tm-shell--path .tm-view-tool > .tm-tool-main {
+  grid-row: 2;
+  grid-column: 1;
+}
+.tm-shell--path .tm-view-tool > .tm-tool-rail {
+  grid-row: 2;
+  grid-column: 2;
+}
+.tm-shell--path .tm-view-tool > .tm-tool-runbar {
+  grid-row: 3;
+  grid-column: 1 / -1;
+}
+
+/* Notices sit in the mock's topbar band above the header, like the home. */
+.tm-shell--path .tm-tool-topbar {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 14px;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.tm-shell--path .tm-tool-topbar > * {
+  pointer-events: auto;
+  max-width: min(720px, 100%);
+}
+
+/* Tool column: scrolls when tall, hugs short pages (pass 5 sparse tools). */
+.tm-shell--path .tm-tool-main {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+.tm-shell--path .tm-tool-main::-webkit-scrollbar {
+  width: 8px;
+}
+.tm-shell--path .tm-tool-main::-webkit-scrollbar-thumb {
+  background: rgba(180, 215, 255, 0.22);
+  border-radius: 8px;
+}
+.tm-shell--path .tm-pc-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-height: 0;
+}
+/* Workspace pages (editors, Geode, Menu Recolor) fill the body row. */
+.tm-shell--path .tm-tool-main.is-workspace {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tm-shell--path .tm-tool-main.is-workspace > .tm-pc-page {
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- Crescent-moon header (.tool-top) ------------------------------- */
+.tm-tool-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding: 8px 22px 8px 10px;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--pill);
+  background: var(--glass-2);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+/* In flow like the mock (pass 2 made it relative): a circle the content height,
+   so the Home pill lands at crescent + gap. */
+.tm-tool-top-crescent {
+  position: relative;
+  align-self: stretch;
+  flex: 0 0 auto;
+  aspect-ratio: 1 / 1;
+  margin-right: 14px;
+  border-radius: 50%;
+  box-shadow:
+    inset 8px 0 0 var(--acc),
+    inset 11px 0 0 color-mix(in srgb, var(--acc) 30%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+.tm-tool-top-hairline {
+  position: absolute;
+  left: 78px;
+  right: 32px;
+  top: 8px;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, rgba(238, 244, 255, 0.32) 0 2px, transparent 2px 9px);
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: 0;
+}
+.tm-tool-top-cap {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translateY(-50%) rotate(45deg);
+  background: color-mix(in srgb, var(--acc-fill) 75%, #fff);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 0;
+}
+.tm-tool-top-home {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px 0 14px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--acc-fill) 20%, rgba(8, 14, 32, 0.78));
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill) 85%, #fff),
+    0 0 16px color-mix(in srgb, var(--acc-fill) 28%, transparent);
+  font-family: var(--f-ui);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+  color: var(--paper);
+  cursor: pointer;
+  transition: transform 0.15s var(--ease), background 0.15s ease, color 0.15s ease;
+}
+.tm-tool-top-home-ico {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+}
+.tm-tool-top-home-ico svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+.tm-tool-top-home:hover {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 2px 0 color-mix(in srgb, var(--acc-fill) 55%, #1a2040),
+    0 0 0 1px var(--paper);
+  transform: translateY(-1px);
+}
+.tm-tool-top-home:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+.tm-tool-top-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.tm-tool-top-kicker {
+  display: block;
+  margin-bottom: 2px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acc);
+  white-space: pre;
+}
+.tm-tool-top-title {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
+  max-width: 52vw;
+  margin: 0;
+  padding-bottom: 12px;
+  font-family: var(--f-head);
+  font-style: italic;
+  font-weight: 800;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  color: var(--head);
+}
+.tm-tool-top-title-text {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-right: 0.08em;
+  background: linear-gradient(180deg, #fff 0%, #d7e7ff 60%, #c5b8ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.tm-tool-top-title .tm-path-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-width: none;
+  height: 8px;
+  margin-top: 0;
+}
+.tm-tool-top-title .tm-path-wave path {
+  stroke: var(--acc-fill);
+}
+.tm-tool-top-desc {
+  position: relative;
+  z-index: 1;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 48%;
+  margin: 0 16px 0 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Emblem watermark ------------------------------------------------ */
+.tm-tool-emblem-bg {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  min-height: 0;
+}
+.tm-tool-emblem {
+  width: min(520px, 62%);
+  height: min(520px, 78%);
+  color: var(--acc-fill);
+  opacity: 0.16;
+}
+.tm-tool-emblem svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ---------- Run / Install — in flow, left, transparent (no band) ----------- */
+.tm-tool-runbar {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  z-index: 2;
+}
+.tm-tool-runbar .tm-btn-primary {
+  min-height: 44px;
+  height: 44px;
+  padding: 0 22px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ---------- Report rail: framed console ------------------------------------ */
+.tm-shell--path .tm-tool-rail {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tm-shell--path .tm-tool-rail {
+  gap: var(--sp-4);
+}
+
+/* Drag handle on the left edge of a right-side panel. It sits inside the panel's
+   border box: the particle inspector, icon plist overlay and Geode preview clip
+   overflow, which would cut a handle (and its line and focus ring) hanging outside. */
+.tm-resizable-panel {
+  position: relative;
+}
+.tm-panel-resize {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.tm-panel-resize::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(180, 215, 255, 0.28);
+}
+.tm-panel-resize:hover::before,
+.tm-panel-resize.is-dragging::before,
+.tm-panel-resize:focus-visible::before {
+  left: 4px;
+  width: 3px;
+  background: color-mix(in srgb, var(--acc, var(--sky-fill)) 78%, white);
+}
+/* Inset ring: a clipping panel must never hide the focus indicator (SPEC §8). */
+.tm-panel-resize:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: -2px;
+}
+html.tm-panel-resizing,
+html.tm-panel-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+[data-theme="light"] .tm-panel-resize::before {
+  background: rgba(26, 39, 68, 0.28);
+}
+[data-theme="light"] .tm-panel-resize:hover::before,
+[data-theme="light"] .tm-panel-resize.is-dragging::before,
+[data-theme="light"] .tm-panel-resize:focus-visible::before {
+  background: color-mix(in srgb, var(--acc, #2458b5) 70%, #121a30);
+}
+.tm-shell--path .tm-tool-rail-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  flex: 0 0 auto;
+}
+.tm-shell--path .tm-tool-rail-slot:empty {
+  display: none;
+}
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-tool-rail-slot {
+  display: none;
+}
+.tm-shell--path .tm-tool-rail > .tm-report-console {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background: var(--console);
+  box-shadow: inset 0 0 0 1px var(--rim), 0 0 0 1px rgba(8, 14, 32, 0.4);
+  padding-bottom: var(--sp-6);
+}
+.tm-shell--path .tm-tool-rail > .tm-report-console:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 244, 255, 0.3), 0 0 0 1px rgba(8, 14, 32, 0.4);
+}
+.tm-shell--path .tm-report-console > .tm-sec-h {
+  flex: 0 0 auto;
+  align-items: center;
+  margin-bottom: 0;
+}
+.tm-report-console-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.tm-report-console-title h3 {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--acc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tm-report-console-title h3::before {
+  content: "\25A3\2002";
+  letter-spacing: 0;
+  font-size: 9px;
+  opacity: 0.7;
+}
+.tm-report-console-title:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.tm-report-console-status {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.tm-report-console-body {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5) 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+/* Collapsed rail: just the console header as a vertical tab. */
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console-body,
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console-status,
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console .tm-sec-arcs {
+  display: none;
+}
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console > .tm-sec-h {
+  flex: 1;
+  justify-content: center;
+  padding: var(--sp-5) 0;
+  margin: calc(var(--sp-5) * -1) 0 0;
+  background: none;
+  box-shadow: none;
+}
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console-title {
+  writing-mode: vertical-rl;
+  height: 100%;
+  justify-content: center;
+}
+.tm-shell--path .tm-view-tool.is-rail-collapsed .tm-report-console {
+  padding: var(--sp-5) 0;
+}
+/* Empty state — composed: diamond, bold title, hint (pass 4). */
+.tm-report-console .tm-report-empty {
+  margin: auto;
+  max-width: 216px;
+  padding: 28px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--dim);
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tm-report-console .tm-report-empty::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-bottom: 6px;
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--acc-fill) 70%, #fff);
+  opacity: 0.55;
+}
+.tm-report-console .tm-report-empty-icon {
+  display: none;
+}
+.tm-report-console .tm-report-empty > p {
+  align-self: stretch;
+  max-width: none;
+  margin: 0;
+}
+.tm-report-console .tm-report-empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--paper);
+}
+.tm-report-console .tm-report-empty-hint {
+  margin: 0;
+  font-size: 15px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+/* After a run: tick progress, processed / elapsed rows, issues, CSV + zip. */
+.tm-report-console .tm-report-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tm-report-console .tm-report-summary .tm-prog {
+  margin-bottom: 4px;
+}
+.tm-report-console .tm-report-summary-head {
+  display: none;
+}
+.tm-report-console .tm-report-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.tm-report-console .tm-report-stat,
+.tm-report-console .tm-report-output-path {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--hair-soft);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.tm-report-console .tm-report-stat-icon,
+.tm-report-console .tm-report-output-path-icon {
+  display: none;
+}
+.tm-report-console .tm-report-stat-copy,
+.tm-report-console .tm-report-output-path-copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tm-report-console .tm-report-stat-label,
+.tm-report-console .tm-report-output-path-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.tm-report-console .tm-report-stat-value,
+.tm-report-console .tm-report-output-path-value {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--head);
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-report-console .tm-report-stat-value-dim {
+  color: var(--dim);
+}
+.tm-report-console .tm-report-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.tm-report-console .tm-report-issues-head {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.tm-report-console .tm-report-issues-head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tm-report-console .tm-report-issues-head-main h4 {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+.tm-report-console .tm-report-issues-count {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--head);
+}
+.tm-report-console .tm-report-issues-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tm-report-console .tm-report-issues-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.tm-report-console .tm-issues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.tm-report-console .tm-issue-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--hair-soft);
+  border-radius: 0;
+  background: none;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.tm-report-console .tm-issue-row-error {
+  color: #ffb4b4;
+}
+.tm-report-console .tm-issue-row-warning {
+  color: var(--amber);
+}
+.tm-report-console .tm-issue-chip {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.tm-report-console .tm-issue-sheet {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--head);
+}
+.tm-report-console .tm-issue-message {
+  flex-basis: 100%;
+}
+.tm-report-console .tm-report-alert {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 120, 120, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 140, 0.35);
+  color: #ffd0d0;
+  font-size: 12.5px;
+}
+.tm-report-console .tm-report-alert-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tm-report-console .tm-report-alert-title {
+  font-weight: 650;
+}
+/* Menu Recolor's Channels / Output tabs reuse Tabs B inside the console. */
+.tm-report-console .tm-tabs {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1360px) {
+  .tm-shell--path .tm-view-tool { --tm-tool-rail-width: 230px; }
+  /* Pack Installer stays wider than the report rail, but 480px left ~490px for the
+     main column at the 1024px minimum window. A dragged width still wins. */
+  .tm-shell--path .tm-view-tool[data-page="texturePackInstaller"] { --tm-tool-rail-width: 360px; }
+  .tm-tool-top-title { font-size: 22px; }
+  .tm-tool-top { min-height: 60px; }
+  .tm-tool-emblem { width: min(260px, 80%); }
+  [data-shell="desktop"] .tm-sec-grid.cols-2 { grid-template-columns: 1fr; }
+  [data-shell="desktop"] .tm-seg-b > button { font-size: 11.5px; padding: 0 8px; }
+  [data-shell="desktop"] .tm-stat { flex-basis: 120px; padding: 8px 12px; }
+}
+
+/* ---------- Reduced motion: hard stop (SPEC §8) ----------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .tm-tool-top .tm-path-wave svg {
+    animation: none !important;
+  }
+  .tm-tool-top-home {
+    transition: none !important;
+  }
+  .tm-tool-top-home:hover {
+    transform: none !important;
+  }
+}
+
+/* =============================================================================
+   Light chrome (passes 9–11): denser header frost, accent-pill kicker inline
+   with the title, ink title fill, cyan-bloom Home, console as card glass.
+   ============================================================================= */
+[data-theme="light"] .tm-tool-top {
+  background: var(--glass-head);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--hair-hi),
+    inset 0 0 0 1px var(--hair),
+    0 12px 28px rgba(70, 90, 140, 0.16);
+}
+[data-theme="light"] .tm-tool-top-crescent {
+  box-shadow:
+    inset 8px 0 0 var(--acc),
+    inset 11px 0 0 color-mix(in srgb, var(--acc) 30%, transparent);
+}
+[data-theme="light"] .tm-tool-top-hairline {
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--acc-fill) 45%, #1a2744) 0 1.5px, transparent 1.5px 7px);
+  opacity: 0.55;
+}
+[data-theme="light"] .tm-tool-top-home {
+  color: #121a30;
+  background: color-mix(in srgb, color-mix(in srgb, var(--acc-fill) 52%, #fff) 70%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.65);
+  backdrop-filter: blur(20px) saturate(1.65);
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, var(--cyan-fill) 60%, white),
+    0 0 22px color-mix(in srgb, var(--cyan-fill) 38%, transparent),
+    0 0 48px color-mix(in srgb, var(--cyan-fill) 24%, transparent);
+}
+[data-theme="light"] .tm-tool-top-home:hover {
+  background: #fff;
+  color: #121a30;
+}
+[data-theme="light"] .tm-tool-top-home:focus-visible {
+  outline-color: var(--head);
+}
+[data-theme="light"] .tm-tool-top-copy {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+[data-theme="light"] .tm-tool-top-kicker {
+  display: inline-flex;
+  margin: 0 0 2px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--acc-fill);
+  color: #0a1a16;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 14px color-mix(in srgb, var(--acc-fill) 50%, transparent);
+}
+[data-theme="light"] .tm-tool-top-title-text {
+  background: linear-gradient(180deg, #121a30 0%, #1a2744 52%, #3a2a78 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+[data-theme="light"] .tm-tool-top-title .tm-path-wave path {
+  stroke: var(--acc-fill);
+  filter:
+    drop-shadow(0 0 6px color-mix(in srgb, var(--acc-fill) 40%, transparent))
+    drop-shadow(0 0 16px color-mix(in srgb, var(--acc-fill) 28%, transparent));
+}
+[data-theme="light"] .tm-tool-top-desc {
+  color: var(--text);
+}
+[data-theme="light"] .tm-tool-emblem {
+  opacity: 0.38;
+}
+[data-theme="light"] .tm-shell--path .tm-tool-rail > .tm-report-console {
+  background: rgba(232, 228, 236, 0.46);
+  -webkit-backdrop-filter: blur(20px) saturate(1.55);
+  backdrop-filter: blur(20px) saturate(1.55);
+  box-shadow: var(--glass-drop);
+}
+[data-theme="light"] .tm-report-console-title h3 {
+  padding-left: 12px;
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--acc-fill);
+}
+[data-theme="light"] .tm-report-console-status {
+  color: var(--hint);
+}
+[data-theme="light"] .tm-report-console .tm-report-empty-title {
+  color: var(--text);
+}
+[data-theme="light"] .tm-report-console .tm-report-empty-hint,
+[data-theme="light"] .tm-report-console .tm-report-empty {
+  color: var(--hint);
+}
+[data-theme="light"] .tm-report-console .tm-report-empty::before {
+  background: color-mix(in srgb, var(--acc-fill) 70%, #2a3a68);
+  opacity: 1;
+}
+[data-theme="light"] .tm-report-console .tm-issue-row-error {
+  color: #a3262f;
+}
+[data-theme="light"] .tm-report-console .tm-issue-row-warning {
+  color: var(--amber-ink);
+}
+[data-theme="light"] .tm-report-console .tm-report-alert {
+  background: rgba(220, 70, 80, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(180, 50, 60, 0.35);
+  color: #7a1a22;
+}
+/* Run / Install: button bloom only — never a bar, frost or gradient behind it. */
+[data-theme="light"] .tm-tool-runbar {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+}

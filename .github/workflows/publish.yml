@@ -9,18 +9,27 @@ on:
 permissions:
   contents: write
 
+# One publish per ref at a time. Never cancel an in-progress run: a cancelled
+# publish can leave a half-uploaded draft release. A newer run for the same
+# ref waits instead of racing on the same draft.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish-tauri:
+    # Typical run is 5-9 min (macOS x64 slowest); allow headroom for cold caches.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-latest
-            args: "--bundles msi"
+            args: "--bundles msi -- --locked"
           - platform: macos-latest
-            args: "--target aarch64-apple-darwin --bundles dmg"
+            args: "--target aarch64-apple-darwin --bundles dmg -- --locked"
           - platform: macos-latest
-            args: "--target x86_64-apple-darwin --bundles dmg"
+            args: "--target x86_64-apple-darwin --bundles dmg -- --locked"
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v5
@@ -149,6 +158,8 @@ jobs:
 
   publish-android:
     runs-on: ubuntu-latest
+    # Typical run is ~10 min; allow headroom for cold Gradle/Rust caches.
+    timeout-minutes: 45
     env:
       NOTES: |
         Texture Manager 2 builds — Windows MSI, macOS DMG (Apple Silicon + Intel), and Android APK (arm64).
@@ -177,6 +188,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            src-tauri/gen/android/**/*.gradle*
+            src-tauri/gen/android/**/gradle-wrapper.properties
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -246,7 +261,7 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process"
         # Use `npx tauri` (not `npm run tauri`) to skip the desktop upscaler fetch wrapper.
         # `@v0` of tauri-action does not support `mobile: android`, so build here directly.
-        run: npx tauri android build --apk --target aarch64 --ci
+        run: npx tauri android build --apk --target aarch64 --ci -- --locked
 
       - name: Stop Gradle daemons
         if: always()

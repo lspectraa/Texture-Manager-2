@@ -1,18 +1,13 @@
 import type { AppLocaleResources } from "../../types";
 
 const navigation: AppLocaleResources["navigation"] = {
-  applicationAria: "Điều hướng ứng dụng",
   title: "Điều hướng",
-  expandPanelAria: "Mở rộng bảng điều hướng",
-  collapsePanelAria: "Thu gọn bảng điều hướng",
   showPanel: "Hiện điều hướng",
   hidePanel: "Ẩn điều hướng",
   home: "Trang chủ",
-  homeHint: "Tất cả công cụ",
   settings: "Cài đặt",
   copyrightAria: "Bản quyền và giới thiệu",
   copyrightTitle: "© {{holder}} {{year}}",
-  comingSoonBadge: "Sắp có",
   comingSoonTitle: "{{tool}} — sắp ra mắt",
   homeScreen: {
     eyebrow: "Công cụ texture",
@@ -70,7 +65,9 @@ const navigation: AppLocaleResources["navigation"] = {
         "Phẫu thuật sheet thứ Bảy?",
       ],
     },
-    lead: "Chọn một công cụ để bắt đầu. Chúng được nhóm theo việc bạn muốn làm.",
+    pathLead: "Rê chuột lên một công cụ để xem trước. Nhấp một lần để vào.",
+    wordmarkCopyright: "{{year}} {{holder}}",
+    sectionIndex: "{{index}} · {{count}}",
     toolsReady: "công cụ sẵn sàng",
     toolsAvailableAria: "{{count}} công cụ có sẵn",
     comingSoonCount: "+{{count}} sắp ra mắt",
@@ -103,19 +100,25 @@ const navigation: AppLocaleResources["navigation"] = {
   tools: {
     iconEditor: {
       label: "Chỉnh sửa icon",
-      description: "Đổi bộ phận, màu sắc và vị trí của icon.",
+      description: "Chỉnh sửa bộ phận, màu sắc và vị trí của icon.",
     },
     glowMaker: {
       label: "Tạo glow",
       description: "Thêm glow quanh icon của bạn.",
     },
     geodeButtons: {
-      label: "Tạo nút Geode",
-      shortLabel: "Nút Geode",
-      description: "Tạo gamesheet nút menu Geode",
+      label: "Sprite Geode",
+      shortLabel: "Sprite Geode",
+      description: "Tạo gamesheet sprite menu Geode.",
+    },
+    menuRecolor: {
+      label: "Menu Recolor",
+      shortLabel: "Recolor",
+      description: "Recolor menu sprites with hue bands.",
     },
     particleEditor: {
       label: "Chỉnh sửa hạt",
+      shortLabel: "Hạt",
       description: "Tạo và tinh chỉnh hiệu ứng hạt.",
     },
     splitter: {
@@ -132,15 +135,15 @@ const navigation: AppLocaleResources["navigation"] = {
     },
     upscaler: {
       label: "Phóng nét",
-      description: "Làm sprite sắc nét và lớn hơn. Bạn cũng có thể cập nhật chúng cho game mới nhất.",
+      description: "Làm sprite sắc nét và lớn hơn, hoặc cập nhật chúng cho game mới nhất.",
     },
     randomizer: {
       label: "Xáo trộn",
-      description: "Xáo icon. Lưu mã nếu muốn dùng lại cùng một mix.",
+      description: "Xáo icon. Lưu mã để dùng lại cùng một mix.",
     },
     convertToNewVersion: {
-      label: "Chuyển sang phiên bản mới",
-      shortLabel: "Phiên bản mới",
+      label: "Bộ chuyển đổi",
+      shortLabel: "Bộ chuyển đổi",
       description: "Thêm sprite còn thiếu để pack chạy trên game mới nhất.",
     },
     texturePackInstaller: {
@@ -149,17 +152,45 @@ const navigation: AppLocaleResources["navigation"] = {
       description: "Thêm texture pack vào Geometry Dash.",
     },
   },
+  appPages: {
+    kicker: "Ứng dụng",
+    settingsDescription: "Giao diện, ngôn ngữ, đường dẫn và cập nhật.",
+    aboutDescription: "Phiên bản, bản quyền và liên kết.",
+    onboardingTitle: "Chào mừng",
+    onboardingDescription: "Thiết lập lần đầu cho ngôn ngữ, phong cách và Geometry Dash.",
+  },
+  dock: {
+    aria: "Công cụ",
+    scrollPrevAria: "Cuộn công cụ sang trái",
+    scrollNextAria: "Cuộn công cụ sang phải",
+  },
+  sidePanel: {
+    resizeAria: "Đổi chiều rộng bảng bên",
+    resizeValue: "Rộng {{px}} pixel",
+  },
   mobile: {
+    cards: {
+      design: {
+        name: "Biểu tượng & hiệu ứng",
+        description: "Chỉnh sửa biểu tượng, phát sáng, sprite menu và hạt.",
+      },
+      sheets: {
+        name: "Cắt & ghép",
+        description: "Cắt một sheet, ghép sprite hoặc chuyển đổi pack.",
+      },
+      packs: {
+        name: "Trộn & cài đặt",
+        description: "Trộn biểu tượng hoặc cài đặt gói texture.",
+      },
+    },
+    openPacks: "Mở pack",
+    openGeodeFiles: "Mở tệp Geode",
+    storageAccess: "Quyền truy cập bộ nhớ",
+    openReportAria: "Mở báo cáo",
+    closeSheetAria: "Đóng",
     sectionShortcutAria: "{{section}}, mở công cụ đầu tiên",
-    expandAllToolsAria: "Hiện tất cả công cụ",
-    closeGridAria: "Đóng công cụ",
-    allToolsTitle: "Tất cả công cụ",
     backAria: "Quay lại",
-    closeDrawerAria: "Đóng bảng bên",
     showDrawerAria: "{{panel}}: hiện",
-    hideDrawerAria: "{{panel}}: ẩn",
-    editorSurfacesAria: "Giao diện trình chỉnh sửa",
-    geodeBackToFamilies: "Quay lại nhóm",
   },
 };
 

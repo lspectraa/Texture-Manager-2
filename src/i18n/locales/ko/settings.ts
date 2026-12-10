@@ -10,6 +10,8 @@ const settings = {
     subtitle: "원하는 스타일을 선택하세요",
   },
   theme: "테마",
+  /** Home shortcut to the About page. Android still shows it in Settings. */
+  aboutLink: "Texture Manager 2 정보",
   language: {
     title: "언어",
     subtitle: "앱 전체에서 사용할 언어를 선택하세요",
@@ -55,7 +57,7 @@ const settings = {
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "기본 Resources와 Geode 경로에 사용되는 Steam 설치",
-    subtitleMobile: "Geode media folder used for packs and Geode Buttons",
+    subtitleMobile: "팩과 Geode 스프라이트에 사용되는 Geode media 폴더",
     notFound: "찾을 수 없음",
     manualOverride: "수동 지정",
     autoDetected: "자동 감지됨",

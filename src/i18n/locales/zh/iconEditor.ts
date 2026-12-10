@@ -45,8 +45,6 @@ const iconEditor = {
     hideGlowTooltip: "在图标预览中隐藏光晕图层",
     hideBorder: "隐藏边框",
     hideBorderTooltip: "隐藏图标图层上的选择边框",
-    moreTooltip: "更多操作",
-    moreAria: "图标编辑器的更多操作",
   },
   saveStatus: {
     save: "保存",
@@ -59,6 +57,8 @@ const iconEditor = {
     allSaved: "所有更改均已保存",
   },
   viewport: {
+    exportTab: "导出",
+    exportSheetTitle: "文件与导出",
     panAndZoomHelp: "滚动可平移。Ctrl+滚轮可缩放。按住中键拖动可平移。",
     mobilePanAndZoomHelp: "拖动平移，双指捏合缩放。",
     zoomHudAria: "画布缩放",

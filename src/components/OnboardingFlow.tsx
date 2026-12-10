@@ -162,6 +162,9 @@ export function OnboardingFlow({
           <span className="tm-onboarding-brand" aria-hidden>
             <img src="/app-icon.png" alt="" width={44} height={44} />
           </span>
+          <p className="tm-onboarding-kicker">
+            {t("stepOf", { number: stepIndex + 1, total: steps.length })}
+          </p>
           <h1 id={titleId} className="tm-onboarding-title">
             {stepTitle}
           </h1>

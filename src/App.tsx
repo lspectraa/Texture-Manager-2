@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Sparkles,
   Activity,
   AlertCircle,
+  Palette,
   AlertTriangle,
   CheckCircle2,
-  ChevronRight,
   Clock3,
   Copy,
   Cpu,
@@ -14,10 +13,18 @@ import {
   Download,
   Files,
   FolderOutput,
-  Package,
-  X,
 } from "lucide-react";
 import "./App.css";
+import "./styles/path-shell.css";
+import "./styles/tool-components.css";
+import "./styles/tool-chrome.css";
+import "./styles/tool-page-batch.css";
+import "./styles/tool-page-geode-recolor.css";
+import "./styles/tool-page-icon-editor.css";
+import "./styles/tool-page-particle.css";
+import "./styles/tool-page-pack.css";
+import "./styles/tool-page-app.css";
+import "./styles/mobile-shell.css";
 import {
   OperationProgress,
   OperationReport,
@@ -28,6 +35,10 @@ import type {
   GeodeButtonsOptions,
   UpscalerTargetGraphics,
 } from "./domain/operations";
+import {
+  defaultMenuRecolorOptions,
+  type MenuRecolorOptions,
+} from "./domain/menuRecolor";
 import {
   DEFAULT_PACK_INSTALLER_BRIDGE,
   type PackInstallerBridge,
@@ -47,6 +58,7 @@ import { ConvertToNewVersionToolPanel } from "./components/tools/ConvertToNewVer
 import { IconEditorToolPanel } from "./components/tools/IconEditorToolPanel";
 import { RandomizerToolPanel } from "./components/tools/RandomizerToolPanel";
 import { GeodeButtonsToolPanel } from "./components/tools/GeodeButtonsToolPanel";
+import { MenuRecolorToolPanel } from "./components/tools/MenuRecolorToolPanel";
 import { ParticleEditorToolPanel } from "./components/tools/ParticleEditorToolPanel";
 import { SettingsToolPanel } from "./components/tools/SettingsToolPanel";
 import {
@@ -55,16 +67,26 @@ import {
 } from "./components/tools/TexturePackInstallerToolPanel";
 import { PackInstallerMetadataSidebar } from "./components/tools/PackInstallerMetadataSidebar";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
-import { useSwipeDismiss } from "./hooks/useSwipeDismiss";
-import { HomeScreen } from "./components/HomeScreen";
-import { AppSidebar } from "./components/AppSidebar";
-import { MobileBottomDock } from "./components/mobile/MobileBottomDock";
-import { MobileSideDrawer } from "./components/mobile/MobileSideDrawer";
-import { AppGameBackground } from "./components/AppGameBackground";
+import { MobileHome } from "./components/mobile/MobileHome";
+import { MobileSheet } from "./components/mobile/MobileSheet";
+import { MobileToolTop } from "./components/mobile/MobileToolTop";
+import { ShellBackdrop } from "./components/ShellBackdrop";
+import { PathHome } from "./components/path/PathHome";
+import { PathDock, type PathDockTarget } from "./components/path/PathDock";
+import { TranslationQualityNotice } from "./components/TranslationQualityNotice";
 import { CopyrightDialog } from "./components/CopyrightDialog";
 import { AboutToolPanel } from "./components/tools/AboutToolPanel";
-import { ToolActionBar, ToolGlassActionButton } from "./components/tools/layout";
-import { GlassFrost } from "./components/GlassFrost";
+import { ToolTop } from "./components/tools/chrome/ToolTop";
+import { ToolEmblem } from "./components/tools/chrome/ToolEmblem";
+import { PanelResizeHandle } from "./components/tools/chrome/PanelResizeHandle";
+import {
+  PANEL_LIMITS,
+  useStoredPanelWidth,
+} from "./components/tools/chrome/panelWidth";
+import { ToolLastRunContext } from "./components/tools/chrome/ToolStatStrip";
+import { SectionOrnaments } from "./components/tools/chrome/SectionOrnaments";
+import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
+import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
@@ -74,7 +96,12 @@ import {
   DEFAULT_APP_BACKGROUND_OPACITY,
 } from "./config/appBackground";
 import { APP_VERSION } from "./config/appMeta";
-import { isUpcomingTool, isDesktopOnlyTool } from "./config/toolNavigation";
+import {
+  isUpcomingTool,
+  isDesktopOnlyTool,
+  type AppToolId,
+} from "./config/toolNavigation";
+import { DEFAULT_HOME_PREVIEW_TOOL } from "./config/pathHome";
 import {
   buildIssuesCsvFromReport,
   copyTextToClipboard,
@@ -117,7 +144,7 @@ import {
   isMobileShell,
   isSimulateUpdateEnabled,
 } from "./utils/platform";
-import { consumeSuppressNextMobilePopState } from "./utils/mobileHistory";
+import { useMobileShellHistory, type MobileShellPage } from "./hooks/useMobileShellHistory";
 import {
   exportDirectoryAsZip,
 } from "./services/tauriMobileFs";
@@ -126,21 +153,7 @@ import { changeAppLanguage } from "./i18n";
 import { resolveInitialAppLanguage } from "./i18n/languages";
 import type { PickFolderOptions } from "./components/tools/types";
 
-type PrimaryTool =
-  | "home"
-  | "settings"
-  | "about"
-  | "iconEditor"
-  | "splitter"
-  | "porter"
-  | "merger"
-  | "randomizer"
-  | "convertToNewVersion"
-  | "glowMaker"
-  | "geodeButtons"
-  | "texturePackInstaller"
-  | "particleEditor"
-  | "upscaler";
+type PrimaryTool = MobileShellPage;
 
 type Rgb = [number, number, number];
 
@@ -220,9 +233,9 @@ const estimateRemainingMs = (
 };
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_SHEET_CONCURRENCY = 5;
-const NAV_COLLAPSED_STORAGE_KEY = "texture-manager-2.nav-collapsed";
 const REPORT_COLLAPSED_STORAGE_KEY = "texture-manager-2.report-collapsed";
-
+/** Longest Path home entrance animation (mock playEnter hold) before the class is removed. */
+const PATH_HOME_ENTRANCE_MS = 1400;
 function readStoredCollapsed(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === "true";
@@ -231,9 +244,14 @@ function readStoredCollapsed(key: string): boolean {
   }
 }
 
+/** The open tool's id, or null on Home / Settings / About. */
+function toolIdOf(tool: PrimaryTool): AppToolId | null {
+  return tool === "home" || tool === "settings" || tool === "about" ? null : tool;
+}
+
 function App() {
   const { t } = useTranslation();
-  const [selectedTool, setSelectedTool] = useState<PrimaryTool>("home");
+  const mobileShell = isMobileShell();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -249,37 +267,29 @@ function App() {
   const lastRemainingMsRef = useRef<number | null>(null);
   const [etaNow, setEtaNow] = useState(0);
   const [report, setReport] = useState<OperationReport | null>(null);
-  const [isNavCollapsed, setIsNavCollapsed] = useState(() =>
-    readStoredCollapsed(NAV_COLLAPSED_STORAGE_KEY),
-  );
   const [isReportCollapsed, setIsReportCollapsed] = useState(() =>
     readStoredCollapsed(REPORT_COLLAPSED_STORAGE_KEY),
   );
+  const reportRailPanel = useStoredPanelWidth(PANEL_LIMITS.reportRail);
+  const packRailPanel = useStoredPanelWidth(PANEL_LIMITS.packRail);
+  const [menuRecolorRailTab, setMenuRecolorRailTab] = useState<"channels" | "output">("channels");
   const [isCopyrightOpen, setIsCopyrightOpen] = useState(false);
-  const mobileShell = isMobileShell();
-  const [mobileGridOpen, setMobileGridOpen] = useState(false);
-  const [mobileSideOpen, setMobileSideOpen] = useState(false);
-  const mobileGridOpenRef = useRef(mobileGridOpen);
-  const mobileSideOpenRef = useRef(mobileSideOpen);
-  mobileGridOpenRef.current = mobileGridOpen;
-  mobileSideOpenRef.current = mobileSideOpen;
-  const openMobileSideRail = useCallback((): void => {
-    if (!mobileSideOpenRef.current) {
-      window.history.pushState({ tm: "drawer" }, "");
-    }
-    setMobileSideOpen(true);
-  }, []);
-  const closeMobileSideRail = useCallback((): void => {
-    if (mobileSideOpenRef.current) {
-      window.history.back();
-    }
-  }, []);
-  const mobileReportSwipe = useSwipeDismiss({
-    enabled: mobileShell && mobileSideOpen,
-    axis: "horizontal",
-    dismissDirection: "positive",
-    onDismiss: closeMobileSideRail,
+  /** PC Path home: tool previewed in its card (hover / focus); reset on every return Home. */
+  const [homePreviewTool, setHomePreviewTool] = useState<AppToolId>(DEFAULT_HOME_PREVIEW_TOOL);
+  const mobileNav = useMobileShellHistory(mobileShell, () => {
+    setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
   });
+  const selectedTool = mobileNav.selectedTool;
+  /** First Path home paint plays the entrance stagger once per session. */
+  const [pathEntering, setPathEntering] = useState(true);
+  /** PC rail slot element (Glow Maker portals its Preview above the report console). */
+  const [railSlot, setRailSlot] = useState<HTMLElement | null>(null);
+  /** Tool whose run produced `report`, for the stat strip's "Last run" cell. */
+  const [reportTool, setReportTool] = useState<PrimaryTool | null>(null);
+  /** Android: the report / pack-details sheet (fixed overlay over the tool page). */
+  const mobileSideOpen = mobileNav.mobileSideOpen;
+  const openMobileSideRail = mobileNav.openMobileSideRail;
+  const closeMobileSideRail = mobileNav.closeMobileSideRail;
   const [appSettings, setAppSettings] = useState<AppSettingsView>(
     DEFAULT_APP_SETTINGS_VIEW,
   );
@@ -305,16 +315,25 @@ function App() {
   const backgroundOpacitySaveTimerRef = useRef<ReturnType<
     typeof setTimeout
   > | null>(null);
-  const navPanelTransition = useShellPanelTransition(setIsNavCollapsed);
   const reportPanelTransition = useShellPanelTransition(setIsReportCollapsed);
+  const menuRecolorWasActive = useRef(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(NAV_COLLAPSED_STORAGE_KEY, String(isNavCollapsed));
-    } catch {
-      // Ignore storage failures in restricted environments.
+    const active = selectedTool === "menuRecolor";
+    if (active && !menuRecolorWasActive.current) {
+      setMenuRecolorRailTab("channels");
+      // Android keeps the color controls in the page's Color sheet (SPEC §5.5).
+      if (!mobileShell && isReportCollapsed) {
+        reportPanelTransition.expand();
+      }
     }
-  }, [isNavCollapsed]);
+    menuRecolorWasActive.current = active;
+  }, [
+    isReportCollapsed,
+    mobileShell,
+    reportPanelTransition.expand,
+    selectedTool,
+  ]);
 
   useEffect(() => {
     try {
@@ -384,6 +403,11 @@ function App() {
 
   const [geodeButtonsInputDir, setGeodeButtonsInputDir] = useState("");
   const [geodeButtonsOutputDir, setGeodeButtonsOutputDir] = useState("");
+  const [menuRecolorInputDir, setMenuRecolorInputDir] = useState("");
+  const [menuRecolorOutputDir, setMenuRecolorOutputDir] = useState("");
+  const [menuRecolorOptions, setMenuRecolorOptions] = useState<MenuRecolorOptions>(
+    defaultMenuRecolorOptions,
+  );
   const [geodeButtonsOptions, setGeodeButtonsOptions] = useState<GeodeButtonsOptions>(() => ({
     sheetStem: "BlankSheet-uhd",
     templates: {
@@ -645,6 +669,15 @@ function App() {
     settingsHydrated &&
     appSettings.onboardingVersion < requiredOnboardingVersion(mobileShell);
 
+  useEffect(() => {
+    // Let the first PC Path home paint finish its entrance, then never replay it.
+    if (!pathEntering || !settingsHydrated || needsOnboarding || mobileShell) {
+      return;
+    }
+    const timer = window.setTimeout(() => setPathEntering(false), PATH_HOME_ENTRANCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [mobileShell, needsOnboarding, pathEntering, settingsHydrated]);
+
   const runUpdateCheck = useCallback(
     async (options?: { silent?: boolean }): Promise<void> => {
       const silent = options?.silent ?? false;
@@ -739,6 +772,7 @@ function App() {
     };
   }, [settingsHydrated, needsOnboarding, runUpdateCheck]);
 
+  // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
   const executeSelectedOperation = async (): Promise<void> => {
     setRunError(null);
     setReport(null);
@@ -897,6 +931,22 @@ function App() {
       };
     }
 
+    if (selectedTool === "menuRecolor") {
+      if (!menuRecolorInputDir.trim() || !menuRecolorOutputDir.trim()) {
+        setRunError(t("errors:validation.menuRecolorPathsRequired"));
+        return;
+      }
+      request = {
+        kind: "menuRecolor",
+        inputDir: menuRecolorInputDir,
+        outputDir: menuRecolorOutputDir,
+        options: {
+          type: "menuRecolor",
+          ...menuRecolorOptions,
+        },
+      };
+    }
+
     if (!request) {
       setRunError(t("errors:validation.operationRequestMissing"));
       return;
@@ -916,6 +966,7 @@ function App() {
         setOperationProgress(progress);
       });
       setReport(operationReport);
+      setReportTool(selectedTool);
       if (mobileShell) {
         openMobileSideRail();
       }
@@ -1093,50 +1144,20 @@ function App() {
 
   const navigateTool = (tool: PrimaryTool): void => {
     if (tool !== "home" && tool !== "settings" && tool !== "about") {
+      // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
       if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
         return;
       }
     }
-    const closingGrid = mobileGridOpenRef.current;
-    setSelectedTool(tool);
-    setMobileGridOpen(false);
-    if (mobileShell) {
-      // Replace the grid history entry when navigating from the tool sheet so
-      // Android back does not reopen a closed grid layer.
-      if (closingGrid) {
-        window.history.replaceState({ tm: "tool" }, "");
-      } else {
-        window.history.pushState({ tm: "tool" }, "");
-      }
+    // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
+    // owner decision (2026-11-28), and Android never animates page switches.
+    if (tool === "home" && !mobileShell) {
+      // SPEC §7.1: Home always lands on the Design card / Icon Editor lead.
+      // Mobile Home, Escape, and hardware Back reset it from the history hook.
+      setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
     }
+    mobileNav.navigate(tool);
   };
-
-  useEffect(() => {
-    if (!mobileShell) {
-      return;
-    }
-    const onPopState = () => {
-      if (consumeSuppressNextMobilePopState()) {
-        return;
-      }
-      if (mobileGridOpen) {
-        setMobileGridOpen(false);
-        window.history.pushState({ tm: "shell" }, "");
-        return;
-      }
-      if (mobileSideOpen) {
-        setMobileSideOpen(false);
-        window.history.pushState({ tm: "shell" }, "");
-        return;
-      }
-      if (selectedTool !== "home") {
-        setSelectedTool("home");
-        window.history.pushState({ tm: "shell" }, "");
-      }
-    };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, [mobileGridOpen, mobileShell, mobileSideOpen, selectedTool]);
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
     ? "running"
@@ -1170,6 +1191,7 @@ function App() {
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
     !isIconEditor && !isParticleEditor && !isHome && !isSettings && !isAbout;
+  // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
   const showRunAction = isToolPanel && !isPackInstaller;
   const showOperationAndReport =
     !isIconEditor &&
@@ -1181,6 +1203,34 @@ function App() {
     !isPackInstaller;
   const showPackMetadataRail = isPackInstaller;
   const showRightRail = showOperationAndReport || showPackMetadataRail;
+  const activeRailPanel = isPackInstaller ? packRailPanel : reportRailPanel;
+  // Android keeps the color mixer in the page's Color sheet, so its report sheet is just the report.
+  const showMenuRecolorChannels =
+    !mobileShell && selectedTool === "menuRecolor" && menuRecolorRailTab === "channels";
+  const packRailTitle =
+    packInstallerBridge.mode === "library" && packInstallerBridge.libraryRailTab === "applied"
+      ? t("tools:packInstaller.appliedPanelTitle")
+      : t("tools:packInstaller.libraryPanelButtonLabel");
+  const railExpandAria = showPackMetadataRail
+    ? t("tools:packInstaller.expandPanelAria")
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.expandChannelsAria")
+      : t("reports:expandPanelAria");
+  const railCollapseAria = showPackMetadataRail
+    ? t("tools:packInstaller.collapsePanelAria")
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.collapseChannelsAria")
+      : t("reports:collapsePanelAria");
+  const railShowTitle = showPackMetadataRail
+    ? t("tools:packInstaller.showPanel")
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.showChannels")
+      : t("reports:showPanel");
+  const railHideTitle = showPackMetadataRail
+    ? t("tools:packInstaller.hidePanel")
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.hideChannels")
+      : t("reports:hidePanel");
 
   const shellBackgroundOptions = useMemo(
     () =>
@@ -1194,17 +1244,20 @@ function App() {
     ],
   );
 
+  const shellBackdropGame = useMemo(
+    () => ({
+      setting: appSettings.appBackground,
+      options: shellBackgroundOptions,
+      opacity: appSettings.appBackgroundOpacity,
+    }),
+    [appSettings.appBackground, appSettings.appBackgroundOpacity, shellBackgroundOptions],
+  );
+
   const toolPanel = (() => {
     switch (selectedTool) {
       case "home":
-        return (
-          <HomeScreen
-            onSelectTool={(toolId) => {
-              navigateTool(toolId);
-            }}
-            onAboutClick={() => navigateTool("about")}
-          />
-        );
+        // Home renders outside the tool view (PathHome on PC, MobileHome on Android).
+        return null;
       case "about":
         return <AboutToolPanel />;
       case "settings":
@@ -1224,6 +1277,7 @@ function App() {
             onCheckForUpdates={() => {
               void runUpdateCheck({ silent: false });
             }}
+            onAboutClick={() => navigateTool("about")}
             onThemeChange={(theme: AppTheme) => {
               // Optimistic: keep selection/theme stable while Tauri persists.
               applyTheme(theme);
@@ -1407,6 +1461,7 @@ function App() {
           />
         );
       case "upscaler":
+        // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
         if (mobileShell) {
           return (
             <div className="tm-tool-page tm-tool-page-sky">
@@ -1469,6 +1524,7 @@ function App() {
           />
         );
       case "convertToNewVersion":
+        // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
         if (mobileShell) {
           return (
             <div className="tm-tool-page tm-tool-page-sky">
@@ -1518,6 +1574,19 @@ function App() {
             onAppSettingsUpdated={applySettingsView}
           />
         );
+      case "menuRecolor":
+        return (
+          <MenuRecolorToolPanel
+            inputDir={menuRecolorInputDir}
+            outputDir={menuRecolorOutputDir}
+            options={menuRecolorOptions}
+            onInputDirChange={setMenuRecolorInputDir}
+            onOutputDirChange={setMenuRecolorOutputDir}
+            onOptionsChange={setMenuRecolorOptions}
+            pickFolder={pickFolder}
+            geometryDashFound={appSettings.geometryDashFound}
+          />
+        );
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1541,12 +1610,7 @@ function App() {
   if (!settingsHydrated) {
     return (
       <main className="tm-shell tm-shell--boot">
-        <div className="tm-bg" aria-hidden="true">
-          <span className="tm-bg-orb tm-bg-orb-a" />
-          <span className="tm-bg-orb tm-bg-orb-b" />
-          <span className="tm-bg-orb tm-bg-orb-c" />
-          <span className="tm-bg-orb tm-bg-orb-d" />
-        </div>
+        <ShellBackdrop />
       </main>
     );
   }
@@ -1554,17 +1618,7 @@ function App() {
   if (needsOnboarding) {
     return (
       <main className="tm-shell tm-shell--onboarding">
-        <div className="tm-bg" aria-hidden="true">
-          <span className="tm-bg-orb tm-bg-orb-a" />
-          <span className="tm-bg-orb tm-bg-orb-b" />
-          <span className="tm-bg-orb tm-bg-orb-c" />
-          <span className="tm-bg-orb tm-bg-orb-d" />
-          <AppGameBackground
-            setting={appSettings.appBackground}
-            options={shellBackgroundOptions}
-            opacity={appSettings.appBackgroundOpacity}
-          />
-        </div>
+        <ShellBackdrop game={shellBackdropGame} />
         <OnboardingFlow
           settings={appSettings}
           busy={onboardingBusy}
@@ -1603,350 +1657,52 @@ function App() {
     );
   }
 
-  return (
-    <main className={`tm-shell${mobileShell ? " tm-shell--mobile" : ""}`}>
-      <div className="tm-bg" aria-hidden="true">
-        <span className="tm-bg-orb tm-bg-orb-a" />
-        <span className="tm-bg-orb tm-bg-orb-b" />
-        <span className="tm-bg-orb tm-bg-orb-c" />
-        <span className="tm-bg-orb tm-bg-orb-d" />
-        <AppGameBackground
-          setting={appSettings.appBackground}
-          options={shellBackgroundOptions}
-          opacity={appSettings.appBackgroundOpacity}
-        />
-      </div>
-      {isRunning ? (
-        <div
-          className={`tm-progress-overlay tm-progress-state-${overlayState}`}
-          role="alertdialog"
-          aria-busy="true"
-          aria-live="polite"
-          aria-label={t("reports:progress.aria")}
-        >
-          <div
-            className={`tm-progress-card ${overlayState !== "working" ? "tm-progress-complete" : ""}`}
-            style={progressCardStyle}
-          >
-            {showCompletionCheck ? (
-              <svg
-                className={`tm-progress-check ${completionCheckClass}`}
-                viewBox="0 0 64 64"
-                aria-hidden="true"
-              >
-                <circle className="tm-progress-check-circle" cx="32" cy="32" r="26" />
-                <path className="tm-progress-check-mark" d="M18 33.5 28.5 44 46 24" />
-              </svg>
-            ) : (
-              <div
-                className="tm-progress-spinner"
-                style={{
-                  borderTopColor: spinnerAccent,
-                }}
-              />
-            )}
-            <p className="tm-progress-title">
-              {isCancelling
-                ? t("reports:progress.cancelling")
-                : overlayState === "success"
-                  ? t("reports:progress.completed")
-                  : overlayState === "warning"
-                    ? t("reports:progress.completedWithWarnings")
-                    : overlayState === "error"
-                      ? t("reports:progress.completedWithErrors")
-                      : t("reports:progress.working")}
-            </p>
-            {showProgressDetails && operationProgress ? (
-              <>
-                <p className="tm-progress-sheet">
-                  <span className="tm-progress-label">
-                    {t("reports:progress.gamesheet")}
-                  </span>{" "}
-                  {operationProgress.gamesheetName.trim() || "—"}
-                </p>
-                <p className="tm-progress-count">
-                  {t("reports:progress.sprites", {
-                    count: operationProgress.spritesTotal,
-                    completed: operationProgress.spritesCompleted,
-                    total: operationProgress.spritesTotal,
-                  })}
-                </p>
-                {(operationProgress.plistsTotal ?? 0) > 0 ? (
-                  <p className="tm-progress-count">
-                    {t("reports:progress.plists", {
-                      count: operationProgress.plistsTotal,
-                      completed: operationProgress.plistsCompleted ?? 0,
-                      total: operationProgress.plistsTotal,
-                    })}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            {showProgressDetails && !operationProgress ? (
-              <p className="tm-progress-muted">
-                {t("reports:progress.preparing")}
-              </p>
-            ) : null}
-            {showProgressDetails && !isCancelling ? (
-              <p className="tm-progress-count">
-                {remainingMs === null
-                  ? t("reports:progress.remainingEstimating")
-                  : t("reports:progress.remaining", {
-                      time:
-                        remainingMs < 1000
-                          ? "< 1s"
-                          : formatEtaDuration(remainingMs),
-                    })}
-              </p>
-            ) : null}
-            {showProgressDetails && isTauriRuntime() ? (
-              <button
-                type="button"
-                className="tm-progress-cancel"
-                disabled={isCancelling}
-                onMouseEnter={() => setIsCancelHovered(true)}
-                onMouseLeave={() => setIsCancelHovered(false)}
-                onClick={() => {
-                  setIsCancelling(true);
-                  requestOperationCancel().catch(() => {
-                    setIsCancelling(false);
-                  });
-                }}
-              >
-                {t("reports:progress.cancel")}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
-      <section
-        className={`tm-layout ${
-          isIconEditor || isParticleEditor || isHome || isGeodeButtons || isSettings || isAbout ? "tm-layout-icon-editor" : ""
-        }${isNavCollapsed ? " tm-layout-nav-collapsed" : ""}${
-          showRightRail && isReportCollapsed ? " tm-layout-report-collapsed" : ""
-        }${
-          navPanelTransition.animating || reportPanelTransition.animating
-            ? " tm-layout--animating"
-            : ""
-        }${mobileShell ? " tm-layout--mobile" : ""}${
-          mobileShell && mobileSideOpen ? " tm-layout--mobile-report-open" : ""
-        }`}
-      >
-        {mobileShell ? (
+  const updateBanner =
+    availableUpdate && !updateBannerDismissed ? (
+      <AppUpdateBanner
+        update={availableUpdate}
+        operationRunning={isRunning}
+        onDismiss={() => setUpdateBannerDismissed(true)}
+      />
+    ) : null;
+  const reportRailContent = (
           <>
-            <MobileBottomDock
-              selectedTool={selectedTool}
-              onNavigate={navigateTool}
-              expanded={mobileGridOpen}
-              onExpandedChange={(next) => {
-                if (next) {
-                  if (!mobileGridOpenRef.current) {
-                    window.history.pushState({ tm: "grid" }, "");
-                  }
-                  setMobileGridOpen(true);
-                  return;
-                }
-                if (mobileGridOpenRef.current) {
-                  window.history.back();
-                  return;
-                }
-                setMobileGridOpen(false);
-              }}
-            />
-            {showRightRail ? (
-              <MobileSideDrawer
-                open={mobileSideOpen}
-                onOpenChange={(open) => {
-                  if (open) {
-                    openMobileSideRail();
-                    return;
-                  }
-                  if (mobileSideOpenRef.current) {
-                    window.history.back();
-                  }
-                }}
-              />
-            ) : null}
-          </>
-        ) : (
-          <AppSidebar
-            selectedTool={selectedTool}
-            collapsed={isNavCollapsed}
-            animating={navPanelTransition.animating}
-            onExpand={navPanelTransition.expand}
-            onCollapse={navPanelTransition.collapse}
-            onNavigate={(tool) => {
-              if (tool !== "home" && tool !== "settings" && tool !== "about" && isUpcomingTool(tool)) {
-                return;
-              }
-              setSelectedTool(tool);
-            }}
-            onCopyrightClick={() => setIsCopyrightOpen(true)}
-          />
-        )}
-
-        <div className="tm-main-column">
-          {mobileShell ? (
-            <AndroidGeodeAccessBanner
-              geometryDashFound={appSettings.geometryDashFound}
-              onSettingsUpdated={applySettingsView}
-              className="tm-android-geode-access--global"
-            />
-          ) : null}
-          {availableUpdate && !updateBannerDismissed ? (
-            <AppUpdateBanner
-              update={availableUpdate}
-              operationRunning={isRunning}
-              onDismiss={() => setUpdateBannerDismissed(true)}
-            />
-          ) : null}
-          <section
-            className={`tm-panel tm-glass-card${
-              isIconEditor ? " tm-panel-icon-editor" : ""
-            }${isParticleEditor ? " tm-panel-particle-editor" : ""}${isHome ? " tm-panel-home" : ""}${isToolPanel || isSettings || isAbout ? " tm-panel-tool" : ""}${
-              isGeodeButtons ? " tm-panel-geode" : ""
-            }${isPackInstaller ? " tm-panel-pack-installer" : ""}${
-              mobileShell ? " tm-panel--mobile-flat" : ""
-            }`}
-          >
-            {mobileShell ? null : <GlassFrost />}
-            <div className="tm-panel-body">{toolPanel}</div>
-
-            {showRunAction ? (
-              <ToolActionBar>
-                <ToolGlassActionButton
-                  variant="run"
-                  className="tm-tool-run-btn"
-                  onClick={executeSelectedOperation}
-                  disabled={isRunning}
-                >
-                  <Sparkles size={16} />
-                  {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
-                </ToolGlassActionButton>
-                {mobileShell && showOperationAndReport ? (
-                  <ToolGlassActionButton
-                    variant="output"
-                    className="tm-tool-rail-btn tm-tool-rail-btn--output"
-                    onClick={openMobileSideRail}
-                  >
-                    <Activity size={16} strokeWidth={1.85} />
-                    {t("reports:panelTitle")}
-                  </ToolGlassActionButton>
-                ) : null}
-              </ToolActionBar>
-            ) : null}
-          </section>
-        </div>
-
-        {showRightRail ? (
-          <section
-            id="tm-mobile-report-rail"
-            className={`tm-report tm-glass-card ${
-              showPackMetadataRail
-                ? "tm-report-state-ready tm-report-pack-meta"
-                : `tm-report-state-${reportState}`
-            }${isReportCollapsed && !mobileShell ? " tm-report--collapsed" : ""}${
-              reportPanelTransition.animating ? " tm-report--animating" : ""
-            }${mobileShell && mobileSideOpen ? " tm-report--mobile-open" : ""}${
-              mobileReportSwipe.dragging ? " tm-report--swipe-dragging" : ""
-            }`}
-            style={mobileShell ? mobileReportSwipe.style : undefined}
-          >
-            <GlassFrost />
-            {mobileShell ? (
+            {selectedTool === "menuRecolor" && !mobileShell ? (
               <div
-                className="tm-shell-panel-title tm-nav-btn tm-nav-btn-sky tm-shell-panel-title--static"
-                {...(mobileSideOpen ? mobileReportSwipe.captureHandlers : {})}
+                className={mobileShell ? "tm-menu-recolor-rail-tabs" : "tm-tabs tm-menu-recolor-rail-tabs--pc"}
+                role="tablist"
               >
-                <span className="tm-nav-btn-icon" aria-hidden>
-                  {showPackMetadataRail ? (
-                    <Package size={16} strokeWidth={1.85} />
-                  ) : (
-                    <Activity size={16} strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="tm-nav-btn-copy">
-                  <span className="tm-nav-btn-label">
-                    {showPackMetadataRail
-                      ? packInstallerBridge.mode === "library" &&
-                        packInstallerBridge.libraryRailTab === "applied"
-                        ? t("tools:packInstaller.appliedPanelTitle")
-                        : t("tools:packInstaller.libraryPanelButtonLabel")
-                      : t("reports:panelTitle")}
-                  </span>
-                </span>
                 <button
                   type="button"
-                  className="tm-mobile-rail-close"
-                  aria-label={t("navigation:mobile.closeDrawerAria")}
-                  onClick={() => {
-                    closeMobileSideRail();
-                  }}
+                  role="tab"
+                  aria-selected={menuRecolorRailTab === "channels"}
+                  className={
+                    mobileShell
+                      ? `tm-menu-recolor-rail-tab${menuRecolorRailTab === "channels" ? " is-active" : ""}`
+                      : `tm-tab${menuRecolorRailTab === "channels" ? " is-on" : ""}`
+                  }
+                  onClick={() => setMenuRecolorRailTab("channels")}
                 >
-                  <X size={18} strokeWidth={2} aria-hidden />
+                  {mobileShell ? <Palette size={14} strokeWidth={1.85} aria-hidden /> : null}
+                  {t("tools:menuRecolor.channelsTab")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={menuRecolorRailTab === "output"}
+                  className={
+                    mobileShell
+                      ? `tm-menu-recolor-rail-tab${menuRecolorRailTab === "output" ? " is-active" : ""}`
+                      : `tm-tab${menuRecolorRailTab === "output" ? " is-on" : ""}`
+                  }
+                  onClick={() => setMenuRecolorRailTab("output")}
+                >
+                  {mobileShell ? <Activity size={14} strokeWidth={1.85} aria-hidden /> : null}
+                  {mobileShell ? t("reports:panelTitle") : t("reports:outputTab")}
                 </button>
               </div>
-            ) : (
-              <button
-                type="button"
-                className={`tm-shell-panel-title tm-nav-btn tm-nav-btn-sky${
-                  isReportCollapsed && !reportPanelTransition.animating
-                    ? " tm-report-rail-btn"
-                    : ""
-                }`}
-                onClick={
-                  reportPanelTransition.animating
-                    ? undefined
-                    : isReportCollapsed
-                      ? reportPanelTransition.expand
-                      : reportPanelTransition.collapse
-                }
-                aria-expanded={!isReportCollapsed}
-                aria-label={
-                  isReportCollapsed
-                    ? showPackMetadataRail
-                      ? t("tools:packInstaller.expandPanelAria")
-                      : t("reports:expandPanelAria")
-                    : showPackMetadataRail
-                      ? t("tools:packInstaller.collapsePanelAria")
-                      : t("reports:collapsePanelAria")
-                }
-                title={
-                  isReportCollapsed
-                    ? showPackMetadataRail
-                      ? t("tools:packInstaller.showPanel")
-                      : t("reports:showPanel")
-                    : showPackMetadataRail
-                      ? t("tools:packInstaller.hidePanel")
-                      : t("reports:hidePanel")
-                }
-                disabled={reportPanelTransition.animating}
-              >
-                <span className="tm-nav-btn-icon" aria-hidden>
-                  {showPackMetadataRail ? (
-                    <Package size={16} strokeWidth={1.85} />
-                  ) : (
-                    <Activity size={16} strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="tm-nav-btn-copy">
-                  <span className="tm-nav-btn-label">
-                    {showPackMetadataRail
-                      ? packInstallerBridge.mode === "library" &&
-                        packInstallerBridge.libraryRailTab === "applied"
-                        ? t("tools:packInstaller.appliedPanelTitle")
-                        : t("tools:packInstaller.libraryPanelButtonLabel")
-                      : t("reports:panelTitle")}
-                  </span>
-                </span>
-                <span className="tm-shell-panel-title-chevron" aria-hidden>
-                  <ChevronRight size={15} />
-                </span>
-              </button>
-            )}
-            <div className="tm-report-body" aria-hidden={isReportCollapsed && !mobileShell}>
-            <div className="tm-report-body-inner">
+            ) : null}
+            <div id="tm-menu-recolor-channels" hidden={!showMenuRecolorChannels} />
             {showPackMetadataRail ? (
               <PackInstallerMetadataSidebar
                 bridge={packInstallerBridge}
@@ -1966,7 +1722,7 @@ function App() {
                 onCommitAppliedEntries={packInstallerSidebarActions?.commitAppliedEntries}
               />
             ) : null}
-            {!showPackMetadataRail && loadError ? (
+            {!showPackMetadataRail && !showMenuRecolorChannels && loadError ? (
               <div className="tm-report-alert tm-report-alert-error" role="alert">
                 <AlertCircle size={15} strokeWidth={2} />
                 <div className="tm-report-alert-copy">
@@ -1977,7 +1733,7 @@ function App() {
                 </div>
               </div>
             ) : null}
-            {!showPackMetadataRail && runError ? (
+            {!showPackMetadataRail && !showMenuRecolorChannels && runError ? (
               <div className="tm-report-alert tm-report-alert-error" role="alert">
                 <AlertCircle size={15} strokeWidth={2} />
                 <div className="tm-report-alert-copy">
@@ -1988,7 +1744,7 @@ function App() {
                 </div>
               </div>
             ) : null}
-            {!showPackMetadataRail && !report ? (
+            {!showPackMetadataRail && !showMenuRecolorChannels && !report ? (
               <div className="tm-report-empty">
                 <span className="tm-report-empty-icon" aria-hidden>
                   <Activity size={22} strokeWidth={1.75} />
@@ -2001,9 +1757,20 @@ function App() {
                 </p>
               </div>
             ) : null}
-            {!showPackMetadataRail && report ? (
+            {!showPackMetadataRail && !showMenuRecolorChannels && report ? (
               <>
                 <div className={`tm-report-summary tm-report-summary-${reportState}`}>
+                  {mobileShell ? null : (
+                    <div className="tm-prog" style={{ "--p": "100%" } as CSSProperties}>
+                      <div className="tm-prog-meta">
+                        <span>{reportStatusLabel}</span>
+                        <span>100%</span>
+                      </div>
+                      <div className="tm-prog-track">
+                        <div className="tm-prog-fill" />
+                      </div>
+                    </div>
+                  )}
                   <div className="tm-report-summary-head">
                     <span className={`tm-report-status tm-report-status-${reportState}`}>
                       {reportState === "success" ? (
@@ -2108,12 +1875,12 @@ function App() {
                       </h4>
                       <span className="tm-report-issues-count">{report.issues.length}</span>
                     </div>
-                    {report.issues.length > 0 || mobileShell ? (
+                    {report.issues.length > 0 || mobileShell || report.outputDir ? (
                       <div className="tm-report-issues-actions">
-                        {mobileShell ? (
+                        {mobileShell || report.outputDir ? (
                           <button
                             type="button"
-                            className="tm-report-issues-action-btn"
+                            className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
                             onClick={() => {
                               void handleExportOutputZip();
                             }}
@@ -2128,7 +1895,7 @@ function App() {
                           <>
                         <button
                           type="button"
-                          className="tm-report-issues-action-btn"
+                          className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
                           onClick={() => {
                             handleCopyIssuesCsv().catch(() => {
                               setIssuesCsvCopied(false);
@@ -2146,7 +1913,7 @@ function App() {
                         </button>
                         <button
                           type="button"
-                          className="tm-report-issues-action-btn"
+                          className={mobileShell ? "tm-report-issues-action-btn" : "tm-btn tm-btn-ghost tm-btn--sm"}
                           onClick={handleDownloadIssuesCsv}
                           title={t("reports:issues.downloadCsvTooltip")}
                           aria-label={t("reports:issues.downloadCsvAria")}
@@ -2191,17 +1958,340 @@ function App() {
                 </section>
               </>
             ) : null}
-            </div>
-            </div>
-          </section>
+          </>
+  );
+
+  const pathHomeActive = !mobileShell && isHome;
+  /** PC tool view: crescent header + panels + report console + in-flow Run (SPEC §5.3). */
+  const chromePage: ChromePageId | null = isHome ? null : (selectedTool as ChromePageId);
+  const chromeAccent = chromePage ? toolChromeMeta(chromePage).accent : "sky";
+  const pcWorkspace =
+    isIconEditor || isParticleEditor || isGeodeButtons || selectedTool === "menuRecolor";
+  // Plain value (computed after the early returns, so no hook here).
+  const lastRunSummary =
+    report && reportTool === selectedTool
+      ? {
+          summary: t("reports:stats.lastRunValue", {
+            status: reportStatusLabel,
+            elapsed: `${(report.elapsedMs / 1000).toFixed(2)} s`,
+          }),
+          processed: report.filesProcessed,
+        }
+      : null;
+  const pcRailTitle = showPackMetadataRail ? packRailTitle : t("reports:railTitle");
+  const pcToolView =
+    !mobileShell && chromePage ? (
+      <section
+        key={chromePage}
+        className={`tm-view-tool tm-acc-${chromeAccent}${
+          showRightRail ? (isReportCollapsed ? " is-rail-collapsed" : "") : " is-solo"
+        }${updateBanner ? " has-top-notice" : ""}`}
+        data-tool-acc={chromeAccent}
+        data-page={chromePage}
+        style={
+          activeRailPanel.width == null
+            ? undefined
+            : ({ "--tm-tool-rail-width": `${activeRailPanel.width}px` } as CSSProperties)
+        }
+      >
+        <ToolTop page={chromePage} onHome={() => navigateTool("home")} />
+        <ToolEmblem page={chromePage} />
+        <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{toolPanel}</div>
+        {showRightRail ? (
+          <aside className="tm-tool-rail tm-resizable-panel" data-resize-panel="">
+            {isReportCollapsed ? null : (
+              <PanelResizeHandle
+                ariaLabel={t("navigation:sidePanel.resizeAria")}
+                limits={isPackInstaller ? PANEL_LIMITS.packRail : PANEL_LIMITS.reportRail}
+                value={activeRailPanel.width}
+                onResize={activeRailPanel.setWidth}
+                onReset={activeRailPanel.reset}
+              />
+            )}
+            <div className="tm-tool-rail-slot" ref={setRailSlot} />
+            <section
+              className={`tm-sec tm-report-console ${
+                showPackMetadataRail ? "tm-report-pack-meta" : `tm-report-state-${reportState}`
+              }`}
+            >
+              <SectionOrnaments />
+              {selectedTool === "menuRecolor" && !isReportCollapsed ? null : (
+                <header className="tm-sec-h">
+                  <button
+                    type="button"
+                    className="tm-report-console-title"
+                    onClick={
+                      reportPanelTransition.animating
+                        ? undefined
+                        : isReportCollapsed
+                          ? reportPanelTransition.expand
+                          : reportPanelTransition.collapse
+                    }
+                    aria-expanded={!isReportCollapsed}
+                    aria-label={isReportCollapsed ? railExpandAria : railCollapseAria}
+                    title={isReportCollapsed ? railShowTitle : railHideTitle}
+                  >
+                    <h3>{pcRailTitle}</h3>
+                  </button>
+                  {showPackMetadataRail ? null : (
+                    <span className="tm-report-console-status">{reportStatusLabel}</span>
+                  )}
+                </header>
+              )}
+              <div className="tm-report-console-body" aria-hidden={isReportCollapsed}>
+                {reportRailContent}
+              </div>
+            </section>
+          </aside>
+        ) : null}
+        {showRunAction ? (
+          <div className="tm-tool-runbar">
+            <button
+              type="button"
+              className="tm-btn tm-btn-primary"
+              onClick={executeSelectedOperation}
+              disabled={isRunning}
+            >
+              {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
+            </button>
+          </div>
         ) : null}
       </section>
+    ) : null;
+
+  /** Android tool view (SPEC §5.5): tool-top, one scroller whose last child is the in-flow Run. */
+  const mobileRailKicker = showPackMetadataRail
+    ? t("navigation:tools.texturePackInstaller.shortLabel")
+    : showMenuRecolorChannels
+      ? t("navigation:tools.menuRecolor.label")
+      : t("reports:panelTitle");
+  const mobileRailTitle = showPackMetadataRail
+    ? packRailTitle
+    : showMenuRecolorChannels
+      ? t("tools:menuRecolor.channelsTitle")
+      : reportStatusLabel;
+  // The mobile mock paints the App pages (Settings / About / Onboarding) purple.
+  const mobileAccent =
+    chromePage === "settings" || chromePage === "about" || chromePage === "onboarding"
+      ? "purple"
+      : chromeAccent;
+  const mobileView = !mobileShell ? null : isHome ? (
+    <MobileHome
+      onOpenTool={navigateTool}
+      onOpenSettings={() => navigateTool("settings")}
+      notices={
+        <>
+          {updateBanner}
+          <TranslationQualityNotice variant="banner" />
+          <AndroidGeodeAccessBanner
+            geometryDashFound={appSettings.geometryDashFound}
+            onSettingsUpdated={applySettingsView}
+          />
+        </>
+      }
+    />
+  ) : chromePage ? (
+    <section
+      className={`tm-m-view-tool tm-acc-${mobileAccent}`}
+      data-tool-acc={mobileAccent}
+      data-page={chromePage}
+    >
+      <MobileToolTop
+        page={chromePage}
+        onHome={() => navigateTool("home")}
+        onOpenReport={showOperationAndReport || showRunAction ? openMobileSideRail : undefined}
+      />
+      <div className={`tm-m-tool-scroll${isIconEditor ? " is-fit" : ""}`} id="toolScroll">
+        {updateBanner}
+        <article
+          key={chromePage}
+          className={`tm-m-tool-page${showRunAction ? " is-simple" : ""}`}
+          data-page={chromePage}
+        >
+          <ToolEmblem page={chromePage} />
+          {toolPanel}
+        </article>
+        {showRunAction ? (
+          <div className="tm-m-runbar" id="runbar">
+            <button
+              type="button"
+              className="tm-btn tm-btn-primary"
+              onClick={executeSelectedOperation}
+              disabled={isRunning}
+            >
+              {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {showRightRail || showRunAction ? (
+        <MobileSheet
+          open={mobileSideOpen}
+          kicker={mobileRailKicker}
+          title={mobileRailTitle}
+          onClose={closeMobileSideRail}
+          className={`tm-m-report-sheet tm-acc-${mobileAccent} ${
+            showPackMetadataRail ? "tm-report-pack-meta" : `tm-report-state-${reportState}`
+          }`}
+        >
+          {reportRailContent}
+        </MobileSheet>
+      ) : null}
+    </section>
+  ) : null;
+
+  return (
+    <ToolLastRunContext.Provider value={lastRunSummary}>
+    <ToolRailSlotContext.Provider value={railSlot}>
+    <main
+      className={`tm-shell${mobileShell ? " tm-shell--mobile" : " tm-shell--path"}${
+        pathHomeActive ? " tm-shell--path-home" : ""
+      }`}
+    >
+      <ShellBackdrop game={shellBackdropGame} />
+      {isRunning ? (
+        <div
+          className={`tm-progress-overlay tm-progress-state-${overlayState}`}
+          role="alertdialog"
+          aria-busy="true"
+          aria-live="polite"
+          aria-label={t("reports:progress.aria")}
+        >
+          <div
+            className={`tm-progress-card ${overlayState !== "working" ? "tm-progress-complete" : ""}`}
+            style={progressCardStyle}
+          >
+            {showCompletionCheck ? (
+              <svg
+                className={`tm-progress-check ${completionCheckClass}`}
+                viewBox="0 0 64 64"
+                aria-hidden="true"
+              >
+                <circle className="tm-progress-check-circle" cx="32" cy="32" r="26" />
+                <path className="tm-progress-check-mark" d="M18 33.5 28.5 44 46 24" />
+              </svg>
+            ) : (
+              <div
+                className="tm-progress-spinner"
+                style={{
+                  borderTopColor: spinnerAccent,
+                }}
+              />
+            )}
+            <p className="tm-progress-title">
+              {isCancelling
+                ? t("reports:progress.cancelling")
+                : overlayState === "success"
+                  ? t("reports:progress.completed")
+                  : overlayState === "warning"
+                    ? t("reports:progress.completedWithWarnings")
+                    : overlayState === "error"
+                      ? t("reports:progress.completedWithErrors")
+                      : t("reports:progress.working")}
+            </p>
+            {showProgressDetails && operationProgress ? (
+              <>
+                <p className="tm-progress-sheet">
+                  <span className="tm-progress-label">
+                    {t("reports:progress.gamesheet")}
+                  </span>{" "}
+                  {operationProgress.gamesheetName.trim() || "—"}
+                </p>
+                <p className="tm-progress-count">
+                  {t("reports:progress.sprites", {
+                    count: operationProgress.spritesTotal,
+                    completed: operationProgress.spritesCompleted,
+                    total: operationProgress.spritesTotal,
+                  })}
+                </p>
+                {(operationProgress.plistsTotal ?? 0) > 0 ? (
+                  <p className="tm-progress-count">
+                    {t("reports:progress.plists", {
+                      count: operationProgress.plistsTotal,
+                      completed: operationProgress.plistsCompleted ?? 0,
+                      total: operationProgress.plistsTotal,
+                    })}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+            {showProgressDetails && !operationProgress ? (
+              <p className="tm-progress-muted">
+                {t("reports:progress.preparing")}
+              </p>
+            ) : null}
+            {showProgressDetails && !isCancelling ? (
+              <p className="tm-progress-count">
+                {remainingMs === null
+                  ? t("reports:progress.remainingEstimating")
+                  : t("reports:progress.remaining", {
+                      time:
+                        remainingMs < 1000
+                          ? "< 1s"
+                          : formatEtaDuration(remainingMs),
+                    })}
+              </p>
+            ) : null}
+            {showProgressDetails && isTauriRuntime() ? (
+              <button
+                type="button"
+                className="tm-progress-cancel"
+                disabled={isCancelling}
+                onMouseEnter={() => setIsCancelHovered(true)}
+                onMouseLeave={() => setIsCancelHovered(false)}
+                onClick={() => {
+                  setIsCancelling(true);
+                  requestOperationCancel().catch(() => {
+                    setIsCancelling(false);
+                  });
+                }}
+              >
+                {t("reports:progress.cancel")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {pathHomeActive ? (
+        <PathHome
+          previewTool={homePreviewTool}
+          onPreview={setHomePreviewTool}
+          onOpenTool={navigateTool}
+          onAboutClick={() => navigateTool("about")}
+          onCopyrightClick={() => setIsCopyrightOpen(true)}
+          entering={pathEntering}
+          notices={
+            <>
+              {updateBanner}
+              <TranslationQualityNotice variant="banner" />
+            </>
+          }
+        />
+      ) : pcToolView ? (
+        <>
+          {updateBanner ? <div className="tm-tool-topbar">{updateBanner}</div> : null}
+          {pcToolView}
+        </>
+      ) : mobileView}
+
+      {mobileShell ? null : (
+        <PathDock
+          current={selectedTool}
+          activeTool={pathHomeActive ? homePreviewTool : toolIdOf(selectedTool)}
+          onNavigate={(target: PathDockTarget) => navigateTool(target)}
+          onPreview={pathHomeActive ? setHomePreviewTool : undefined}
+          entering={pathHomeActive && pathEntering}
+        />
+      )}
 
       <CopyrightDialog
         open={isCopyrightOpen}
         onClose={() => setIsCopyrightOpen(false)}
       />
     </main>
+    </ToolRailSlotContext.Provider>
+    </ToolLastRunContext.Provider>
   );
 }
 
