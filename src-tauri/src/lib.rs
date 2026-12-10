@@ -3,8 +3,10 @@ mod android_storage;
 mod core;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
@@ -66,6 +68,10 @@ use crate::core::particle_editor::{
     particle_editor_save as particle_editor_save_core, ParticleOpenResult, ParticleSaveRequest,
 };
 use crate::core::particle_sprites::{particle_editor_sheet_frame_data_url, ParticlePreviewSprite};
+use crate::core::progress_throttle::{
+    operation_progress_must_send, pack_install_progress_must_send, ProgressThrottle,
+    PROGRESS_EMIT_INTERVAL,
+};
 use crate::core::report::OperationReport;
 use crate::core::texture_loader_applied::{
     read_texture_loader_applied as read_texture_loader_applied_core,
@@ -118,6 +124,44 @@ where
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|err| format!("blocking task join: {err}"))?
+}
+
+/// Progress emitter for one event stream, throttled by [`ProgressThrottle`] (PERF-04): the
+/// executor's callback lock is no longer held for a JSON serialize + main-thread dispatch on
+/// every sprite. Returns the `on_progress` callback and a `flush` to call once the executor has
+/// returned, so the bar always ends on the last value.
+fn throttled_progress_emitter<P>(
+    app: AppHandle,
+    event: &'static str,
+    must_send: fn(&P, &P) -> bool,
+) -> (
+    impl FnMut(P) + Send + 'static,
+    impl FnOnce() + Send + 'static,
+)
+where
+    P: Serialize + Clone + Send + 'static,
+{
+    let throttle = Arc::new(Mutex::new(ProgressThrottle::new(
+        PROGRESS_EMIT_INTERVAL,
+        must_send,
+    )));
+    let emitter_throttle = Arc::clone(&throttle);
+    let emitter_app = app.clone();
+    let on_progress = move |progress: P| {
+        let mut throttle = emitter_throttle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(payload) = throttle.offer(Instant::now(), progress) {
+            let _ = emitter_app.emit(event, &payload);
+        }
+    };
+    let flush = move || {
+        let mut throttle = throttle.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(payload) = throttle.flush(Instant::now()) {
+            let _ = app.emit(event, &payload);
+        }
+    };
+    (on_progress, flush)
 }
 
 #[tauri::command]
@@ -475,11 +519,16 @@ fn cancel_operation(cancel: tauri::State<'_, OperationCancel>) {
     cancel.request_cancel();
 }
 
+/// Async + `run_blocking` (PERF-11): Tauri runs sync commands on the main thread, and the
+/// Android import copies a whole picked folder, which froze the window.
 #[tauri::command]
-fn import_user_path(source_path: String) -> Result<String, String> {
-    import_user_path_core(&source_path)
-        .map(|path| path.to_string_lossy().into_owned())
-        .map_err(|err| err.to_string())
+async fn import_user_path(source_path: String) -> Result<String, String> {
+    run_blocking(move || {
+        import_user_path_core(&source_path)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -489,9 +538,14 @@ fn allocate_output_dir(tool_id: String) -> Result<String, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Async + `run_blocking` (PERF-11): zipping a large output folder took seconds on the main
+/// thread, which froze the window.
 #[tauri::command]
-fn export_directory_as_zip(source_dir: String, zip_path: String) -> Result<(), String> {
-    export_directory_as_zip_core(&source_dir, &zip_path).map_err(|err| err.to_string())
+async fn export_directory_as_zip(source_dir: String, zip_path: String) -> Result<(), String> {
+    run_blocking(move || {
+        export_directory_as_zip_core(&source_dir, &zip_path).map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -505,16 +559,15 @@ async fn run_operation(
     let cancel_flag = cancel.token();
     let plan = build_operation_plan(request).map_err(|err| err.to_string())?;
     let layout = game_files.snapshot();
-    let app_handle = app.clone();
+    let (on_progress, flush_progress) = throttled_progress_emitter(
+        app.clone(),
+        "operation-progress",
+        operation_progress_must_send,
+    );
     tauri::async_runtime::spawn_blocking(move || {
-        execute_operation_plan(
-            &plan,
-            &layout,
-            move |progress| {
-                let _ = app_handle.emit("operation-progress", &progress);
-            },
-            cancel_flag,
-        )
+        let result = execute_operation_plan(&plan, &layout, on_progress, cancel_flag);
+        flush_progress();
+        result
     })
     .await
     .map_err(|err| format!("blocking task join: {err}"))?
@@ -742,13 +795,16 @@ async fn install_pack_plan(
     options: Option<InstallPackOptions>,
 ) -> Result<InstallPackResult, String> {
     let layout = game_files.snapshot();
-    let app_handle = app.clone();
     let options = options.unwrap_or_default();
+    let (on_progress, flush_progress) = throttled_progress_emitter(
+        app.clone(),
+        "pack-install-progress",
+        pack_install_progress_must_send,
+    );
     run_blocking(move || {
-        install_pack_plan_core(&plan, &unit_ids, &layout, &options, move |progress| {
-            let _ = app_handle.emit("pack-install-progress", &progress);
-        })
-        .map_err(|err| err.to_string())
+        let result = install_pack_plan_core(&plan, &unit_ids, &layout, &options, on_progress);
+        flush_progress();
+        result.map_err(|err| err.to_string())
     })
     .await
 }
@@ -871,13 +927,16 @@ async fn run_pack_operation(
     options: Option<RunPackOperationOptions>,
 ) -> Result<RunPackOperationResult, String> {
     let layout = game_files.snapshot();
-    let app_handle = app.clone();
     let options = options.unwrap_or_default();
+    let (on_progress, flush_progress) = throttled_progress_emitter(
+        app.clone(),
+        "pack-install-progress",
+        pack_install_progress_must_send,
+    );
     run_blocking(move || {
-        run_pack_operation_core(&pack_dir, kind, &options, &layout, move |progress| {
-            let _ = app_handle.emit("pack-install-progress", &progress);
-        })
-        .map_err(|err| err.to_string())
+        let result = run_pack_operation_core(&pack_dir, kind, &options, &layout, on_progress);
+        flush_progress();
+        result.map_err(|err| err.to_string())
     })
     .await
 }

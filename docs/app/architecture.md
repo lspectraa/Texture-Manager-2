@@ -58,6 +58,8 @@ Texture Manager 2 uses two distinct execution patterns:
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
 
+`operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
+
 ---
 
 ## 2. Frontend Shell & Navigation
@@ -158,7 +160,7 @@ flowchart LR
 - Color is a weighted HSV band mixer with Lightroom hue centers (Neutral and Gold locks on by default). Each band has separate lower-hue and higher-hue falloff. Green starts at 56° on both sides; the other bands start at 40°. Value uses `apply_value_delta_rgb`. `points` stays empty. TS (`menuRecolorColor.ts`) and Rust (`color.rs`) stay aligned.
 - An excluded sprite is left unchanged, including any custom override. Unchecking include, switching rule sets, and loading a recipe drop overrides for sprites that are not included.
 - The right-rail Color Mixer edits the eight Lightroom bands (red through magenta). Each band's falloff is two widths, lower hues and higher hues (8°–90°, green starting at 56° and the others at 40°), drawn on a hue-colored track. Neutral and gold stay in the recipe as locks, not as mixer channels. Channels is the tab shown when the tool opens. Clicking a sprite writes a custom override seeded from its existing custom recipe, or from the global recipe, and the mixer edits that override. With no sprite selected the mixer edits the global recipe. Clicking outside the grid and mixer clears the selection.
-- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. Writes split PNGs that are in the apply set and differ from the source.
+- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped). Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), decodes each sheet once, frees it when its group is done, and reports issues in source order (PERF-12).
 
 ```mermaid
 flowchart LR
@@ -290,7 +292,7 @@ flowchart LR
 - `texture_loader_packs`: `{GD}/geode/config/geode.texture-loader/packs`.
 - `current_split`: `{root}/split-cache`.
 - `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`).
-- `sprite-index.json`: Sprite hash index for Upscaler deduplication.
+- `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
 ### Tauri Capabilities and Permissions
 - `capabilities/default.json`: Core commands, dialog, opener restricted to official links (GitHub/YouTube/Discord).

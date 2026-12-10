@@ -118,15 +118,18 @@ pub fn icon_editor_sheet_info(plist_path: &Path) -> Result<IconEditorSheetInfo, 
         ));
     }
     let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
-    let atlas_image = image::open(&atlas_path).map_err(|err| {
+    // Header only (PERF-14): the size is all this needs, so do not decode the whole atlas.
+    // A file with a valid header but corrupt pixel data now passes here; the next command
+    // that decodes the atlas (extract, save, import, rotate, add frame) reports it instead.
+    let (atlas_width, atlas_height) = image::image_dimensions(&atlas_path).map_err(|err| {
         AppError::IoError(format!(
             "Found atlas `{}` but could not open it as an image: {err}",
             crate::core::safe_fs::shorten_path_for_display(&atlas_path)
         ))
     })?;
     let atlas_size = IconEditorSize {
-        width: atlas_image.width(),
-        height: atlas_image.height(),
+        width: atlas_width,
+        height: atlas_height,
     };
 
     let mut frames: Vec<IconEditorFrameInfo> = Vec::with_capacity(frames_dict.len());
@@ -2104,6 +2107,7 @@ mod tests {
         icon_editor_create_sheet, icon_editor_save_plist, icon_editor_sheet_info,
         IconEditorFrameTextureUpdate, IconEditorPoint, IconEditorSize,
     };
+    use crate::core::errors::AppError;
     use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
     use base64::Engine as _;
     use image::{ImageFormat, Rgba, RgbaImage};
@@ -2216,6 +2220,68 @@ mod tests {
             .expect("frames");
         assert!(frames.contains_key("player_01_001.png"));
         assert!(!frames.contains_key("Viper_WaterMark.png"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sheet_info_atlas_size_matches_decoded_size() {
+        let dir =
+            std::env::temp_dir().join(format!("tm-icon-editor-atlas-size-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir");
+
+        // Non-square synthetic atlas, so a width/height swap would show.
+        let plist_path = write_mixed_icon_sheet(&dir);
+        let png_path = dir.join("player_01-uhd.png");
+        RgbaImage::from_pixel(70, 45, Rgba([0, 0, 0, 0]))
+            .save(&png_path)
+            .expect("atlas png");
+        let info = icon_editor_sheet_info(&plist_path).expect("sheet info");
+        let decoded = image::open(&png_path).expect("decode atlas");
+        assert_eq!(
+            (info.atlas_size.width, info.atlas_size.height),
+            (decoded.width(), decoded.height())
+        );
+        assert_eq!((info.atlas_size.width, info.atlas_size.height), (70, 45));
+
+        // A real bundled icon sheet.
+        let bundled = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("preview-icons");
+        for file in ["player_30-uhd.plist", "player_30-uhd.png"] {
+            fs::copy(bundled.join(file), dir.join(file)).expect("copy bundled sheet");
+        }
+        let info = icon_editor_sheet_info(&dir.join("player_30-uhd.plist")).expect("sheet info");
+        let decoded = image::open(dir.join("player_30-uhd.png")).expect("decode atlas");
+        assert_eq!(
+            (info.atlas_size.width, info.atlas_size.height),
+            (decoded.width(), decoded.height())
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sheet_info_reports_non_image_atlas() {
+        let dir = std::env::temp_dir().join(format!(
+            "tm-icon-editor-atlas-garbage-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir");
+        let plist_path = write_mixed_icon_sheet(&dir);
+        let png_path = dir.join("player_01-uhd.png");
+        fs::write(&png_path, b"this is not an image").expect("garbage atlas");
+
+        let err = icon_editor_sheet_info(&plist_path).expect_err("non-image atlas must fail");
+        // Same text as before the header-only change, which used the full `image::open` error.
+        let open_err = image::open(&png_path).expect_err("garbage does not decode");
+        let expected = AppError::IoError(format!(
+            "Found atlas `{}` but could not open it as an image: {open_err}",
+            crate::core::safe_fs::shorten_path_for_display(&png_path)
+        ));
+        assert_eq!(err.to_string(), expected.to_string());
 
         let _ = fs::remove_dir_all(&dir);
     }

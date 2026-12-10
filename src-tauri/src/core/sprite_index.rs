@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use image::imageops::FilterType;
 use image::{DynamicImage, Rgba, RgbaImage};
@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::core::contracts::UpscalerTargetGraphics;
 use crate::core::errors::AppError;
+use crate::core::file_hash_cache::{sha256_file_cached, FileStamp};
 use crate::core::game_files::{
     locate_current_sheet_pair, resolve_current_source_dir, GameFilesLayout,
 };
@@ -89,9 +90,67 @@ pub struct SheetProbeHint {
     pub stem: String,
 }
 
-fn index_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
+/// The parsed `sprite-index.json`, kept in memory between calls (PERF-06). It is used while the
+/// file keeps the path, length and modification time it had when it was read or saved.
+struct CachedIndex {
+    path: PathBuf,
+    state: IndexFileState,
+    file: Arc<SpriteIndexFile>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IndexFileState {
+    Missing,
+    Present(FileStamp),
+}
+
+/// `None` when the state cannot be told (no usable metadata): the cache is then not used.
+fn index_file_state(path: &Path) -> Option<IndexFileState> {
+    match FileStamp::of(path) {
+        Some(stamp) => Some(IndexFileState::Present(stamp)),
+        None if !path.exists() => Some(IndexFileState::Missing),
+        None => None,
+    }
+}
+
+/// Global index lock. It also guards the parsed-index cache.
+fn index_lock() -> &'static Mutex<Option<CachedIndex>> {
+    static LOCK: OnceLock<Mutex<Option<CachedIndex>>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(None))
+}
+
+/// The current index; call with the [`index_lock`] held (`slot` is its contents). Returns the
+/// cached parse when the file is unchanged, else reads it with [`load_index`]. A file read from
+/// disk is only cached once its modification time has settled (see
+/// [`FileStamp::is_settled`]), so a write by another process in the same timestamp tick cannot
+/// be missed; files this process saved are cached at once (see [`with_index_mut`]).
+fn current_index(
+    slot: &mut Option<CachedIndex>,
+    layout: &GameFilesLayout,
+) -> Result<Arc<SpriteIndexFile>, AppError> {
+    let path = index_path(layout);
+    let state = index_file_state(&path);
+    if let (Some(cached), Some(state)) = (slot.as_ref(), state) {
+        if cached.path == path && cached.state == state {
+            return Ok(Arc::clone(&cached.file));
+        }
+    }
+    *slot = None;
+    // State first, then read: if the file changes in between, the next state differs.
+    let file = Arc::new(load_index(layout)?);
+    let cacheable = match state {
+        Some(IndexFileState::Missing) => true,
+        Some(IndexFileState::Present(stamp)) => stamp.is_settled(),
+        None => false,
+    };
+    if let (true, Some(state)) = (cacheable, state) {
+        *slot = Some(CachedIndex {
+            path,
+            state,
+            file: Arc::clone(&file),
+        });
+    }
+    Ok(file)
 }
 
 pub fn index_path(layout: &GameFilesLayout) -> PathBuf {
@@ -157,14 +216,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Always reads the file (and refreshes the session hash cache). Lookups that may reuse a hash
+/// use [`sha256_file_cached`].
 fn sha256_file(path: &Path) -> Result<String, AppError> {
-    let bytes = fs::read(path).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to read `{}` for hashing: {err}",
-            path.to_string_lossy()
-        ))
-    })?;
-    Ok(sha256_hex(&bytes))
+    crate::core::file_hash_cache::sha256_file(path)
 }
 
 /// SHA-256 of merger-style edge-trimmed sprite image data.
@@ -668,6 +723,8 @@ pub fn load_index(layout: &GameFilesLayout) -> Result<SpriteIndexFile, AppError>
 }
 
 pub fn save_index(layout: &GameFilesLayout, file: &SpriteIndexFile) -> Result<(), AppError> {
+    #[cfg(test)]
+    index_test_hooks::count_save();
     fs::create_dir_all(&layout.root)?;
     let path = index_path(layout);
     let json = serde_json::to_string_pretty(file)
@@ -681,18 +738,48 @@ pub fn save_index(layout: &GameFilesLayout, file: &SpriteIndexFile) -> Result<()
     Ok(())
 }
 
+/// Test-only counter of index saves (per thread).
+#[cfg(test)]
+pub(crate) mod index_test_hooks {
+    use std::cell::Cell;
+
+    thread_local! {
+        static SAVES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn count_save() {
+        SAVES.with(|saves| saves.set(saves.get() + 1));
+    }
+
+    pub(crate) fn saves() -> usize {
+        SAVES.with(Cell::get)
+    }
+}
+
+/// Runs `f` on the current index under the index lock and saves the index when `f` reports a
+/// change. `f` must leave the index untouched when it returns `false` (the in-memory copy is
+/// kept as is). When `f` or the save fails, the in-memory copy is dropped, so the next call
+/// reads the file again, as before PERF-06.
 fn with_index_mut<R>(
     layout: &GameFilesLayout,
     f: impl FnOnce(&mut SpriteIndexFile) -> Result<(R, bool), AppError>,
 ) -> Result<R, AppError> {
-    let _guard = index_lock()
+    let mut slot = index_lock()
         .lock()
         .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-    let mut file = load_index(layout)?;
-    let (result, dirty) = f(&mut file)?;
+    let mut file = current_index(&mut slot, layout)?;
+    // Release the cache's reference, so `make_mut` copies only while a snapshot is still held.
+    let kept = slot.take().map(|cached| (cached.path, cached.state));
+    let (result, dirty) = f(Arc::make_mut(&mut file))?;
     if dirty {
-        file.version = INDEX_VERSION;
+        Arc::make_mut(&mut file).version = INDEX_VERSION;
         save_index(layout, &file)?;
+        let path = index_path(layout);
+        if let Some(state) = index_file_state(&path) {
+            *slot = Some(CachedIndex { path, state, file });
+        }
+    } else if let Some((path, state)) = kept {
+        *slot = Some(CachedIndex { path, state, file });
     }
     Ok(result)
 }
@@ -846,86 +933,142 @@ pub fn index_sheet_pair(
     plist_path: &Path,
     png_path: &Path,
 ) -> Result<usize, AppError> {
-    index_sheet_pair_inner(layout, relative_dir, stem, plist_path, png_path, false)
+    let Some(sheet) =
+        PreparedSheet::prepare(relative_dir, stem, plist_path, png_path, sha256_file_cached)?
+    else {
+        return Ok(0);
+    };
+    with_index_mut(layout, |file| {
+        if sheet.is_up_to_date_in(file) {
+            return Ok((0, false));
+        }
+        let sprites = compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)?;
+        Ok((apply_sheet_sprites(file, &sheet, sprites), true))
+    })
 }
 
-fn index_sheet_pair_inner(
-    layout: &GameFilesLayout,
-    relative_dir: &Path,
-    stem: &str,
-    plist_path: &Path,
-    png_path: &Path,
-    force: bool,
-) -> Result<usize, AppError> {
-    ensure_no_parent_dir_components(relative_dir)?;
-    if !plist_path.is_file() || !png_path.is_file() {
-        return Ok(0);
+/// A sheet pair whose files exist and are hashed, ready to be checked against the index.
+struct PreparedSheet {
+    key: String,
+    relative_dir: PathBuf,
+    stem: String,
+    plist_path: PathBuf,
+    png_path: PathBuf,
+    plist_sha: String,
+    png_sha: String,
+}
+
+impl PreparedSheet {
+    /// `Ok(None)` when either file is missing (nothing to index).
+    fn prepare(
+        relative_dir: &Path,
+        stem: &str,
+        plist_path: &Path,
+        png_path: &Path,
+        hash_file: fn(&Path) -> Result<String, AppError>,
+    ) -> Result<Option<Self>, AppError> {
+        ensure_no_parent_dir_components(relative_dir)?;
+        if !plist_path.is_file() || !png_path.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            key: sheet_key(relative_dir, stem),
+            plist_sha: hash_file(plist_path)?,
+            png_sha: hash_file(png_path)?,
+            relative_dir: relative_dir.to_path_buf(),
+            stem: stem.to_string(),
+            plist_path: plist_path.to_path_buf(),
+            png_path: png_path.to_path_buf(),
+        }))
     }
 
-    let key = sheet_key(relative_dir, stem);
-    let plist_sha = sha256_file(plist_path)?;
-    let png_sha = sha256_file(png_path)?;
-    let tier = port_source_tier_from_stem(stem);
-    let base = base_stem_from_stem(stem);
-    let rel_str = relative_dir_string(relative_dir);
-
-    with_index_mut(layout, |file| {
-        if let Some(existing) = file.indexed_sheets.get(&key) {
-            let up_to_date = !force
-                && existing.plist_sha256 == plist_sha
-                && existing.png_sha256 == png_sha
+    /// The skip-if-unchanged rule: same file hashes, current hash algorithm, sprites present.
+    fn is_up_to_date_in(&self, file: &SpriteIndexFile) -> bool {
+        file.indexed_sheets.get(&self.key).is_some_and(|existing| {
+            existing.plist_sha256 == self.plist_sha
+                && existing.png_sha256 == self.png_sha
                 && existing.content_hash_version == CONTENT_HASH_VERSION
-                && existing.sprite_count > 0;
-            if up_to_date {
-                return Ok((0, false));
-            }
-            file.sprites.retain(|_, meta| meta.sheet_key != key);
-        }
+                && existing.sprite_count > 0
+        })
+    }
+}
 
-        let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
-        let mut added = 0usize;
-        for (sprite_name, frame_val) in frames.iter() {
-            let Some(frame_dict) = frame_val.as_dictionary() else {
-                continue;
-            };
-            let Ok(raw) = extract_frame_rgba_raw(&atlas, frame_dict) else {
-                continue;
-            };
-            let trimmed = trim_transparent_rgba(&raw);
-            let hash = hash_trimmed_rgba(&raw);
-            if let Some(existing) = file.sprites.get(&hash) {
-                if existing.sheet_key != key || existing.sprite_name != *sprite_name {
-                    continue;
-                }
-            }
-            file.sprites.insert(
-                hash,
-                IndexedSpriteMeta {
-                    sheet_key: key.clone(),
-                    sprite_name: sprite_name.clone(),
-                    tier: tier_label(tier).to_string(),
-                    width: trimmed.width(),
-                    height: trimmed.height(),
-                },
-            );
-            added += 1;
-        }
+/// One frame's trimmed-sprite hash, computed from the sheet files alone.
+struct SheetSprite {
+    name: String,
+    hash: String,
+    width: u32,
+    height: u32,
+}
 
-        file.indexed_sheets.insert(
-            key,
-            IndexedSheetMeta {
-                plist_sha256: plist_sha,
-                png_sha256: png_sha,
-                relative_dir: rel_str,
-                stem: stem.to_string(),
-                base_stem: base,
+/// Decodes the sheet and hashes every frame, in plist order. Frames that cannot be cut out
+/// are skipped. Does not touch the index, so it can run outside the index lock.
+fn compute_sheet_sprites(plist_path: &Path, png_path: &Path) -> Result<Vec<SheetSprite>, AppError> {
+    let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
+    let mut sprites = Vec::with_capacity(frames.len());
+    for (sprite_name, frame_val) in frames.iter() {
+        let Some(frame_dict) = frame_val.as_dictionary() else {
+            continue;
+        };
+        let Ok(raw) = extract_frame_rgba_raw(&atlas, frame_dict) else {
+            continue;
+        };
+        let trimmed = trim_transparent_rgba(&raw);
+        sprites.push(SheetSprite {
+            name: sprite_name.clone(),
+            hash: hash_trimmed_rgba(&raw),
+            width: trimmed.width(),
+            height: trimmed.height(),
+        });
+    }
+    Ok(sprites)
+}
+
+/// Replaces the sheet's entries in the index with `sprites` and returns how many were written.
+/// A sprite hash already owned by another sheet or sprite name keeps its owner.
+fn apply_sheet_sprites(
+    file: &mut SpriteIndexFile,
+    sheet: &PreparedSheet,
+    sprites: Vec<SheetSprite>,
+) -> usize {
+    let key = &sheet.key;
+    if file.indexed_sheets.contains_key(key) {
+        file.sprites.retain(|_, meta| &meta.sheet_key != key);
+    }
+    let tier = port_source_tier_from_stem(&sheet.stem);
+    let mut added = 0usize;
+    for sprite in sprites {
+        if let Some(existing) = file.sprites.get(&sprite.hash) {
+            if existing.sheet_key != *key || existing.sprite_name != sprite.name {
+                continue;
+            }
+        }
+        file.sprites.insert(
+            sprite.hash,
+            IndexedSpriteMeta {
+                sheet_key: key.clone(),
+                sprite_name: sprite.name,
                 tier: tier_label(tier).to_string(),
-                content_hash_version: CONTENT_HASH_VERSION,
-                sprite_count: added as u32,
+                width: sprite.width,
+                height: sprite.height,
             },
         );
-        Ok((added, true))
-    })
+        added += 1;
+    }
+    file.indexed_sheets.insert(
+        key.clone(),
+        IndexedSheetMeta {
+            plist_sha256: sheet.plist_sha.clone(),
+            png_sha256: sheet.png_sha.clone(),
+            relative_dir: relative_dir_string(&sheet.relative_dir),
+            stem: sheet.stem.clone(),
+            base_stem: base_stem_from_stem(&sheet.stem),
+            tier: tier_label(tier).to_string(),
+            content_hash_version: CONTENT_HASH_VERSION,
+            sprite_count: added as u32,
+        },
+    );
+    added
 }
 
 /// Index many sheets with one JSON load/save. Used for 2.0 GS02 → modern `icons/{id}` probing.
@@ -936,90 +1079,24 @@ pub fn index_sheet_pairs_batch(
     if sheets.is_empty() {
         return Ok(0);
     }
-    let prepared: Vec<(String, String, String, PortSourceGraphicsTier, String, PathBuf, PathBuf, PathBuf, String)> =
+    let mut prepared = Vec::with_capacity(sheets.len());
+    for (relative_dir, stem, plist_path, png_path) in sheets {
+        if let Some(sheet) =
+            PreparedSheet::prepare(relative_dir, stem, plist_path, png_path, sha256_file_cached)?
         {
-            let mut out = Vec::with_capacity(sheets.len());
-            for (relative_dir, stem, plist_path, png_path) in sheets {
-                ensure_no_parent_dir_components(relative_dir)?;
-                if !plist_path.is_file() || !png_path.is_file() {
-                    continue;
-                }
-                let plist_sha = sha256_file(plist_path)?;
-                let png_sha = sha256_file(png_path)?;
-                out.push((
-                    sheet_key(relative_dir, stem),
-                    plist_sha,
-                    png_sha,
-                    port_source_tier_from_stem(stem),
-                    base_stem_from_stem(stem),
-                    relative_dir.clone(),
-                    plist_path.clone(),
-                    png_path.clone(),
-                    stem.clone(),
-                ));
-            }
-            out
-        };
+            prepared.push(sheet);
+        }
+    }
 
     with_index_mut(layout, |file| {
         let mut added_total = 0usize;
         let mut dirty = false;
-        for (key, plist_sha, png_sha, tier, base, relative_dir, plist_path, png_path, stem) in
-            &prepared
-        {
-            if let Some(existing) = file.indexed_sheets.get(key) {
-                let up_to_date = existing.plist_sha256 == *plist_sha
-                    && existing.png_sha256 == *png_sha
-                    && existing.content_hash_version == CONTENT_HASH_VERSION
-                    && existing.sprite_count > 0;
-                if up_to_date {
-                    continue;
-                }
-                file.sprites.retain(|_, meta| &meta.sheet_key != key);
+        for sheet in &prepared {
+            if sheet.is_up_to_date_in(file) {
+                continue;
             }
-
-            let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
-            let mut added = 0usize;
-            for (sprite_name, frame_val) in frames.iter() {
-                let Some(frame_dict) = frame_val.as_dictionary() else {
-                    continue;
-                };
-                let Ok(raw) = extract_frame_rgba_raw(&atlas, frame_dict) else {
-                    continue;
-                };
-                let trimmed = trim_transparent_rgba(&raw);
-                let hash = hash_trimmed_rgba(&raw);
-                if let Some(existing) = file.sprites.get(&hash) {
-                    if existing.sheet_key != *key || existing.sprite_name != *sprite_name {
-                        continue;
-                    }
-                }
-                file.sprites.insert(
-                    hash,
-                    IndexedSpriteMeta {
-                        sheet_key: key.clone(),
-                        sprite_name: sprite_name.clone(),
-                        tier: tier_label(*tier).to_string(),
-                        width: trimmed.width(),
-                        height: trimmed.height(),
-                    },
-                );
-                added += 1;
-            }
-            file.indexed_sheets.insert(
-                key.clone(),
-                IndexedSheetMeta {
-                    plist_sha256: plist_sha.clone(),
-                    png_sha256: png_sha.clone(),
-                    relative_dir: relative_dir_string(relative_dir),
-                    stem: stem.clone(),
-                    base_stem: base.clone(),
-                    tier: tier_label(*tier).to_string(),
-                    content_hash_version: CONTENT_HASH_VERSION,
-                    sprite_count: added as u32,
-                },
-            );
-            added_total = added_total.saturating_add(added);
+            let sprites = compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)?;
+            added_total = added_total.saturating_add(apply_sheet_sprites(file, sheet, sprites));
             dirty = true;
         }
         Ok((added_total, dirty))
@@ -1037,6 +1114,63 @@ pub fn try_index_sheet_pair(
     let _ = index_sheet_pair(layout, relative_dir, stem, plist_path, png_path);
 }
 
+/// [`try_index_sheet_pair`] for many sheets with at most one index save (PERF-06). The final
+/// index is the same as calling [`try_index_sheet_pair`] for each sheet in order: a sheet whose
+/// files cannot be read, hashed or decoded is skipped and keeps its index entry. Sheets are
+/// decoded outside the index lock; the lock is held only to check and to apply.
+pub fn try_index_sheet_pairs(
+    layout: &GameFilesLayout,
+    sheets: &[(PathBuf, String, PathBuf, PathBuf)],
+) {
+    let prepared: Vec<PreparedSheet> = sheets
+        .iter()
+        .filter_map(|(relative_dir, stem, plist_path, png_path)| {
+            PreparedSheet::prepare(relative_dir, stem, plist_path, png_path, sha256_file_cached)
+                .ok()
+                .flatten()
+        })
+        .collect();
+    if prepared.is_empty() {
+        return;
+    }
+    let Ok(index) = load_index_snapshot(layout) else {
+        return;
+    };
+    // Decode, outside the lock, the sheets the index does not have up to date right now.
+    let computed: Vec<Option<Result<Vec<SheetSprite>, AppError>>> = prepared
+        .iter()
+        .map(|sheet| {
+            (!sheet.is_up_to_date_in(&index))
+                .then(|| compute_sheet_sprites(&sheet.plist_path, &sheet.png_path))
+        })
+        .collect();
+    drop(index);
+    if computed.iter().all(Option::is_none) {
+        return;
+    }
+    let _ = with_index_mut(layout, |file| {
+        let mut dirty = false;
+        for (sheet, computed) in prepared.iter().zip(computed) {
+            // Checked again in order: an earlier sheet of this batch with the same key, or
+            // another caller, may have changed the entry since the snapshot.
+            if sheet.is_up_to_date_in(file) {
+                continue;
+            }
+            let sprites = match computed {
+                Some(sprites) => sprites,
+                None => compute_sheet_sprites(&sheet.plist_path, &sheet.png_path),
+            };
+            // A sheet that cannot be decoded keeps its entry, like a failed single call.
+            let Ok(sprites) = sprites else {
+                continue;
+            };
+            apply_sheet_sprites(file, sheet, sprites);
+            dirty = true;
+        }
+        Ok(((), dirty))
+    });
+}
+
 pub fn lookup_hash(
     layout: &GameFilesLayout,
     hash: &str,
@@ -1045,11 +1179,12 @@ pub fn lookup_hash(
 }
 
 /// Load a snapshot of the on-disk index under the index lock (one IO for many lookups).
-pub fn load_index_snapshot(layout: &GameFilesLayout) -> Result<SpriteIndexFile, AppError> {
-    let _guard = index_lock()
+/// Shared with the in-memory cache: no copy and no parse while the file is unchanged.
+pub fn load_index_snapshot(layout: &GameFilesLayout) -> Result<Arc<SpriteIndexFile>, AppError> {
+    let mut slot = index_lock()
         .lock()
         .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-    load_index(layout)
+    current_index(&mut slot, layout)
 }
 
 /// In-memory hash lookup against an already-loaded index snapshot.
@@ -1128,10 +1263,10 @@ pub fn find_indexed_sheet_meta(
     let key = sheet_key(relative_dir, stem);
     let pack_tier = port_source_tier_from_stem(stem);
     let pack_base = base_stem_from_stem(stem);
-    let _guard = index_lock()
+    let mut slot = index_lock()
         .lock()
         .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-    let file = load_index(layout)?;
+    let file = current_index(&mut slot, layout)?;
     if let Some(meta) = file.indexed_sheets.get(&key) {
         return Ok(Some(meta.clone()));
     }
@@ -1160,10 +1295,10 @@ pub fn find_byte_identical_sheet(
     let pack_tier = port_source_tier_from_stem(stem);
     let pack_base = base_stem_from_stem(stem);
 
-    let _guard = index_lock()
+    let mut slot = index_lock()
         .lock()
         .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-    let file = load_index(layout)?;
+    let file = current_index(&mut slot, layout)?;
     for meta in file.indexed_sheets.values() {
         if meta.content_hash_version != CONTENT_HASH_VERSION {
             continue;
@@ -1542,26 +1677,25 @@ pub fn probe_and_index_likely_sheets(
 
 /// How many sprite hashes are currently stored.
 pub fn indexed_sprite_count(layout: &GameFilesLayout) -> Result<usize, AppError> {
-    let _guard = index_lock()
+    let mut slot = index_lock()
         .lock()
         .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-    Ok(load_index(layout)?.sprites.len())
+    Ok(current_index(&mut slot, layout)?.sprites.len())
 }
 
 /// Re-index only sheets already present in `indexedSheets`.
+///
+/// PERF-06: every sheet is hashed and decoded first, outside the index lock, then all of them
+/// are applied in one update with one save. The saved index is the one the per-sheet forced
+/// re-index and save produced before, also when a sheet fails: the sheets before it are kept,
+/// the error is returned and missing sheets are not removed.
 pub fn regenerate_indexed_sheets(layout: &GameFilesLayout) -> Result<usize, AppError> {
-    let snapshot = {
-        let _guard = index_lock()
-            .lock()
-            .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
-        load_index(layout)?
-    };
+    let snapshot = load_index_snapshot(layout)?;
 
-    let keys: Vec<(String, IndexedSheetMeta)> = snapshot.indexed_sheets.into_iter().collect();
-    let mut regenerated = 0usize;
+    let mut rebuilt = Vec::new();
     let mut missing_keys = Vec::new();
-
-    for (key, meta) in &keys {
+    let mut failure = None;
+    for (key, meta) in &snapshot.indexed_sheets {
         let rel = PathBuf::from(&meta.relative_dir);
         let dir = resolve_current_source_dir(layout, &rel);
         let plist = dir.join(format!("{}.plist", meta.stem));
@@ -1570,22 +1704,44 @@ pub fn regenerate_indexed_sheets(layout: &GameFilesLayout) -> Result<usize, AppE
             missing_keys.push(key.clone());
             continue;
         }
-        regenerated = regenerated.saturating_add(index_sheet_pair_inner(
-            layout, &rel, &meta.stem, &plist, &png, true,
-        )?);
+        // Forced: always hash from disk and never skip as up to date.
+        let sheet =
+            PreparedSheet::prepare(&rel, &meta.stem, &plist, &png, sha256_file).and_then(|sheet| {
+                match sheet {
+                    Some(sheet) => compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)
+                        .map(|sprites| Some((sheet, sprites))),
+                    None => Ok(None),
+                }
+            });
+        match sheet {
+            Ok(Some(sheet)) => rebuilt.push(sheet),
+            Ok(None) => {}
+            Err(err) => {
+                failure = Some(err);
+                break;
+            }
+        }
     }
+    drop(snapshot);
 
-    if !missing_keys.is_empty() {
-        with_index_mut(layout, |file| {
+    let remove_missing = failure.is_none() && !missing_keys.is_empty();
+    if rebuilt.is_empty() && !remove_missing {
+        return failure.map_or(Ok(0), Err);
+    }
+    let regenerated = with_index_mut(layout, |file| {
+        let mut regenerated = 0usize;
+        for (sheet, sprites) in rebuilt {
+            regenerated = regenerated.saturating_add(apply_sheet_sprites(file, &sheet, sprites));
+        }
+        if remove_missing {
             for key in &missing_keys {
                 file.indexed_sheets.remove(key);
                 file.sprites.retain(|_, meta| &meta.sheet_key != key);
             }
-            Ok(((), true))
-        })?;
-    }
-
-    Ok(regenerated)
+        }
+        Ok((regenerated, true))
+    })?;
+    failure.map_or(Ok(regenerated), Err)
 }
 
 pub fn apply_extracted_geometry_to_frame(
@@ -2392,5 +2548,526 @@ mod tests {
             split.sprites.len(),
             "dual lookup should recover all frames"
         );
+    }
+}
+
+/// Sheet fixtures shared by the PERF-06 tests here and in `game_files`.
+#[cfg(test)]
+pub(crate) mod test_fixtures {
+    use super::*;
+    use crate::core::file_hash_cache::test_hooks::set_file_age;
+
+    pub(crate) const RED: [u8; 4] = [220, 30, 30, 255];
+    pub(crate) const GREEN: [u8; 4] = [30, 200, 60, 255];
+    pub(crate) const BLUE: [u8; 4] = [40, 60, 230, 255];
+    pub(crate) const GOLD: [u8; 4] = [230, 190, 40, 255];
+    pub(crate) const PURPLE: [u8; 4] = [150, 40, 190, 255];
+
+    /// Writes `{stem}.plist` + `{stem}.png` in `dir`: one solid 12x12 frame per entry, side by
+    /// side, so frames of the same colour have the same trimmed hash in any sheet. Both files
+    /// are dated `age_secs` seconds back.
+    pub(crate) fn write_test_sheet(
+        dir: &Path,
+        stem: &str,
+        frames: &[(&str, [u8; 4])],
+        age_secs: u64,
+    ) -> (PathBuf, PathBuf) {
+        fs::create_dir_all(dir).expect("sheet dir");
+        let width = 16 * frames.len().max(1) as u32;
+        let mut atlas = RgbaImage::from_pixel(width, 16, Rgba([0, 0, 0, 0]));
+        let mut entries = String::new();
+        for (index, (name, rgba)) in frames.iter().enumerate() {
+            let x0 = 16 * index as u32 + 2;
+            for y in 2..14 {
+                for x in x0..x0 + 12 {
+                    atlas.put_pixel(x, y, Rgba(*rgba));
+                }
+            }
+            entries.push_str(&format!(
+                "<key>{name}</key><dict>\
+                 <key>textureRect</key><string>{{{{{x0},2}},{{12,12}}}}</string>\
+                 <key>spriteSize</key><string>{{12,12}}</string>\
+                 <key>spriteOffset</key><string>{{0,0}}</string>\
+                 <key>spriteSourceSize</key><string>{{12,12}}</string>\
+                 <key>textureRotated</key><false/></dict>"
+            ));
+        }
+        let plist = dir.join(format!("{stem}.plist"));
+        let png = dir.join(format!("{stem}.png"));
+        fs::write(
+            &plist,
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+                 <plist version=\"1.0\"><dict><key>frames</key><dict>{entries}</dict>\
+                 <key>metadata</key><dict><key>format</key><integer>3</integer>\
+                 <key>size</key><string>{{{width},16}}</string></dict></dict></plist>"
+            ),
+        )
+        .expect("write plist");
+        atlas.save(&png).expect("write png");
+        set_file_age(&plist, age_secs);
+        set_file_age(&png, age_secs);
+        (plist, png)
+    }
+
+    /// Replaces the PNG with bytes no decoder accepts, dated `age_secs` back.
+    pub(crate) fn corrupt_png(png: &Path, age_secs: u64) {
+        fs::write(png, b"not a png").expect("corrupt png");
+        set_file_age(png, age_secs);
+    }
+
+    pub(crate) fn temp_layout(label: &str) -> GameFilesLayout {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root =
+            std::env::temp_dir().join(format!("tm2-perf06-{label}-{}-{nanos}", std::process::id()));
+        let resources = root.join("Resources");
+        fs::create_dir_all(&resources).expect("resources");
+        GameFilesLayout {
+            root: root.clone(),
+            geometry_dash_dir: root.clone(),
+            resources,
+            geode_resources: root.join("geode").join("resources"),
+            geode_unzipped: root.join("geode").join("unzipped"),
+            current_split: root.join("split-cache"),
+            legacy: root.join("legacy"),
+        }
+    }
+}
+
+/// PERF-06: the in-memory index and hash caches, the batched discovery index and the
+/// single-save Regenerate give the same index as the code before PERF-06.
+#[cfg(test)]
+mod perf06_tests {
+    use super::index_test_hooks::saves;
+    use super::test_fixtures::*;
+    use super::*;
+    use crate::core::file_hash_cache::test_hooks::{hashes, set_file_age};
+
+    /// Verbatim copy of the indexing code before PERF-06 (base 242ee7d): it parses the index
+    /// file and hashes both sheet files on every call, and saves once per sheet.
+    mod pre_perf06 {
+        use super::super::*;
+
+        fn with_index_mut<R>(
+            layout: &GameFilesLayout,
+            f: impl FnOnce(&mut SpriteIndexFile) -> Result<(R, bool), AppError>,
+        ) -> Result<R, AppError> {
+            let _guard = index_lock()
+                .lock()
+                .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
+            let mut file = load_index(layout)?;
+            let (result, dirty) = f(&mut file)?;
+            if dirty {
+                file.version = INDEX_VERSION;
+                save_index(layout, &file)?;
+            }
+            Ok(result)
+        }
+
+        pub(super) fn index_sheet_pair_inner(
+            layout: &GameFilesLayout,
+            relative_dir: &Path,
+            stem: &str,
+            plist_path: &Path,
+            png_path: &Path,
+            force: bool,
+        ) -> Result<usize, AppError> {
+            ensure_no_parent_dir_components(relative_dir)?;
+            if !plist_path.is_file() || !png_path.is_file() {
+                return Ok(0);
+            }
+
+            let key = sheet_key(relative_dir, stem);
+            let plist_sha = sha256_file(plist_path)?;
+            let png_sha = sha256_file(png_path)?;
+            let tier = port_source_tier_from_stem(stem);
+            let base = base_stem_from_stem(stem);
+            let rel_str = relative_dir_string(relative_dir);
+
+            with_index_mut(layout, |file| {
+                if let Some(existing) = file.indexed_sheets.get(&key) {
+                    let up_to_date = !force
+                        && existing.plist_sha256 == plist_sha
+                        && existing.png_sha256 == png_sha
+                        && existing.content_hash_version == CONTENT_HASH_VERSION
+                        && existing.sprite_count > 0;
+                    if up_to_date {
+                        return Ok((0, false));
+                    }
+                    file.sprites.retain(|_, meta| meta.sheet_key != key);
+                }
+
+                let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
+                let mut added = 0usize;
+                for (sprite_name, frame_val) in frames.iter() {
+                    let Some(frame_dict) = frame_val.as_dictionary() else {
+                        continue;
+                    };
+                    let Ok(raw) = extract_frame_rgba_raw(&atlas, frame_dict) else {
+                        continue;
+                    };
+                    let trimmed = trim_transparent_rgba(&raw);
+                    let hash = hash_trimmed_rgba(&raw);
+                    if let Some(existing) = file.sprites.get(&hash) {
+                        if existing.sheet_key != key || existing.sprite_name != *sprite_name {
+                            continue;
+                        }
+                    }
+                    file.sprites.insert(
+                        hash,
+                        IndexedSpriteMeta {
+                            sheet_key: key.clone(),
+                            sprite_name: sprite_name.clone(),
+                            tier: tier_label(tier).to_string(),
+                            width: trimmed.width(),
+                            height: trimmed.height(),
+                        },
+                    );
+                    added += 1;
+                }
+
+                file.indexed_sheets.insert(
+                    key,
+                    IndexedSheetMeta {
+                        plist_sha256: plist_sha,
+                        png_sha256: png_sha,
+                        relative_dir: rel_str,
+                        stem: stem.to_string(),
+                        base_stem: base,
+                        tier: tier_label(tier).to_string(),
+                        content_hash_version: CONTENT_HASH_VERSION,
+                        sprite_count: added as u32,
+                    },
+                );
+                Ok((added, true))
+            })
+        }
+
+        pub(super) fn regenerate_indexed_sheets(
+            layout: &GameFilesLayout,
+        ) -> Result<usize, AppError> {
+            let snapshot = {
+                let _guard = index_lock()
+                    .lock()
+                    .map_err(|_| AppError::InvalidOperation("sprite index lock poisoned"))?;
+                load_index(layout)?
+            };
+
+            let keys: Vec<(String, IndexedSheetMeta)> =
+                snapshot.indexed_sheets.into_iter().collect();
+            let mut regenerated = 0usize;
+            let mut missing_keys = Vec::new();
+
+            for (key, meta) in &keys {
+                let rel = PathBuf::from(&meta.relative_dir);
+                let dir = resolve_current_source_dir(layout, &rel);
+                let plist = dir.join(format!("{}.plist", meta.stem));
+                let png = dir.join(format!("{}.png", meta.stem));
+                if !plist.is_file() || !png.is_file() {
+                    missing_keys.push(key.clone());
+                    continue;
+                }
+                regenerated = regenerated.saturating_add(index_sheet_pair_inner(
+                    layout, &rel, &meta.stem, &plist, &png, true,
+                )?);
+            }
+
+            if !missing_keys.is_empty() {
+                with_index_mut(layout, |file| {
+                    for key in &missing_keys {
+                        file.indexed_sheets.remove(key);
+                        file.sprites.retain(|_, meta| &meta.sheet_key != key);
+                    }
+                    Ok(((), true))
+                })?;
+            }
+
+            Ok(regenerated)
+        }
+    }
+
+    type SheetList = Vec<(PathBuf, String, PathBuf, PathBuf)>;
+
+    fn icons_entry(layout: &GameFilesLayout, stem: &str) -> (PathBuf, String, PathBuf, PathBuf) {
+        let dir = layout.resources.join("icons");
+        (
+            PathBuf::from("icons"),
+            stem.to_string(),
+            dir.join(format!("{stem}.plist")),
+            dir.join(format!("{stem}.png")),
+        )
+    }
+
+    fn reference_index_all(
+        layout: &GameFilesLayout,
+        sheets: &[(PathBuf, String, PathBuf, PathBuf)],
+    ) {
+        for (relative_dir, stem, plist, png) in sheets {
+            let _ =
+                pre_perf06::index_sheet_pair_inner(layout, relative_dir, stem, plist, png, false);
+        }
+    }
+
+    #[test]
+    fn index_sheet_pair_skips_hashing_and_saving_while_files_are_unchanged() {
+        let layout = temp_layout("reuse");
+        let icons = layout.resources.join("icons");
+        let stem = "player_01-hd";
+        let (plist, png) = write_test_sheet(&icons, stem, &[("a.png", RED), ("b.png", BLUE)], 600);
+        let rel = Path::new("icons");
+        let (hashes0, saves0) = (hashes(), saves());
+
+        assert_eq!(
+            index_sheet_pair(&layout, rel, stem, &plist, &png).unwrap(),
+            2
+        );
+        assert_eq!((hashes() - hashes0, saves() - saves0), (2, 1));
+        assert_eq!(
+            index_sheet_pair(&layout, rel, stem, &plist, &png).unwrap(),
+            0
+        );
+        assert_eq!(
+            (hashes() - hashes0, saves() - saves0),
+            (2, 1),
+            "unchanged files: no hashing and no save"
+        );
+
+        // New pixels with a newer (settled) time: hashed again, re-indexed and saved.
+        write_test_sheet(&icons, stem, &[("a.png", GOLD), ("b.png", GREEN)], 300);
+        assert_eq!(
+            index_sheet_pair(&layout, rel, stem, &plist, &png).unwrap(),
+            2
+        );
+        assert_eq!((hashes() - hashes0, saves() - saves0), (4, 2));
+        assert_eq!(
+            *load_index_snapshot(&layout).unwrap(),
+            load_index(&layout).unwrap()
+        );
+        let _ = fs::remove_dir_all(&layout.root);
+    }
+
+    #[test]
+    fn index_cache_follows_the_file_on_disk() {
+        let layout = temp_layout("reload");
+        let path = index_path(&layout);
+        let with_sprite = |name: &str| SpriteIndexFile {
+            version: INDEX_VERSION,
+            indexed_sheets: BTreeMap::new(),
+            sprites: BTreeMap::from([(
+                "f".repeat(64),
+                IndexedSpriteMeta {
+                    sheet_key: "icons/player_01-hd".into(),
+                    sprite_name: name.into(),
+                    tier: "hd".into(),
+                    width: 12,
+                    height: 12,
+                },
+            )]),
+        };
+        let write = |file: &SpriteIndexFile| {
+            fs::write(&path, serde_json::to_string_pretty(file).unwrap()).unwrap();
+        };
+
+        write(&with_sprite("a.png"));
+        set_file_age(&path, 600);
+        assert_eq!(*load_index_snapshot(&layout).unwrap(), with_sprite("a.png"));
+        assert_eq!(*load_index_snapshot(&layout).unwrap(), with_sprite("a.png"));
+
+        // Same length, other content, other (settled) time: read again.
+        write(&with_sprite("b.png"));
+        set_file_age(&path, 300);
+        assert_eq!(*load_index_snapshot(&layout).unwrap(), with_sprite("b.png"));
+
+        // Replaced just now with another length: read again, on every call until it settles.
+        write(&with_sprite("longer.png"));
+        assert_eq!(
+            *load_index_snapshot(&layout).unwrap(),
+            with_sprite("longer.png")
+        );
+        write(&with_sprite("longer.pnh"));
+        assert_eq!(
+            *load_index_snapshot(&layout).unwrap(),
+            with_sprite("longer.pnh")
+        );
+
+        // An older index version is still dropped on load.
+        let mut old = with_sprite("old.png");
+        old.version = INDEX_VERSION - 1;
+        write(&old);
+        set_file_age(&path, 200);
+        assert_eq!(indexed_sprite_count(&layout).unwrap(), 0);
+
+        // Deleted: an empty index again.
+        write(&with_sprite("c.png"));
+        set_file_age(&path, 100);
+        assert_eq!(indexed_sprite_count(&layout).unwrap(), 1);
+        fs::remove_file(&path).unwrap();
+        assert_eq!(indexed_sprite_count(&layout).unwrap(), 0);
+        let _ = fs::remove_dir_all(&layout.root);
+    }
+
+    /// Two identical trees: a sheet already indexed and unchanged, one indexed and since
+    /// changed, two sheets sharing a sprite (one with an in-sheet duplicate), a corrupt PNG, a
+    /// missing plist, a repeated entry and a `..` folder.
+    fn write_batch_fixture(layout: &GameFilesLayout) -> SheetList {
+        let icons = layout.resources.join("icons");
+        write_test_sheet(&icons, "s0", &[("keep.png", GOLD)], 600);
+        write_test_sheet(&icons, "s5", &[("x.png", GREEN), ("y.png", BLUE)], 600);
+        reference_index_all(
+            layout,
+            &[icons_entry(layout, "s0"), icons_entry(layout, "s5")],
+        );
+        // `x` now collides with `s1`, `y` is new.
+        write_test_sheet(&icons, "s5", &[("x.png", RED), ("y.png", PURPLE)], 300);
+
+        write_test_sheet(&icons, "s1", &[("a.png", RED), ("b.png", GREEN)], 600);
+        write_test_sheet(
+            &icons,
+            "s2",
+            &[("a.png", RED), ("c.png", BLUE), ("d.png", BLUE)],
+            600,
+        );
+        let (_, s3_png) = write_test_sheet(&icons, "s3", &[("bad.png", GOLD)], 600);
+        corrupt_png(&s3_png, 600);
+        let (s4_plist, _) = write_test_sheet(&icons, "s4", &[("lonely.png", GREEN)], 600);
+        fs::remove_file(s4_plist).unwrap();
+
+        let mut parent_dir = icons_entry(layout, "s1");
+        parent_dir.0 = PathBuf::from("../icons");
+        vec![
+            icons_entry(layout, "s1"),
+            icons_entry(layout, "s2"),
+            icons_entry(layout, "s3"),
+            icons_entry(layout, "s4"),
+            icons_entry(layout, "s1"),
+            icons_entry(layout, "s5"),
+            icons_entry(layout, "s0"),
+            parent_dir,
+        ]
+    }
+
+    #[test]
+    fn batched_discovery_index_matches_one_call_per_sheet_with_one_save() {
+        let new_layout = temp_layout("batch-new");
+        let old_layout = temp_layout("batch-old");
+        let new_sheets = write_batch_fixture(&new_layout);
+        let old_sheets = write_batch_fixture(&old_layout);
+
+        let saves0 = saves();
+        try_index_sheet_pairs(&new_layout, &new_sheets);
+        assert_eq!(saves() - saves0, 1, "one save for the whole batch");
+        reference_index_all(&old_layout, &old_sheets);
+
+        let new_index = load_index(&new_layout).unwrap();
+        assert_eq!(new_index, load_index(&old_layout).unwrap());
+        assert_eq!(new_index.indexed_sheets.len(), 4, "s0, s1, s2, s5");
+        assert_eq!(*load_index_snapshot(&new_layout).unwrap(), new_index);
+
+        // `s2`'s sprites were all owned by other sheets during the first pass (blue still by
+        // the old `s5`), so it has none and is indexed again on the next pass, as before.
+        assert_eq!(new_index.indexed_sheets["icons/s2"].sprite_count, 0);
+        try_index_sheet_pairs(&new_layout, &new_sheets);
+        reference_index_all(&old_layout, &old_sheets);
+        let new_index = load_index(&new_layout).unwrap();
+        assert_eq!(new_index, load_index(&old_layout).unwrap());
+        assert_eq!(new_index.indexed_sheets["icons/s2"].sprite_count, 1);
+
+        // Nothing left to change: no save (the corrupt sheet still fails and is skipped).
+        let saves1 = saves();
+        try_index_sheet_pairs(&new_layout, &new_sheets);
+        assert_eq!(saves() - saves1, 0);
+        let _ = fs::remove_dir_all(&new_layout.root);
+        let _ = fs::remove_dir_all(&old_layout.root);
+    }
+
+    #[test]
+    fn failed_update_leaves_no_trace_in_the_cached_index() {
+        let layout = temp_layout("failed-batch");
+        let icons = layout.resources.join("icons");
+        write_test_sheet(&icons, "good", &[("g.png", GREEN)], 600);
+        let (_, bad_png) = write_test_sheet(&icons, "bad", &[("b.png", BLUE)], 600);
+        corrupt_png(&bad_png, 600);
+        assert_eq!(indexed_sprite_count(&layout).unwrap(), 0);
+
+        let saves0 = saves();
+        let batch = [icons_entry(&layout, "good"), icons_entry(&layout, "bad")];
+        assert!(index_sheet_pairs_batch(&layout, &batch).is_err());
+        assert_eq!(saves() - saves0, 0);
+        assert_eq!(
+            indexed_sprite_count(&layout).unwrap(),
+            0,
+            "the good sheet of the failed batch is not kept in memory"
+        );
+        assert_eq!(
+            *load_index_snapshot(&layout).unwrap(),
+            load_index(&layout).unwrap()
+        );
+        let _ = fs::remove_dir_all(&layout.root);
+    }
+
+    /// Two identical trees indexed in an order where `s1`'s red sprite is owned by `s2`, with a
+    /// sheet whose files were deleted (`s9`) and a changed sheet (`s1`). With `corrupt_s1x`,
+    /// the sheet `s1x`, between `s1` and `s2` in key order, has a corrupt PNG.
+    fn write_regenerate_fixture(layout: &GameFilesLayout, corrupt_s1x: bool) {
+        let icons = layout.resources.join("icons");
+        write_test_sheet(&icons, "s2", &[("r.png", RED), ("b.png", BLUE)], 600);
+        write_test_sheet(&icons, "s1", &[("r.png", RED), ("g.png", GREEN)], 600);
+        write_test_sheet(&icons, "s1x", &[("gold.png", GOLD)], 600);
+        let (s9_plist, s9_png) = write_test_sheet(&icons, "s9", &[("gone.png", GOLD)], 600);
+        reference_index_all(
+            layout,
+            &[
+                icons_entry(layout, "s2"),
+                icons_entry(layout, "s1"),
+                icons_entry(layout, "s1x"),
+                icons_entry(layout, "s9"),
+            ],
+        );
+        fs::remove_file(s9_plist).unwrap();
+        fs::remove_file(s9_png).unwrap();
+        write_test_sheet(&icons, "s1", &[("r.png", RED), ("g.png", GOLD)], 300);
+        if corrupt_s1x {
+            corrupt_png(&icons.join("s1x.png"), 300);
+        }
+    }
+
+    #[test]
+    fn regenerate_matches_per_sheet_forced_reindex_with_one_save() {
+        for corrupt_s1x in [false, true] {
+            let new_layout = temp_layout("regen-new");
+            let old_layout = temp_layout("regen-old");
+            write_regenerate_fixture(&new_layout, corrupt_s1x);
+            write_regenerate_fixture(&old_layout, corrupt_s1x);
+
+            let saves0 = saves();
+            let new_result = regenerate_indexed_sheets(&new_layout);
+            assert_eq!(
+                saves() - saves0,
+                1,
+                "one save (corrupt_s1x = {corrupt_s1x})"
+            );
+            let old_result = pre_perf06::regenerate_indexed_sheets(&old_layout);
+            let as_text = |result: Result<usize, AppError>| match result {
+                Ok(count) => format!("Ok({count})"),
+                Err(err) => format!("Err({err})").replace(
+                    &old_layout.root.to_string_lossy().to_string(),
+                    &new_layout.root.to_string_lossy(),
+                ),
+            };
+            assert_eq!(as_text(new_result), as_text(old_result), "{corrupt_s1x}");
+            let new_index = load_index(&new_layout).unwrap();
+            assert_eq!(new_index, load_index(&old_layout).unwrap(), "{corrupt_s1x}");
+            assert_eq!(
+                new_index.indexed_sheets.contains_key("icons/s9"),
+                corrupt_s1x,
+                "missing sheets are removed only when every sheet succeeded"
+            );
+            assert_eq!(*load_index_snapshot(&new_layout).unwrap(), new_index);
+            let _ = fs::remove_dir_all(&new_layout.root);
+            let _ = fs::remove_dir_all(&old_layout.root);
+        }
     }
 }
