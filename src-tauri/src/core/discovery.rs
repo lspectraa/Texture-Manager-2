@@ -272,6 +272,82 @@ pub fn discover_merge_source_dirs(input_dir: &Path) -> Result<Vec<PathBuf>, AppE
     Ok(dirs)
 }
 
+/// First-match file-name index of a folder tree (PERF-01, PERF-13).
+///
+/// Replaces a full tree walk per looked-up name with one walk per tree. The walk is the one the
+/// per-name `recursive_find_file_named` helpers do: a stack DFS from `root`, entries in
+/// `read_dir` order, every non-folder entry of a folder checked before any of its subfolders,
+/// names compared ASCII-case-insensitively, and the first match wins. Like those helpers
+/// (`fs::read_dir(&dir).ok()?`), the walk stops at the first folder it cannot read, so a name
+/// first seen after that point is not found. Every lookup therefore returns exactly what the
+/// per-name walk returned for an unchanged tree.
+#[derive(Debug, Default)]
+pub struct FirstMatchNameIndex {
+    by_name: HashMap<String, PathBuf>,
+}
+
+impl FirstMatchNameIndex {
+    /// Walk `root` once. Only names for which `keep(name)` is true are stored; a lookup must only
+    /// ask for names that pass `keep`.
+    pub fn build(root: &Path, keep: impl Fn(&str) -> bool) -> Self {
+        #[cfg(test)]
+        name_index_test_hooks::count_walk();
+        let mut by_name: HashMap<String, PathBuf> = HashMap::new();
+        let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                // Same as the per-name walk: an unreadable folder ends the search.
+                break;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                    continue;
+                };
+                if !keep(name) {
+                    continue;
+                }
+                by_name.entry(name.to_ascii_lowercase()).or_insert(path);
+            }
+        }
+        Self { by_name }
+    }
+
+    /// The first file named `file_name` (ASCII case-insensitive) in walk order. Names that are
+    /// not a single safe path segment are never found, like the per-name walk.
+    pub fn find(&self, file_name: &str) -> Option<&Path> {
+        if !crate::core::safe_fs::is_safe_path_segment(file_name) {
+            return None;
+        }
+        self.by_name
+            .get(&file_name.to_ascii_lowercase())
+            .map(PathBuf::as_path)
+    }
+}
+
+/// Test-only walk counter for [`FirstMatchNameIndex::build`] (per thread, so parallel tests do
+/// not see each other's walks).
+#[cfg(test)]
+pub(crate) mod name_index_test_hooks {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WALKS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn count_walk() {
+        WALKS.with(|walks| walks.set(walks.get() + 1));
+    }
+
+    pub(crate) fn walks() -> usize {
+        WALKS.with(Cell::get)
+    }
+}
+
 fn collect_files_recursive(root: &Path) -> Result<Vec<PathBuf>, AppError> {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];

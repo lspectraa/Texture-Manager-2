@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::core::contracts::SplitterOptions;
-use crate::core::discovery::{discover_sheet_pairs, discover_unpaired_png_keys, SheetCandidate};
+use crate::core::discovery::{
+    discover_sheet_pairs, discover_unpaired_png_keys, FirstMatchNameIndex, SheetCandidate,
+};
 use crate::core::errors::AppError;
 use crate::core::safe_fs::{
     ensure_no_parent_dir_components, ensure_user_absolute_path, is_safe_path_segment,
@@ -1173,6 +1175,66 @@ pub fn locate_current_sheet_pair(
     relative_dir: &Path,
     stem: &str,
 ) -> Result<Option<SheetCandidate>, AppError> {
+    locate_current_sheet_pair_with(layout, relative_dir, stem, |source_dir, wanted| {
+        recursive_find_file_named(source_dir, wanted)
+    })
+}
+
+/// Batch form of [`locate_current_sheet_pair`] for discovery loops (PERF-01).
+///
+/// A pack PNG whose plist is not directly in the mapped source folder used to cost a walk of
+/// the whole source tree (most often `Resources`), and PNGs that are not sheets always miss.
+/// This builds one `.plist` [`FirstMatchNameIndex`] per mapped source folder, on first need,
+/// and answers every later lookup from it. Same walk order and first-match rule, so the same
+/// answers as [`locate_current_sheet_pair`].
+pub struct CurrentSheetLookup<'a> {
+    layout: &'a GameFilesLayout,
+    plist_indexes: HashMap<PathBuf, FirstMatchNameIndex>,
+}
+
+impl<'a> CurrentSheetLookup<'a> {
+    pub fn new(layout: &'a GameFilesLayout) -> Self {
+        Self {
+            layout,
+            plist_indexes: HashMap::new(),
+        }
+    }
+
+    /// Same result as [`locate_current_sheet_pair`] for the same layout, folder and stem.
+    pub fn locate(
+        &mut self,
+        relative_dir: &Path,
+        stem: &str,
+    ) -> Result<Option<SheetCandidate>, AppError> {
+        let plist_indexes = &mut self.plist_indexes;
+        locate_current_sheet_pair_with(self.layout, relative_dir, stem, |source_dir, wanted| {
+            plist_indexes
+                .entry(source_dir.to_path_buf())
+                .or_insert_with(|| FirstMatchNameIndex::build(source_dir, is_plist_file_name))
+                .find(wanted)
+                .map(Path::to_path_buf)
+        })
+    }
+}
+
+/// Every name `CurrentSheetLookup` asks its index for is `{stem}.plist`, so only names with this
+/// suffix (any ASCII case) need to be indexed.
+const PLIST_FILE_SUFFIX: &[u8] = b".plist";
+
+fn is_plist_file_name(name: &str) -> bool {
+    let name = name.as_bytes();
+    name.len() >= PLIST_FILE_SUFFIX.len()
+        && name[name.len() - PLIST_FILE_SUFFIX.len()..].eq_ignore_ascii_case(PLIST_FILE_SUFFIX)
+}
+
+/// Body of [`locate_current_sheet_pair`]; `find_nested(source_dir, "{stem}.plist")` finds a
+/// plist that is not directly in the mapped source folder.
+fn locate_current_sheet_pair_with(
+    layout: &GameFilesLayout,
+    relative_dir: &Path,
+    stem: &str,
+    find_nested: impl FnOnce(&Path, &str) -> Option<PathBuf>,
+) -> Result<Option<SheetCandidate>, AppError> {
     let source_dir = resolve_current_source_dir(layout, relative_dir);
     if !source_dir.is_dir() {
         return Ok(None);
@@ -1183,7 +1245,7 @@ pub fn locate_current_sheet_pair(
         direct_plist
     } else {
         let wanted = format!("{stem}.plist");
-        match recursive_find_file_named(&source_dir, &wanted) {
+        match find_nested(&source_dir, &wanted) {
             Some(path) => path,
             None => return Ok(None),
         }
@@ -1253,6 +1315,8 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
 
     let paired_pngs: HashSet<PathBuf> = pairs.iter().map(|p| p.png_path.clone()).collect();
     let unpaired = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+    // One plist-name index per mapped source folder for the whole loop (PERF-01).
+    let mut lookup = CurrentSheetLookup::new(layout);
     for entry in unpaired {
         let lookup_dir = if vanilla_relative_prefix.as_os_str().is_empty() {
             entry.relative_dir.clone()
@@ -1261,9 +1325,17 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
         } else {
             vanilla_relative_prefix.join(&entry.relative_dir)
         };
-        let Some(vanilla) = find_current_sheet_for_input(layout, &lookup_dir, &entry.stem)? else {
+        // Same as `find_current_sheet_for_input`: locate, then best-effort sprite indexing.
+        let Some(vanilla) = lookup.locate(&lookup_dir, &entry.stem)? else {
             continue;
         };
+        crate::core::sprite_index::try_index_sheet_pair(
+            layout,
+            &lookup_dir,
+            &entry.stem,
+            &vanilla.plist_path,
+            &vanilla.png_path,
+        );
         if !vanilla.plist_path.is_file() {
             continue;
         }
@@ -2200,6 +2272,328 @@ mod tests {
         assert_eq!(pairs[0].stem, "player_01-uhd");
         assert_eq!(pairs[0].png_path, pack_icons.join("player_01-uhd.png"));
         assert_eq!(pairs[0].plist_path, icons_res.join("player_01-uhd.plist"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn write_files(dir: &Path, names: &[&str]) {
+        fs::create_dir_all(dir).expect("fixture dir");
+        for name in names {
+            fs::write(dir.join(name), name.as_bytes()).expect("fixture file");
+        }
+    }
+
+    /// GD tree with direct, nested, duplicate (two depths), mixed-case and icon sheets, a plist
+    /// without a png, and unrelated files; plus a pack of PNGs that hit and miss.
+    fn write_lookup_fixture(root: &Path) -> (GameFilesLayout, PathBuf) {
+        let gd = root.join("Geometry Dash");
+        let resources = gd.join("Resources");
+        fs::create_dir_all(&resources).expect("resources");
+        fs::write(gd.join("GeometryDash.exe"), b"mz").expect("exe");
+        write_files(
+            &resources,
+            &[
+                "GJ_GameSheet-uhd.plist",
+                "GJ_GameSheet-uhd.png",
+                "menuLoop.mp3",
+            ],
+        );
+        write_files(
+            &resources.join("sub").join("deeper"),
+            &["Nested-uhd.plist", "Nested-uhd.png"],
+        );
+        write_files(&resources.join("a"), &["Dup-uhd.plist", "Dup-uhd.png"]);
+        write_files(
+            &resources.join("b").join("c"),
+            &["Dup-uhd.plist", "Dup-uhd.png", "dup-UHD.plist"],
+        );
+        write_files(
+            &resources.join("x"),
+            &["MixedCase-UHD.PLIST", "MixedCase-UHD.png"],
+        );
+        write_files(&resources.join("y"), &["OnlyPlist-uhd.plist"]);
+        write_files(&resources.join("sfx"), &["s1.ogg", "s2.ogg", "notes.txt"]);
+        write_files(
+            &resources.join("icons"),
+            &["player_05-uhd.plist", "player_05-uhd.png"],
+        );
+        write_files(
+            &resources.join("icons").join("deep"),
+            &["robot_03-uhd.plist", "robot_03-uhd.png"],
+        );
+
+        let pack = root.join("pack");
+        write_files(
+            &pack,
+            &[
+                "GJ_GameSheet-uhd.png",
+                "Nested-uhd.png",
+                "Dup-uhd.png",
+                "mixedcase-uhd.png",
+                "OnlyPlist-uhd.png",
+                "background_01.png",
+                "game_bg_02.png",
+                "groundSquare_03.png",
+            ],
+        );
+        write_files(
+            &pack.join("icons"),
+            &[
+                "player_05-uhd.png",
+                "robot_03-uhd.png",
+                "missing_99-uhd.png",
+            ],
+        );
+        (test_layout(root, &gd), pack)
+    }
+
+    /// Pre-PERF-01 discovery loop, verbatim: one `find_current_sheet_for_input` per unpaired PNG,
+    /// which walks the whole mapped source tree on every miss.
+    fn discover_with_per_png_lookup_reference(
+        input_dir: &Path,
+        layout: &GameFilesLayout,
+        vanilla_relative_prefix: &Path,
+    ) -> Result<Vec<SheetCandidate>, AppError> {
+        let mut pairs = discover_sheet_pairs(input_dir)?;
+        if !layout.geometry_dash_found() {
+            return Ok(pairs);
+        }
+
+        let paired_pngs: HashSet<PathBuf> = pairs.iter().map(|p| p.png_path.clone()).collect();
+        let unpaired = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+        for entry in unpaired {
+            let lookup_dir = if vanilla_relative_prefix.as_os_str().is_empty() {
+                entry.relative_dir.clone()
+            } else if entry.relative_dir.as_os_str().is_empty() {
+                vanilla_relative_prefix.to_path_buf()
+            } else {
+                vanilla_relative_prefix.join(&entry.relative_dir)
+            };
+            let Some(vanilla) = find_current_sheet_for_input(layout, &lookup_dir, &entry.stem)?
+            else {
+                continue;
+            };
+            if !vanilla.plist_path.is_file() {
+                continue;
+            }
+            pairs.push(SheetCandidate {
+                stem: entry.stem,
+                relative_dir: entry.relative_dir,
+                plist_path: vanilla.plist_path,
+                png_path: entry.png_path,
+            });
+        }
+
+        pairs.sort_by(|left, right| {
+            left.relative_dir
+                .cmp(&right.relative_dir)
+                .then_with(|| left.stem.cmp(&right.stem))
+        });
+        Ok(pairs)
+    }
+
+    #[test]
+    fn discovery_with_name_index_matches_per_png_lookup() {
+        let root = temp_game_files_root("lookup_reference");
+        let (layout, pack) = write_lookup_fixture(&root);
+        let resources = layout.resources.clone();
+
+        let pairs = discover_sheet_pairs_with_game_plist_fallback(&pack, &layout).expect("new");
+        let reference = discover_with_per_png_lookup_reference(&pack, &layout, Path::new(""))
+            .expect("reference");
+        assert_eq!(pairs, reference);
+
+        let by_stem = |stem: &str| pairs.iter().find(|pair| pair.stem == stem).cloned();
+        // (a) A plist that only exists in a nested Resources subfolder is still promoted.
+        assert_eq!(
+            by_stem("Nested-uhd").expect("nested").plist_path,
+            resources
+                .join("sub")
+                .join("deeper")
+                .join("Nested-uhd.plist")
+        );
+        // (b) Case-insensitive match (`MixedCase-UHD.PLIST` for `mixedcase-uhd`).
+        assert_eq!(
+            by_stem("mixedcase-uhd").expect("case").plist_path,
+            resources.join("x").join("MixedCase-UHD.PLIST")
+        );
+        assert!(by_stem("Dup-uhd").is_some());
+        assert!(by_stem("background_01").is_none());
+        assert!(by_stem("OnlyPlist-uhd").is_none());
+
+        // Same with the `icons` prefix (input is the pack's icons folder).
+        let icons_pairs = discover_sheet_pairs_with_game_plist_fallback_in(
+            &pack.join("icons"),
+            &layout,
+            Path::new("icons"),
+        )
+        .expect("icons");
+        let icons_reference = discover_with_per_png_lookup_reference(
+            &pack.join("icons"),
+            &layout,
+            Path::new("icons"),
+        )
+        .expect("icons reference");
+        assert_eq!(icons_pairs, icons_reference);
+        assert_eq!(icons_pairs.len(), 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn current_sheet_lookup_matches_recursive_find_for_every_stem() {
+        let root = temp_game_files_root("lookup_every_stem");
+        let (layout, _pack) = write_lookup_fixture(&root);
+        let resources = layout.resources.clone();
+        // A generated tree with duplicate names at several depths and in several cases.
+        for depth in 0..4 {
+            let mut dir = resources.join("gen");
+            for level in 0..=depth {
+                dir.push(format!("level{level}"));
+            }
+            for k in 0..6 {
+                let stem = if (k + depth) % 3 == 0 {
+                    format!("Sheet_{k}-UHD")
+                } else {
+                    format!("sheet_{k}-uhd")
+                };
+                fs::create_dir_all(&dir).expect("gen dir");
+                fs::write(dir.join(format!("{stem}.plist")), b"p").expect("plist");
+                if k % 2 == 0 {
+                    fs::write(dir.join(format!("{stem}.png")), b"g").expect("png");
+                }
+            }
+        }
+
+        let mut names: Vec<String> = Vec::new();
+        let mut stack = vec![resources.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir).expect("read_dir") {
+                let path = entry.expect("entry").path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    names.push(name.to_string());
+                    names.push(name.to_ascii_uppercase());
+                    names.push(name.to_ascii_lowercase());
+                }
+            }
+        }
+        names.extend(
+            [
+                "absent.plist",
+                "",
+                "../GJ_GameSheet-uhd.plist",
+                "a/Dup-uhd.plist",
+            ]
+            .map(String::from),
+        );
+
+        // Index answer == old per-name walk for every file name in the tree.
+        let index = FirstMatchNameIndex::build(&resources, |_| true);
+        for name in &names {
+            assert_eq!(
+                index.find(name).map(Path::to_path_buf),
+                recursive_find_file_named(&resources, name),
+                "name {name:?}"
+            );
+        }
+
+        // Batch lookup == single lookup for every stem, in the root and the icons mapping.
+        let mut lookup = CurrentSheetLookup::new(&layout);
+        for relative_dir in [Path::new(""), Path::new("icons"), Path::new("gen")] {
+            for name in &names {
+                let stem = name
+                    .strip_suffix(".plist")
+                    .or_else(|| name.strip_suffix(".PLIST"))
+                    .or_else(|| name.strip_suffix(".png"))
+                    .unwrap_or(name);
+                if stem.is_empty() || stem.contains('/') {
+                    continue;
+                }
+                assert_eq!(
+                    lookup.locate(relative_dir, stem).expect("batch"),
+                    locate_current_sheet_pair(&layout, relative_dir, stem).expect("single"),
+                    "dir {relative_dir:?} stem {stem:?}"
+                );
+            }
+        }
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Decision for PERF-01/13: an unreadable subfolder still stops the whole search, exactly as
+    /// the old `fs::read_dir(&dir).ok()?` walk did (names first seen after it are not found).
+    #[cfg(unix)]
+    #[test]
+    fn name_index_keeps_stop_at_unreadable_subfolder() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = temp_game_files_root("lookup_unreadable");
+        let (layout, _pack) = write_lookup_fixture(&root);
+        let resources = layout.resources.clone();
+        let locked = resources.join("locked");
+        write_files(&locked, &["Locked-uhd.plist", "Locked-uhd.png"]);
+        for sibling in ["q1", "q2", "q3", "q4"] {
+            write_files(
+                &resources.join(sibling),
+                &[
+                    &format!("{sibling}-uhd.plist"),
+                    &format!("{sibling}-uhd.png"),
+                ],
+            );
+        }
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
+
+        let names = [
+            "Locked-uhd.plist",
+            "q1-uhd.plist",
+            "q2-uhd.plist",
+            "q3-uhd.plist",
+            "q4-uhd.plist",
+            "Nested-uhd.plist",
+            "Dup-uhd.plist",
+            "GJ_GameSheet-uhd.plist",
+            "MixedCase-UHD.plist",
+            "s1.ogg",
+        ];
+        let index = FirstMatchNameIndex::build(&resources, |_| true);
+        let mut lookup = CurrentSheetLookup::new(&layout);
+        for name in names {
+            assert_eq!(
+                index.find(name).map(Path::to_path_buf),
+                recursive_find_file_named(&resources, name),
+                "name {name}"
+            );
+            let stem = name.trim_end_matches(".plist");
+            assert_eq!(
+                lookup.locate(Path::new(""), stem).expect("batch"),
+                locate_current_sheet_pair(&layout, Path::new(""), stem).expect("single"),
+                "stem {stem}"
+            );
+        }
+        if fs::read_dir(&locked).is_err() {
+            // Not running as a user that can read through a 000 folder.
+            assert!(index.find("Locked-uhd.plist").is_none());
+        }
+
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod back");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discovery_walks_each_source_folder_once() {
+        use crate::core::discovery::name_index_test_hooks::walks;
+
+        let root = temp_game_files_root("lookup_walk_count");
+        let (layout, pack) = write_lookup_fixture(&root);
+        // 3 root misses + 1 nested hit in the pack root (Resources), 1 icons miss + 1 nested
+        // icons hit (Resources/icons): one walk per mapped source folder, not one per PNG.
+        let before = walks();
+        let pairs =
+            discover_sheet_pairs_with_game_plist_fallback(&pack, &layout).expect("discover");
+        assert_eq!(walks() - before, 2);
+        assert!(!pairs.is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }
