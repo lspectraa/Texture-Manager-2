@@ -1,6 +1,5 @@
+import com.spectra.texturemanager2.kotlin.TauriDevCli
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.Properties
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask
@@ -249,50 +248,6 @@ open class BuildTask : DefaultTask() {
     }
 
     private fun assertTauriDevCliRunning() {
-        val tempDir = System.getenv("TEMP") ?: System.getenv("TMP")
-        if (tempDir.isNullOrBlank()) {
-            throw devCliMissingException(null)
-        }
-
-        val addrFile = File(tempDir, "com.spectra.texturemanager2-server-addr")
-        if (!addrFile.exists()) {
-            throw devCliMissingException(null)
-        }
-
-        val address = addrFile.readText().trim()
-        val parts = address.split(":")
-        if (parts.size != 2) {
-            addrFile.delete()
-            throw devCliMissingException("Removed stale Tauri dev CLI address file.")
-        }
-
-        val host = parts[0]
-        val port = parts[1].toIntOrNull()
-        if (port == null) {
-            addrFile.delete()
-            throw devCliMissingException("Removed stale Tauri dev CLI address file.")
-        }
-
-        try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), 2000)
-            }
-        } catch (_: Exception) {
-            addrFile.delete()
-            throw devCliMissingException(
-                "Could not connect to Tauri dev CLI at $address.",
-            )
-        }
-    }
-
-    private fun devCliMissingException(detail: String?): GradleException {
-        val prefix = detail?.let { "$it " } ?: ""
-        return GradleException(
-            prefix +
-                "Tauri Android dev CLI is not running. " +
-                "Run startTauriDevServer (or: npm run tauri -- android dev) and keep that window open, " +
-                "then rebuild from Android Studio. " +
-                "For the x86 emulator: Build Variants -> x86_64Debug (not arm64Debug or universalDebug).",
-        )
+        TauriDevCli.assertRunning(project.rootProject.projectDir)
     }
 }

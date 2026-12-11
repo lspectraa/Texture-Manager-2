@@ -1,5 +1,5 @@
 # Keeps the Tauri CLI dev session alive so Android Studio Gradle builds can connect
-# via %TEMP%\com.spectra.texturemanager2-server-addr (WebSocket IPC + dev server).
+# via src-tauri/gen/android/.tauri/cli-options-server.json (WebSocket IPC + dev server).
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..\..")
@@ -42,20 +42,28 @@ if ($toolPaths.Count -gt 0) {
 
 Set-Location $repoRoot
 
-$serverAddrFile = Join-Path $env:TEMP 'com.spectra.texturemanager2-server-addr'
+$serverAddrFile = Join-Path $repoRoot 'src-tauri\gen\android\.tauri\cli-options-server.json'
 
 function Test-TauriDevCli {
   param([string]$AddrFile)
   if (-not (Test-Path $AddrFile)) {
     return $false
   }
-  $address = (Get-Content $AddrFile -Raw).Trim()
-  if ($address -notmatch '^([^:]+):(\d+)$') {
-    Remove-Item $AddrFile -Force -ErrorAction SilentlyContinue
+  try {
+    $info = Get-Content $AddrFile -Raw | ConvertFrom-Json
+  } catch {
     return $false
   }
-  $hostName = $Matches[1]
-  $port = [int]$Matches[2]
+  $address = [string]$info.addr
+  if ($address -match '^\[(.+)\]:(\d+)$') {
+    $hostName = $Matches[1]
+    $port = [int]$Matches[2]
+  } elseif ($address -match '^([^:]+):(\d+)$') {
+    $hostName = $Matches[1]
+    $port = [int]$Matches[2]
+  } else {
+    return $false
+  }
   try {
     $client = New-Object System.Net.Sockets.TcpClient
     $async = $client.BeginConnect($hostName, $port, $null, $null)

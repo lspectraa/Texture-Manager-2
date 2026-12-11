@@ -1,3 +1,5 @@
+import com.spectra.texturemanager2.kotlin.TauriDevCli
+
 buildscript {
     repositories {
         google()
@@ -25,28 +27,13 @@ tasks.register("waitForTauriDevCli") {
     description = "Block until Tauri Android dev CLI IPC is reachable (run after startTauriDevServer)"
     mustRunAfter("startTauriDevServer")
     doLast {
-        val tempDir = System.getenv("TEMP") ?: System.getenv("TMP")
-            ?: throw GradleException("TEMP is not set")
-        val addrFile = java.io.File(tempDir, "com.spectra.texturemanager2-server-addr")
         val deadline = System.currentTimeMillis() + 180_000
         while (System.currentTimeMillis() < deadline) {
-            if (addrFile.exists()) {
-                val address = addrFile.readText().trim()
-                val parts = address.split(":")
-                if (parts.size == 2) {
-                    val port = parts[1].toIntOrNull()
-                    if (port != null) {
-                        try {
-                            java.net.Socket().use { socket ->
-                                socket.connect(java.net.InetSocketAddress(parts[0], port), 2000)
-                            }
-                            logger.lifecycle("Tauri dev CLI ready at $address")
-                            return@doLast
-                        } catch (_: Exception) {
-                            // CLI address file exists but socket not up yet.
-                        }
-                    }
-                }
+            if (TauriDevCli.isReachable(rootProject.projectDir)) {
+                logger.lifecycle(
+                    "Tauri dev CLI ready at ${TauriDevCli.optionsServerFile(rootProject.projectDir)}",
+                )
+                return@doLast
             }
             Thread.sleep(2000)
         }
