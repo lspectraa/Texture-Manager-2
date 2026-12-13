@@ -6,9 +6,10 @@
 
 [advisories]
 ignore = [
-    # chrono 0.4.45 is unmaintained and no fixed upgrade exists. It is an
-    # optional serde_with dependency (the chrono feature is off) that Cargo.lock
-    # still records, so cargo audit reports it.
+    # chrono 0.4.46 is unmaintained and no fixed upgrade exists (RUSTSEC patched
+    # set is empty, including 0.4.46). It is an optional serde_with dependency
+    # (the chrono feature is off) that Cargo.lock still records, so cargo audit
+    # reports it.
     "RUSTSEC-2026-0543",
     # paste 1.0.15 is unmaintained with no fixed upgrade. Build-dependency of
     # rav1e, pulled in by the image crate's AVIF encoder.
