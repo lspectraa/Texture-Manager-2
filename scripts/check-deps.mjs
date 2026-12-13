@@ -1,11 +1,18 @@
 #!/usr/bin/env node
 /**
- * Local dependency checks. Publish is the only GitHub Actions trigger;
- * run this by hand instead of a pull_request workflow.
+ * Dependency checks: MSRV, Tauri version floors, duplicate crates, audit.toml
+ * evidence, `cargo audit`, and `npm audit` (production deps at any severity,
+ * all deps including dev tools at high/critical).
  *
  *   npm run check:deps
  *
- * Needs rustc, cargo, and `cargo audit` (`cargo install cargo-audit`).
+ * Every job in `.github/workflows/publish.yml` runs this before `npm ci` and
+ * before any build or signing step. Publish is still the only GitHub Actions
+ * trigger (no pull_request / push workflow), so also run it by hand after
+ * dependency changes.
+ *
+ * Needs rustc, cargo, and `cargo audit` (`cargo install cargo-audit --locked`).
+ * Does not need node_modules.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,6 +22,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = path.join(root, "src-tauri");
 const allowlistPath = path.join(tauriDir, "allowed-duplicate-crates.txt");
+const auditConfigPath = path.join(tauriDir, ".cargo", "audit.toml");
 
 function fail(message) {
   console.error(`[check:deps] ${message}`);
@@ -30,6 +38,17 @@ function run(command, args, cwd) {
     fail(`${command} failed to start: ${result.error.message}`);
   }
   return result;
+}
+
+// `npm run` sets npm_execpath to npm's JS entry point. Running that with node
+// works on the Windows publish runner, where spawning `npm` (npm.cmd) without a
+// shell fails. Fall back to `npm` when the script is started directly.
+function runNpm(args) {
+  const cli = process.env.npm_execpath;
+  if (cli && cli.endsWith(".js")) {
+    return run(process.execPath, [cli, ...args], root);
+  }
+  return run("npm", args, root);
 }
 
 function parseRustc(text) {
@@ -84,6 +103,39 @@ function readAllowlist(text) {
     allow.set(name, versions);
   }
   return allow;
+}
+
+// Every ignored advisory needs evidence in the comment block right above it:
+// its rustsec.org URL and a "Re-checked YYYY-MM-DD" line.
+function ignoresWithoutEvidence(text) {
+  const problems = [];
+  let comments = [];
+  let inIgnore = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!inIgnore) {
+      inIgnore = /^ignore\s*=\s*\[/.test(line);
+      continue;
+    }
+    if (line.startsWith("]")) break;
+    if (line.startsWith("#")) {
+      comments.push(line);
+      continue;
+    }
+    const match = line.match(/^"([^"]+)",?$/);
+    if (match) {
+      const id = match[1];
+      const block = comments.join("\n");
+      if (!block.includes(`rustsec.org/advisories/${id}`)) {
+        problems.push(`${id} has no https://rustsec.org/advisories/${id}.html comment`);
+      }
+      if (!/Re-checked \d{4}-\d{2}-\d{2}/.test(block)) {
+        problems.push(`${id} has no "Re-checked YYYY-MM-DD" comment`);
+      }
+    }
+    comments = [];
+  }
+  return problems;
 }
 
 const cargoToml = fs.readFileSync(path.join(tauriDir, "Cargo.toml"), "utf8");
@@ -147,6 +199,11 @@ if (problems.length > 0) {
 }
 console.log(`[check:deps] ${found.size} known duplicate crates`);
 
+const ignoreProblems = ignoresWithoutEvidence(fs.readFileSync(auditConfigPath, "utf8"));
+if (ignoreProblems.length > 0) {
+  fail(`src-tauri/.cargo/audit.toml:\n - ${ignoreProblems.join("\n - ")}`);
+}
+
 const audit = run("cargo", ["audit", "--deny", "warnings"], tauriDir);
 process.stdout.write(audit.stdout || "");
 process.stderr.write(audit.stderr || "");
@@ -154,9 +211,18 @@ if (audit.status !== 0) {
   fail("cargo audit reported an advisory that is not in src-tauri/.cargo/audit.toml");
 }
 
-const npmAudit = run("npm", ["audit", "--omit=dev"], root);
+const npmAudit = runNpm(["audit", "--omit=dev"]);
 process.stdout.write(npmAudit.stdout || "");
 process.stderr.write(npmAudit.stderr || "");
 if (npmAudit.status !== 0) fail("npm audit --omit=dev failed");
+
+// Dev tools (@tauri-apps/cli, vite/rolldown, playwright, vitest) run in the
+// publish jobs next to the signing secrets.
+const npmDevAudit = runNpm(["audit", "--include=dev", "--audit-level=high"]);
+process.stdout.write(npmDevAudit.stdout || "");
+process.stderr.write(npmDevAudit.stderr || "");
+if (npmDevAudit.status !== 0) {
+  fail("npm audit --include=dev --audit-level=high failed (high or critical advisory)");
+}
 
 console.log("[check:deps] ok");

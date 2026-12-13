@@ -9,7 +9,9 @@ Source of truth: `.github/workflows/publish.yml`. Triggers: push tag `v*`, or `w
 | `publish-tauri` | Windows + macOS matrix | MSI; DMG arm64; DMG x64; draft GitHub release; desktop updater JSON |
 | `publish-android` | Ubuntu | arm64 APK + `android-latest.json` |
 
-Desktop job runs `npm ci` → `sync:version` → `fetch-upscaler-binaries` → `tauri-apps/tauri-action` with `includeUpdaterJson: true`. The matrix `args` end with `-- --locked`.
+Both jobs first run the dependency gate: `cargo install cargo-audit --locked`, then `npm run check:deps` (MSRV, Tauri floors, duplicate crates, `audit.toml` evidence, `cargo audit --deny warnings`, `npm audit --omit=dev`, and `npm audit --include=dev --audit-level=high`). It runs before `npm ci` and before any build or signing step, so a stale ignore, a new advisory, or a lockfile regression stops the release before the signing secrets are used. The gate does not need `node_modules`. There is still no `pull_request` or `push` workflow; the triggers are only the `v*` tag push and `workflow_dispatch`.
+
+Desktop job then runs `npm ci` → `sync:version` → `fetch-upscaler-binaries` → `tauri-apps/tauri-action` with `includeUpdaterJson: true`. The matrix `args` end with `-- --locked`.
 
 On macOS only, CI sets `APPLE_SIGNING_IDENTITY=-` before that action. `bundle.macOS.signingIdentity` in `src-tauri/tauri.conf.json` is also `"-"`, so local `tauri build` on a Mac ad-hoc signs the same way. `APPLE_SIGNING_IDENTITY` overrides the config value when a real Developer ID is supplied later. Windows and Android jobs do not set it.
 

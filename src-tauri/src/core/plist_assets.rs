@@ -7,7 +7,7 @@ use plist::{Dictionary, Value};
 
 use crate::core::safe_fs::{join_under_parent, shorten_path_for_display};
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"];
+pub(crate) const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"];
 
 fn is_nonempty_file(path: &Path) -> bool {
     path.is_file()
