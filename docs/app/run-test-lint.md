@@ -18,12 +18,12 @@ Rust **>= 1.94** (`src-tauri/Cargo.toml` `rust-version`). `tauri` 2.13.1 and `ta
 | `npm run sync:version` | `package.json` → Cargo / Tauri |
 | `npm run tauri build` | Desktop installers (+ updater artifacts if signing env set) |
 | `npm run phase0:verify` | `check:env` + `build` |
-| `npm run check:deps` | MSRV, Tauri version floors, duplicate crates, `cargo audit`, `npm audit` (local; no Actions trigger) |
+| `npm run check:deps` | MSRV, Tauri version floors, duplicate crates, `audit.toml` evidence, `cargo audit`, `npm audit` (prod: any severity; dev: high/critical). Run locally after dependency changes; every publish job also runs it before `npm ci` and the build |
 | `npm run setup:updater-signing` | Local updater key helper |
 
 Also: `npm run dev` / `preview` (Vite only). VS Code / Cursor: **Tauri: Dev (Desktop)** in `.vscode/launch.json`.
 
-Rust unit tests: `cargo test --locked` from `src-tauri/` (many `#[cfg(test)]` modules). Not wired into npm or CI. `cargo audit` must be installed (`cargo install cargo-audit`) before `npm run check:deps`.
+Rust unit tests: `cargo test --locked` from `src-tauri/` (many `#[cfg(test)]` modules). Not wired into npm or CI. `cargo audit` must be installed (`cargo install cargo-audit --locked`) before `npm run check:deps`. Refresh the advisory DB with `cargo audit update-db` (cargo-audit 0.23 has no `fetch` subcommand; a plain `cargo audit` also fetches).
 
 ## Concurrent execution
 

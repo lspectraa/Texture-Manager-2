@@ -50,6 +50,15 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
+      # Dependency gate before npm ci and before any build or signing step:
+      # MSRV, Tauri floors, duplicate crates, audit.toml ignores, cargo audit,
+      # npm audit (see scripts/check-deps.mjs). Needs no node_modules.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Dependency checks (npm run check:deps)
+        run: npm run check:deps
+
       - name: Install frontend dependencies
         run: npm ci
 
@@ -213,6 +222,14 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
           key: android-aarch64
+
+      # Same dependency gate as publish-tauri, before npm ci and before the
+      # Android signing step.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+
+      - name: Dependency checks (npm run check:deps)
+        run: npm run check:deps
 
       - name: Install frontend dependencies
         run: npm ci

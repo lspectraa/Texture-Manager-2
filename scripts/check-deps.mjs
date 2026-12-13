@@ -1,11 +1,18 @@
 #!/usr/bin/env node
 /**
- * Local dependency checks. Publish is the only GitHub Actions trigger;
- * run this by hand instead of a pull_request workflow.
+ * Dependency checks: MSRV, Tauri version floors, duplicate crates, audit.toml
+ * evidence, `cargo audit`, and `npm audit` (production deps at any severity,
+ * all deps including dev tools at high/critical).
  *
  *   npm run check:deps
  *
- * Needs rustc, cargo, and `cargo audit` (`cargo install cargo-audit`).
+ * Every job in `.github/workflows/publish.yml` runs this before `npm ci` and
+ * before any build or signing step. Publish is still the only GitHub Actions
+ * trigger (no pull_request / push workflow), so also run it by hand after
+ * dependency changes.
+ *
+ * Needs rustc, cargo, and `cargo audit` (`cargo install cargo-audit --locked`).
+ * Does not need node_modules.
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -31,6 +38,17 @@ function run(command, args, cwd) {
     fail(`${command} failed to start: ${result.error.message}`);
   }
   return result;
+}
+
+// `npm run` sets npm_execpath to npm's JS entry point. Running that with node
+// works on the Windows publish runner, where spawning `npm` (npm.cmd) without a
+// shell fails. Fall back to `npm` when the script is started directly.
+function runNpm(args) {
+  const cli = process.env.npm_execpath;
+  if (cli && cli.endsWith(".js")) {
+    return run(process.execPath, [cli, ...args], root);
+  }
+  return run("npm", args, root);
 }
 
 function parseRustc(text) {
@@ -193,9 +211,18 @@ if (audit.status !== 0) {
   fail("cargo audit reported an advisory that is not in src-tauri/.cargo/audit.toml");
 }
 
-const npmAudit = run("npm", ["audit", "--omit=dev"], root);
+const npmAudit = runNpm(["audit", "--omit=dev"]);
 process.stdout.write(npmAudit.stdout || "");
 process.stderr.write(npmAudit.stderr || "");
 if (npmAudit.status !== 0) fail("npm audit --omit=dev failed");
+
+// Dev tools (@tauri-apps/cli, vite/rolldown, playwright, vitest) run in the
+// publish jobs next to the signing secrets.
+const npmDevAudit = runNpm(["audit", "--include=dev", "--audit-level=high"]);
+process.stdout.write(npmDevAudit.stdout || "");
+process.stderr.write(npmDevAudit.stderr || "");
+if (npmDevAudit.status !== 0) {
+  fail("npm audit --include=dev --audit-level=high failed (high or critical advisory)");
+}
 
 console.log("[check:deps] ok");
