@@ -6,10 +6,10 @@ description = "Geometry Dash texture tooling remake"
 authors = ["Spectra"]
 license = "GPL-3.0-or-later"
 edition = "2021"
-# tauri 2.13.0 declares rust-version 1.92. tauri-plugin-dialog 2.9.0 and
-# tauri-plugin-fs 2.8.0 declare 1.94. Dialog 2.9 links rfd 0.18 / gtk-sys 0.19,
-# the same gtk 0.19 stack as tauri 2.13 (glib 0.22). resolver 3 makes
-# `cargo update` skip crates that need a newer compiler.
+# tauri 2.13.1 and tauri-build 2.8.1 declare rust-version 1.92.
+# tauri-plugin-dialog 2.9.0 and tauri-plugin-fs 2.8.0 declare 1.94. Dialog 2.9
+# links rfd 0.18 / gtk-sys 0.19, the same gtk 0.19 stack as tauri 2.13 (glib
+# 0.22). resolver 3 makes `cargo update` skip crates that need a newer compiler.
 rust-version = "1.94"
 resolver = "3"
 
@@ -36,10 +36,10 @@ name = "texture_manager_2_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.8.0", features = [] }
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-tauri = { version = "2.13.0", features = [] }
+tauri = { version = "2.13.1", features = [] }
 tauri-plugin-opener = "2.7.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
