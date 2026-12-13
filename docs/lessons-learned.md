@@ -2,11 +2,18 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-12-13 — Audit fixes: image decoders trimmed, advisory ignores re-verified
+
+- Context: fixes for the 2026-12-12 nightly audit of `release/0.5.1` (findings T1–T6).
+- Mistake or surprise: `image` was declared without `default-features = false`, so `default-formats` compiled the AVIF encoder (`ravif` → `rav1e` → `paste`) and every bundled decoder (EXR, DDS, HDR, TGA, PNM, ICO, QOI, farbfeld) into the app, all reachable from untrusted packs through `image::open` / `load_from_memory`. The feature was never off. Turning off only `avif` is not enough either: image's `rayon` feature is `["dep:rayon", "ravif?/threading", "exr?/rayon"]`, and Cargo still records weak `dep?/feature` targets in `Cargo.lock` (checked with a scratch re-resolve: with `rayon` on, `ravif`, `rav1e`, `paste` and `exr` stay; with it off, all four go). `cargo audit` scans `Cargo.lock`, not the built graph, so that is why the 2026-12-05 entry saw `paste` survive.
+- What to do next time: keep `image` on `default-features = false` with only `png`, `jpeg`, `tiff`, `bmp`, `webp`, `gif` and leave image's `rayon` feature off (the app calls rayon directly and never uses `par_pixels`). If the app starts accepting another image extension, add its feature and update `ENABLED_DECODERS` in `src-tauri/src/core/image_decode_tests.rs`. `RUSTSEC-2024-0436` (paste) is no longer ignored; do not re-add it.
+- Files involved: `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/.cargo/audit.toml`, `src-tauri/allowed-duplicate-crates.txt`, `src-tauri/src/core/image_decode_tests.rs`, `src-tauri/src/core/plist_assets.rs`
+
 ### 2026-12-13 — serde_json 1.0.157 clears the RawValue advisories; zbus 5 stays
 
 - Context: weekly maintenance on `release/0.5.1` (app version still 0.5.0).
-- Mistake or surprise: `serde_json` 1.0.154 matches RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. 1.0.157 patches all three and `cargo update` selects it under `serde_json = "1"`. `chrono` 0.4.46 does not clear RUSTSEC-2026-0543 (unmaintained, empty patched set). `paste` 1.0.15 is still the only release and still comes from `rav1e` (image AVIF, recorded even with the feature off). `tauri-plugin-opener` 2.7.3 is still latest and still depends on `zbus` ^5.9, so `zvariant` / `zvariant_derive` / `zbus_names` stay. zbus 6 folded those crates in, but opener does not accept it. `serde_with` 3.25 still declares both `jiff` 0.2 and `jiff` 1.
-- What to do next time: keep Tauri 2.13.1 / `tauri-build` 2.8.1 / dialog 2.9 / `rust-version = "1.94"` while those are the latest stable 2.x. Do not jump to Tauri 3 alphas or zbus 6. Keep `serde_with = "=3.24.0"`. Leave the five unmaintained IDs in `audit.toml`. Do not add a `pull_request` or `push` workflow.
+- Mistake or surprise: `serde_json` 1.0.154 matches RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. 1.0.157 patches all three and `cargo update` selects it under `serde_json = "1"`. `chrono` 0.4.46 does not clear RUSTSEC-2026-0543 (unmaintained, empty patched set). `paste` 1.0.15 is still the only release. It came from `rav1e` because image's default AVIF encoder was compiled in (corrected by the audit-fix entry above: the feature was not off, and `paste` is now gone). `tauri-plugin-opener` 2.7.3 is still latest and still depends on `zbus` ^5.9, so `zvariant` / `zvariant_derive` / `zbus_names` stay. zbus 6 folded those crates in, but opener does not accept it. `serde_with` 3.25 still declares both `jiff` 0.2 and `jiff` 1.
+- What to do next time: keep Tauri 2.13.1 / `tauri-build` 2.8.1 / dialog 2.9 / `rust-version = "1.94"` while those are the latest stable 2.x. Do not jump to Tauri 3 alphas or zbus 6. Keep `serde_with = "=3.24.0"`. Leave the unmaintained chrono and zbus 5 IDs in `audit.toml` (four since the paste ignore was removed). Do not add a `pull_request` or `push` workflow.
 - Files involved: `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/.cargo/audit.toml`, `src-tauri/allowed-duplicate-crates.txt`, `package.json`, `docs/app/run-test-lint.md`
 
 ### 2026-12-05 — Tauri 2.13 links once dialog is 2.9

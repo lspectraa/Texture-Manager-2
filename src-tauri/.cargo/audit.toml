@@ -11,9 +11,6 @@ ignore = [
     # (the chrono feature is off) that Cargo.lock still records, so cargo audit
     # reports it.
     "RUSTSEC-2026-0543",
-    # paste 1.0.15 is unmaintained with no fixed upgrade. Build-dependency of
-    # rav1e, pulled in by the image crate's AVIF encoder.
-    "RUSTSEC-2024-0436",
     # zbus_names 4.3.5 is unmaintained with no fixed upgrade. tauri-plugin-opener
     # 2.7.3 (latest) depends on zbus 5, which depends on this crate. zbus 6
     # exists, but opener does not accept it.
