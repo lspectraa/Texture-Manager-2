@@ -29,6 +29,16 @@ Exercise the changed path (click/fill/run, not only open the screen). Check cons
 
 Run this on real Windows, macOS, and Linux machines before pushing a `v*` tag, and after any dependency bump that touches the runtime or networking crates (`tauri-runtime-wry`, `wry`, `tao`, `hyper-util`, `reqwest`, `system-configuration`, `windows-registry`). An agent on a Linux box cannot run the Windows or macOS parts; record who ran it and on which OS versions.
 
+### Window paints and survives resize / minimize (Windows, macOS, Linux)
+
+`tauri-runtime-wry` 2.14 dropped `softbuffer`, so check the window itself on every desktop OS.
+
+- [ ] `npm run tauri dev`: the first frame paints the app (no blank, white, black, or transparent window), on each OS.
+- [ ] Drag-resize the window larger and smaller, and maximize / restore: content repaints at every size with no stale or transparent regions.
+- [ ] Minimize, then restore: the window comes back painted, without needing a resize or a mouse move.
+- [ ] Open one tool page and run a small operation (for example Splitter on a sample pack); the preview and the output both render.
+- [ ] Linux: repeat on the session type you ship for (X11 and/or Wayland).
+
 ### Updater behind a system proxy (Windows, macOS)
 
 The desktop updater uses reqwest with `tauri-plugin-updater`'s default `system-proxy` feature. hyper-util reads the OS proxy settings (`windows-registry` on Windows, `system-configuration` on macOS). On Windows it reads the per-user WinINet settings under `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`; `netsh winhttp set proxy` sets the separate WinHTTP proxy, which it does not read.

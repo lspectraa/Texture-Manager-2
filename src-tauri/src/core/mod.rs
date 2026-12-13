@@ -11,6 +11,8 @@ pub mod glow;
 pub mod glow_composite;
 pub mod glow_maker;
 pub mod glow_preview;
+#[cfg(test)]
+mod golden_output_tests;
 pub mod icon_editor;
 pub mod image_alpha;
 pub mod image_finish;
