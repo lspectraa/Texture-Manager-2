@@ -2,23 +2,38 @@
 # `npm run check:deps` runs `cargo audit --deny warnings`, so an ID that is
 # not listed here fails the check. Keep a reason on every entry. Do not ignore
 # an advisory that has a compatible fix (cookie 0.18.2 was bumped to 0.18.3
-# instead of being ignored).
+# instead of being ignored). Every entry needs its rustsec.org URL and a
+# "Re-checked YYYY-MM-DD" line; `npm run check:deps` fails without either.
+# Re-check against a fresh DB (`cargo audit update-db`) and remove the ID from
+# a temporary copy of this file: cargo audit must flag exactly that crate.
 
 [advisories]
 ignore = [
-    # chrono 0.4.46 is unmaintained and no fixed upgrade exists (RUSTSEC patched
-    # set is empty, including 0.4.46). It is an optional serde_with dependency
-    # (the chrono feature is off) that Cargo.lock still records, so cargo audit
+    # https://rustsec.org/advisories/RUSTSEC-2026-0543.html
+    # chrono 0.4.46 is unmaintained and no fixed upgrade exists (patched set is
+    # empty). chrono is never built: serde_with only enables it through weak
+    # `chrono_0_4?/std`, `chrono_0_4?/clock` and `chrono_0_4?/alloc` edges, and
+    # Cargo.lock records weak-edge targets even when the feature is off.
+    # `cargo tree -i chrono -e all --target all --locked` prints nothing, and
+    # `cargo tree -e features -i serde_with` shows only alloc, std, default and
+    # macros (no chrono / chrono_0_4). Cargo.lock still lists it, so cargo audit
     # reports it.
+    # Re-checked 2026-12-13 (advisory-db 9af89d8).
     "RUSTSEC-2026-0543",
+    # https://rustsec.org/advisories/RUSTSEC-2026-0371.html
     # zbus_names 4.3.5 is unmaintained with no fixed upgrade. tauri-plugin-opener
-    # 2.7.3 (latest) depends on zbus 5, which depends on this crate. zbus 6
-    # exists, but opener does not accept it.
+    # 2.7.3 (latest stable on crates.io) depends on zbus 5, which depends on this
+    # crate. zbus 6 exists, but opener does not accept it.
+    # Re-checked 2026-12-13 (advisory-db 9af89d8).
     "RUSTSEC-2026-0371",
+    # https://rustsec.org/advisories/RUSTSEC-2026-0370.html
     # zvariant 5.15.1 is unmaintained with no fixed upgrade. Same zbus 5 stack
-    # as tauri-plugin-opener; there is no newer zvariant release.
+    # as tauri-plugin-opener; 5.15.1 is the newest zvariant release.
+    # Re-checked 2026-12-13 (advisory-db 9af89d8).
     "RUSTSEC-2026-0370",
+    # https://rustsec.org/advisories/RUSTSEC-2026-0372.html
     # zvariant_derive 5.15.1 is unmaintained with no fixed upgrade. Companion
     # proc-macro of zvariant on that same zbus stack.
+    # Re-checked 2026-12-13 (advisory-db 9af89d8).
     "RUSTSEC-2026-0372",
 ]

@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = path.join(root, "src-tauri");
 const allowlistPath = path.join(tauriDir, "allowed-duplicate-crates.txt");
+const auditConfigPath = path.join(tauriDir, ".cargo", "audit.toml");
 
 function fail(message) {
   console.error(`[check:deps] ${message}`);
@@ -86,6 +87,39 @@ function readAllowlist(text) {
   return allow;
 }
 
+// Every ignored advisory needs evidence in the comment block right above it:
+// its rustsec.org URL and a "Re-checked YYYY-MM-DD" line.
+function ignoresWithoutEvidence(text) {
+  const problems = [];
+  let comments = [];
+  let inIgnore = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!inIgnore) {
+      inIgnore = /^ignore\s*=\s*\[/.test(line);
+      continue;
+    }
+    if (line.startsWith("]")) break;
+    if (line.startsWith("#")) {
+      comments.push(line);
+      continue;
+    }
+    const match = line.match(/^"([^"]+)",?$/);
+    if (match) {
+      const id = match[1];
+      const block = comments.join("\n");
+      if (!block.includes(`rustsec.org/advisories/${id}`)) {
+        problems.push(`${id} has no https://rustsec.org/advisories/${id}.html comment`);
+      }
+      if (!/Re-checked \d{4}-\d{2}-\d{2}/.test(block)) {
+        problems.push(`${id} has no "Re-checked YYYY-MM-DD" comment`);
+      }
+    }
+    comments = [];
+  }
+  return problems;
+}
+
 const cargoToml = fs.readFileSync(path.join(tauriDir, "Cargo.toml"), "utf8");
 const required = parseRustVersion(cargoToml);
 if (!required) fail("src-tauri/Cargo.toml has no rust-version");
@@ -146,6 +180,11 @@ if (problems.length > 0) {
   );
 }
 console.log(`[check:deps] ${found.size} known duplicate crates`);
+
+const ignoreProblems = ignoresWithoutEvidence(fs.readFileSync(auditConfigPath, "utf8"));
+if (ignoreProblems.length > 0) {
+  fail(`src-tauri/.cargo/audit.toml:\n - ${ignoreProblems.join("\n - ")}`);
+}
 
 const audit = run("cargo", ["audit", "--deny", "warnings"], tauriDir);
 process.stdout.write(audit.stdout || "");
