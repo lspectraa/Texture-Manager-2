@@ -3,6 +3,13 @@
 # target in the lockfile). `npm run check:deps` fails when this set changes.
 # jiff is not listed: serde_with is pinned to 3.24 so only unused jiff 0.2
 # remains, and tauri-utils does not enable that feature.
+# windows-result 0.101.0 and windows-strings 0.101.0 come only from
+# hyper-util 0.1.22 -> windows-registry 0.101.0 (Windows system proxy lookup
+# for reqwest / tauri-plugin-updater); windows-core 0.62 (tao, wry, webview2)
+# keeps 0.4.1 / 0.5.1. hyper-util 0.1.22 is kept: its changelog fixes
+# wininet-format Windows proxy settings and pool cancellation. hyper-util
+# accepts windows-registry >=0.3, <0.102, so the pairs can go once the
+# windows-* 0.101 line reaches windows-core.
 base64 0.21.7 0.23.1
 getrandom 0.2.17 0.3.4 0.4.4
 hashbrown 0.12.3 0.17.2

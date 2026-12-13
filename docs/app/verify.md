@@ -24,3 +24,16 @@ This project’s Cursor rules prefer **IronBee DevTools** (browser + node MCP) f
 ## Pass criteria
 
 Exercise the changed path (click/fill/run, not only open the screen). Check console/errors for unexpected failures. On a major change, use [[definition-of-done]]. Stop anything this session started when finished ([[stop-what-you-start]]).
+
+## Release smoke test (manual, before tagging)
+
+Run this on real Windows, macOS, and Linux machines before pushing a `v*` tag, and after any dependency bump that touches the runtime or networking crates (`tauri-runtime-wry`, `wry`, `tao`, `hyper-util`, `reqwest`, `system-configuration`, `windows-registry`). An agent on a Linux box cannot run the Windows or macOS parts; record who ran it and on which OS versions.
+
+### Updater behind a system proxy (Windows, macOS)
+
+The desktop updater uses reqwest with `tauri-plugin-updater`'s default `system-proxy` feature. hyper-util reads the OS proxy settings (`windows-registry` on Windows, `system-configuration` on macOS). On Windows it reads the per-user WinINet settings under `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`; `netsh winhttp set proxy` sets the separate WinHTTP proxy, which it does not read.
+
+- [ ] Windows: set a proxy in Settings → Network & internet → Proxy (or Internet Options → LAN settings), including a per-scheme value such as `http=proxy:8080;https=proxy:8080`. Run the in-app update check; the proxy log shows the request to the updater endpoint and the app reports the result (no hang, no TLS error).
+- [ ] Windows: add the updater host to the bypass list (`ProxyOverride`) and check again; the request goes direct.
+- [ ] macOS: set an HTTP and HTTPS proxy in System Settings → Network → Details → Proxies. Run the in-app update check; it goes through the proxy and reports the result.
+- [ ] Windows and macOS: turn the proxy off; the update check still works.
