@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use image::imageops::{overlay, replace as blit_replace, rotate90};
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{DynamicImage, RgbaImage};
 use plist::{Dictionary, Value};
 
 use crate::core::contracts::{
@@ -22,14 +21,14 @@ use crate::core::game_files::{
     normalize_legacy_version, sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
-use crate::core::merger::{apply_alpha_trim_to_frame_dict, merge_plist_from_memory};
+use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::{
-    count_frames_in_plist, denormalize_plist_if_format2, force_plist_frames_to_format3,
+    count_frames_in_plist, force_plist_frames_to_format3,
     frame_matches_icon_plist_format, normalize_plist_frames_to_format3,
 };
 use crate::core::porter::flattened_bundle_output_dir;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
-use crate::core::splitter::{extract_frame_image, SplitMemoryResult};
+use crate::core::splitter::{extract_frame_image, split_sheet_candidate_memory, SplitMemoryResult};
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -267,8 +266,6 @@ pub(crate) fn insert_missing_latest_frames(
     Ok((added, issues))
 }
 
-const APPEND_SPRITE_GAP_PX: u32 = 1;
-
 fn load_plist_normalized(path: &Path) -> Result<Value, AppError> {
     let mut root = Value::from_file(path)
         .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
@@ -329,277 +326,61 @@ fn extract_named_frames(
     Ok(sprites)
 }
 
-struct PreparedAppendSprite {
-    name: String,
-    image: RgbaImage,
-    width: u32,
-    height: u32,
-    frame_value: Value,
-}
-
-fn prepare_append_sprite(
-    name: String,
-    mut frame_value: Value,
-    rgba: RgbaImage,
-) -> Option<PreparedAppendSprite> {
-    let Some(frame_dict) = frame_value.as_dictionary_mut() else {
-        return None;
-    };
-    let mut rgba = clear_orthogonally_isolated_pixels(&rgba);
-    rgba = apply_alpha_trim_to_frame_dict(frame_dict, rgba);
-    let width = rgba.width().max(1);
-    let height = rgba.height().max(1);
-    frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
-    frame_dict.insert(
-        "spriteSize".to_string(),
-        Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-    );
-    frame_dict.insert(
-        "spriteSourceSize".to_string(),
-        Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-    );
-    Some(PreparedAppendSprite {
-        name,
-        image: rgba,
-        width,
-        height,
-        frame_value,
+/// Decode every frame of `pair` for a full rebuild, one progress unit per sprite.
+fn split_sheet_with_progress<F>(
+    pair: &SheetCandidate,
+    splitter_opts: &SplitterOptions,
+    progress_label: &str,
+    total_units: usize,
+    completed: &Arc<AtomicUsize>,
+    plists_done_atomic: &Arc<AtomicU32>,
+    plists_total: u32,
+    on_progress: &Arc<Mutex<F>>,
+) -> Result<SplitMemoryResult, AppError>
+where
+    F: FnMut(OperationProgress) + Send + ?Sized,
+{
+    split_sheet_candidate_memory(pair, splitter_opts, || {
+        let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+        on_progress.lock().unwrap()(operation_progress(
+            progress_label.to_string(),
+            n,
+            total_units,
+            plists_done_atomic.load(Ordering::Relaxed),
+            plists_total,
+        ));
     })
 }
 
-fn append_sprites_below_atlas(
-    atlas: RgbaImage,
-    sprites: Vec<PreparedAppendSprite>,
+/// Repack every frame of `plist_root` into a new atlas (maxrects), one progress unit per sprite.
+fn repack_with_progress<F>(
     plist_root: &mut Value,
-) -> Result<RgbaImage, AppError> {
-    if sprites.is_empty() {
-        return Ok(atlas);
-    }
-
-    let min_width = sprites
-        .iter()
-        .map(|sprite| sprite.width.saturating_add(APPEND_SPRITE_GAP_PX))
-        .max()
-        .unwrap_or(1)
-        .saturating_add(2);
-    let packing_width = atlas.width().max(min_width).max(2);
-
-    let mut cursor_x = 1_u32;
-    let mut band_y = 0_u32;
-    let mut row_h = 0_u32;
-    let mut placements: Vec<(u32, u32)> = Vec::with_capacity(sprites.len());
-    for sprite in &sprites {
-        let slot_w = sprite.width.saturating_add(APPEND_SPRITE_GAP_PX);
-        let slot_h = sprite.height.saturating_add(APPEND_SPRITE_GAP_PX);
-        if cursor_x > 1 && cursor_x.saturating_add(slot_w).saturating_add(1) > packing_width {
-            cursor_x = 1;
-            band_y = band_y.saturating_add(row_h);
-            row_h = 0;
-        }
-        placements.push((cursor_x, band_y));
-        cursor_x = cursor_x.saturating_add(slot_w);
-        row_h = row_h.max(slot_h);
-    }
-    let band_h = band_y.saturating_add(row_h).saturating_add(1).max(1);
-    let new_height = atlas.height().saturating_add(band_h).max(1);
-    let mut out = RgbaImage::from_pixel(packing_width, new_height, Rgba([0, 0, 0, 0]));
-    overlay(&mut out, &atlas, 0, 0);
-
-    let y_offset = atlas.height();
-    {
-        let frames_mut = frames_dictionary_mut(plist_root)?;
-        for (sprite, (px, py)) in sprites.into_iter().zip(placements) {
-            let draw_x = px;
-            let draw_y = y_offset.saturating_add(py);
-            overlay(
-                &mut out,
-                &sprite.image,
-                i64::from(draw_x),
-                i64::from(draw_y),
-            );
-            let mut frame_value = sprite.frame_value;
-            if let Some(frame_dict) = frame_value.as_dictionary_mut() {
-                frame_dict.insert(
-                    "textureRect".to_string(),
-                    Value::String(
-                        format!(
-                            "{{{{{},{}}},{{{},{} }}}}",
-                            draw_x, draw_y, sprite.width, sprite.height
-                        )
-                        .replace(" ", ""),
-                    ),
-                );
-            }
-            frames_mut.insert(sprite.name, frame_value);
-        }
-    }
-
-    let root_dict = plist_root
-        .as_dictionary_mut()
-        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    if !root_dict.contains_key("metadata") {
-        root_dict.insert("metadata".to_string(), Value::Dictionary(Dictionary::new()));
-    }
-    let metadata = root_dict
-        .get_mut("metadata")
-        .ok_or_else(|| AppError::ParseError("failed to create metadata section".to_string()))?;
-    let metadata_dict = metadata
-        .as_dictionary_mut()
-        .ok_or_else(|| AppError::ParseError("metadata section must be dictionary".to_string()))?;
-    metadata_dict.insert(
-        "size".to_string(),
-        Value::String(format!("{{{},{} }}", packing_width, new_height).replace(" ", "")),
-    );
-    denormalize_plist_if_format2(plist_root);
-    Ok(out)
-}
-
-fn parse_plist_numbers(value: &str) -> Vec<f32> {
-    let mut cleaned = String::with_capacity(value.len());
-    for ch in value.chars() {
-        if !matches!(ch, '{' | '}') {
-            cleaned.push(ch);
-        }
-    }
-    cleaned
-        .split(',')
-        .filter_map(|part| part.trim().parse::<f32>().ok())
-        .collect()
-}
-
-fn parse_frame_texture_rect(frame: &Dictionary) -> Option<(u32, u32, u32, u32, bool)> {
-    let raw = frame.get("textureRect").and_then(Value::as_string)?;
-    let numbers = parse_plist_numbers(raw);
-    if numbers.len() != 4 {
-        return None;
-    }
-    let rotated = frame
-        .get("textureRotated")
-        .and_then(Value::as_boolean)
-        .unwrap_or(false);
-    Some((
-        numbers[0].ceil().max(0.0) as u32,
-        numbers[1].ceil().max(0.0) as u32,
-        numbers[2].floor().max(1.0) as u32,
-        numbers[3].floor().max(1.0) as u32,
-        rotated,
-    ))
-}
-
-fn clear_atlas_rect(atlas: &mut RgbaImage, x: u32, y: u32, width: u32, height: u32) {
-    let max_x = x.saturating_add(width).min(atlas.width());
-    let max_y = y.saturating_add(height).min(atlas.height());
-    for py in y..max_y {
-        for px in x..max_x {
-            atlas.put_pixel(px, py, Rgba([0, 0, 0, 0]));
-        }
-    }
-}
-
-fn update_plist_metadata_size(plist_root: &mut Value, width: u32, height: u32) -> Result<(), AppError> {
-    let root_dict = plist_root
-        .as_dictionary_mut()
-        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    if !root_dict.contains_key("metadata") {
-        root_dict.insert("metadata".to_string(), Value::Dictionary(Dictionary::new()));
-    }
-    let metadata = root_dict
-        .get_mut("metadata")
-        .ok_or_else(|| AppError::ParseError("failed to create metadata section".to_string()))?;
-    let metadata_dict = metadata
-        .as_dictionary_mut()
-        .ok_or_else(|| AppError::ParseError("metadata section must be dictionary".to_string()))?;
-    metadata_dict.insert(
-        "size".to_string(),
-        Value::String(format!("{{{},{}}}", width, height)),
-    );
-    Ok(())
-}
-
-/// Paint replacement sprites into existing `textureRect` slots instead of packing a new band.
-fn replace_sprites_in_atlas(
-    mut atlas: RgbaImage,
-    sprites: Vec<PreparedAppendSprite>,
-    plist_root: &mut Value,
-) -> Result<RgbaImage, AppError> {
-    if sprites.is_empty() {
-        return Ok(atlas);
-    }
-
-    struct Slot {
-        sprite: PreparedAppendSprite,
-        x: u32,
-        y: u32,
-        old_w: u32,
-        old_h: u32,
-        rotated: bool,
-    }
-
-    let mut slots = Vec::with_capacity(sprites.len());
-    {
-        let frames = frames_dictionary(plist_root)?;
-        for sprite in sprites {
-            let Some(existing) = frames.get(&sprite.name).and_then(Value::as_dictionary) else {
-                continue;
-            };
-            let Some((x, y, old_w, old_h, rotated)) = parse_frame_texture_rect(existing) else {
-                continue;
-            };
-            slots.push(Slot {
-                sprite,
-                x,
-                y,
-                old_w,
-                old_h,
-                rotated,
-            });
-        }
-    }
-
-    let mut packed_images: Vec<RgbaImage> = Vec::with_capacity(slots.len());
-    let mut need_w = atlas.width();
-    let mut need_h = atlas.height();
-    for slot in &slots {
-        let packed = if slot.rotated {
-            rotate90(&slot.sprite.image)
-        } else {
-            slot.sprite.image.clone()
-        };
-        need_w = need_w.max(slot.x.saturating_add(packed.width()));
-        need_h = need_h.max(slot.y.saturating_add(packed.height()));
-        packed_images.push(packed);
-    }
-
-    if need_w > atlas.width() || need_h > atlas.height() {
-        let mut grown = RgbaImage::from_pixel(need_w, need_h, Rgba([0, 0, 0, 0]));
-        overlay(&mut grown, &atlas, 0, 0);
-        atlas = grown;
-    }
-
-    {
-        let frames_mut = frames_dictionary_mut(plist_root)?;
-        for (slot, packed) in slots.into_iter().zip(packed_images) {
-            clear_atlas_rect(&mut atlas, slot.x, slot.y, slot.old_w, slot.old_h);
-            blit_replace(&mut atlas, &packed, i64::from(slot.x), i64::from(slot.y));
-            let packed_w = packed.width().max(1);
-            let packed_h = packed.height().max(1);
-            let mut frame_value = slot.sprite.frame_value;
-            if let Some(frame_dict) = frame_value.as_dictionary_mut() {
-                frame_dict.insert(
-                    "textureRect".to_string(),
-                    Value::String(format!(
-                        "{{{{{},{}}},{{{},{}}}}}",
-                        slot.x, slot.y, packed_w, packed_h
-                    )),
-                );
-                frame_dict.insert("textureRotated".to_string(), Value::Boolean(slot.rotated));
-            }
-            frames_mut.insert(slot.sprite.name, frame_value);
-        }
-    }
-
-    update_plist_metadata_size(plist_root, atlas.width(), atlas.height())?;
-    denormalize_plist_if_format2(plist_root);
+    sprites: &BTreeMap<String, RgbaImage>,
+    stem: &str,
+    merger_opts: &MergerOptions,
+    total_units: usize,
+    completed: &Arc<AtomicUsize>,
+    plists_done_atomic: &Arc<AtomicU32>,
+    plists_total: u32,
+    on_progress: &Arc<Mutex<F>>,
+    issues: &mut Vec<ReportIssue>,
+) -> Result<RgbaImage, AppError>
+where
+    F: FnMut(OperationProgress) + Send + ?Sized,
+{
+    let label = format!("{stem} (pack)");
+    let (atlas, _w, _h, _count, merge_issues) =
+        merge_plist_from_memory(plist_root, sprites, stem, merger_opts, &mut |_label| {
+            let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+            on_progress.lock().unwrap()(operation_progress(
+                label.clone(),
+                n,
+                total_units,
+                plists_done_atomic.load(Ordering::Relaxed),
+                plists_total,
+            ));
+        })?;
+    issues.extend(merge_issues);
     Ok(atlas)
 }
 
@@ -773,31 +554,6 @@ fn sheet_relative_path(pair: &SheetCandidate) -> PathBuf {
     }
 }
 
-fn write_converted_sheet_pair(
-    pair: &SheetCandidate,
-    converted_dir: &Path,
-    plist_root: &Value,
-    atlas: Option<&RgbaImage>,
-) -> Result<(), AppError> {
-    let destination_dir = flattened_bundle_output_dir(converted_dir, &sheet_relative_path(pair));
-    if let Some(atlas) = atlas {
-        save_merged_sheet(&destination_dir, pair.stem.as_str(), plist_root, atlas)?;
-        return Ok(());
-    }
-    fs::create_dir_all(&destination_dir)?;
-    fs::copy(
-        &pair.png_path,
-        destination_dir.join(format!("{}.png", pair.stem)),
-    )?;
-    let plist_path = destination_dir.join(format!("{}.plist", pair.stem));
-    let mut output_plist = plist_root.clone();
-    force_plist_frames_to_format3(&mut output_plist);
-    output_plist
-        .to_file_xml(&plist_path)
-        .map_err(|err| AppError::IoError(format!("failed to write plist: {err}")))?;
-    Ok(())
-}
-
 fn pack_quality_suffix(pairs: &[SheetCandidate]) -> String {
     let mut has_uhd = false;
     let mut has_hd = false;
@@ -899,34 +655,36 @@ where
         return Ok(1);
     }
 
-    let mut merged_plist_root = load_plist_normalized(&source_pair.plist_path)?;
-    let existing_names = frame_name_set(&merged_plist_root)?;
-    let mut to_replace: Vec<PreparedAppendSprite> = Vec::new();
-    let mut to_append: Vec<PreparedAppendSprite> = Vec::new();
-    for (frame_name, (frame_value, sprite)) in relocated {
-        let source_frame = frames_dictionary(&merged_plist_root)?
-            .get(frame_name)
-            .cloned()
-            .unwrap_or_else(|| frame_value.clone());
-        let Some(prepared_sprite) =
-            prepare_append_sprite(frame_name.clone(), source_frame, sprite.clone())
-        else {
-            continue;
-        };
-        if existing_names.contains(frame_name) {
-            to_replace.push(prepared_sprite);
-        } else {
-            to_append.push(prepared_sprite);
+    // Full rebuild: split the GameSheet04 base, swap in the relocated buttons, repack the sheet.
+    // A replaced button keeps the base sheet's frame entry, as before; only its slot is new.
+    let source_plist_root = load_plist_normalized(&source_pair.plist_path)?;
+    let mut rebuild =
+        split_sheet_candidate_memory(&source_pair, &phase_defaults().splitter, || {})?;
+    issues.append(&mut rebuild.issues);
+    {
+        let source_frames = frames_dictionary(&source_plist_root)?;
+        let frames_mut = frames_dictionary_mut(&mut rebuild.plist_root)?;
+        for (frame_name, (frame_value, sprite)) in relocated {
+            let frame = source_frames
+                .get(frame_name)
+                .cloned()
+                .unwrap_or_else(|| frame_value.clone());
+            frames_mut.insert(frame_name.clone(), frame);
+            rebuild.sprites.insert(frame_name.clone(), sprite.clone());
         }
     }
-
-    let mut atlas = open_sheet_image(&source_pair.png_path)?.to_rgba8();
-    atlas = replace_sprites_in_atlas(atlas, to_replace, &mut merged_plist_root)?;
-    atlas = append_sprites_below_atlas(atlas, to_append, &mut merged_plist_root)?;
+    let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
+        &mut rebuild.plist_root,
+        &rebuild.sprites,
+        modern_stem.as_str(),
+        &phase_defaults().merger,
+        &mut |_label| {},
+    )?;
+    issues.extend(merge_issues);
     save_merged_sheet(
         &destination_dir,
         modern_stem.as_str(),
-        &merged_plist_root,
+        &rebuild.plist_root,
         &atlas,
     )?;
     issues.push(ReportIssue {
@@ -1392,6 +1150,8 @@ fn remerge_excluded_into_modern_gamesheet02<F>(
     quality_suffix: &str,
     excluded_frames: &BTreeMap<String, (Value, RgbaImage)>,
     game_files: &GameFilesLayout,
+    splitter_opts: &SplitterOptions,
+    merger_opts: &MergerOptions,
     converted_dir: &Path,
     total_units: usize,
     completed: &Arc<AtomicUsize>,
@@ -1423,49 +1183,57 @@ where
 
     emit_convert_progress(
         on_progress,
-        format!("{modern_stem} (append excluded)"),
+        format!("{modern_stem} (modern base)"),
         completed,
         total_units,
         plists_done_atomic.load(Ordering::Relaxed),
         plists_total,
     );
 
-    let mut merged_plist_root = load_plist_normalized(&modern_pair.plist_path)?;
-    let existing_names = frame_name_set(&merged_plist_root)?;
+    // Full rebuild: split the modern GS02, replace or add the excluded frames, repack the sheet.
+    let mut modern_split = split_sheet_candidate_memory(&modern_pair, splitter_opts, || {})?;
+    issues.append(&mut modern_split.issues);
     let mut replaced = 0usize;
     let mut added = 0usize;
-    let mut prepared: Vec<PreparedAppendSprite> = Vec::new();
-    for (frame_name, (frame_value, sprite)) in excluded_frames {
-        if existing_names.contains(frame_name) {
-            replaced = replaced.saturating_add(1);
-        } else {
-            added = added.saturating_add(1);
+    {
+        let frames_mut = frames_dictionary_mut(&mut modern_split.plist_root)?;
+        for (frame_name, (frame_value, sprite)) in excluded_frames {
+            if frames_mut.contains_key(frame_name) {
+                replaced = replaced.saturating_add(1);
+            } else {
+                added = added.saturating_add(1);
+            }
+            frames_mut.insert(frame_name.clone(), frame_value.clone());
+            modern_split
+                .sprites
+                .insert(frame_name.clone(), sprite.clone());
+            let _ = completed.fetch_add(1, Ordering::Relaxed);
         }
-        if let Some(prepared_sprite) =
-            prepare_append_sprite(frame_name.clone(), frame_value.clone(), sprite.clone())
-        {
-            prepared.push(prepared_sprite);
-        }
-        let _ = completed.fetch_add(1, Ordering::Relaxed);
-        emit_convert_progress(
-            on_progress,
-            format!("{modern_stem} (append excluded)"),
-            completed,
-            total_units,
-            plists_done_atomic.load(Ordering::Relaxed),
-            plists_total,
-        );
     }
 
-    let atlas = open_sheet_image(&modern_pair.png_path)?.to_rgba8();
-    let atlas = append_sprites_below_atlas(atlas, prepared, &mut merged_plist_root)?;
+    emit_convert_progress(
+        on_progress,
+        format!("{modern_stem} (remerge)"),
+        completed,
+        total_units,
+        plists_done_atomic.load(Ordering::Relaxed),
+        plists_total,
+    );
+    let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
+        &mut modern_split.plist_root,
+        &modern_split.sprites,
+        modern_stem.as_str(),
+        merger_opts,
+        &mut |_label| {},
+    )?;
+    issues.extend(merge_issues);
 
     let destination_dir =
         flattened_bundle_output_dir(converted_dir, &PathBuf::from(modern_stem.as_str()));
     save_merged_sheet(
         &destination_dir,
         modern_stem.as_str(),
-        &merged_plist_root,
+        &modern_split.plist_root,
         &atlas,
     )?;
 
@@ -1675,6 +1443,8 @@ where
         quality_suffix,
         &excluded_frames,
         game_files,
+        &phase_defaults().splitter,
+        merger_opts,
         converted_dir,
         total_units,
         completed,
@@ -2021,6 +1791,8 @@ where
         quality_suffix,
         &excluded_frames,
         game_files,
+        splitter_opts,
+        merger_opts,
         converted_dir,
         total_units,
         completed,
@@ -2245,35 +2017,29 @@ where
         }
     }
 
-    let mut input_plist = load_plist_normalized(&pair.plist_path)?;
-    let input_frame_names = frame_name_set(&input_plist)?;
-    let gs04_names: Vec<String> = if is_gamesheet04_stem(&stem) {
-        Vec::new()
-    } else {
-        input_frame_names
+    let input_frame_names = frame_name_set(&load_plist_normalized(&pair.plist_path)?)?;
+    let has_gs04_moved_frames = !is_gamesheet04_stem(&stem)
+        && input_frame_names
             .iter()
-            .filter(|name| is_gamesheet04_moved_frame(name))
-            .cloned()
-            .collect()
-    };
+            .any(|name| is_gamesheet04_moved_frame(name));
+    // Full rebuild: every pack frame is decoded and the whole sheet is repacked, so frames
+    // moved out or added leave no empty slots behind.
+    let mut pack_split: Option<SplitMemoryResult> = None;
     let mut relocated_gs04 = BTreeMap::new();
-    let mut pack_atlas: Option<RgbaImage> = None;
-    if !gs04_names.is_empty() {
-        let pack_image = open_sheet_image(&pair.png_path)?;
-        let extracted =
-            extract_named_frames(&pack_image, &mut input_plist, &gs04_names, splitter_opts)?;
-        let frames = frames_dictionary_mut(&mut input_plist)?;
-        for name in &gs04_names {
-            let Some(frame_value) = frames.remove(name) else {
-                continue;
-            };
-            let Some(sprite) = extracted.get(name).cloned() else {
-                frames.insert(name.clone(), frame_value);
-                continue;
-            };
-            relocated_gs04.insert(name.clone(), (frame_value, sprite));
-        }
-        pack_atlas = Some(pack_image.to_rgba8());
+    if has_gs04_moved_frames {
+        let mut split = split_sheet_with_progress(
+            pair,
+            splitter_opts,
+            stem.as_str(),
+            total_units,
+            completed,
+            plists_done_atomic,
+            plists_total,
+            on_progress,
+        )?;
+        issues.append(&mut split.issues);
+        relocated_gs04 = take_gamesheet04_menu_buttons(&mut split.plist_root, &mut split.sprites);
+        pack_split = Some(split);
     }
     let Some(latest_source_pair) =
         find_current_sheet_for_input(game_files, &pair.relative_dir, &pair.stem)?
@@ -2304,34 +2070,12 @@ where
         missing_frame_keys(latest_frames, &input_frame_names)
     };
 
-    if missing_frame_keys.is_empty() {
-        if relocated_gs04.is_empty() {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: "no new frame keys found versus latest placeholder plist".to_string(),
-                file: Some(format!("{}.plist", pair.stem)),
-            });
-            let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
-            on_progress.lock().unwrap()(operation_progress(
-                pair.stem.clone(),
-                completed.load(Ordering::Relaxed),
-                total_units,
-                plist_done_now,
-                plists_total,
-            ));
-            return Ok(ConvertSheetWorkOutcome {
-                sheets_written: 0,
-                issues,
-                relocated_gs04,
-            });
-        }
-
-        write_converted_sheet_pair(
-            pair,
-            converted_dir,
-            &input_plist,
-            pack_atlas.as_ref(),
-        )?;
+    if missing_frame_keys.is_empty() && relocated_gs04.is_empty() {
+        issues.push(ReportIssue {
+            level: ReportLevel::Warning,
+            message: "no new frame keys found versus latest placeholder plist".to_string(),
+            file: Some(format!("{}.plist", pair.stem)),
+        });
         let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
         on_progress.lock().unwrap()(operation_progress(
             pair.stem.clone(),
@@ -2341,129 +2085,133 @@ where
             plists_total,
         ));
         return Ok(ConvertSheetWorkOutcome {
-            sheets_written: 1,
+            sheets_written: 0,
+            issues,
+            relocated_gs04,
+        });
+    }
+
+    let mut additions: Vec<(String, Value, RgbaImage)> = Vec::new();
+    if !missing_frame_keys.is_empty() {
+        check_cancel(cancel)?;
+        emit_convert_progress(
+            on_progress,
+            format!("{stem} (read latest)"),
+            completed,
+            total_units,
+            plists_done_atomic.load(Ordering::Relaxed),
+            plists_total,
+        );
+        let latest_image = open_sheet_image(&latest_source_pair.png_path)?;
+        let mut extracted = extract_named_frames(
+            &latest_image,
+            &mut latest_plist_root,
+            &missing_frame_keys,
+            splitter_opts,
+        )?;
+        drop(latest_image);
+
+        for frame_name in &missing_frame_keys {
+            let Some(frame_value) = frames_dictionary(&latest_plist_root)?
+                .get(frame_name)
+                .cloned()
+            else {
+                issues.push(ReportIssue {
+                    level: ReportLevel::Warning,
+                    message: "missing sprite payload in latest placeholder plist".to_string(),
+                    file: Some(frame_name.clone()),
+                });
+                continue;
+            };
+            let Some(sprite) = extracted.remove(frame_name) else {
+                issues.push(ReportIssue {
+                    level: ReportLevel::Warning,
+                    message: "missing sprite payload in latest placeholder image".to_string(),
+                    file: Some(frame_name.clone()),
+                });
+                continue;
+            };
+            additions.push((frame_name.clone(), frame_value, sprite));
+        }
+    }
+
+    if additions.is_empty() && relocated_gs04.is_empty() {
+        issues.push(ReportIssue {
+            level: ReportLevel::Warning,
+            message:
+                "sheet has missing frame keys but no mergeable payloads; keeping original sheet content"
+                    .to_string(),
+            file: Some(format!("{}.plist", pair.stem)),
+        });
+        let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
+        on_progress.lock().unwrap()(operation_progress(
+            pair.stem.clone(),
+            completed.load(Ordering::Relaxed),
+            total_units,
+            plist_done_now,
+            plists_total,
+        ));
+        return Ok(ConvertSheetWorkOutcome {
+            sheets_written: 0,
             issues,
             relocated_gs04,
         });
     }
 
     check_cancel(cancel)?;
-    emit_convert_progress(
-        on_progress,
-        format!("{stem} (read latest)"),
-        completed,
-        total_units,
-        plists_done_atomic.load(Ordering::Relaxed),
-        plists_total,
-    );
-    let latest_image = open_sheet_image(&latest_source_pair.png_path)?;
-    let extracted = extract_named_frames(
-        &latest_image,
-        &mut latest_plist_root,
-        &missing_frame_keys,
-        splitter_opts,
-    )?;
-    drop(latest_image);
-
-    let mut prepared: Vec<PreparedAppendSprite> = Vec::new();
-    for frame_name in &missing_frame_keys {
-        let Some(frame_value) = frames_dictionary(&latest_plist_root)?
-            .get(frame_name)
-            .cloned()
-        else {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: "missing sprite payload in latest placeholder plist".to_string(),
-                file: Some(frame_name.clone()),
-            });
-            continue;
-        };
-        let Some(sprite) = extracted.get(frame_name).cloned() else {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: "missing sprite payload in latest placeholder image".to_string(),
-                file: Some(frame_name.clone()),
-            });
-            continue;
-        };
-        if let Some(prepared_sprite) =
-            prepare_append_sprite(frame_name.clone(), frame_value, sprite)
-        {
-            prepared.push(prepared_sprite);
-        }
-        let _ = completed.fetch_add(1, Ordering::Relaxed);
-    }
-
-    if prepared.is_empty() {
-        if relocated_gs04.is_empty() {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message:
-                    "sheet has missing frame keys but no mergeable payloads; keeping original sheet content"
-                        .to_string(),
-                file: Some(format!("{}.plist", pair.stem)),
-            });
-            let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
-            on_progress.lock().unwrap()(operation_progress(
-                pair.stem.clone(),
-                completed.load(Ordering::Relaxed),
+    let mut rebuild = match pack_split {
+        Some(split) => split,
+        None => {
+            let mut split = split_sheet_with_progress(
+                pair,
+                splitter_opts,
+                stem.as_str(),
                 total_units,
-                plist_done_now,
+                completed,
+                plists_done_atomic,
                 plists_total,
-            ));
-            return Ok(ConvertSheetWorkOutcome {
-                sheets_written: 0,
-                issues,
-                relocated_gs04,
-            });
+                on_progress,
+            )?;
+            issues.append(&mut split.issues);
+            split
         }
-        write_converted_sheet_pair(
-            pair,
-            converted_dir,
-            &input_plist,
-            pack_atlas.as_ref(),
-        )?;
-        let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
-        on_progress.lock().unwrap()(operation_progress(
-            pair.stem.clone(),
-            completed.load(Ordering::Relaxed),
-            total_units,
-            plist_done_now,
-            plists_total,
-        ));
-        return Ok(ConvertSheetWorkOutcome {
-            sheets_written: 1,
-            issues,
-            relocated_gs04,
-        });
-    }
-
-    let added = prepared.len();
-    emit_convert_progress(
-        on_progress,
-        format!("{stem} (append {added} frames)"),
-        completed,
-        total_units,
-        plists_done_atomic.load(Ordering::Relaxed),
-        plists_total,
-    );
-    let atlas = match pack_atlas {
-        Some(atlas) => atlas,
-        None => open_sheet_image(&pair.png_path)?.to_rgba8(),
     };
-    let atlas = append_sprites_below_atlas(atlas, prepared, &mut input_plist)?;
+    let added = additions.len();
+    {
+        let frames_mut = frames_dictionary_mut(&mut rebuild.plist_root)?;
+        for (frame_name, frame_value, sprite) in additions {
+            frames_mut.insert(frame_name.clone(), frame_value);
+            rebuild.sprites.insert(frame_name, sprite);
+        }
+    }
+    let atlas = repack_with_progress(
+        &mut rebuild.plist_root,
+        &rebuild.sprites,
+        stem.as_str(),
+        merger_opts,
+        total_units,
+        completed,
+        plists_done_atomic,
+        plists_total,
+        on_progress,
+        &mut issues,
+    )?;
     save_merged_sheet(
         &flattened_bundle_output_dir(converted_dir, &sheet_relative_path(pair)),
         pair.stem.as_str(),
-        &input_plist,
+        &rebuild.plist_root,
         &atlas,
     )?;
 
-    issues.push(ReportIssue {
-        level: ReportLevel::Info,
-        message: format!("appended {added} missing frame(s) from latest Geometry Dash Resources"),
-        file: Some(format!("{}.plist", pair.stem)),
-    });
+    if added > 0 {
+        issues.push(ReportIssue {
+            level: ReportLevel::Info,
+            message: format!(
+                "appended {added} missing frame(s) from latest Geometry Dash Resources"
+            ),
+            file: Some(format!("{}.plist", pair.stem)),
+        });
+    }
 
     let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
     on_progress.lock().unwrap()(operation_progress(
@@ -2690,10 +2438,12 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::collections::{BTreeMap, HashSet};
     use std::path::{Path, PathBuf};
 
     use plist::{Dictionary, Value};
+
+    use crate::core::merger::merge_plist_from_memory;
 
     use super::{
         frame_belongs_to_extracted_icon, group_frame_names_by_icon_id, group_icon_output_frames,
@@ -3285,123 +3035,491 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn append_sprites_below_atlas_keeps_original_pixels_and_records_new_frame() {
-        use image::{Rgba, RgbaImage};
+    /// Minimum packed density (sum of frame areas / atlas area) of a rebuilt sheet. The full
+    /// maxrects repack packs the fixtures below at 0.76 to 0.81 (the 1 px seam around each
+    /// sprite costs most of the rest); the old keep-atlas/append-below path packed the same
+    /// input at 0.39 to 0.55. The failure message prints the measured value.
+    const MIN_REBUILT_SHEET_DENSITY: f64 = 0.7;
+    /// No empty rectangle may cover more than this fraction of a rebuilt atlas. A full repack
+    /// leaves 4% to 7% here; the append-below path left empty blocks of 24% to 52%.
+    const MAX_REBUILT_EMPTY_RECT_FRACTION: f64 = 0.1;
 
-        let atlas = RgbaImage::from_pixel(8, 8, Rgba([255, 0, 0, 255]));
-        let sprite = RgbaImage::from_pixel(2, 2, Rgba([0, 255, 0, 255]));
-        let mut frame = Dictionary::new();
-        frame.insert(
-            "textureRect".to_string(),
-            Value::String("{{0,0},{2,2}}".to_string()),
-        );
-        frame.insert("spriteSize".to_string(), Value::String("{2,2}".to_string()));
-        frame.insert(
-            "spriteOffset".to_string(),
-            Value::String("{0,0}".to_string()),
-        );
-        frame.insert(
-            "spriteSourceSize".to_string(),
-            Value::String("{2,2}".to_string()),
-        );
-        frame.insert("textureRotated".to_string(), Value::Boolean(false));
-        let prepared =
-            super::prepare_append_sprite("new.png".to_string(), Value::Dictionary(frame), sprite)
-                .expect("prepare");
-
-        let mut frames = Dictionary::new();
-        let mut existing = Dictionary::new();
-        existing.insert(
-            "textureRect".to_string(),
-            Value::String("{{1,1},{4,4}}".to_string()),
-        );
-        frames.insert("old.png".to_string(), Value::Dictionary(existing));
-        let mut metadata = Dictionary::new();
-        metadata.insert("format".to_string(), Value::Integer(3.into()));
-        metadata.insert("size".to_string(), Value::String("{8,8}".to_string()));
-        let mut root = Dictionary::new();
-        root.insert("frames".to_string(), Value::Dictionary(frames));
-        root.insert("metadata".to_string(), Value::Dictionary(metadata));
-        let mut plist_root = Value::Dictionary(root);
-
-        let out = super::append_sprites_below_atlas(atlas, vec![prepared], &mut plist_root)
-            .expect("append");
-        assert!(out.height() > 8);
-        assert_eq!(out.get_pixel(0, 0).0, [255, 0, 0, 255]);
-        let frames = super::frames_dictionary(&plist_root).expect("frames");
-        assert!(frames.contains_key("old.png"));
-        assert!(frames.contains_key("new.png"));
-        let old_rect = frames
-            .get("old.png")
-            .and_then(Value::as_dictionary)
-            .and_then(|dict| dict.get("textureRect"))
-            .and_then(Value::as_string)
-            .expect("old rect");
-        assert_eq!(old_rect, "{{1,1},{4,4}}");
+    fn rebuild_test_dir(label: &str) -> PathBuf {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let dir = std::env::temp_dir().join(format!(
+            "tm_convert_rebuild_{label}_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
     }
 
-    #[test]
-    fn replace_sprites_in_atlas_overwrites_existing_slot_without_growing_height() {
-        use image::{Rgba, RgbaImage};
-
-        let mut atlas = RgbaImage::from_pixel(8, 8, Rgba([255, 0, 0, 255]));
-        for y in 2..6 {
-            for x in 2..6 {
-                atlas.put_pixel(x, y, Rgba([0, 0, 255, 255]));
-            }
+    fn rebuild_test_layout(root: &Path) -> crate::core::game_files::GameFilesLayout {
+        let gd = root.join("gd");
+        std::fs::create_dir_all(gd.join("Resources")).expect("resources");
+        crate::core::game_files::GameFilesLayout {
+            root: root.join("cache"),
+            geometry_dash_dir: gd.clone(),
+            resources: gd.join("Resources"),
+            geode_resources: gd.join("geode").join("resources"),
+            geode_unzipped: gd.join("geode").join("unzipped"),
+            current_split: root.join("split-cache"),
+            legacy: root.join("legacy"),
         }
-        let replacement = RgbaImage::from_pixel(4, 4, Rgba([0, 255, 0, 255]));
+    }
+
+    /// Opaque single-colour sprite; the colour is unique per `seed`.
+    fn solid_sprite(width: u32, height: u32, seed: u32) -> image::RgbaImage {
+        let r = (seed.wrapping_mul(37) % 251) as u8;
+        let g = (seed.wrapping_mul(91) % 241) as u8;
+        let b = (seed.wrapping_mul(53) % 239) as u8;
+        image::RgbaImage::from_pixel(width, height, image::Rgba([r, g, b, 255]))
+    }
+
+    fn untrimmed_frame_entry(width: u32, height: u32) -> Value {
         let mut frame = Dictionary::new();
         frame.insert(
             "textureRect".to_string(),
-            Value::String("{{2,2},{4,4}}".to_string()),
+            Value::String(format!("{{{{0,0}},{{{width},{height}}}}}")),
         );
-        frame.insert("spriteSize".to_string(), Value::String("{4,4}".to_string()));
+        frame.insert(
+            "spriteSize".to_string(),
+            Value::String(format!("{{{width},{height}}}")),
+        );
         frame.insert(
             "spriteOffset".to_string(),
             Value::String("{0,0}".to_string()),
         );
         frame.insert(
             "spriteSourceSize".to_string(),
-            Value::String("{4,4}".to_string()),
+            Value::String(format!("{{{width},{height}}}")),
         );
         frame.insert("textureRotated".to_string(), Value::Boolean(false));
-        let prepared = super::prepare_append_sprite(
-            "GJ_featuredBtn_001.png".to_string(),
-            Value::Dictionary(frame.clone()),
-            replacement,
-        )
-        .expect("prepare");
+        Value::Dictionary(frame)
+    }
 
-        let mut frames = Dictionary::new();
-        frames.insert(
-            "GJ_featuredBtn_001.png".to_string(),
-            Value::Dictionary(frame),
-        );
+    /// Write `frames` (name, width, height, colour seed) as one tightly packed sheet in `dir`.
+    fn write_packed_test_sheet(dir: &Path, stem: &str, frames: &[(String, u32, u32, u32)]) {
+        use crate::core::contracts::phase_defaults;
+        let mut frames_dict = Dictionary::new();
+        let mut sprites = BTreeMap::new();
+        for (name, width, height, seed) in frames {
+            frames_dict.insert(name.clone(), untrimmed_frame_entry(*width, *height));
+            sprites.insert(name.clone(), solid_sprite(*width, *height, *seed));
+        }
         let mut metadata = Dictionary::new();
         metadata.insert("format".to_string(), Value::Integer(3.into()));
-        metadata.insert("size".to_string(), Value::String("{8,8}".to_string()));
         let mut root = Dictionary::new();
-        root.insert("frames".to_string(), Value::Dictionary(frames));
+        root.insert("frames".to_string(), Value::Dictionary(frames_dict));
         root.insert("metadata".to_string(), Value::Dictionary(metadata));
         let mut plist_root = Value::Dictionary(root);
+        let (atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
+            &mut plist_root,
+            &sprites,
+            stem,
+            &phase_defaults().merger,
+            &mut |_label| {},
+        )
+        .expect("pack test sheet");
+        save_merged_sheet(dir, stem, &plist_root, &atlas).expect("save test sheet");
+    }
 
-        let out = super::replace_sprites_in_atlas(atlas, vec![prepared], &mut plist_root)
-            .expect("replace");
-        assert_eq!(out.width(), 8);
-        assert_eq!(out.height(), 8);
-        assert_eq!(out.get_pixel(0, 0).0, [255, 0, 0, 255]);
-        assert_eq!(out.get_pixel(2, 2).0, [0, 255, 0, 255]);
-        assert_eq!(out.get_pixel(5, 5).0, [0, 255, 0, 255]);
-        let frames = super::frames_dictionary(&plist_root).expect("frames");
-        let rect = frames
-            .get("GJ_featuredBtn_001.png")
-            .and_then(Value::as_dictionary)
-            .and_then(|dict| dict.get("textureRect"))
-            .and_then(Value::as_string)
-            .expect("rect");
-        assert_eq!(rect, "{{2,2},{4,4}}");
+    /// `textureRect` of every frame in a written plist, as (name, x, y, w, h) in atlas pixels.
+    fn written_frame_rects(plist_path: &Path) -> Vec<(String, u32, u32, u32, u32)> {
+        let root = super::load_plist_normalized(plist_path).expect("reload plist");
+        let frames = super::frames_dictionary(&root).expect("frames");
+        frames
+            .iter()
+            .map(|(name, value)| {
+                let dict = value.as_dictionary().expect("frame dict");
+                let raw = dict
+                    .get("textureRect")
+                    .and_then(Value::as_string)
+                    .expect("textureRect");
+                let numbers: Vec<u32> = raw
+                    .split(|ch: char| !ch.is_ascii_digit())
+                    .filter(|part| !part.is_empty())
+                    .map(|part| part.parse().expect("rect number"))
+                    .collect();
+                assert_eq!(numbers.len(), 4, "textureRect `{raw}` of {name}");
+                let rotated = dict
+                    .get("textureRotated")
+                    .and_then(Value::as_boolean)
+                    .unwrap_or(false);
+                let (w, h) = if rotated {
+                    (numbers[3], numbers[2])
+                } else {
+                    (numbers[2], numbers[3])
+                };
+                (name.clone(), numbers[0], numbers[1], w, h)
+            })
+            .collect()
+    }
+
+    /// Area of the largest axis-aligned rectangle that touches no frame rect.
+    fn largest_empty_rect_area(
+        width: u32,
+        height: u32,
+        rects: &[(String, u32, u32, u32, u32)],
+    ) -> u64 {
+        let (w, h) = (width as usize, height as usize);
+        let mut occupied = vec![false; w * h];
+        for (_, x, y, rw, rh) in rects {
+            for py in *y..(y + rh).min(height) {
+                for px in *x..(x + rw).min(width) {
+                    occupied[py as usize * w + px as usize] = true;
+                }
+            }
+        }
+        let mut column_heights = vec![0_u64; w];
+        let mut best = 0_u64;
+        for row in 0..h {
+            for col in 0..w {
+                column_heights[col] = if occupied[row * w + col] {
+                    0
+                } else {
+                    column_heights[col] + 1
+                };
+            }
+            let mut stack: Vec<(usize, u64)> = Vec::new();
+            for col in 0..=w {
+                let current = if col < w { column_heights[col] } else { 0 };
+                let mut start = col;
+                while let Some(&(left, bar)) = stack.last() {
+                    if bar < current {
+                        break;
+                    }
+                    stack.pop();
+                    best = best.max(bar * (col - left) as u64);
+                    start = left;
+                }
+                stack.push((start, current));
+            }
+        }
+        best
+    }
+
+    struct WrittenSheetPacking {
+        atlas_width: u32,
+        atlas_height: u32,
+        rects: Vec<(String, u32, u32, u32, u32)>,
+        density: f64,
+        largest_empty_fraction: f64,
+    }
+
+    fn written_sheet_packing(dir: &Path, stem: &str) -> WrittenSheetPacking {
+        let (atlas_width, atlas_height) =
+            image::image_dimensions(dir.join(format!("{stem}.png"))).expect("atlas size");
+        let rects = written_frame_rects(&dir.join(format!("{stem}.plist")));
+        let atlas_area = f64::from(atlas_width) * f64::from(atlas_height);
+        let frame_area: u64 = rects
+            .iter()
+            .map(|(_, _, _, w, h)| u64::from(*w) * u64::from(*h))
+            .sum();
+        let largest_empty = largest_empty_rect_area(atlas_width, atlas_height, &rects);
+        WrittenSheetPacking {
+            atlas_width,
+            atlas_height,
+            density: frame_area as f64 / atlas_area,
+            largest_empty_fraction: largest_empty as f64 / atlas_area,
+            rects,
+        }
+    }
+
+    fn assert_rects_do_not_overlap(rects: &[(String, u32, u32, u32, u32)]) {
+        for (i, (name_a, ax, ay, aw, ah)) in rects.iter().enumerate() {
+            for (name_b, bx, by, bw, bh) in &rects[i + 1..] {
+                let disjoint = ax + aw <= *bx || bx + bw <= *ax || ay + ah <= *by || by + bh <= *ay;
+                assert!(
+                    disjoint,
+                    "frames {name_a} and {name_b} overlap in the atlas"
+                );
+            }
+        }
+    }
+
+    fn assert_fully_repacked(packing: &WrittenSheetPacking, context: &str) {
+        assert_rects_do_not_overlap(&packing.rects);
+        assert!(
+            packing.density >= MIN_REBUILT_SHEET_DENSITY
+                && packing.largest_empty_fraction <= MAX_REBUILT_EMPTY_RECT_FRACTION,
+            "{context}: sheet is not fully repacked: atlas {}x{}, {} frames, density {:.3} (min {}), largest empty rect {:.3} of the atlas (max {})",
+            packing.atlas_width,
+            packing.atlas_height,
+            packing.rects.len(),
+            packing.density,
+            MIN_REBUILT_SHEET_DENSITY,
+            packing.largest_empty_fraction,
+            MAX_REBUILT_EMPTY_RECT_FRACTION,
+        );
+    }
+
+    fn run_convert_one_sheet(
+        pair: &crate::core::discovery::SheetCandidate,
+        layout: &crate::core::game_files::GameFilesLayout,
+        converted_dir: &Path,
+    ) -> super::ConvertSheetWorkOutcome {
+        use crate::core::contracts::{phase_defaults, MergerOptions};
+        use crate::core::report::OperationProgress;
+        use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
+        use std::sync::{Arc, Mutex};
+
+        std::fs::create_dir_all(converted_dir).expect("out");
+        let progress = Arc::new(Mutex::new(|_p: OperationProgress| {}));
+        let merger_opts = MergerOptions {
+            include_outside_plist_files: false,
+            dimensions: None,
+            sheet_concurrency: 1,
+        };
+        super::convert_process_one_sheet_candidate(
+            pair,
+            std::slice::from_ref(pair),
+            &phase_defaults().splitter,
+            &merger_opts,
+            layout,
+            converted_dir,
+            1,
+            &Arc::new(AtomicUsize::new(0)),
+            &Arc::new(AtomicU32::new(0)),
+            1,
+            false,
+            &progress,
+            &AtomicBool::new(false),
+        )
+        .expect("convert sheet")
+    }
+
+    fn pack_sheet_candidate(dir: &Path, stem: &str) -> crate::core::discovery::SheetCandidate {
+        crate::core::discovery::SheetCandidate {
+            stem: stem.to_string(),
+            relative_dir: PathBuf::new(),
+            plist_path: dir.join(format!("{stem}.plist")),
+            png_path: dir.join(format!("{stem}.png")),
+        }
+    }
+
+    /// Regression for tm2-002: frames that only exist in the latest game sheet used to be added
+    /// in shelf rows below the untouched pack atlas, which left large empty blocks (a tall new
+    /// sprite set the row height for the small ones beside it). The sheet must be fully rebuilt.
+    #[test]
+    fn convert_rebuilds_sheet_with_new_frames_without_large_empty_gaps() {
+        let root = rebuild_test_dir("missing_frames");
+        let layout = rebuild_test_layout(&root);
+        let stem = "GJ_GameSheet03-uhd";
+
+        let pack_frames: Vec<(String, u32, u32, u32)> = (0..30_u32)
+            .map(|i| {
+                (
+                    format!("old_{i:02}.png"),
+                    18 + (i * 13) % 40,
+                    18 + (i * 7) % 34,
+                    i,
+                )
+            })
+            .collect();
+        // Sorted by name, a tall frame comes first and many small ones follow it.
+        let mut new_frames: Vec<(String, u32, u32, u32)> =
+            vec![("new_00_tall.png".to_string(), 40, 220, 100)];
+        new_frames.extend((1..=24_u32).map(|i| (format!("new_{i:02}.png"), 14, 14, 100 + i)));
+        new_frames.push(("new_25_wide.png".to_string(), 180, 24, 125));
+
+        let pack_dir = root.join("pack");
+        std::fs::create_dir_all(&pack_dir).expect("pack dir");
+        write_packed_test_sheet(&pack_dir, stem, &pack_frames);
+        let latest_frames: Vec<(String, u32, u32, u32)> = pack_frames
+            .iter()
+            .chain(new_frames.iter())
+            .cloned()
+            .collect();
+        write_packed_test_sheet(&layout.resources, stem, &latest_frames);
+
+        let converted_dir = root.join("out");
+        let pair = pack_sheet_candidate(&pack_dir, stem);
+        let outcome = run_convert_one_sheet(&pair, &layout, &converted_dir);
+        assert_eq!(outcome.sheets_written, 1);
+
+        let packing = written_sheet_packing(&converted_dir, stem);
+        assert_eq!(packing.rects.len(), pack_frames.len() + new_frames.len());
+        assert_fully_repacked(&packing, "sheet with new latest frames");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 2.0 menu buttons moved to GameSheet04 must not leave their old slots empty on the sheet
+    /// they came from.
+    #[test]
+    fn convert_rebuilds_sheet_after_moving_gamesheet04_buttons_out() {
+        let root = rebuild_test_dir("moved_buttons");
+        let layout = rebuild_test_layout(&root);
+        let stem = "GJ_GameSheet03-uhd";
+
+        let kept_frames: Vec<(String, u32, u32, u32)> = (0..20_u32)
+            .map(|i| {
+                (
+                    format!("kept_{i:02}.png"),
+                    20 + (i * 11) % 30,
+                    20 + (i * 5) % 26,
+                    i,
+                )
+            })
+            .collect();
+        let mut pack_frames = kept_frames.clone();
+        pack_frames.push(("GJ_featuredBtn_001.png".to_string(), 120, 120, 200));
+        pack_frames.push(("GJ_createBtn_001.png".to_string(), 120, 120, 201));
+
+        let pack_dir = root.join("pack");
+        std::fs::create_dir_all(&pack_dir).expect("pack dir");
+        write_packed_test_sheet(&pack_dir, stem, &pack_frames);
+        write_packed_test_sheet(&layout.resources, stem, &kept_frames);
+
+        let converted_dir = root.join("out");
+        let pair = pack_sheet_candidate(&pack_dir, stem);
+        let outcome = run_convert_one_sheet(&pair, &layout, &converted_dir);
+        assert_eq!(outcome.sheets_written, 1);
+        assert!(outcome
+            .relocated_gs04
+            .contains_key("GJ_featuredBtn_001.png"));
+        assert!(outcome.relocated_gs04.contains_key("GJ_createBtn_001.png"));
+
+        let packing = written_sheet_packing(&converted_dir, stem);
+        assert_eq!(packing.rects.len(), kept_frames.len());
+        assert_fully_repacked(&packing, "sheet after moving buttons to GameSheet04");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A relocated button larger than the GameSheet04 slot it replaces used to be painted over
+    /// its neighbours. After a full rebuild every frame has its own pixels.
+    #[test]
+    fn write_modern_gamesheet04_repacks_relocated_buttons_without_overlap() {
+        use crate::core::report::OperationProgress;
+        use std::sync::atomic::{AtomicU32, AtomicUsize};
+        use std::sync::{Arc, Mutex};
+
+        let root = rebuild_test_dir("gs04");
+        let layout = rebuild_test_layout(&root);
+        let mut vanilla_frames: Vec<(String, u32, u32, u32)> = (0..12_u32)
+            .map(|i| (format!("GJ_vanillaBtn_{i:02}.png"), 16, 16, i))
+            .collect();
+        vanilla_frames.push(("GJ_featuredBtn_001.png".to_string(), 16, 16, 50));
+        write_packed_test_sheet(&layout.resources, "GJ_GameSheet04-uhd", &vanilla_frames);
+
+        let mut relocated = BTreeMap::new();
+        relocated.insert(
+            "GJ_featuredBtn_001.png".to_string(),
+            (untrimmed_frame_entry(40, 40), solid_sprite(40, 40, 77)),
+        );
+        relocated.insert(
+            "GJ_createBtn_001.png".to_string(),
+            (untrimmed_frame_entry(30, 30), solid_sprite(30, 30, 78)),
+        );
+        let converted_dir = root.join("out");
+        std::fs::create_dir_all(&converted_dir).expect("out");
+        let progress = Arc::new(Mutex::new(|_p: OperationProgress| {}));
+        let mut issues = Vec::new();
+        let written = super::write_modern_gamesheet04(
+            "-uhd",
+            &relocated,
+            false,
+            &layout,
+            &converted_dir,
+            1,
+            &Arc::new(AtomicUsize::new(0)),
+            &Arc::new(AtomicU32::new(0)),
+            1,
+            &progress,
+            &mut issues,
+        )
+        .expect("write gamesheet04");
+        assert_eq!(written, 1);
+
+        let packing = written_sheet_packing(&converted_dir, "GJ_GameSheet04-uhd");
+        assert_eq!(packing.rects.len(), vanilla_frames.len() + 1);
+        assert_rects_do_not_overlap(&packing.rects);
+        let atlas = image::open(converted_dir.join("GJ_GameSheet04-uhd.png"))
+            .expect("atlas")
+            .to_rgba8();
+        for (name, x, y, w, h) in &packing.rects {
+            let seed = match name.as_str() {
+                "GJ_featuredBtn_001.png" => {
+                    assert_eq!((*w, *h), (40, 40));
+                    77
+                }
+                "GJ_createBtn_001.png" => 78,
+                _ => vanilla_frames
+                    .iter()
+                    .find(|(frame, ..)| frame == name)
+                    .map(|(_, _, _, seed)| *seed)
+                    .expect("vanilla frame"),
+            };
+            let expected = *solid_sprite(1, 1, seed).get_pixel(0, 0);
+            for (px, py) in [(*x, *y), (x + w - 1, y + h - 1)] {
+                assert_eq!(*atlas.get_pixel(px, py), expected, "pixels of {name}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Excluded legacy frames that replace a modern GS02 frame used to be appended below the
+    /// vanilla atlas, which kept the replaced frame's old slot as dead space.
+    #[test]
+    fn remerge_excluded_into_modern_gamesheet02_repacks_the_sheet() {
+        use crate::core::contracts::phase_defaults;
+        use crate::core::report::OperationProgress;
+        use std::sync::atomic::{AtomicU32, AtomicUsize};
+        use std::sync::{Arc, Mutex};
+
+        let root = rebuild_test_dir("gs02");
+        let layout = rebuild_test_layout(&root);
+        let mut modern_frames: Vec<(String, u32, u32, u32)> = (0..24_u32)
+            .map(|i| {
+                (
+                    format!("modern_{i:02}.png"),
+                    20 + (i * 9) % 28,
+                    20 + (i * 13) % 22,
+                    i,
+                )
+            })
+            .collect();
+        modern_frames.push(("portal_01_front_001.png".to_string(), 30, 90, 60));
+        write_packed_test_sheet(&layout.resources, "GJ_GameSheet02-uhd", &modern_frames);
+
+        let mut excluded = BTreeMap::new();
+        excluded.insert(
+            "portal_01_front_001.png".to_string(),
+            (untrimmed_frame_entry(34, 96), solid_sprite(34, 96, 90)),
+        );
+        excluded.insert(
+            "boost_01_001.png".to_string(),
+            (untrimmed_frame_entry(48, 20), solid_sprite(48, 20, 91)),
+        );
+        let converted_dir = root.join("out");
+        std::fs::create_dir_all(&converted_dir).expect("out");
+        let progress = Arc::new(Mutex::new(|_p: OperationProgress| {}));
+        let mut issues = Vec::new();
+        let written = super::remerge_excluded_into_modern_gamesheet02(
+            "-uhd",
+            &excluded,
+            &layout,
+            &phase_defaults().splitter,
+            &phase_defaults().merger,
+            &converted_dir,
+            1,
+            &Arc::new(AtomicUsize::new(0)),
+            &Arc::new(AtomicU32::new(0)),
+            1,
+            &progress,
+            &mut issues,
+        )
+        .expect("remerge gs02");
+        assert_eq!(written, 1);
+
+        let packing = written_sheet_packing(&converted_dir, "GJ_GameSheet02-uhd");
+        assert_eq!(packing.rects.len(), modern_frames.len() + 1);
+        assert_fully_repacked(&packing, "modern GS02 with excluded frames");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
