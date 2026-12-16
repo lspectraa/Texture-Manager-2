@@ -23,6 +23,7 @@ const common: AppLocaleResources["common"] = {
   appStorage: "Bộ nhớ ứng dụng",
   light: "Sáng",
   dark: "Tối",
+  system: "Hệ thống",
   back: "Quay lại",
   next: "Tiếp",
   finish: "Hoàn tất",

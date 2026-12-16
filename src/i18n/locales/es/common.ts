@@ -23,6 +23,7 @@ const common: AppLocaleResources["common"] = {
   appStorage: "App storage",
   light: "Claro",
   dark: "Oscuro",
+  system: "Sistema",
   back: "Atrás",
   next: "Siguiente",
   finish: "Finalizar",

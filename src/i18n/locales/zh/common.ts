@@ -21,6 +21,7 @@ const common = {
   appStorage: "App storage",
   light: "浅色",
   dark: "深色",
+  system: "系统",
   back: "上一步",
   next: "下一步",
   finish: "完成",

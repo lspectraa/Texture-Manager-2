@@ -228,3 +228,30 @@ describe("PathDock arrow / fade edges (Nov27-T3)", () => {
     });
   });
 });
+
+describe("PathDock tooltips", () => {
+  it("shows the themed tooltip instead of a native title", () => {
+    renderDock();
+    const chips = container.querySelectorAll<HTMLButtonElement>(".tm-dock-item");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.getAttribute("title")).toBeNull();
+    }
+
+    const particle = container.querySelector<HTMLButtonElement>('[data-tool-id="particleEditor"]');
+    expect(particle).not.toBeNull();
+    expect(particle?.textContent).toContain("Particles");
+    expect(particle?.getAttribute("aria-label")).toBe("Particle Editor");
+
+    const iconEditor = container.querySelector<HTMLButtonElement>('[data-tool-id="iconEditor"]');
+    expect(iconEditor?.getAttribute("aria-label")).toBeNull();
+    expect(iconEditor?.textContent).toContain("Icon Editor");
+
+    const tip = iconEditor?.closest(".tm-dock-tip");
+    expect(tip).not.toBeNull();
+    act(() => {
+      tip?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, cancelable: true }));
+    });
+    expect(document.body.querySelector(".tm-app-tooltip-popup")?.textContent).toBe("Icon Editor");
+  });
+});

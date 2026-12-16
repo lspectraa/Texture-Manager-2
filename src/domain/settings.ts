@@ -8,7 +8,7 @@ import {
   type AppLanguage,
 } from "../i18n/languages";
 
-export type AppTheme = "dark" | "light";
+export type AppTheme = "dark" | "light" | "system";
 
 export type { AppLanguage };
 

@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { AppTooltip } from "../AppTooltip";
 import { PATH_DOCK_TOOLS } from "../../config/pathHome";
 import { getToolAccent, isUpcomingTool, type AppToolId } from "../../config/toolNavigation";
 import { dockContentNeedsArrows } from "./dockOverflow";
@@ -300,27 +301,30 @@ export function PathDock({ current, activeTool, onNavigate, onPreview, entering 
           {PATH_DOCK_TOOLS.map(({ tool, accent }) => {
             const isOn = tool.id === activeTool;
             const upcoming = isUpcomingTool(tool.id);
+            const fullLabel = t(tool.label);
+            const dockLabel = t(tool.dockLabel ?? tool.label);
             return (
-              <button
-                key={tool.id}
-                type="button"
-                data-tool-id={tool.id}
-                className={`tm-dock-item tm-acc-${accent}${isOn ? " is-on" : ""}`}
-                aria-current={isOn && current === tool.id ? "page" : undefined}
-                disabled={upcoming}
-                title={t(tool.label)}
-                onPointerEnter={onPreview ? () => onPreview(tool.id) : undefined}
-                onFocus={onPreview ? () => onPreview(tool.id) : undefined}
-                onClick={() => onNavigate(tool.id)}
-              >
-                <span className="tm-dock-ico" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 24 24"
-                    dangerouslySetInnerHTML={{ __html: PATH_TOOL_ICON_MARKUP[tool.id] }}
-                  />
-                </span>
-                <span className="tm-dock-lab">{t(tool.dockLabel ?? tool.label)}</span>
-              </button>
+              <AppTooltip key={tool.id} label={fullLabel} className="tm-dock-tip" placement="bottom">
+                <button
+                  type="button"
+                  data-tool-id={tool.id}
+                  className={`tm-dock-item tm-acc-${accent}${isOn ? " is-on" : ""}`}
+                  aria-current={isOn && current === tool.id ? "page" : undefined}
+                  aria-label={fullLabel !== dockLabel ? fullLabel : undefined}
+                  disabled={upcoming}
+                  onPointerEnter={onPreview ? () => onPreview(tool.id) : undefined}
+                  onFocus={onPreview ? () => onPreview(tool.id) : undefined}
+                  onClick={() => onNavigate(tool.id)}
+                >
+                  <span className="tm-dock-ico" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 24 24"
+                      dangerouslySetInnerHTML={{ __html: PATH_TOOL_ICON_MARKUP[tool.id] }}
+                    />
+                  </span>
+                  <span className="tm-dock-lab">{dockLabel}</span>
+                </button>
+              </AppTooltip>
             );
           })}
         </div>

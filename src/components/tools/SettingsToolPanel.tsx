@@ -244,7 +244,7 @@ export function SettingsToolPanel({
             <div className="tm-fld tm-settings-style-field">
               <span className="tm-fld-lab">{t("theme")}</span>
               <div className="tm-settings-style-pills" role="radiogroup" aria-label={t("theme")}>
-                {(["dark", "light"] as const).map((theme) => (
+                {(["dark", "light", "system"] as const).map((theme) => (
                   <button
                     key={theme}
                     type="button"

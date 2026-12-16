@@ -18,15 +18,16 @@ export type ThemeStylePickerProps = {
 
 type ThemeOption = {
   id: AppTheme;
-  labelKey: "light" | "dark";
+  labelKey: "light" | "dark" | "system";
 };
 
 const THEME_OPTIONS: ThemeOption[] = [
   { id: "light", labelKey: "light" },
   { id: "dark", labelKey: "dark" },
+  { id: "system", labelKey: "system" },
 ];
 
-function ThemeMiniPreview({ theme }: { theme: AppTheme }) {
+function ThemePreviewBody({ theme }: { theme: "light" | "dark" }) {
   return (
     <div
       className="tm-theme-mini-preview"
@@ -71,6 +72,26 @@ function ThemeMiniPreview({ theme }: { theme: AppTheme }) {
       </div>
     </div>
   );
+}
+
+function ThemeMiniPreview({ theme }: { theme: AppTheme }) {
+  if (theme === "system") {
+    return (
+      <div
+        className="tm-theme-mini-preview tm-theme-mini-preview--system"
+        data-preview-theme="system"
+        aria-hidden
+      >
+        <div className="tm-theme-mini-preview-half is-light">
+          <ThemePreviewBody theme="light" />
+        </div>
+        <div className="tm-theme-mini-preview-half is-dark">
+          <ThemePreviewBody theme="dark" />
+        </div>
+      </div>
+    );
+  }
+  return <ThemePreviewBody theme={theme} />;
 }
 
 export function ThemeStylePicker({

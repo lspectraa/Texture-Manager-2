@@ -21,6 +21,7 @@ const common = {
   appStorage: "App storage",
   light: "Clair",
   dark: "Sombre",
+  system: "Système",
   back: "Retour",
   next: "Suivant",
   finish: "Terminer",

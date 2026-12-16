@@ -62,6 +62,7 @@ fn normalize_language(value: &str) -> String {
 pub enum AppTheme {
     Dark,
     Light,
+    System,
 }
 
 impl Default for AppTheme {
@@ -75,6 +76,7 @@ impl AppTheme {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
+            Self::System => "system",
         }
     }
 
@@ -82,6 +84,7 @@ impl AppTheme {
         match value.trim().to_ascii_lowercase().as_str() {
             "dark" => Some(Self::Dark),
             "light" => Some(Self::Light),
+            "system" => Some(Self::System),
             _ => None,
         }
     }
@@ -561,7 +564,7 @@ pub fn apply_save_request(
     if let Some(theme_raw) = request.theme {
         let Some(theme) = AppTheme::parse(&theme_raw) else {
             return Err(AppError::IoError(format!(
-                "Invalid theme '{theme_raw}'. Expected 'dark' or 'light'."
+                "Invalid theme '{theme_raw}'. Expected 'dark', 'light', or 'system'."
             )));
         };
         next.theme = theme;
@@ -612,7 +615,9 @@ mod tests {
     fn theme_roundtrip() {
         assert_eq!(AppTheme::parse("Dark"), Some(AppTheme::Dark));
         assert_eq!(AppTheme::parse("light"), Some(AppTheme::Light));
+        assert_eq!(AppTheme::parse("SYSTEM"), Some(AppTheme::System));
         assert_eq!(AppTheme::Dark.as_str(), "dark");
+        assert_eq!(AppTheme::System.as_str(), "system");
     }
 
     #[test]

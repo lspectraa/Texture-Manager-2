@@ -42,7 +42,7 @@ branding/            Product icon SVG
 - **Desktop** — `PathHome` on Home (three section cards on a rail), else the tool panel + optional right rail; `PathDock` at the bottom on every page (Home left, scrolling tools, Settings right). No sidebar.
 - **Mobile** — `MobileHome` (three stacked Path cards; the gear is the only way into Settings) or a tool view: `MobileToolTop` cap, then the `#toolScroll` scroller with the panel and the in-flow `#runbar` as its last child. No dock, no drawer, no page animation. Report and option panels are `MobileSheet` bottom sheets. `isMobileShell()` from Android UA or `?shell=mobile` (`src/utils/platform.ts`) sets `html[data-shell]`; shared component CSS is scoped `[data-shell]` and Android sizes live in `styles/mobile-shell.css`.
 
-Theme: `html[data-theme]` from the `theme` setting (`dark` | `light`); tokens in `src/styles/tokens.css`, legacy `--tm-*` vars in `App.css` map onto them. Fonts are bundled via `@fontsource` (CSP blocks font CDNs).
+Theme: saved preference is `dark` | `light` | `system`. `system` follows `prefers-color-scheme` and paints `html[data-theme]` as `dark` or `light`. Tokens in `src/styles/tokens.css`; legacy `--tm-*` vars in `App.css` map onto them. Fonts are bundled via `@fontsource` (CSP blocks font CDNs).
 
 Backdrop: game art when available, else the procedural Path landscape. Dev-only review override `?bg=placeholder|procedural`.
 

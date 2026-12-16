@@ -21,6 +21,7 @@ const common = {
   appStorage: "App storage",
   light: "ライト",
   dark: "ダーク",
+  system: "システム",
   back: "戻る",
   next: "次へ",
   finish: "完了",
