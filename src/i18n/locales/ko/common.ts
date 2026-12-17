@@ -28,6 +28,12 @@ const common = {
   available: "사용 가능",
   comingSoon: "곧 제공",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "최소화",
+    maximize: "최대화",
+    restore: "이전 크기로 복원",
+    close: "닫기",
+  },
   about: {
     title: "정보",
     closeAria: "정보 대화 상자 닫기",

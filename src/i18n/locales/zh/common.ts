@@ -28,6 +28,12 @@ const common = {
   available: "可用",
   comingSoon: "即将推出",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "最小化",
+    maximize: "最大化",
+    restore: "还原",
+    close: "关闭",
+  },
   about: {
     title: "关于",
     closeAria: "关闭关于对话框",
