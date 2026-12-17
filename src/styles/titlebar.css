@@ -1,0 +1,388 @@
+/*
+ * Custom title bar · tm2-003 · locked design FINAL B2-b (Spectra, 2026-12-17).
+ * Geometry, colours and states are the mockup values (round3/_build/style.css `.B2` + `.B2x.B2b`,
+ * FINAL-B2b/tokens.css). The bar is always the dark B2-b surface; it has no light-theme variant.
+ * Component: src/components/titlebar/TitleBar.tsx. Platform logic: src/utils/titlebar.ts.
+ */
+
+/* Content offset below the bar. 0 without a bar (Android, browser) and in macOS full screen. */
+:root {
+  --tm-titlebar-h: 0px;
+}
+
+html[data-titlebar]:not([data-titlebar-hidden]) {
+  /* Keep in sync with TITLEBAR_HEIGHT_PX (src/utils/titlebar.ts). */
+  --tm-titlebar-h: 36px;
+}
+
+.tm-titlebar,
+.tm-window-frame {
+  /* Geometry (SPEC §2) */
+  --tm2-bar-h: 36px;
+  --tm2-btn-w: 46px;
+  --tm2-icon-size: 12px;
+  --tm2-app-icon-size: 20px;
+  --tm2-cut-run: 26px; /* diagonal cut: 26 px over the 36 px height, ~35.8deg from vertical */
+  --tm2-cut-angle: 35.8deg;
+  --tm2-cut-pull: 80px; /* B2-b: cut pulled left 80 px */
+  --tm2-control-block-w: calc(var(--tm2-btn-w) * 3 + var(--tm2-cut-run) + var(--tm2-cut-pull)); /* 244 px */
+  --tm2-mac-remnant-w: calc(60px + var(--tm2-cut-pull)); /* 140 px */
+  --tm2-hatch-w: 120px;
+  --tm2-tab-cut: 20px;
+  --tm2-mac-lights-inset: 80px; /* tab content starts after the native traffic lights */
+  --tm2-slash-skew: -29deg;
+
+  /* Surfaces */
+  --tm2-bar-surface: linear-gradient(100deg, #101736 0%, #121a40 50%, #171545 100%);
+  --tm2-tab-surface: linear-gradient(100deg, #1d3262 0%, #1f2a5c 55%, #27245f 100%);
+  --tm2-control-block: linear-gradient(180deg, #0d0f26, #0a0b1e);
+  --tm2-bar-bottom-line: linear-gradient(90deg, #3eefd0, #4cbcff 40%, rgba(143, 124, 255, 0.8));
+  --tm2-cut-edge: linear-gradient(180deg, #8f7cff, #4cbcff);
+  --tm2-tab-edge: rgba(62, 239, 208, 0.55);
+  --tm2-streak-a: rgba(143, 124, 255, 0.16);
+  --tm2-streak-b: rgba(76, 188, 255, 0.45);
+  --tm2-streak-c: rgba(62, 239, 208, 0.45);
+  --tm2-hatch-line: rgba(180, 200, 255, 0.1);
+
+  /* Text and glyphs */
+  --tm2-head: var(--f-head, "Figtree Variable", "Figtree", sans-serif);
+  --tm2-glyph: #cfd9f5;
+  --tm2-tab-label: #f4f8ff;
+
+  /* Control states: minimize / maximize */
+  --tm2-hover-box-bg: rgba(76, 188, 255, 0.18);
+  --tm2-hover-box-ring: rgba(120, 200, 255, 0.75);
+  --tm2-hover-glyph: #ffffff;
+  --tm2-pressed-box-bg: #4cbcff;
+  --tm2-pressed-glyph: #06122a;
+
+  /* Control states: close (rose #FF4D6D, locked) */
+  --tm2-close-hover-box-bg: rgba(255, 77, 109, 0.28);
+  --tm2-close-hover-box-ring: rgba(255, 110, 135, 0.9);
+  --tm2-close-hover-glyph: #ffe3e9;
+  --tm2-close-pressed-box-bg: #e23a5c;
+  --tm2-close-pressed-glyph: #ffffff;
+
+  /* Focus */
+  --tm2-focus-ring: #eef4ff;
+  --tm2-focus-ring-edge: rgba(6, 9, 22, 0.9);
+  --tm2-focus-ring-glow: rgba(238, 244, 255, 0.35);
+
+  /* Window inactive */
+  --tm2-inactive-surface: linear-gradient(100deg, #121a33, #141634);
+  --tm2-inactive-tab: linear-gradient(100deg, #16203f, #182044);
+  --tm2-inactive-control-block: #0a0b1c;
+  --tm2-inactive-glyph: #6f7f9e;
+  --tm2-inactive-label: #8e9bbb;
+  --tm2-inactive-content-opacity: 0.5;
+
+  /* Restored window frame */
+  --tm2-win-border: rgba(150, 190, 255, 0.3);
+}
+
+/* ---------- Bar ---------- */
+.tm-titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--tm2-bar-h);
+  /* Above every app layer and dialog (<= 1200); select menus (2400) and tooltips (2600) may overlap it. */
+  z-index: 2000;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--tm2-bar-surface);
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 2 px bottom line across the full width */
+.tm-titlebar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--tm2-bar-bottom-line);
+  z-index: 7;
+  pointer-events: none;
+}
+
+/* ---------- Name tab, app icon, label, speed slashes ---------- */
+/* Sized by its content: 12 px inset, 20 px icon, 10 px gap, label, then the tab runs 30 px past the label. */
+.tm-titlebar-lead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: var(--tm2-bar-h);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 30px 0 12px;
+  z-index: 1;
+}
+
+.tm-titlebar--macos .tm-titlebar-lead {
+  padding-left: var(--tm2-mac-lights-inset);
+}
+
+.tm-titlebar-tab {
+  position: absolute;
+  inset: 0;
+  background: var(--tm2-tab-surface);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--tm2-tab-cut)) 100%, 0 100%);
+}
+
+/* Tab edge accent: 2 × 48 px, rotated 29deg, 9 px from the tab's right edge (clipped by the tab). */
+.tm-titlebar-tab::after {
+  content: "";
+  position: absolute;
+  right: 9px;
+  top: -6px;
+  width: 2px;
+  height: 48px;
+  transform: rotate(29deg);
+  background: var(--tm2-tab-edge);
+}
+
+.tm-titlebar-icon {
+  position: relative;
+  display: block;
+  flex: none;
+  width: var(--tm2-app-icon-size);
+  height: var(--tm2-app-icon-size);
+  border-radius: 5px;
+}
+
+.tm-titlebar-label {
+  position: relative;
+  font: italic 700 13px/1 var(--tm2-head);
+  letter-spacing: 0.01em;
+  color: var(--tm2-tab-label);
+  white-space: nowrap;
+}
+
+/* Speed slashes: start 22 px after the label (= 8 px before the tab's right edge). */
+.tm-titlebar-streak {
+  position: absolute;
+  top: 0;
+  left: calc(100% - 8px);
+  height: var(--tm2-bar-h);
+  pointer-events: none;
+}
+
+.tm-titlebar-streak > span {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  display: block;
+  transform: skewX(var(--tm2-slash-skew));
+}
+
+.tm-titlebar-streak-a {
+  left: 0;
+  width: 34px;
+  background: var(--tm2-streak-a);
+}
+
+.tm-titlebar-streak-b {
+  left: 42px;
+  width: 3px;
+  background: var(--tm2-streak-b);
+}
+
+.tm-titlebar-streak-c {
+  left: 50px;
+  width: 1px;
+  background: var(--tm2-streak-c);
+}
+
+/* ---------- Hatch, dark control block, cut edge ---------- */
+/* Windows / Linux: hatch W−390 … W−270, block W−244 … W, cut W−218 (top) → W−244 (bottom). */
+.tm-titlebar-hatch {
+  position: absolute;
+  top: 0;
+  right: calc(190px + var(--tm2-cut-pull)); /* 270 px */
+  width: var(--tm2-hatch-w);
+  height: var(--tm2-bar-h);
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    119deg,
+    var(--tm2-hatch-line) 0 1px,
+    transparent 1px 9px
+  );
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000);
+  mask-image: linear-gradient(90deg, transparent, #000);
+}
+
+.tm-titlebar-plate {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--tm2-control-block-w);
+  height: var(--tm2-bar-h);
+  background: var(--tm2-control-block);
+  clip-path: polygon(var(--tm2-cut-run) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.tm-titlebar-plate-edge {
+  position: absolute;
+  top: -6px;
+  right: calc(var(--tm2-btn-w) * 3 + var(--tm2-cut-pull)); /* 218 px */
+  width: 2px;
+  height: 50px;
+  transform: rotate(var(--tm2-cut-angle));
+  transform-origin: 50% 0;
+  background: var(--tm2-cut-edge);
+  z-index: 4;
+  pointer-events: none;
+}
+
+/* macOS: decorative 140 px remnant with the same cut and no controls; hatch W−290 … W−170. */
+.tm-titlebar--macos .tm-titlebar-hatch {
+  right: calc(90px + var(--tm2-cut-pull)); /* 170 px */
+}
+
+.tm-titlebar--macos .tm-titlebar-plate {
+  width: var(--tm2-mac-remnant-w);
+}
+
+.tm-titlebar--macos .tm-titlebar-plate-edge {
+  right: calc(34px + var(--tm2-cut-pull)); /* 114 px */
+}
+
+/* ---------- Window controls (Windows / Linux) ---------- */
+.tm-titlebar-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: var(--tm2-bar-h);
+  display: flex;
+  padding-left: var(--tm2-cut-run);
+  z-index: 6;
+}
+
+.tm-titlebar-btn {
+  position: relative;
+  width: var(--tm2-btn-w);
+  height: var(--tm2-bar-h);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: var(--tm2-glyph);
+  display: grid;
+  place-items: center;
+  cursor: default;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.tm-titlebar-btn svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: var(--tm2-icon-size);
+  height: var(--tm2-icon-size);
+  overflow: visible;
+}
+
+/* 36 × 22 px hover / pressed box: inset 7 px top/bottom, 5 px left/right. */
+.tm-titlebar-btn-box {
+  position: absolute;
+  inset: 7px 5px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+/* Window inactive (declared before the pointer states so hover and press still win). */
+.tm-titlebar.is-inactive {
+  background: var(--tm2-inactive-surface);
+}
+
+.tm-titlebar.is-inactive .tm-titlebar-tab {
+  background: var(--tm2-inactive-tab);
+}
+
+.tm-titlebar.is-inactive .tm-titlebar-plate {
+  background: var(--tm2-inactive-control-block);
+}
+
+.tm-titlebar.is-inactive .tm-titlebar-label {
+  color: var(--tm2-inactive-label);
+}
+
+.tm-titlebar.is-inactive .tm-titlebar-label,
+.tm-titlebar.is-inactive .tm-titlebar-icon {
+  opacity: var(--tm2-inactive-content-opacity);
+}
+
+.tm-titlebar.is-inactive .tm-titlebar-btn {
+  color: var(--tm2-inactive-glyph);
+}
+
+/* Hover: straight box behind the glyph (blue for minimize / maximize, rose for close). */
+.tm-titlebar .tm-titlebar-btn:hover {
+  color: var(--tm2-hover-glyph);
+}
+
+.tm-titlebar .tm-titlebar-btn:hover .tm-titlebar-btn-box {
+  background: var(--tm2-hover-box-bg);
+  box-shadow: inset 0 0 0 1px var(--tm2-hover-box-ring);
+}
+
+.tm-titlebar .tm-titlebar-btn--close:hover {
+  color: var(--tm2-close-hover-glyph);
+}
+
+.tm-titlebar .tm-titlebar-btn--close:hover .tm-titlebar-btn-box {
+  background: var(--tm2-close-hover-box-bg);
+  box-shadow: inset 0 0 0 1px var(--tm2-close-hover-box-ring);
+}
+
+/* Pressed: solid fill, no ring. */
+.tm-titlebar .tm-titlebar-btn:active {
+  color: var(--tm2-pressed-glyph);
+}
+
+.tm-titlebar .tm-titlebar-btn:active .tm-titlebar-btn-box {
+  background: var(--tm2-pressed-box-bg);
+  box-shadow: none;
+}
+
+.tm-titlebar .tm-titlebar-btn--close:active {
+  color: var(--tm2-close-pressed-glyph);
+}
+
+.tm-titlebar .tm-titlebar-btn--close:active .tm-titlebar-btn-box {
+  background: var(--tm2-close-pressed-box-bg);
+  box-shadow: none;
+}
+
+/* Keyboard focus: 2 px paper-white ring inset 3 px, 1 px dark edge, soft glow. */
+.tm-titlebar-btn:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 2px solid var(--tm2-focus-ring);
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px var(--tm2-focus-ring-edge),
+    0 0 10px var(--tm2-focus-ring-glow);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ---------- Restored window frame (Linux; Windows draws its own) ---------- */
+.tm-window-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 2001;
+  border: 1px solid var(--tm2-win-border);
+  pointer-events: none;
+}

@@ -275,7 +275,7 @@
 
 /* Sprite grid: tiles take the Sprite grid A look; the virtual window keeps its JS sizes. */
 [data-shell="desktop"] .tm-mr-pc .tm-menu-recolor-grid {
-  height: clamp(340px, calc(100vh - 430px), 680px);
+  height: clamp(340px, calc(100vh - 430px - var(--tm-titlebar-h, 0px)), 680px);
   border: 0;
   border-radius: 0;
   background: transparent;
