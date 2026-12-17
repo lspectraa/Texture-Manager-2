@@ -13,7 +13,9 @@ Names only — never put secret values in vault notes.
 
 ## Config files
 
-`package.json`, `.nvmrc`, `vite.config.ts`, `vitest.config.ts`, `tsconfig.json`, `src-tauri/tauri.conf.json`, `src-tauri/tauri.android.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/capabilities/{default,desktop,mobile}.json`.
+`package.json`, `.nvmrc`, `vite.config.ts`, `vitest.config.ts`, `tsconfig.json`, `src-tauri/tauri.conf.json`, `src-tauri/tauri.android.conf.json`, `src-tauri/tauri.{windows,linux,macos}.conf.json`, `src-tauri/Cargo.toml`, `src-tauri/capabilities/{default,desktop,mobile}.json`.
+
+Per-OS Tauri configs are merged over `tauri.conf.json` with JSON Merge Patch, which replaces arrays: each desktop file repeats the whole `app.windows[0]` object and adds its title bar keys (`decorations: false` on Windows/Linux; `titleBarStyle: "Overlay"`, `hiddenTitle`, `trafficLightPosition` on macOS). `src/config/tauriWindowConfig.test.ts` fails if they drift from the base window. `tauri.linux.conf.json` also clears `bundle.externalBin` (the upscaler sidecars ship for Windows/macOS only).
 
 No committed `.env.example`. `.gitignore` ignores `.env`, `.env.*`, `*.key`, keystores.
 

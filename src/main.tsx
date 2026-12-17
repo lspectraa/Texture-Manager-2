@@ -9,6 +9,7 @@ import "@fontsource-variable/cinzel/wght.css";
 import "./styles/tokens.css";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { mountTitleBar } from "./components/titlebar/mountTitleBar";
 import {
   DEFAULT_APP_SETTINGS_VIEW,
   requiredOnboardingVersion,
@@ -46,6 +47,13 @@ function showBootError(error: unknown): void {
 
 async function bootstrap(): Promise<void> {
   applyShellDataset();
+  // tm2-003: Windows/Linux windows have no native decorations, so the custom title bar mounts first
+  // (own React root) and stays usable while the app boots and if it fails to start.
+  try {
+    mountTitleBar();
+  } catch (error) {
+    console.error("[TM2] title bar failed to mount", error);
+  }
   // First paint from localStorage; persisted settings refine it before render.
   initTheme();
 

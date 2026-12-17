@@ -1,0 +1,18 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Texture Manager 2",
+        "width": 1920,
+        "height": 1080,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "center": true,
+        "visible": false,
+        "dragDropEnabled": true,
+        "decorations": false
+      }
+    ]
+  }
+}

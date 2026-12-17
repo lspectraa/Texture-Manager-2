@@ -164,12 +164,14 @@ body {
 
 #root {
   min-height: 100vh;
+  /* tm2-003: room for the fixed custom title bar (0 when there is none). */
+  padding-top: var(--tm-titlebar-h, 0px);
 }
 
 .tm-shell {
   position: relative;
-  height: 100vh;
-  min-height: 100vh;
+  height: calc(100vh - var(--tm-titlebar-h, 0px));
+  min-height: calc(100vh - var(--tm-titlebar-h, 0px));
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -179,9 +181,9 @@ body {
 }
 
 .tm-shell--onboarding {
-  height: 100dvh;
-  max-height: 100dvh;
-  min-height: 100dvh;
+  height: calc(100dvh - var(--tm-titlebar-h, 0px));
+  max-height: calc(100dvh - var(--tm-titlebar-h, 0px));
+  min-height: calc(100dvh - var(--tm-titlebar-h, 0px));
   overflow: hidden;
   overscroll-behavior: none;
   padding: 0;
@@ -189,7 +191,7 @@ body {
 
 .tm-app-dialog-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--tm-titlebar-h, 0px) 0 0;
   z-index: 1200;
   display: flex;
   align-items: center;
@@ -202,7 +204,7 @@ body {
 
 .tm-copyright-dialog {
   width: min(880px, 100%);
-  max-height: min(90vh, 820px);
+  max-height: min(calc(90vh - var(--tm-titlebar-h, 0px)), 820px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3146,7 +3148,7 @@ body {
   top: 12px;
   align-self: start;
   z-index: 2;
-  max-height: calc(100dvh - 132px);
+  max-height: calc(100dvh - 132px - var(--tm-titlebar-h, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -4048,7 +4050,7 @@ select:focus-visible {
 
 .tm-progress-overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--tm-titlebar-h, 0px) 0 0;
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -4719,7 +4721,7 @@ select:focus-visible {
 
 .tm-icon-editor-error-dialog-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--tm-titlebar-h, 0px) 0 0;
   z-index: 1100;
   display: flex;
   align-items: center;
@@ -4732,7 +4734,7 @@ select:focus-visible {
 
 .tm-icon-editor-error-dialog {
   width: min(860px, 100%);
-  max-height: min(640px, calc(100vh - 48px));
+  max-height: min(640px, calc(100vh - 48px - var(--tm-titlebar-h, 0px)));
   overflow: auto;
   border-radius: 14px;
   border: 1px solid rgba(255, 125, 146, 0.56);
@@ -4776,7 +4778,7 @@ select:focus-visible {
 
 .tm-icon-editor-confirm-dialog-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--tm-titlebar-h, 0px) 0 0;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -9029,7 +9031,7 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
   position: relative;
   z-index: 2;
   height: 100%;
-  max-height: 100dvh;
+  max-height: calc(100dvh - var(--tm-titlebar-h, 0px));
   min-height: 0;
   display: grid;
   place-items: center;
@@ -9040,7 +9042,7 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
 
 .tm-onboarding-card {
   width: min(720px, 100%);
-  max-height: min(720px, calc(100dvh - 40px));
+  max-height: min(720px, calc(100dvh - 40px - var(--tm-titlebar-h, 0px)));
   display: flex;
   flex-direction: column;
   gap: 28px;

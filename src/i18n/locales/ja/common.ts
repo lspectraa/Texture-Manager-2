@@ -28,6 +28,12 @@ const common = {
   available: "利用可能",
   comingSoon: "近日公開",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "最小化",
+    maximize: "最大化",
+    restore: "元に戻す",
+    close: "閉じる",
+  },
   about: {
     title: "情報",
     closeAria: "情報ダイアログを閉じる",

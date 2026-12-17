@@ -30,6 +30,12 @@ const common: AppLocaleResources["common"] = {
   available: "Có sẵn",
   comingSoon: "Sắp ra mắt",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "Thu nhỏ",
+    maximize: "Phóng to",
+    restore: "Khôi phục",
+    close: "Đóng",
+  },
   about: {
     title: "Giới thiệu",
     closeAria: "Đóng hộp thoại giới thiệu",

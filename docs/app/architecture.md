@@ -76,7 +76,9 @@ sequenceDiagram
   participant settings as tauriSettings
   participant i18n as i18n
   participant App as App.tsx
+  participant bar as TitleBar
   main->>plat: applyShellDataset
+  main->>bar: mountTitleBar (own React root, desktop only)
   main->>theme: initTheme
   main->>settings: getAppSettings (8s timeout)
   main->>theme: applyTheme from settings
@@ -89,6 +91,15 @@ sequenceDiagram
   1. Boot: Background only until `settingsHydrated`.
   2. Onboarding: Full-screen `OnboardingFlow` displayed if stored onboarding version is lower than required (desktop 1, mobile 2).
   3. Main Shell: Background (`ShellBackdrop`: `.tm-bg` with `AppGameBackground`, or the procedural Path scene when no art loads), optional update banner, PC dock (desktop only), and active tool view (PC Home is `PathHome`, Android Home is `MobileHome`).
+
+### Window Chrome (custom title bar, tm2-003)
+
+- Design: locked FINAL B2-b, 36 px bar. `src/components/titlebar/TitleBar.tsx`, `src/styles/titlebar.css`, platform/state helpers in `src/utils/titlebar.ts`, window API adapter `src/services/tauriWindowControls.ts`.
+- Windows / Linux: `decorations: false` (`tauri.windows.conf.json`, `tauri.linux.conf.json`); the bar draws minimize, maximize/restore and close. macOS: Overlay title bar with native traffic lights (`tauri.macos.conf.json`); no HTML controls; the bar hides in full screen. Android: no bar (base config unchanged).
+- Mounted by `main.tsx` before settings/i18n load, in its own React root (`#tm-titlebar-root`, ahead of `#root`), so the controls exist during boot and after a boot error. Labels start in English and switch when i18n initializes.
+- `html[data-titlebar]` sets `--tm-titlebar-h: 36px` (0 without a bar or with `html[data-titlebar-hidden]`); `#root` padding, `.tm-shell` height, onboarding and the full-window dialog overlays subtract it. Bar z-index 2000: above dialogs, below select menus and tooltips.
+- Drag: bare `data-tauri-drag-region` on the bar and each non-interactive child, never on the buttons. Tauri's drag script toggles maximize on double-click. State: `isMaximized` / `isFullscreen` on `onResized`, `onFocusChanged` for the inactive style.
+- Dev preview in a plain browser: `?titlebar=windows|linux|macos` (ignored inside Tauri).
 
 ### Navigation and History
 
@@ -296,5 +307,5 @@ flowchart LR
 
 ### Tauri Capabilities and Permissions
 - `capabilities/default.json`: Core commands, dialog, opener restricted to official links (GitHub/YouTube/Discord).
-- `capabilities/desktop.json`: Desktop updater and process execution permissions.
+- `capabilities/desktop.json`: Desktop updater and process execution permissions, plus the custom title bar's window permissions (`core:window:allow-minimize`, `-toggle-maximize`, `-close`, `-start-dragging`, and the maximize/fullscreen/focus reads).
 - `capabilities/mobile.json`: Android-specific scoped permissions.

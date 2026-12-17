@@ -28,6 +28,12 @@ const common = {
   available: "Verfügbar",
   comingSoon: "Demnächst",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "Minimieren",
+    maximize: "Maximieren",
+    restore: "Wiederherstellen",
+    close: "Schließen",
+  },
   about: {
     title: "Über",
     closeAria: "Info-Dialog schließen",

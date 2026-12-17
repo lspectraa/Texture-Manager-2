@@ -30,6 +30,12 @@ const common: AppLocaleResources["common"] = {
   available: "Disponible",
   comingSoon: "Próximamente",
   productName: "Texture Manager 2",
+  titleBar: {
+    minimize: "Minimizar",
+    maximize: "Maximizar",
+    restore: "Restaurar",
+    close: "Cerrar",
+  },
   about: {
     title: "Acerca de",
     closeAria: "Cerrar el cuadro de diálogo Acerca de",
