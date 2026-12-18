@@ -247,7 +247,7 @@ flowchart LR
 
 Dedicated texture pack discovery, installation, and order manager:
 
-- **Flow**: `discover_pack_install` $\rightarrow$ `InstallPlan` $\rightarrow$ `install_pack_plan`. A zip extract that is not nested inside another selected unit is renamed into the install folder after nested zips are removed from that temp tree. If the rename fails and the source is still there, the install copies. Folder installs still copy and leave the source in place.
+- **Flow**: `discover_pack_install` $\rightarrow$ `InstallPlan` $\rightarrow$ `install_pack_plan`. A zip extract that is not nested inside another selected unit is renamed into the install folder only when `temp_dir` canonicalizes to a direct `extract-*` child of the app `pack-install-temp` root and the source canonicalizes inside that directory. Nested zips are deleted only on that path. Any other plan, including a folder install or a `temp_dir` outside that root, is copied and the source is left in place. If the rename fails and the source is still there, the install copies. After a rename, installing the same plan again reapplies metadata, convert, and port onto the destination. If those installed files are gone, the result uses code `packInstallReselectArchive` so the UI tells the user to select the archive again.
 - **Destination Roots**:
   - Packs $\rightarrow$ `{GD}/geode/config/geode.texture-loader/packs/{folder}`
   - Mod configs $\rightarrow$ `{GD}/geode/config/{name}`

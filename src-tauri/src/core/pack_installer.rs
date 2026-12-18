@@ -1,11 +1,12 @@
 //! Texture pack installer: discover zip/folder install units, copy into Geode paths,
 //! and scaffold new texture-loader packs.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -20,12 +21,19 @@ use crate::core::executor::{execute_operation_plan, execute_porter_splitter};
 use crate::core::game_files::{geometry_dash_required_error, GameFilesLayout};
 use crate::core::report::{OperationProgress, ReportLevel};
 use crate::core::safe_fs::{
-    ensure_existing_user_file, ensure_no_parent_dir_components, ensure_user_absolute_path,
-    ensure_user_directory_path, is_safe_path_segment, parse_user_absolute_path,
-    remove_dir_all_under_root, shorten_path_for_display,
+    ensure_canonical_under_root, ensure_existing_user_file, ensure_no_parent_dir_components,
+    ensure_user_absolute_path, ensure_user_directory_path, is_safe_path_segment,
+    parse_user_absolute_path, remove_dir_all_under_root, shorten_path_for_display,
 };
 
 const PACK_INSTALL_TEMP_DIR: &str = "pack-install-temp";
+/// Directory names created by [`create_pack_install_temp_dir`].
+const PACK_INSTALL_EXTRACT_PREFIX: &str = "extract-";
+/// Stable issue code when a zip extract was already renamed and cannot be installed again.
+pub const PACK_INSTALL_RESELECT_ARCHIVE_CODE: &str = "packInstallReselectArchive";
+/// English fallback kept in the issue message for logs and clients that ignore `code`.
+pub const PACK_INSTALL_RESELECT_ARCHIVE: &str =
+    "extracted files were already moved; select the archive again";
 const MAX_TREE_ENTRIES: usize = 400;
 /// How deep to search for a texture-loader `packs/` directory under a source root.
 const MAX_PACKS_DIR_SEARCH_DEPTH: usize = 6;
@@ -200,6 +208,9 @@ pub struct ReadPackMetadataResult {
 pub struct PackInstallIssue {
     pub level: ReportLevel,
     pub message: String,
+    /// Stable id for UI localization. Absent for ordinary progress and failure text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -208,6 +219,10 @@ pub struct InstallPackResult {
     pub installed: usize,
     pub skipped: usize,
     pub issues: Vec<PackInstallIssue>,
+    /// Units whose extract source was renamed into the destination.
+    /// A later install of the same plan reports these again so the UI can
+    /// point previews at the installed files.
+    pub consumed_unit_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -404,11 +419,13 @@ where
         issues.push(PackInstallIssue {
             level: ReportLevel::Warning,
             message: "No install units were selected.".to_string(),
+            code: None,
         });
         return Ok(InstallPackResult {
             installed,
             skipped,
             issues,
+            consumed_unit_ids: Vec::new(),
         });
     }
 
@@ -429,6 +446,8 @@ where
     let mods_root = layout.geode_mods();
     fs::create_dir_all(&config_root)?;
     fs::create_dir_all(&mods_root)?;
+    let temp_root = pack_install_temp_root(layout);
+    let mut consumed_unit_ids = Vec::new();
 
     for (index, unit) in selected.iter().enumerate() {
         on_progress.lock().unwrap()(PackInstallProgress {
@@ -443,6 +462,7 @@ where
             issues.push(PackInstallIssue {
                 level: ReportLevel::Info,
                 message: format!("Skipped disabled unit `{}`.", unit.label),
+                code: None,
             });
             continue;
         }
@@ -450,10 +470,27 @@ where
         let source = parse_user_absolute_path(&unit.source_path)?;
         let destination = parse_user_absolute_path(&unit.destination_path)?;
         ensure_destination_allowed(&destination, &config_root, &mods_root)?;
-        let allow_move = owned_temp_source_can_move(&source, plan, &selected);
 
-        match install_unit(unit.kind, &source, &destination, allow_move) {
-            Ok(()) => {
+        let placed = place_install_unit(unit, &source, &destination, plan, &selected, &temp_root);
+        match placed {
+            Ok(PlaceOutcome::Reselect) => {
+                skipped += 1;
+                issues.push(reselect_archive_issue(&unit.label));
+                continue;
+            }
+            Err(err) => {
+                skipped += 1;
+                issues.push(PackInstallIssue {
+                    level: ReportLevel::Error,
+                    message: format!("Failed to install `{}`: {err}", unit.label),
+                    code: None,
+                });
+                continue;
+            }
+            Ok(PlaceOutcome::Ready { consumed }) => {
+                if consumed {
+                    consumed_unit_ids.push(unit.id.clone());
+                }
                 if let Err(err) = apply_pack_install_overrides(unit, &destination) {
                     skipped += 1;
                     issues.push(PackInstallIssue {
@@ -462,6 +499,7 @@ where
                             "Installed `{}` files but failed to apply pack metadata: {err}",
                             unit.label
                         ),
+                        code: None,
                     });
                     continue;
                 }
@@ -490,6 +528,7 @@ where
                                         "Converted pack `{}` to latest version: {info}",
                                         unit.label
                                     ),
+                                    code: None,
                                 });
                             }
                         }
@@ -501,6 +540,7 @@ where
                                     "Installed `{}` but Convert to Latest Version failed: {err}",
                                     unit.label
                                 ),
+                                code: None,
                             });
                         }
                     }
@@ -523,6 +563,7 @@ where
                                         "Ported pack `{}` into install folder: {info}",
                                         unit.label
                                     ),
+                                    code: None,
                                 });
                             }
                         }
@@ -534,6 +575,7 @@ where
                                     "Installed `{}` but Porter failed: {err}",
                                     unit.label
                                 ),
+                                code: None,
                             });
                         }
                     }
@@ -545,13 +587,6 @@ where
                     skipped += 1;
                 }
             }
-            Err(err) => {
-                skipped += 1;
-                issues.push(PackInstallIssue {
-                    level: ReportLevel::Error,
-                    message: format!("Failed to install `{}`: {err}", unit.label),
-                });
-            }
         }
     }
 
@@ -561,6 +596,7 @@ where
         installed,
         skipped,
         issues,
+        consumed_unit_ids,
     })
 }
 
@@ -1233,7 +1269,7 @@ fn create_pack_install_temp_dir(layout: &GameFilesLayout) -> Result<PathBuf, App
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = root.join(format!("extract-{nanos}"));
+    let dir = root.join(format!("{PACK_INSTALL_EXTRACT_PREFIX}{nanos}"));
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -2057,20 +2093,138 @@ fn default_pack_metadata(folder_name: &str) -> PackMetadata {
     }
 }
 
-/// A zip extract lives under `plan.temp_dir` and can be renamed into the install
-/// destination. Folder installs, and any selected unit nested inside another
-/// selected unit, stay as copies so the source tree is left intact.
-fn owned_temp_source_can_move(
+/// Outcome of putting a unit's files at the install destination.
+enum PlaceOutcome {
+    /// Files are at the destination. `consumed` is true when the extract source
+    /// was renamed (this call, or an earlier install in this process).
+    Ready { consumed: bool },
+    /// The zip extract is gone and the destination cannot be reused.
+    Reselect,
+}
+
+enum MovedExtractReplay {
+    /// Source is still in place, or this is not a zip plan.
+    Fresh,
+    /// This process already renamed `source` onto `destination`, which is still there.
+    Ready,
+    /// The extract source is gone and installing again would not restore it.
+    Reselect,
+}
+
+fn reselect_archive_issue(label: &str) -> PackInstallIssue {
+    PackInstallIssue {
+        level: ReportLevel::Error,
+        message: format!("Failed to install `{label}`: {PACK_INSTALL_RESELECT_ARCHIVE}"),
+        code: Some(PACK_INSTALL_RESELECT_ARCHIVE_CODE.to_string()),
+    }
+}
+
+/// Moves this process has already performed. Keyed by the plan's source path
+/// so a later install can reapply metadata, convert, and port without treating
+/// every missing path as permission to modify the destination.
+fn moved_extract_sources() -> &'static Mutex<HashMap<PathBuf, PathBuf>> {
+    static MOVED: OnceLock<Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
+    MOVED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn moved_extract_lock() -> std::sync::MutexGuard<'static, HashMap<PathBuf, PathBuf>> {
+    moved_extract_sources()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn remember_moved_extract(source: &Path, canonical_source: &Path, destination: &Path) {
+    let mut moved = moved_extract_lock();
+    moved.insert(source.to_path_buf(), destination.to_path_buf());
+    if canonical_source != source {
+        moved.insert(canonical_source.to_path_buf(), destination.to_path_buf());
+    }
+}
+
+fn replay_moved_extract(
+    plan: &InstallPlan,
+    source: &Path,
+    destination: &Path,
+    kind: InstallUnitKind,
+) -> MovedExtractReplay {
+    if !plan.is_zip || source.exists() {
+        return MovedExtractReplay::Fresh;
+    }
+    let recorded = moved_extract_lock().get(source).cloned();
+    if let Some(recorded_dest) = recorded {
+        if recorded_dest == destination && destination_still_holds_move(destination, kind) {
+            return MovedExtractReplay::Ready;
+        }
+        return MovedExtractReplay::Reselect;
+    }
+    if zip_source_claimed_under_temp(source, plan) {
+        return MovedExtractReplay::Reselect;
+    }
+    MovedExtractReplay::Fresh
+}
+
+fn destination_still_holds_move(destination: &Path, kind: InstallUnitKind) -> bool {
+    match kind {
+        InstallUnitKind::Mod => destination.is_file(),
+        InstallUnitKind::Pack | InstallUnitKind::ConfigTree => {
+            destination.is_dir() && dir_has_any_entry(destination)
+        }
+    }
+}
+
+fn dir_has_any_entry(dir: &Path) -> bool {
+    fs::read_dir(dir)
+        .ok()
+        .and_then(|mut entries| entries.next())
+        .is_some()
+}
+
+fn zip_source_claimed_under_temp(source: &Path, plan: &InstallPlan) -> bool {
+    let Some(temp_raw) = plan.temp_dir.as_deref() else {
+        return false;
+    };
+    let Ok(temp) = parse_user_absolute_path(temp_raw) else {
+        return false;
+    };
+    path_is_under_prefix(source, &temp)
+}
+
+/// `plan.temp_dir` is an extract directory this app created: a direct `extract-*`
+/// child of the pack-install temp root, after symlinks are resolved.
+fn app_owned_extract_dir(plan: &InstallPlan, temp_root: &Path) -> Option<PathBuf> {
+    if !plan.is_zip {
+        return None;
+    }
+    let temp_raw = plan.temp_dir.as_deref()?;
+    let temp = parse_user_absolute_path(temp_raw).ok()?;
+    if !temp_root.is_dir() {
+        return None;
+    }
+    let temp_canon = ensure_canonical_under_root(&temp, temp_root).ok()?;
+    let root_canon = temp_root.canonicalize().ok()?;
+    if temp_canon.parent() != Some(root_canon.as_path()) {
+        return None;
+    }
+    let name = temp_canon.file_name()?.to_str()?;
+    if !name.starts_with(PACK_INSTALL_EXTRACT_PREFIX)
+        || name.len() == PACK_INSTALL_EXTRACT_PREFIX.len()
+    {
+        return None;
+    }
+    Some(temp_canon)
+}
+
+/// Canonical source path that may be renamed into the install destination.
+/// Folder installs, hostile or stale `temp_dir` values, symlink escapes, and any
+/// selected unit nested inside another selected unit stay as copies.
+fn owned_temp_move_source(
     source: &Path,
     plan: &InstallPlan,
     selected: &[&InstallUnit],
-) -> bool {
-    let Some(temp) = plan.temp_dir.as_deref().map(Path::new) else {
-        return false;
-    };
-    if !path_is_under_prefix(source, temp) {
-        return false;
-    }
+    temp_root: &Path,
+) -> Option<PathBuf> {
+    let temp = app_owned_extract_dir(plan, temp_root)?;
+    let source_canon = ensure_canonical_under_root(source, &temp).ok()?;
     for other in selected {
         let Ok(other_src) = parse_user_absolute_path(&other.source_path) else {
             continue;
@@ -2078,11 +2232,41 @@ fn owned_temp_source_can_move(
         if other_src == source {
             continue;
         }
-        if path_is_under_prefix(source, &other_src) || path_is_under_prefix(&other_src, source) {
-            return false;
+        let other_under_temp = ensure_canonical_under_root(&other_src, &temp).ok();
+        let (left, right) = match other_under_temp.as_ref() {
+            Some(canon) => (source_canon.as_path(), canon.as_path()),
+            None => (source, other_src.as_path()),
+        };
+        if left != right && (path_is_under_prefix(left, right) || path_is_under_prefix(right, left))
+        {
+            return None;
         }
     }
-    true
+    Some(source_canon)
+}
+
+fn place_install_unit(
+    unit: &InstallUnit,
+    source: &Path,
+    destination: &Path,
+    plan: &InstallPlan,
+    selected: &[&InstallUnit],
+    temp_root: &Path,
+) -> Result<PlaceOutcome, AppError> {
+    match replay_moved_extract(plan, source, destination, unit.kind) {
+        MovedExtractReplay::Ready => return Ok(PlaceOutcome::Ready { consumed: true }),
+        MovedExtractReplay::Reselect => return Ok(PlaceOutcome::Reselect),
+        MovedExtractReplay::Fresh => {}
+    }
+
+    let move_canon = owned_temp_move_source(source, plan, selected, temp_root);
+    let allow_move = move_canon.is_some();
+    let install_source = move_canon.as_deref().unwrap_or(source);
+    let moved = install_unit(unit.kind, install_source, destination, allow_move)?;
+    if moved {
+        remember_moved_extract(source, install_source, destination);
+    }
+    Ok(PlaceOutcome::Ready { consumed: moved })
 }
 
 fn remove_path_if_present(path: &Path) -> Result<(), AppError> {
@@ -2104,25 +2288,29 @@ fn is_zip_file(path: &Path) -> bool {
 }
 
 /// Copy skips nested zips. A rename would otherwise carry them into the install.
+/// `file_type` does not follow symlinks, so a link inside the extract cannot
+/// delete archives outside that directory.
 fn delete_nested_zips(dir: &Path) -> Result<(), AppError> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if path.is_dir() {
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
             delete_nested_zips(&path)?;
-        } else if path.is_file() && is_zip_file(&path) {
+        } else if file_type.is_file() && is_zip_file(&path) {
             fs::remove_file(&path)?;
         }
     }
     Ok(())
 }
 
+/// Returns whether `source` was renamed onto `destination`.
 fn install_unit(
     kind: InstallUnitKind,
     source: &Path,
     destination: &Path,
     allow_move: bool,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
     match kind {
         InstallUnitKind::Mod => {
             ensure_existing_user_file(source)?;
@@ -2132,13 +2320,13 @@ fn install_unit(
             remove_path_if_present(destination)?;
             if allow_move {
                 match fs::rename(source, destination) {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => return Ok(true),
                     Err(_) if source.is_file() => {}
                     Err(err) => return Err(err.into()),
                 }
             }
             fs::copy(source, destination)?;
-            Ok(())
+            Ok(false)
         }
         InstallUnitKind::Pack | InstallUnitKind::ConfigTree => {
             if !source.is_dir() {
@@ -2151,15 +2339,16 @@ fn install_unit(
                 }
                 remove_path_if_present(destination)?;
                 match fs::rename(source, destination) {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => return Ok(true),
                     Err(_) if source.is_dir() => {
                         copy_dir_recursive(source, destination)?;
-                        return Ok(());
+                        return Ok(false);
                     }
                     Err(err) => return Err(err.into()),
                 }
             }
-            copy_dir_overwrite(source, destination)
+            copy_dir_overwrite(source, destination)?;
+            Ok(false)
         }
     }
 }
@@ -2634,6 +2823,10 @@ mod tests {
         assert!(dest.join("pack.json").is_file());
         assert!(dest.join("sheet.png").is_file());
         assert!(
+            result.consumed_unit_ids.is_empty(),
+            "a folder install is copied, not renamed"
+        );
+        assert!(
             source.join("Demo").join("sheet.png").is_file(),
             "a folder install leaves the source in place"
         );
@@ -2711,6 +2904,292 @@ mod tests {
         assert!(
             !source.exists(),
             "owned temp extract is renamed instead of copied"
+        );
+        assert_eq!(result.consumed_unit_ids, vec![unit.id.clone()]);
+    }
+
+    fn demo_metadata() -> PackMetadata {
+        PackMetadata {
+            textureldr: "1.5.0".to_string(),
+            name: "Demo".to_string(),
+            id: "tester.demo".to_string(),
+            version: "1.0.0".to_string(),
+            author: "tester".to_string(),
+        }
+    }
+
+    fn demo_pack_unit(source: &Path, dest: &Path) -> InstallUnit {
+        InstallUnit {
+            id: "pack:Demo".to_string(),
+            kind: InstallUnitKind::Pack,
+            label: "Demo".to_string(),
+            source_path: source.to_string_lossy().into_owned(),
+            destination_path: dest.to_string_lossy().into_owned(),
+            enabled: true,
+            tree: None,
+            metadata: Some(demo_metadata()),
+            pack_png_path: None,
+            file_count: None,
+        }
+    }
+
+    fn zip_claim_plan(source_root: &Path, temp_dir: &str, unit: InstallUnit) -> InstallPlan {
+        InstallPlan {
+            source_path: source_root.to_string_lossy().into_owned(),
+            work_root: source_root.to_string_lossy().into_owned(),
+            is_zip: true,
+            units: vec![unit],
+            temp_dir: Some(temp_dir.to_string()),
+        }
+    }
+
+    fn write_demo_tree(dir: &Path) {
+        write_pack_json(dir, "Demo", "tester.demo");
+        fs::write(dir.join("sheet.png"), b"sheet").expect("sheet");
+        fs::write(dir.join("keep.zip"), b"keep").expect("zip");
+    }
+
+    fn install_only(plan: &InstallPlan, layout: &GameFilesLayout) -> InstallPackResult {
+        let ids = vec![plan.units[0].id.clone()];
+        install_pack_plan(plan, &ids, layout, &InstallPackOptions::default(), |_| {})
+            .expect("install")
+    }
+
+    fn assert_copied_without_touching_source(
+        source: &Path,
+        dest: &Path,
+        result: &InstallPackResult,
+    ) {
+        assert_eq!(result.installed, 1, "{result:?}");
+        assert!(
+            result.consumed_unit_ids.is_empty(),
+            "hostile temp must not rename the source: {result:?}"
+        );
+        assert!(
+            source.join("keep.zip").is_file(),
+            "source zip was deleted"
+        );
+        assert!(source.join("sheet.png").is_file(), "source sheet was moved");
+        assert_eq!(fs::read(dest.join("sheet.png")).expect("copied sheet"), b"sheet");
+        assert!(!dest.join("keep.zip").exists(), "nested zip was installed");
+    }
+
+    #[test]
+    fn install_does_not_move_when_temp_dir_is_outside_temp_root() {
+        let root = unique_temp("root-outside-temp");
+        let gd = unique_temp("gd-outside-temp");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let outside = unique_temp("outside-user");
+        let source = outside.join("Demo");
+        write_demo_tree(&source);
+        let dest = layout.texture_loader_packs().join("Demo");
+        let plan = zip_claim_plan(
+            &outside,
+            &outside.to_string_lossy(),
+            demo_pack_unit(&source, &dest),
+        );
+
+        let result = install_only(&plan, &layout);
+        assert_copied_without_touching_source(&source, &dest, &result);
+    }
+
+    #[test]
+    fn install_does_not_move_when_temp_dir_is_filesystem_root() {
+        let root = unique_temp("root-fs-root");
+        let gd = unique_temp("gd-fs-root");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let outside = unique_temp("outside-fs-root");
+        let source = outside.join("Demo");
+        write_demo_tree(&source);
+        let dest = layout.texture_loader_packs().join("Demo");
+        let temp_dir = if cfg!(windows) { "C:\\" } else { "/" };
+        let plan = zip_claim_plan(&outside, temp_dir, demo_pack_unit(&source, &dest));
+
+        let result = install_only(&plan, &layout);
+        assert_copied_without_touching_source(&source, &dest, &result);
+    }
+
+    #[test]
+    fn install_does_not_move_when_temp_dir_is_the_temp_root_or_not_an_extract() {
+        let root = unique_temp("root-temp-root");
+        let gd = unique_temp("gd-temp-root");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+        let temp_root = pack_install_temp_root(&layout);
+
+        let under_root = temp_root.join("Demo");
+        write_demo_tree(&under_root);
+        let dest = layout.texture_loader_packs().join("Demo");
+        let plan = zip_claim_plan(
+            &temp_root,
+            &temp_root.to_string_lossy(),
+            demo_pack_unit(&under_root, &dest),
+        );
+        let result = install_only(&plan, &layout);
+        assert_copied_without_touching_source(&under_root, &dest, &result);
+
+        let notes = temp_root.join("notes");
+        let nested = notes.join("Demo");
+        write_demo_tree(&nested);
+        let nested_dest = layout.texture_loader_packs().join("Nested");
+        let nested_plan = zip_claim_plan(
+            &notes,
+            &notes.to_string_lossy(),
+            demo_pack_unit(&nested, &nested_dest),
+        );
+        let nested_result = install_only(&nested_plan, &layout);
+        assert_copied_without_touching_source(&nested, &nested_dest, &nested_result);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_does_not_delete_zips_through_an_extract_symlink() {
+        let root = unique_temp("root-extract-symlink");
+        let gd = unique_temp("gd-extract-symlink");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let extract = pack_install_temp_root(&layout).join("extract-owned");
+        fs::create_dir_all(&extract).expect("extract");
+        let outside = unique_temp("symlink-target");
+        let target = outside.join("Demo");
+        write_demo_tree(&target);
+        std::os::unix::fs::symlink(&target, extract.join("Demo")).expect("symlink");
+
+        let source = extract.join("Demo");
+        let dest = layout.texture_loader_packs().join("Demo");
+        let plan = zip_claim_plan(
+            &extract,
+            &extract.to_string_lossy(),
+            demo_pack_unit(&source, &dest),
+        );
+        let result = install_only(&plan, &layout);
+        assert_copied_without_touching_source(&target, &dest, &result);
+        assert!(source.exists(), "symlink source should stay");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_does_not_follow_nested_symlink_when_deleting_zips() {
+        let root = unique_temp("root-nested-symlink");
+        let gd = unique_temp("gd-nested-symlink");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let extract = pack_install_temp_root(&layout).join("extract-owned");
+        let pack = extract.join("Demo");
+        write_demo_tree(&pack);
+        let outside = unique_temp("nested-symlink-target");
+        fs::write(outside.join("keep.zip"), b"keep").expect("outside zip");
+        fs::write(outside.join("note.txt"), b"note").expect("outside note");
+        std::os::unix::fs::symlink(&outside, pack.join("linked")).expect("symlink");
+
+        let dest = layout.texture_loader_packs().join("Demo");
+        let plan = zip_claim_plan(
+            &extract,
+            &extract.to_string_lossy(),
+            demo_pack_unit(&pack, &dest),
+        );
+        let result = install_only(&plan, &layout);
+        assert_eq!(result.installed, 1, "{result:?}");
+        assert_eq!(result.consumed_unit_ids, vec!["pack:Demo".to_string()]);
+        assert!(!pack.exists(), "real extract directory is renamed");
+        assert!(outside.join("keep.zip").is_file(), "linked zip was deleted");
+        assert!(outside.join("note.txt").is_file(), "linked file was moved");
+        assert_eq!(fs::read(dest.join("sheet.png")).expect("sheet"), b"sheet");
+        assert!(!dest.join("keep.zip").exists());
+    }
+
+    #[test]
+    fn second_install_from_same_zip_plan_reapplies_metadata_or_asks_to_reselect() {
+        let root = unique_temp("root-zip-retry");
+        let gd = unique_temp("gd-zip-retry");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let staging = unique_temp("zip-retry-stage");
+        let pack = staging.join("Demo");
+        write_demo_tree(&pack);
+        fs::write(pack.join("pack.png"), b"png-bytes").expect("png");
+        let zip_path = unique_temp("zip-retry-file").join("pack.zip");
+        {
+            let file = File::create(&zip_path).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = stored_zip_options();
+            let mut stack = vec![staging.clone()];
+            while let Some(dir) = stack.pop() {
+                for entry in fs::read_dir(&dir).expect("read") {
+                    let path = entry.expect("entry").path();
+                    let name = path
+                        .strip_prefix(&staging)
+                        .expect("relative")
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    if path.is_dir() {
+                        zip.add_directory(
+                            format!("{name}/"),
+                            zip::write::SimpleFileOptions::default(),
+                        )
+                        .expect("dir");
+                        stack.push(path);
+                    } else {
+                        zip.start_file(&name, options).expect("file");
+                        zip.write_all(&fs::read(&path).expect("bytes")).expect("write");
+                    }
+                }
+            }
+            zip.finish().expect("finish");
+        }
+
+        let mut plan =
+            discover_pack_install(&zip_path.to_string_lossy(), &layout).expect("discover");
+        let source = PathBuf::from(&plan.units[0].source_path);
+        let dest = PathBuf::from(&plan.units[0].destination_path);
+        let first = install_only(&plan, &layout);
+        assert_eq!(first.installed, 1, "{first:?}");
+        assert!(!source.exists(), "first install renames the extract");
+        assert_eq!(first.consumed_unit_ids, vec![plan.units[0].id.clone()]);
+
+        plan.units[0].metadata.as_mut().expect("metadata").name = "Renamed".to_string();
+        let second = install_only(&plan, &layout);
+        assert_eq!(second.installed, 1, "{second:?}");
+        assert!(
+            second
+                .issues
+                .iter()
+                .all(|issue| !issue.message.contains("source must be a directory")),
+            "{second:?}"
+        );
+        let json = fs::read_to_string(dest.join("pack.json")).expect("pack.json");
+        assert!(json.contains("Renamed"), "{json}");
+        assert!(!source.exists());
+
+        fs::remove_dir_all(&dest).expect("remove installed pack");
+        let missing = install_only(&plan, &layout);
+        assert_eq!(missing.installed, 0, "{missing:?}");
+        assert_eq!(missing.skipped, 1, "{missing:?}");
+        assert_eq!(
+            missing.issues[0].code.as_deref(),
+            Some(PACK_INSTALL_RESELECT_ARCHIVE_CODE)
+        );
+        assert!(missing.issues[0].message.contains(PACK_INSTALL_RESELECT_ARCHIVE));
+        assert!(!missing.issues[0].message.contains("source must be a directory"));
+        assert!(!dest.exists(), "a missing destination is not recreated");
+
+        fs::create_dir_all(&dest).expect("empty dest");
+        let empty = install_only(&plan, &layout);
+        assert_eq!(
+            empty.issues[0].code.as_deref(),
+            Some(PACK_INSTALL_RESELECT_ARCHIVE_CODE),
+            "{empty:?}"
+        );
+        assert!(
+            !dest.join("pack.json").exists(),
+            "an empty destination is not treated as the moved pack"
         );
     }
 

@@ -91,6 +91,8 @@ const errors: AppLocaleResources["errors"] = {
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",
+    reselectArchive:
+      "Распакованные файлы уже перемещены. Выберите архив снова, чтобы повторить установку.",
   },
   iconEditor: {
     decodeFrameFailed:

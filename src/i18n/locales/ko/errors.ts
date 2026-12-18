@@ -77,6 +77,8 @@ const errors = {
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",
+    reselectArchive:
+      "압축을 푼 파일이 이미 옮겨졌습니다. 설치를 다시 시도하려면 압축 파일을 다시 선택하세요.",
   },
   iconEditor: {
     decodeFrameFailed: "추출한 프레임 이미지를 디코딩하지 못했습니다.",

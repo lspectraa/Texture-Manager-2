@@ -40,6 +40,9 @@ import type {
 import type { AppSettingsView } from "../../domain/settings";
 import {
   folderNameFromPackName,
+  PACK_INSTALL_RESELECT_ARCHIVE_CODE,
+  packInstallIssueMessage,
+  relocatedPackPngPath,
 } from "../../domain/packInstaller";
 import {
   installPlanHasInvalidPackMetadata,
@@ -1818,17 +1821,45 @@ export function TexturePackInstallerToolPanel({
           : completeState === "warning"
             ? t("packInstaller.installCompleteWarnings")
             : t("packInstaller.installCompleteErrors");
+      const reselectArchive = t("errors:packInstaller.reselectArchive");
       const firstIssue = result.issues[0];
       showCompletionOverlay(
         completeState,
         title,
         firstIssue
-          ? redactAbsolutePathsInText(firstIssue.message)
+          ? redactAbsolutePathsInText(packInstallIssueMessage(firstIssue, reselectArchive))
           : t("packInstaller.installSummary", {
               installed: result.installed,
               skipped: result.skipped,
             }),
       );
+      if (result.issues.some((issue) => issue.code === PACK_INSTALL_RESELECT_ARCHIVE_CODE)) {
+        setStatusTone("error");
+        setStatusMessage(reselectArchive);
+      }
+      const consumed = new Set(result.consumedUnitIds ?? []);
+      if (consumed.size > 0) {
+        setPlan((prev) => {
+          if (!prev) {
+            return prev;
+          }
+          return {
+            ...prev,
+            units: prev.units.map((unit) =>
+              consumed.has(unit.id)
+                ? { ...unit, packPngPath: relocatedPackPngPath(unit) }
+                : unit,
+            ),
+          };
+        });
+        const selected = bridgeRef.current.selectedUnit;
+        if (selected && consumed.has(selected.id)) {
+          const nextPng = relocatedPackPngPath(selected);
+          if (nextPng !== selected.packPngPath) {
+            void loadUnitPreview({ ...selected, packPngPath: nextPng });
+          }
+        }
+      }
     } catch (err: unknown) {
       showCompletionOverlay(
         "error",
