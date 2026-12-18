@@ -143,7 +143,7 @@ flowchart LR
 | `menuRecolor` | `menuRecolor` | Hue-band recolor of discovered menu sprites, with per-sprite overrides | Tool output dir |
 | `upscaler` | `upscaler` | AI upscale pipeline with sidecars (desktop only) | `Upscaled/` |
 
-- **Concurrency**: Upscaler concurrency is strictly clamped to `1`. Other operations clamp sheet concurrency between 1 and 64 (default `5` from settings).
+- **Concurrency**: Upscaler concurrency is strictly clamped to `1`. Other operations, including Menu Recolor, clamp sheet concurrency between 1 and 64 (default `5` from settings). Menu Recolor runs on a pool of that size, so a run holds at most that many decoded sheets. Splitter skips a plist that has no `frames` key and records a warning; the rest of the folder still splits. Porter's medium pass drops its sheet before the low pass starts, and an in-memory merge takes each sprite out of the map instead of cloning it.
 - **Cancellation**: Managed via `OperationCancel(AtomicBool)`. `cancel_operation` triggers the flag; workers check the flag and abort with `AppError::Cancelled`.
 
 ---
@@ -152,11 +152,11 @@ flowchart LR
 
 ### Icon Editor
 - **Files**: `src/components/tools/IconEditorToolPanel.tsx`, `src/services/tauriIconEditor.ts`, `src-tauri/src/core/icon_editor.rs`.
-- **Capabilities**: Sheet inspector, frame add/import/rotate, frame extraction, stem renaming, swap renames, in-memory history undo/redo (`iconEditorHistory.ts`), and real-time glow generation via `generate_icon_glow_cmd`.
+- **Capabilities**: Sheet inspector, frame add/import/rotate, frame extraction, stem renaming, swap renames, in-memory history undo/redo (`iconEditorHistory.ts`), and real-time glow generation via `generate_icon_glow_cmd`. Rotate remerges the atlas in memory and writes the PNG once.
 
 ### Particle Editor
 - **Files**: `src/components/tools/ParticleEditorToolPanel.tsx`, `src/services/tauriParticleEditor.ts`, `src-tauri/src/core/particle_editor.rs`.
-- **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust.
+- **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust. A preview decodes only the requested frame rectangle from the gamesheet PNG (interlaced and non-PNG images still decode the whole file).
 
 ### Geode Sprites (`geodeButtons`, Hybrid)
 - **Files**: `src/components/tools/GeodeButtonsToolPanel.tsx`, `src/services/tauriGeodeButtons.ts`, `src-tauri/src/core/geode_buttons.rs`.
@@ -171,7 +171,7 @@ flowchart LR
 - Color is a weighted HSV band mixer with Lightroom hue centers (Neutral and Gold locks on by default). Each band has separate lower-hue and higher-hue falloff. Green starts at 56° on both sides; the other bands start at 40°. Value uses `apply_value_delta_rgb`. `points` stays empty. TS (`menuRecolorColor.ts`) and Rust (`color.rs`) stay aligned.
 - An excluded sprite is left unchanged, including any custom override. Unchecking include, switching rule sets, and loading a recipe drop overrides for sprites that are not included.
 - The right-rail Color Mixer edits the eight Lightroom bands (red through magenta). Each band's falloff is two widths, lower hues and higher hues (8°–90°, green starting at 56° and the others at 40°), drawn on a hue-colored track. Neutral and gold stay in the recipe as locks, not as mixer channels. Channels is the tab shown when the tool opens. Clicking a sprite writes a custom override seeded from its existing custom recipe, or from the global recipe, and the mixer edits that override. With no sprite selected the mixer edits the global recipe. Clicking outside the grid and mixer clears the selection.
-- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped). Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), decodes each sheet once, frees it when its group is done, and reports issues in source order (PERF-12).
+- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped). Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel, bounded by `sheetConcurrency` (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), decodes each sheet once, frees it when its group is done, and reports issues in source order (PERF-12). A plist with no `frames` section is skipped with a warning so the rest of the folder still runs.
 
 ```mermaid
 flowchart LR
@@ -247,7 +247,7 @@ flowchart LR
 
 Dedicated texture pack discovery, installation, and order manager:
 
-- **Flow**: `discover_pack_install` $\rightarrow$ `InstallPlan` $\rightarrow$ `install_pack_plan`.
+- **Flow**: `discover_pack_install` $\rightarrow$ `InstallPlan` $\rightarrow$ `install_pack_plan`. A zip extract that is not nested inside another selected unit is renamed into the install folder after nested zips are removed from that temp tree. If the rename fails and the source is still there, the install copies. Folder installs still copy and leave the source in place.
 - **Destination Roots**:
   - Packs $\rightarrow$ `{GD}/geode/config/geode.texture-loader/packs/{folder}`
   - Mod configs $\rightarrow$ `{GD}/geode/config/{name}`
@@ -263,9 +263,9 @@ Dedicated texture pack discovery, installation, and order manager:
 
 - **Storage Architecture**: Android requires All-Files access (`MANAGE_EXTERNAL_STORAGE`) to read the Geode media folder: `/storage/emulated/0/Android/media/com.geode.launcher/game`.
 - **SAF & Sandbox FS (`core/mobile_fs.rs`)**:
-  - File picker returns SAF URIs which are resolved to real paths or imported into app-scoped sandbox: `{game-files}/imports/{timestamp}-{name}`.
+  - File picker returns SAF URIs which are resolved to real paths or imported into app-scoped sandbox: `{game-files}/imports/{timestamp}-{name}`. A folder import that has to copy the tree does that copy off the UI thread, then resolves the path on the UI thread.
   - Output directories allocated dynamically: `{game-files}/outputs/{toolId}/{timestamp}`.
-  - Export: Zip compression service allows sharing/exporting outputs directly from the report rail.
+  - Export: Zip compression service allows sharing/exporting outputs directly from the report rail. Files are compressed in parallel (up to 8 threads, at most 32 MiB of uncompressed bytes in flight) and written in `read_dir` order. Prepared entries store sizes in the local header, so the zip container bytes differ from the old single-threaded writer. Extracted names, order, and uncompressed bytes do not.
 
 ---
 

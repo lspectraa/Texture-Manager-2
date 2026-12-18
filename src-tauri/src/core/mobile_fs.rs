@@ -8,7 +8,8 @@ use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use zip::write::SimpleFileOptions;
+use rayon::prelude::*;
+use zip::write::{PreparedZipFile, SimpleFileOptions};
 use zip::CompressionMethod;
 use zip::ZipWriter;
 
@@ -117,37 +118,132 @@ pub fn allocate_output_dir(tool_id: &str) -> Result<PathBuf, AppError> {
 
 /// Write buffer for the zip file (PERF-11). Without it every zip header and compressed chunk
 /// is its own write system call; 1 MiB keeps the number of writes low on slow storage.
-/// Buffering only the output does not change the zip bytes.
 const ZIP_WRITE_BUFFER_BYTES: usize = 1 << 20;
 
-fn zip_walk<W: Write + Seek>(
-    zip: &mut ZipWriter<W>,
-    root: &Path,
-    current: &Path,
-) -> Result<(), AppError> {
+/// Cap parallel deflate jobs. Each job holds one uncompressed file.
+const ZIP_EXPORT_MAX_THREADS: usize = 8;
+/// Stop a compression window once this many uncompressed bytes are in flight.
+const ZIP_EXPORT_MAX_IN_FLIGHT_BYTES: u64 = 32 * 1024 * 1024;
+
+enum ZipWalkEntry {
+    Directory(String),
+    File { name: String, path: PathBuf, len: u64 },
+}
+
+fn zip_export_threads() -> usize {
+    std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1)
+        .clamp(1, ZIP_EXPORT_MAX_THREADS)
+}
+
+fn collect_zip_entries(root: &Path, current: &Path, out: &mut Vec<ZipWalkEntry>) -> Result<(), AppError> {
     for entry in fs::read_dir(current)? {
         let entry = entry?;
         let path = entry.path();
-        let relative = path.strip_prefix(root).map_err(|_| {
-            AppError::IoError("failed to build zip entry path".to_string())
-        })?;
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| AppError::IoError("failed to build zip entry path".to_string()))?;
         let name = relative.to_string_lossy().replace('\\', "/");
         if path.is_dir() {
-            zip.add_directory(&format!("{name}/"), SimpleFileOptions::default())
-                .map_err(|err| AppError::IoError(format!("failed to add zip directory: {err}")))?;
-            zip_walk(zip, root, &path)?;
+            out.push(ZipWalkEntry::Directory(format!("{name}/")));
+            collect_zip_entries(root, &path, out)?;
         } else if path.is_file() {
-            zip.start_file(
-                &name,
-                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-            )
-            .map_err(|err| AppError::IoError(format!("failed to start zip file: {err}")))?;
-            // Keep one whole-file write: feeding Deflate in smaller pieces (e.g. `io::copy`)
-            // changes some compressed streams, and the zip bytes must stay unchanged.
-            let bytes = fs::read(&path)?;
-            zip.write_all(&bytes)
-                .map_err(|err| AppError::IoError(format!("failed to write zip file: {err}")))?;
+            let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            out.push(ZipWalkEntry::File { name, path, len });
         }
+    }
+    Ok(())
+}
+
+fn deflate_file_options() -> SimpleFileOptions {
+    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
+}
+
+fn prepare_zip_file(name: &str, path: &Path) -> Result<PreparedZipFile, AppError> {
+    // One whole-file write, matching the previous sequential writer. `io::copy`
+    // feeds Deflate in smaller pieces and changes some compressed streams.
+    let bytes = fs::read(path)?;
+    PreparedZipFile::from_data(name, deflate_file_options(), &bytes)
+        .map_err(|err| AppError::IoError(format!("failed to compress zip file: {err}")))
+}
+
+fn zip_add_directory<W: Write + Seek>(zip: &mut ZipWriter<W>, name: &str) -> Result<(), AppError> {
+    zip.add_directory(name, SimpleFileOptions::default())
+        .map_err(|err| AppError::IoError(format!("failed to add zip directory: {err}")))
+}
+
+/// Compress files on a bounded pool, then append them in `read_dir` order.
+/// Directory entries stay on the writer thread so that order is unchanged.
+/// Prepared entries store sizes in the local header, so the zip container bytes
+/// differ from the old single-threaded writer. Extracted bytes do not.
+fn write_zip_entries<W: Write + Seek>(
+    zip: &mut ZipWriter<W>,
+    entries: &[ZipWalkEntry],
+) -> Result<(), AppError> {
+    let threads = zip_export_threads();
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|_| AppError::InvalidOperation("failed to build thread pool"))?;
+
+    let mut index = 0usize;
+    while index < entries.len() {
+        let mut end = index;
+        let mut file_count = 0usize;
+        let mut file_bytes = 0u64;
+        while end < entries.len() {
+            match &entries[end] {
+                ZipWalkEntry::Directory(_) => {
+                    if file_count >= threads || file_bytes >= ZIP_EXPORT_MAX_IN_FLIGHT_BYTES {
+                        break;
+                    }
+                    end += 1;
+                }
+                ZipWalkEntry::File { len, .. } => {
+                    if file_count >= threads {
+                        break;
+                    }
+                    if file_count > 0 && file_bytes.saturating_add(*len) > ZIP_EXPORT_MAX_IN_FLIGHT_BYTES
+                    {
+                        break;
+                    }
+                    file_bytes = file_bytes.saturating_add(*len);
+                    file_count += 1;
+                    end += 1;
+                    if file_bytes >= ZIP_EXPORT_MAX_IN_FLIGHT_BYTES {
+                        break;
+                    }
+                }
+            }
+        }
+        if end == index {
+            end = index + 1;
+        }
+        let window = &entries[index..end];
+        let prepared: Vec<Option<PreparedZipFile>> = pool.install(|| {
+            window
+                .par_iter()
+                .map(|entry| match entry {
+                    ZipWalkEntry::Directory(_) => Ok(None),
+                    ZipWalkEntry::File { name, path, .. } => prepare_zip_file(name, path).map(Some),
+                })
+                .collect::<Result<Vec<_>, AppError>>()
+        })?;
+        for (entry, file) in window.iter().zip(prepared) {
+            match entry {
+                ZipWalkEntry::Directory(name) => zip_add_directory(zip, name)?,
+                ZipWalkEntry::File { name, .. } => {
+                    let prepared = file.ok_or_else(|| {
+                        AppError::IoError(format!("failed to compress zip file `{name}`"))
+                    })?;
+                    zip.add_prepared_file(prepared).map_err(|err| {
+                        AppError::IoError(format!("failed to write zip file: {err}"))
+                    })?;
+                }
+            }
+        }
+        index = end;
     }
     Ok(())
 }
@@ -169,8 +265,10 @@ pub fn export_directory_as_zip(source_dir: &str, zip_path: &str) -> Result<(), A
             dest.display()
         ))
     })?;
+    let mut entries = Vec::new();
+    collect_zip_entries(&source, &source, &mut entries)?;
     let mut zip = ZipWriter::new(BufWriter::with_capacity(ZIP_WRITE_BUFFER_BYTES, file));
-    zip_walk(&mut zip, &source, &source)?;
+    write_zip_entries(&mut zip, &entries)?;
     let mut writer = zip
         .finish()
         .map_err(|err| AppError::IoError(format!("failed to finish zip: {err}")))?;
@@ -350,7 +448,9 @@ mod tests {
     }
 
     #[test]
-    fn export_directory_as_zip_bytes_match_previous_writer() {
+    fn export_directory_as_zip_matches_reference_contents() {
+        use std::io::Read;
+
         let dir = zip_test_dir("identical");
         let source = dir.join("output");
         write_sample_tree(&source);
@@ -364,11 +464,36 @@ mod tests {
         zip_walk_reference(&mut zip, &source, &source).expect("reference walk");
         zip.finish().expect("finish reference zip");
 
-        // Keeping Deflate (decision for PERF-11) means the zip file itself is unchanged.
-        assert_eq!(
-            fs::read(&new_zip).expect("new zip"),
-            fs::read(&old_zip).expect("old zip")
-        );
+        // Prepared entries store CRC and sizes in the local header, so the container
+        // bytes differ from the sequential writer. Names, order, method, and bytes do not.
+        let mut expected_order = Vec::new();
+        expected_zip_names(&source, &source, &mut expected_order);
+        let read_archive = |path: &Path| {
+            zip::ZipArchive::new(fs::File::open(path).expect("open zip")).expect("read zip")
+        };
+        let mut new_archive = read_archive(&new_zip);
+        let mut old_archive = read_archive(&old_zip);
+        let names = |archive: &mut zip::ZipArchive<fs::File>| -> Vec<String> {
+            archive
+                .file_names()
+                .map(|name| name.expect("zip entry name").into_owned())
+                .collect()
+        };
+        let new_names = names(&mut new_archive);
+        let old_names = names(&mut old_archive);
+        assert_eq!(new_names, expected_order);
+        assert_eq!(old_names, expected_order);
+        for name in expected_order.iter().filter(|name| !name.ends_with('/')) {
+            let mut new_entry = new_archive.by_name(name).expect("new entry");
+            let mut old_entry = old_archive.by_name(name).expect("old entry");
+            assert_eq!(new_entry.compression(), CompressionMethod::Deflated, "{name}");
+            assert_eq!(old_entry.compression(), CompressionMethod::Deflated, "{name}");
+            let mut new_bytes = Vec::new();
+            let mut old_bytes = Vec::new();
+            new_entry.read_to_end(&mut new_bytes).expect("unzip new");
+            old_entry.read_to_end(&mut old_bytes).expect("unzip old");
+            assert_eq!(new_bytes, old_bytes, "{name}");
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }

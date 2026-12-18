@@ -257,6 +257,10 @@ impl Default for SpriteOverride {
     }
 }
 
+fn default_menu_recolor_sheet_concurrency() -> u32 {
+    5
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuRecolorOptions {
@@ -266,6 +270,10 @@ pub struct MenuRecolorOptions {
     pub overrides: BTreeMap<String, SpriteOverride>,
     #[serde(default)]
     pub includes: BTreeMap<String, bool>,
+    /// Max sheets decoded at once. Same 1–64 clamp as the other sheet tools.
+    /// Missing JSON uses 5, matching `default_sheet_concurrency`.
+    #[serde(default = "default_menu_recolor_sheet_concurrency")]
+    pub sheet_concurrency: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

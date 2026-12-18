@@ -222,40 +222,56 @@ fn build_sprite_output_path(
     output_dir.join(basename)
 }
 
-pub(crate) fn extract_frame_image(
-    source_image: &DynamicImage,
-    frame_dict: &mut Dictionary,
-    _options: &SplitterOptions,
-) -> Result<DynamicImage, AppError> {
+/// Atlas rectangle `extract_frame_image` crops, clamped to the source image.
+pub(crate) struct AtlasFrameCrop {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub(crate) fn atlas_frame_crop(
+    frame_dict: &Dictionary,
+    img_w: u32,
+    img_h: u32,
+) -> Result<AtlasFrameCrop, AppError> {
     let texture_rect_raw = get_string(frame_dict, "textureRect")?;
     let sprite_size_raw = get_string(frame_dict, "spriteSize")?;
-    let sprite_offset_raw =
-        get_optional_string(frame_dict, "spriteOffset").map(std::string::ToString::to_string);
     let texture_rotated = get_bool(frame_dict, "textureRotated").unwrap_or(false);
-
     let rect = parse_texture_rect(texture_rect_raw)?;
     let sprite_size = parse_pair(sprite_size_raw)?;
-
     let crop_width = sprite_size.0.max(1);
     let crop_height = sprite_size.1.max(1);
-
     let (x, y, width, height) = if texture_rotated {
         (rect.0, rect.1, crop_height, crop_width)
     } else {
         (rect.0, rect.1, crop_width, crop_height)
     };
-
-    let (img_w, img_h) = source_image.dimensions();
     if x >= img_w || y >= img_h {
         return Err(AppError::ParseError(
             "frame crop origin outside source image bounds".to_string(),
         ));
     }
+    Ok(AtlasFrameCrop {
+        x,
+        y,
+        width: width.min(img_w.saturating_sub(x)).max(1),
+        height: height.min(img_h.saturating_sub(y)).max(1),
+    })
+}
 
-    let safe_width = width.min(img_w.saturating_sub(x)).max(1);
-    let safe_height = height.min(img_h.saturating_sub(y)).max(1);
+pub(crate) fn extract_frame_image(
+    source_image: &DynamicImage,
+    frame_dict: &mut Dictionary,
+    _options: &SplitterOptions,
+) -> Result<DynamicImage, AppError> {
+    let sprite_offset_raw =
+        get_optional_string(frame_dict, "spriteOffset").map(std::string::ToString::to_string);
+    let texture_rotated = get_bool(frame_dict, "textureRotated").unwrap_or(false);
 
-    let mut sprite = source_image.crop_imm(x, y, safe_width, safe_height);
+    let (img_w, img_h) = source_image.dimensions();
+    let crop = atlas_frame_crop(frame_dict, img_w, img_h)?;
+    let mut sprite = source_image.crop_imm(crop.x, crop.y, crop.width, crop.height);
 
     const LOCKED_PRE_ROTATE: bool = true;
     if LOCKED_PRE_ROTATE && texture_rotated {

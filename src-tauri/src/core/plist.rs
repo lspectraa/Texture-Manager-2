@@ -54,6 +54,31 @@ pub fn scale_pair_floor(value: PointF32, divisor: f32) -> Result<PointF32, AppEr
     })
 }
 
+/// Top-level `frames` section of a gamesheet plist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlistFrames {
+    /// `frames` is a dictionary. The count may be zero.
+    Present(usize),
+    /// No `frames` key. Particle plists are dictionaries of this shape.
+    Absent,
+}
+
+/// `Absent` only when the key is missing. A non-dictionary `frames` value is still an error.
+pub fn inspect_plist_frames(plist_path: &Path) -> Result<PlistFrames, AppError> {
+    let root = Value::from_file(plist_path)
+        .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
+    let dict = root
+        .as_dictionary()
+        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+    match dict.get("frames") {
+        None => Ok(PlistFrames::Absent),
+        Some(Value::Dictionary(frames)) => Ok(PlistFrames::Present(frames.len())),
+        Some(_) => Err(AppError::ParseError(
+            "plist missing top-level `frames` dictionary".to_string(),
+        )),
+    }
+}
+
 /// Returns the number of entries in the plist's top-level `frames` dictionary.
 pub fn count_frames_in_plist(plist_path: &Path) -> Result<usize, AppError> {
     let root = Value::from_file(plist_path)

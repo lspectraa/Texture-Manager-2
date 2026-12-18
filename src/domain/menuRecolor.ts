@@ -44,6 +44,8 @@ export type MenuRecolorOptions = {
   recipe: ColorRecipe;
   overrides: Record<string, SpriteOverride>;
   includes: Record<string, boolean>;
+  /** Max sheets decoded at once. The run uses the app sheet-concurrency setting. */
+  sheetConcurrency: number;
 };
 
 export type DiscoveredSprite = {
@@ -60,6 +62,7 @@ export function defaultMenuRecolorOptions(): MenuRecolorOptions {
     recipe: identityRecipe(),
     overrides: {},
     includes: {},
+    sheetConcurrency: 5,
   };
 }
 

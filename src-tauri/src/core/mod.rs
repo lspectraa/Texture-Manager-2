@@ -28,6 +28,7 @@ pub mod particle_editor;
 pub mod particle_sprites;
 pub mod pipeline;
 pub mod plist;
+pub mod png_region;
 pub mod plist_assets;
 pub mod porter;
 pub mod progress_throttle;

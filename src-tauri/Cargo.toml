@@ -60,6 +60,9 @@ serde_with = "=3.24.0"
 # the app calls rayon directly, and that feature only adds `par_pixels` plus a
 # weak `ravif?/threading` edge that keeps ravif in Cargo.lock.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp", "webp", "gif"] }
+# Same png crate image 0.25.10 already locks (0.18.1). Used to stream a frame
+# rectangle instead of decoding a whole gamesheet for Particle Editor previews.
+png = "0.18.1"
 plist = "1"
 flate2 = "1"
 rayon = "1.12"

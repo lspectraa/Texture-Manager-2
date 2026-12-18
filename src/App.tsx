@@ -943,6 +943,7 @@ function App() {
         options: {
           type: "menuRecolor",
           ...menuRecolorOptions,
+          sheetConcurrency: appSettings.defaultSheetConcurrency,
         },
       };
     }

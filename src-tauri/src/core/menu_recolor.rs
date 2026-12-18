@@ -282,10 +282,8 @@ fn sprite_included(sprite: &DiscoveredSprite, options: &MenuRecolorOptions) -> b
 }
 
 pub fn discover_menu_sprites(input_dir: &Path) -> Result<Vec<DiscoveredSprite>, AppError> {
-    Ok(discover_sources(input_dir)?
-        .into_iter()
-        .map(|source| source.sprite)
-        .collect())
+    let (sources, _skipped) = discover_sources(input_dir)?;
+    Ok(sources.into_iter().map(|source| source.sprite).collect())
 }
 
 fn preferred_tier_stems(base: &str) -> [String; 3] {
@@ -602,7 +600,7 @@ pub fn ensure_menu_recolor_default_input(
     }))
 }
 
-fn discover_sources(input_dir: &Path) -> Result<Vec<SpriteSource>, AppError> {
+fn discover_sources(input_dir: &Path) -> Result<(Vec<SpriteSource>, Vec<ReportIssue>), AppError> {
     let sheets = discover_sheet_pairs(input_dir)?;
     let mut paired_pngs = HashSet::new();
     for sheet in &sheets {
@@ -610,11 +608,19 @@ fn discover_sources(input_dir: &Path) -> Result<Vec<SpriteSource>, AppError> {
     }
     let orphan_stems = orphan_plist_stems_by_dir(input_dir, &sheets)?;
     let mut sources = Vec::new();
+    let mut skipped = Vec::new();
     for (index, sheet) in sheets.iter().enumerate() {
         if is_exempt_gamesheet_stem(&sheet.stem) {
             continue;
         }
-        let frame_names = frame_names_in_plist(&sheet.plist_path)?;
+        let Some(frame_names) = frame_names_in_plist(&sheet.plist_path)? else {
+            skipped.push(ReportIssue {
+                level: ReportLevel::Warning,
+                message: "Skipped plist with no frames section.".to_string(),
+                file: Some(sheet.plist_path.display().to_string()),
+            });
+            continue;
+        };
         for frame_name in frame_names {
             let name = file_name_only(&frame_name);
             let relative_path = sheet_frame_relative(sheet, &name);
@@ -662,7 +668,7 @@ fn discover_sources(input_dir: &Path) -> Result<Vec<SpriteSource>, AppError> {
         });
     }
     sources.sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
-    Ok(sources)
+    Ok((sources, skipped))
 }
 
 /// Split-cache folders keep a plist without the atlas PNG. Attach that stem to loose frames.
@@ -723,7 +729,7 @@ pub fn menu_recolor_thumbs(
         .map(|session| session.input_dir != input_dir)
         .unwrap_or(true)
     {
-        let sources = discover_sources(input_dir)?;
+        let (sources, _skipped) = discover_sources(input_dir)?;
         let sheets = discover_sheet_pairs(input_dir)?;
         let mut sources_by_id = HashMap::with_capacity(sources.len());
         for source in sources {
@@ -791,6 +797,7 @@ pub fn menu_recolor_thumbs(
 
 pub fn normalize_menu_recolor_options(mut options: MenuRecolorOptions) -> MenuRecolorOptions {
     options.recipe = options.recipe.normalized();
+    options.sheet_concurrency = options.sheet_concurrency.clamp(1, 64);
     for ov in options.overrides.values_mut() {
         normalize_override(ov);
     }
@@ -825,25 +832,32 @@ where
     F: FnMut(OperationProgress),
 {
     let options = normalize_menu_recolor_options(options.clone());
-    let sources = discover_sources(input_dir)?;
+    let (sources, mut issues) = discover_sources(input_dir)?;
     let sheets = discover_sheet_pairs(input_dir)?;
     let files_seen = sources.len();
     let total = files_seen as u32;
     let mut completed = 0u32;
     let groups = recolor_groups(&sources);
 
-    // PERF-12: groups run in parallel (rayon, one thread per core). Their progress comes back
-    // over a channel, so `on_progress` is only called on this thread, as before.
+    // Groups run on a pool sized to sheet_concurrency (1–64), not the global rayon pool.
+    // Progress comes back over a channel, so `on_progress` stays on this thread.
+    let threads = options.sheet_concurrency.clamp(1, 64) as usize;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .map_err(|_| AppError::InvalidOperation("failed to build thread pool"))?;
     let (events, received) = mpsc::channel::<RecolorEvent>();
     let group_results = thread::scope(|scope| {
         let (sources, sheets, options, cancel) = (&sources, &sheets, &options, cancel.as_ref());
         let worker = scope.spawn(move || {
-            groups
-                .par_iter()
-                .map(|group| {
-                    recolor_group(group, sources, sheets, options, output_dir, cancel, &events)
-                })
-                .collect::<Vec<_>>()
+            pool.install(|| {
+                groups
+                    .par_iter()
+                    .map(|group| {
+                        recolor_group(group, sources, sheets, options, output_dir, cancel, &events)
+                    })
+                    .collect::<Vec<_>>()
+            })
         });
         for event in received {
             match event {
@@ -869,7 +883,6 @@ where
     // Source order, as the sequential loop produced them.
     outcomes.sort_unstable_by_key(|(source_index, _)| *source_index);
     let mut files_processed = 0usize;
-    let mut issues = Vec::new();
     for (_, outcome) in outcomes {
         match outcome {
             SourceOutcome::Written => files_processed += 1,
@@ -1075,18 +1088,24 @@ fn write_sprite(output_dir: &Path, sprite: &DiscoveredSprite, image: &RgbaImage)
     save_rgba_png_fast(&path, image)
 }
 
-fn frame_names_in_plist(path: &Path) -> Result<Vec<String>, AppError> {
+/// `Ok(None)` when the plist has no `frames` key (a particle plist). A non-dictionary
+/// `frames` value is still an error.
+fn frame_names_in_plist(path: &Path) -> Result<Option<Vec<String>>, AppError> {
     let mut root = Value::from_file(path)
         .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
     normalize_plist_frames_to_format3(&mut root);
-    let frames = root
+    let root_dict = root
         .as_dictionary()
-        .and_then(|root| root.get("frames"))
-        .and_then(Value::as_dictionary)
-        .ok_or_else(|| AppError::ParseError("plist missing top-level `frames` dictionary".to_string()))?;
+        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+    let Some(frames_value) = root_dict.get("frames") else {
+        return Ok(None);
+    };
+    let frames = frames_value.as_dictionary().ok_or_else(|| {
+        AppError::ParseError("plist missing top-level `frames` dictionary".to_string())
+    })?;
     let mut names: Vec<String> = frames.keys().cloned().collect();
     names.sort();
-    Ok(names)
+    Ok(Some(names))
 }
 
 fn sheet_frame_relative(sheet: &SheetCandidate, file_name: &str) -> String {
@@ -1917,6 +1936,7 @@ mod tests {
             recipe,
             overrides: BTreeMap::new(),
             includes: BTreeMap::new(),
+            sheet_concurrency: 1,
         };
         let report = run_menu_recolor(
             &input,
@@ -1974,6 +1994,105 @@ mod tests {
         assert!(resolved.sheet_stem.contains("GJ_GameSheet-uhd"));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn sheet_concurrency_defaults_to_five_and_clamps() {
+        let options = MenuRecolorOptions {
+            rule_set: MenuRecolorRuleSet::MenuChrome,
+            recipe: ColorRecipe::identity(),
+            overrides: BTreeMap::new(),
+            includes: BTreeMap::new(),
+            sheet_concurrency: 5,
+        };
+        let json = serde_json::to_string(&options).expect("serialize");
+        let mut value: serde_json::Value = serde_json::from_str(&json).expect("json");
+        value
+            .as_object_mut()
+            .expect("object")
+            .remove("sheetConcurrency");
+        let parsed: MenuRecolorOptions = serde_json::from_value(value).expect("default field");
+        assert_eq!(parsed.sheet_concurrency, 5);
+        assert_eq!(
+            normalize_menu_recolor_options(MenuRecolorOptions {
+                sheet_concurrency: 0,
+                ..options.clone()
+            })
+            .sheet_concurrency,
+            1
+        );
+        assert_eq!(
+            normalize_menu_recolor_options(MenuRecolorOptions {
+                sheet_concurrency: 99,
+                ..options
+            })
+            .sheet_concurrency,
+            64
+        );
+    }
+
+    #[test]
+    fn frames_less_plist_is_skipped_and_the_button_still_recolors() {
+        let input = temp_dir("frames-less-in");
+        let output = temp_dir("frames-less-out");
+        write_button_sheet(&input);
+        let mut particle = Dictionary::new();
+        particle.insert("maxParticles".to_string(), Value::Integer(40.into()));
+        particle.insert(
+            "textureFileName".to_string(),
+            Value::String("particle.png".to_string()),
+        );
+        Value::Dictionary(particle)
+            .to_file_xml(input.join("particle.plist"))
+            .expect("particle plist");
+        save_png(&input.join("particle.png"), Rgba([10, 20, 30, 255]));
+
+        let mut recipe = ColorRecipe::identity();
+        recipe.bands.insert(
+            BandId::Red,
+            BandDelta {
+                hue_deg: 90.0,
+                sat_delta: 0.0,
+                val_delta: 0.0,
+                radius_deg: 0.0,
+                radius_low_deg: 0.0,
+                radius_high_deg: 0.0,
+            },
+        );
+        let report = run_menu_recolor(
+            &input,
+            &output,
+            &MenuRecolorOptions {
+                rule_set: MenuRecolorRuleSet::MenuChrome,
+                recipe,
+                overrides: BTreeMap::new(),
+                includes: BTreeMap::new(),
+                sheet_concurrency: 2,
+            },
+            Instant::now(),
+            |_| {},
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("run");
+        assert!(
+            output.join("GJ_GameSheet03").join("GJ_button_01.png").is_file(),
+            "button should still be written, report {report:?}"
+        );
+        assert!(report.files_processed >= 1, "{report:?}");
+        assert!(
+            report.issues.iter().any(|issue| {
+                issue.level == ReportLevel::Warning
+                    && issue.message.contains("no frames section")
+                    && issue
+                        .file
+                        .as_deref()
+                        .is_some_and(|file| file.contains("particle.plist"))
+            }),
+            "skip should be reported, issues {:?}",
+            report.issues
+        );
+        let _ = fs::remove_dir_all(&input);
+        let _ = fs::remove_dir_all(&output);
+    }
 }
 
 /// PERF-12: the parallel runner gives the same files, report and progress as the sequential
@@ -2000,11 +2119,10 @@ mod perf12_tests {
             F: FnMut(OperationProgress),
         {
             let options = normalize_menu_recolor_options(options.clone());
-            let sources = discover_sources(input_dir)?;
+            let (sources, mut issues) = discover_sources(input_dir)?;
             let sheets = discover_sheet_pairs(input_dir)?;
             let files_seen = sources.len();
             let mut files_processed = 0usize;
-            let mut issues = Vec::new();
             let total = files_seen as u32;
             let mut completed = 0u32;
             let mut decoded: BTreeMap<usize, BTreeMap<String, RgbaImage>> = BTreeMap::new();
@@ -2262,6 +2380,7 @@ mod perf12_tests {
                 ),
             ]),
             includes: BTreeMap::from([(id("GJ_button_04.png"), false)]),
+            sheet_concurrency: 4,
         }
     }
 
