@@ -59,13 +59,68 @@ export type ReadPackMetadataResult = {
 export type PackInstallIssue = {
   level: ReportLevel;
   message: string;
+  /** Stable id for localization. `packInstallReselectArchive` means the zip extract was already moved. */
+  code?: string;
 };
+
+/** Matches `PACK_INSTALL_RESELECT_ARCHIVE_CODE` in the pack installer. */
+export const PACK_INSTALL_RESELECT_ARCHIVE_CODE = "packInstallReselectArchive";
 
 export type InstallPackResult = {
   installed: number;
   skipped: number;
   issues: PackInstallIssue[];
+  /** Units whose zip extract was renamed into the destination. */
+  consumedUnitIds?: string[];
 };
+
+export function packInstallIssueMessage(
+  issue: PackInstallIssue,
+  reselectArchive: string,
+): string {
+  if (issue.code === PACK_INSTALL_RESELECT_ARCHIVE_CODE) {
+    return reselectArchive;
+  }
+  return issue.message;
+}
+
+function stripTrailingSeparators(value: string): string {
+  return value.replace(/[\\/]+$/, "");
+}
+
+function slashPath(value: string): string {
+  return stripTrailingSeparators(value.replace(/\\/g, "/"));
+}
+
+function pathHasPrefix(path: string, root: string): boolean {
+  const pathNorm = slashPath(path);
+  const rootNorm = slashPath(root);
+  return pathNorm === rootNorm || pathNorm.startsWith(`${rootNorm}/`);
+}
+
+/**
+ * After a zip install renames the extract, point a pack image that lived in the
+ * source tree at the same file name in the installed folder.
+ */
+export function relocatedPackPngPath(
+  unit: Pick<InstallUnit, "sourcePath" | "destinationPath" | "packPngPath">,
+): string | undefined {
+  const png = unit.packPngPath;
+  if (
+    !png ||
+    slashPath(png) === slashPath(unit.sourcePath) ||
+    !pathHasPrefix(png, unit.sourcePath)
+  ) {
+    return png;
+  }
+  const fileName = slashPath(png).split("/").pop();
+  if (!fileName || fileName === "." || fileName === "..") {
+    return png;
+  }
+  const dest = stripTrailingSeparators(unit.destinationPath);
+  const sep = dest.includes("\\") && !dest.includes("/") ? "\\" : "/";
+  return `${dest}${sep}${fileName}`;
+}
 
 export type InstallPackOptions = {
   convertToLatestVersion: boolean;

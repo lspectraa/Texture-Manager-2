@@ -80,6 +80,7 @@ const errors: AppLocaleResources["errors"] = {
     splitOutputRequired: "Chọn thư mục đầu ra trước khi tách pack.",
     metadataInvalid: "pack.json thiếu trường bắt buộc (textureldr, name, id, version, author).",
     metadataNoPackJson: "Pack này không có tệp pack.json.",
+    reselectArchive: "Các tệp đã giải nén đã được chuyển đi. Hãy chọn lại tệp nén để cài đặt lại.",
   },
   iconEditor: {
     decodeFrameFailed: "Không giải mã được ảnh khung đã trích.",

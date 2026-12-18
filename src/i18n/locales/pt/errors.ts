@@ -78,6 +78,8 @@ const errors = {
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",
+    reselectArchive:
+      "Os arquivos extraídos já foram movidos. Selecione o arquivo de novo para tentar instalar outra vez.",
   },
   iconEditor: {
     decodeFrameFailed: "Falha ao decodificar a imagem do frame extraído.",

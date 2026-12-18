@@ -76,6 +76,7 @@ const errors = {
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",
+    reselectArchive: "解压出的文件已经被移走。请重新选择压缩包，再试一次安装。",
   },
   iconEditor: {
     decodeFrameFailed: "无法解码提取出的帧图像。",
