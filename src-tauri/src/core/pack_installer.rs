@@ -450,8 +450,9 @@ where
         let source = parse_user_absolute_path(&unit.source_path)?;
         let destination = parse_user_absolute_path(&unit.destination_path)?;
         ensure_destination_allowed(&destination, &config_root, &mods_root)?;
+        let allow_move = owned_temp_source_can_move(&source, plan, &selected);
 
-        match install_unit(unit.kind, &source, &destination) {
+        match install_unit(unit.kind, &source, &destination, allow_move) {
             Ok(()) => {
                 if let Err(err) = apply_pack_install_overrides(unit, &destination) {
                     skipped += 1;
@@ -2015,8 +2016,26 @@ fn apply_pack_install_overrides(unit: &InstallUnit, destination: &Path) -> Resul
     match &unit.pack_png_path {
         Some(png_path) => {
             let src = parse_user_absolute_path(png_path)?;
-            ensure_existing_user_file(&src)?;
-            fs::copy(&src, &dest_png)?;
+            if src.is_file() {
+                if src != dest_png {
+                    ensure_existing_user_file(&src)?;
+                    fs::copy(&src, &dest_png)?;
+                }
+            } else if let Ok(relative) = src.strip_prefix(Path::new(&unit.source_path)) {
+                // A zip install renames the temp tree into place, so the original
+                // pack.png path is gone and the file already sits in `destination`.
+                let moved = destination.join(relative);
+                if moved.is_file() {
+                    if moved != dest_png {
+                        ensure_existing_user_file(&moved)?;
+                        fs::copy(&moved, &dest_png)?;
+                    }
+                } else {
+                    ensure_existing_user_file(&src)?;
+                }
+            } else {
+                ensure_existing_user_file(&src)?;
+            }
         }
         None => {
             if dest_png.is_file() {
@@ -2038,21 +2057,85 @@ fn default_pack_metadata(folder_name: &str) -> PackMetadata {
     }
 }
 
-fn install_unit(kind: InstallUnitKind, source: &Path, destination: &Path) -> Result<(), AppError> {
+/// A zip extract lives under `plan.temp_dir` and can be renamed into the install
+/// destination. Folder installs, and any selected unit nested inside another
+/// selected unit, stay as copies so the source tree is left intact.
+fn owned_temp_source_can_move(
+    source: &Path,
+    plan: &InstallPlan,
+    selected: &[&InstallUnit],
+) -> bool {
+    let Some(temp) = plan.temp_dir.as_deref().map(Path::new) else {
+        return false;
+    };
+    if !path_is_under_prefix(source, temp) {
+        return false;
+    }
+    for other in selected {
+        let Ok(other_src) = parse_user_absolute_path(&other.source_path) else {
+            continue;
+        };
+        if other_src == source {
+            continue;
+        }
+        if path_is_under_prefix(source, &other_src) || path_is_under_prefix(&other_src, source) {
+            return false;
+        }
+    }
+    true
+}
+
+fn remove_path_if_present(path: &Path) -> Result<(), AppError> {
+    if !path.exists() {
+        return Ok(());
+    }
+    if path.is_dir() {
+        fs::remove_dir_all(path)?;
+    } else {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+fn is_zip_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+}
+
+/// Copy skips nested zips. A rename would otherwise carry them into the install.
+fn delete_nested_zips(dir: &Path) -> Result<(), AppError> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            delete_nested_zips(&path)?;
+        } else if path.is_file() && is_zip_file(&path) {
+            fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
+}
+
+fn install_unit(
+    kind: InstallUnitKind,
+    source: &Path,
+    destination: &Path,
+    allow_move: bool,
+) -> Result<(), AppError> {
     match kind {
         InstallUnitKind::Mod => {
             ensure_existing_user_file(source)?;
             if let Some(parent) = destination.parent() {
                 fs::create_dir_all(parent)?;
             }
-            if destination.exists() {
-                fs::remove_file(destination).or_else(|_| {
-                    if destination.is_dir() {
-                        fs::remove_dir_all(destination)
-                    } else {
-                        Ok(())
-                    }
-                })?;
+            remove_path_if_present(destination)?;
+            if allow_move {
+                match fs::rename(source, destination) {
+                    Ok(()) => return Ok(()),
+                    Err(_) if source.is_file() => {}
+                    Err(err) => return Err(err.into()),
+                }
             }
             fs::copy(source, destination)?;
             Ok(())
@@ -2060,6 +2143,21 @@ fn install_unit(kind: InstallUnitKind, source: &Path, destination: &Path) -> Res
         InstallUnitKind::Pack | InstallUnitKind::ConfigTree => {
             if !source.is_dir() {
                 return Err(AppError::InvalidPath("source must be a directory"));
+            }
+            if allow_move {
+                delete_nested_zips(source)?;
+                if let Some(parent) = destination.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                remove_path_if_present(destination)?;
+                match fs::rename(source, destination) {
+                    Ok(()) => return Ok(()),
+                    Err(_) if source.is_dir() => {
+                        copy_dir_recursive(source, destination)?;
+                        return Ok(());
+                    }
+                    Err(err) => return Err(err.into()),
+                }
             }
             copy_dir_overwrite(source, destination)
         }
@@ -2536,8 +2634,83 @@ mod tests {
         assert!(dest.join("pack.json").is_file());
         assert!(dest.join("sheet.png").is_file());
         assert!(
+            source.join("Demo").join("sheet.png").is_file(),
+            "a folder install leaves the source in place"
+        );
+        assert!(
             !dest.join("old.txt").exists(),
             "overwrite should replace dir"
+        );
+    }
+
+    #[test]
+    fn install_zip_pack_moves_temp_extract_and_skips_nested_zip() {
+        let root = unique_temp("root-zip-move");
+        let gd = unique_temp("gd-zip-move");
+        make_gd_found(&gd);
+        let layout = test_layout(&root, &gd);
+
+        let staging = unique_temp("zip-stage");
+        let pack = staging.join("Demo");
+        write_pack_json(&pack, "Demo", "tester.demo");
+        fs::write(pack.join("pack.png"), b"png-bytes").expect("png");
+        fs::write(pack.join("sheet.png"), b"sheet-bytes").expect("sheet");
+        fs::write(pack.join("nested.zip"), b"not-a-real-zip").expect("nested");
+
+        let zip_path = unique_temp("zip-file").join("pack.zip");
+        {
+            let file = File::create(&zip_path).expect("zip");
+            let mut zip = zip::ZipWriter::new(file);
+            let options = stored_zip_options();
+            let mut stack = vec![staging.clone()];
+            while let Some(dir) = stack.pop() {
+                for entry in fs::read_dir(&dir).expect("read") {
+                    let path = entry.expect("entry").path();
+                    let name = path
+                        .strip_prefix(&staging)
+                        .expect("relative")
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    if path.is_dir() {
+                        zip.add_directory(format!("{name}/"), zip::write::SimpleFileOptions::default())
+                            .expect("dir");
+                        stack.push(path);
+                    } else {
+                        zip.start_file(&name, options).expect("file");
+                        zip.write_all(&fs::read(&path).expect("bytes")).expect("write");
+                    }
+                }
+            }
+            zip.finish().expect("finish");
+        }
+
+        let plan = discover_pack_install(&zip_path.to_string_lossy(), &layout).expect("discover");
+        assert!(plan.is_zip);
+        assert!(plan.temp_dir.is_some());
+        let unit = plan
+            .units
+            .iter()
+            .find(|unit| unit.kind == InstallUnitKind::Pack)
+            .expect("pack unit");
+        let source = PathBuf::from(&unit.source_path);
+        let dest = PathBuf::from(&unit.destination_path);
+        assert!(source.join("sheet.png").is_file());
+        let ids = vec![unit.id.clone()];
+        let result = install_pack_plan(
+            &plan,
+            &ids,
+            &layout,
+            &InstallPackOptions::default(),
+            |_| {},
+        )
+        .expect("install");
+        assert_eq!(result.installed, 1, "{result:?}");
+        assert_eq!(fs::read(dest.join("sheet.png")).expect("sheet"), b"sheet-bytes");
+        assert_eq!(fs::read(dest.join("pack.png")).expect("png"), b"png-bytes");
+        assert!(!dest.join("nested.zip").exists(), "nested zip is not installed");
+        assert!(
+            !source.exists(),
+            "owned temp extract is renamed instead of copied"
         );
     }
 

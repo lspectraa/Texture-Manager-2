@@ -990,7 +990,7 @@ where
     let mut on_sprite_loaded = |_label: String| {};
     let (atlas, _w, _h, _count, mut merge_issues) = merge_plist_from_memory(
         &mut plist_root,
-        &sprites,
+        &mut sprites,
         sheet_label.as_str(),
         &merger_options,
         &mut on_sprite_loaded,

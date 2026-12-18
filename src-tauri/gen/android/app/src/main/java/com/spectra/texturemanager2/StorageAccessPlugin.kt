@@ -27,6 +27,7 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.FileOutputStream
 import java.util.ArrayDeque
+import kotlin.concurrent.thread
 
 /**
  * All-files access for Geode media paths, plus SAF pickers that materialize selections
@@ -329,12 +330,26 @@ class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
             return
           }
       val dest = uniqueImportDir(tree.name ?: uri.lastPathSegment ?: "folder")
-      dest.mkdirs()
-      for (child in tree.listFiles()) {
-        val childName = child.name ?: continue
-        copyDocumentEntry(child, File(dest, childName))
+      // The tree copy can be hundreds of megabytes. Do it off the activity
+      // callback thread, then resolve the invoke back on the UI thread.
+      thread(name = "tm2-saf-folder-import") {
+        try {
+          dest.mkdirs()
+          for (child in tree.listFiles()) {
+            val childName = child.name ?: continue
+            copyDocumentEntry(child, File(dest, childName))
+          }
+          val importedPath = dest.absolutePath
+          activity.runOnUiThread {
+            resolvePath(invoke, importedPath)
+          }
+        } catch (ex: Exception) {
+          val message = ex.message ?: "Failed to import selected folder"
+          activity.runOnUiThread {
+            invoke.reject(message)
+          }
+        }
       }
-      resolvePath(invoke, dest.absolutePath)
     } catch (ex: Exception) {
       invoke.reject(ex.message ?: "Failed to import selected folder")
     }

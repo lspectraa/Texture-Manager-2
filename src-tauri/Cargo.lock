@@ -4230,6 +4230,7 @@ dependencies = [
  "futures-util",
  "image",
  "plist",
+ "png",
  "rand",
  "rayon",
  "regex",

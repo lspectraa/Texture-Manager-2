@@ -258,7 +258,7 @@ where
 /// Same packing as [`merge_single_plist`], but sprites are supplied in memory (porter).
 pub fn merge_plist_from_memory<F>(
     plist_root: &mut Value,
-    sprites: &BTreeMap<String, RgbaImage>,
+    sprites: &mut BTreeMap<String, RgbaImage>,
     gamesheet_label: &str,
     options: &MergerOptions,
     on_sprite_loaded: &mut F,
@@ -294,7 +294,7 @@ where
             continue;
         };
 
-        let Some(mut rgba) = sprites.get(&frame_name).cloned() else {
+        let Some(mut rgba) = sprites.remove(&frame_name) else {
             issues.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "sprite not present after in-memory split; skipping".to_string(),

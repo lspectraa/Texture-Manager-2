@@ -355,7 +355,7 @@ where
 /// Repack every frame of `plist_root` into a new atlas (maxrects), one progress unit per sprite.
 fn repack_with_progress<F>(
     plist_root: &mut Value,
-    sprites: &BTreeMap<String, RgbaImage>,
+    sprites: &mut BTreeMap<String, RgbaImage>,
     stem: &str,
     merger_opts: &MergerOptions,
     total_units: usize,
@@ -675,7 +675,7 @@ where
     }
     let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
         &mut rebuild.plist_root,
-        &rebuild.sprites,
+        &mut rebuild.sprites,
         modern_stem.as_str(),
         &phase_defaults().merger,
         &mut |_label| {},
@@ -1038,7 +1038,7 @@ where
     let label = progress_label.to_string();
     let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
         &mut plist_root,
-        &kept_sprites,
+        &mut kept_sprites,
         label.as_str(),
         merger_opts,
         &mut |_label| {
@@ -1221,7 +1221,7 @@ where
     );
     let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
         &mut modern_split.plist_root,
-        &modern_split.sprites,
+        &mut modern_split.sprites,
         modern_stem.as_str(),
         merger_opts,
         &mut |_label| {},
@@ -1409,7 +1409,7 @@ where
         let label = output_stem.clone();
         let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
             &mut icon_plist_root,
-            &icon_sprites,
+            &mut icon_sprites,
             label.as_str(),
             merger_opts,
             &mut |_label| {
@@ -1755,7 +1755,7 @@ where
         let label = output_stem.clone();
         let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
             &mut icon_plist_root,
-            &icon_sprites,
+            &mut icon_sprites,
             label.as_str(),
             merger_opts,
             &mut |_label| {
@@ -2186,7 +2186,7 @@ where
     }
     let atlas = repack_with_progress(
         &mut rebuild.plist_root,
-        &rebuild.sprites,
+        &mut rebuild.sprites,
         stem.as_str(),
         merger_opts,
         total_units,
@@ -3119,7 +3119,7 @@ mod tests {
         let mut plist_root = Value::Dictionary(root);
         let (atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
             &mut plist_root,
-            &sprites,
+            &mut sprites,
             stem,
             &phase_defaults().merger,
             &mut |_label| {},

@@ -269,7 +269,7 @@ where
     let plists_ref = Arc::clone(plists_done_atomic);
     let (atlas, _w, _h, _count, merge_issues) = merge_plist_from_memory(
         &mut split.plist_root,
-        &split.sprites,
+        &mut split.sprites,
         pair.stem.as_str(),
         merger_opts,
         &mut |label| {

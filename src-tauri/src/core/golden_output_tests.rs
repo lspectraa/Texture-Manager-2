@@ -503,6 +503,7 @@ fn golden_menu_recolor_output() {
         recipe,
         overrides: BTreeMap::new(),
         includes: BTreeMap::new(),
+        sheet_concurrency: 1,
     };
     let report = run_menu_recolor(
         &input,

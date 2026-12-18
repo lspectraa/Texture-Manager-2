@@ -28,7 +28,7 @@ use crate::core::glow_maker::execute_glow_maker as run_glow_maker;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::menu_recolor::run_menu_recolor_shared;
 use crate::core::merger::{direct_plist_files, merge_one_plist_file, merge_plist_from_memory};
-use crate::core::plist::count_frames_in_plist;
+use crate::core::plist::{count_frames_in_plist, inspect_plist_frames, PlistFrames};
 use crate::core::porter::{
     downscale_sprites, flattened_bundle_output_dir, port_bitmap_fnt, port_rename_identifier,
     port_rename_identifier_force_low, port_rename_plist_and_sprites, port_source_tier_from_stem,
@@ -442,9 +442,26 @@ where
     if options.skip_icons {
         sheet_pairs.retain(|pair| !sheet_is_under_icons(&pair.relative_dir));
     }
+    let mut issues: Vec<ReportIssue> = Vec::new();
+    append_vanilla_plist_fallback_issues(input_dir, &sheet_pairs, &mut issues);
+
+    let discovered = sheet_pairs.len();
+    let mut runnable = Vec::with_capacity(discovered);
     let mut total_sprites = 0usize;
-    for pair in &sheet_pairs {
-        total_sprites = total_sprites.saturating_add(count_frames_in_plist(&pair.plist_path)?);
+    for pair in sheet_pairs {
+        match inspect_plist_frames(&pair.plist_path)? {
+            PlistFrames::Absent => {
+                issues.push(ReportIssue {
+                    level: ReportLevel::Warning,
+                    message: "Skipped plist with no frames section.".to_string(),
+                    file: Some(pair.plist_path.display().to_string()),
+                });
+            }
+            PlistFrames::Present(count) => {
+                total_sprites = total_sprites.saturating_add(count);
+                runnable.push(pair);
+            }
+        }
     }
 
     on_progress.lock().unwrap()(operation_progress(String::new(), 0, total_sprites, 0, 0));
@@ -455,7 +472,7 @@ where
     check_cancel(cancel.as_ref())?;
     let cancel_for_pool = Arc::clone(&cancel);
     let sheet_results: Vec<Result<(usize, Vec<ReportIssue>), AppError>> = pool.install(|| {
-        sheet_pairs
+        runnable
             .par_iter()
             .map(|pair| -> Result<(usize, Vec<ReportIssue>), AppError> {
                 check_cancel(cancel_for_pool.as_ref())?;
@@ -479,8 +496,6 @@ where
             .collect()
     });
 
-    let mut issues: Vec<ReportIssue> = Vec::new();
-    append_vanilla_plist_fallback_issues(input_dir, &sheet_pairs, &mut issues);
     let mut processed = 0_usize;
     for entry in sheet_results {
         let (count, mut local_issues) = match entry {
@@ -491,7 +506,7 @@ where
         issues.append(&mut local_issues);
     }
 
-    if sheet_pairs.is_empty() {
+    if discovered == 0 {
         issues.push(ReportIssue {
             level: ReportLevel::Warning,
             message: "No plist/png sheet pairs discovered from generic matching rules.".to_string(),
@@ -501,7 +516,7 @@ where
 
     Ok(OperationReport {
         operation: format!("{:?}", plan.kind),
-        files_seen: sheet_pairs.len(),
+        files_seen: discovered,
         files_processed: processed,
         output_dir: split_dir.to_string_lossy().to_string(),
         elapsed_ms: started_at.elapsed().as_millis(),
@@ -675,52 +690,56 @@ where
             PortSourceGraphicsTier::Low => PortPlistRenameMode::TierFromStem,
         };
 
-        let mut plist_medium = split.plist_root.clone();
-        let mut sprites_medium = split.sprites.clone();
-        downscale_sprites(&mut sprites_medium, scale_medium);
-        scale_plist_geometry(&mut plist_medium, scale_medium)?;
-        port_rename_plist_and_sprites(
-            &mut plist_medium,
-            &mut sprites_medium,
-            &pair.stem,
-            rename_medium,
-        )?;
+        {
+            // One full-resolution clone for the medium pass. Drop it, and the
+            // medium atlas, before the low pass mutates the original sprites.
+            let mut plist_medium = split.plist_root.clone();
+            let mut sprites_medium = split.sprites.clone();
+            downscale_sprites(&mut sprites_medium, scale_medium);
+            scale_plist_geometry(&mut plist_medium, scale_medium)?;
+            port_rename_plist_and_sprites(
+                &mut plist_medium,
+                &mut sprites_medium,
+                &pair.stem,
+                rename_medium,
+            )?;
 
-        let completed_ref = Arc::clone(completed);
-        let on_progress_ref = Arc::clone(on_progress);
-        let plists_ref = Arc::clone(plists_done_atomic);
-        let label_medium = stem_medium.clone();
-        let (atlas_medium, _pw, _ph, _merged_count, merge_issues_medium) = merge_plist_from_memory(
-            &mut plist_medium,
-            &sprites_medium,
-            stem_medium.as_str(),
-            merger_opts,
-            &mut |_label| {
-                let n = completed_ref.fetch_add(1, Ordering::Relaxed) + 1;
-                on_progress_ref.lock().unwrap()(operation_progress(
-                    format!("{label_medium} (pack)"),
-                    n,
-                    total_units,
-                    plists_ref.load(Ordering::Relaxed),
-                    plists_total,
-                ));
-            },
-        )?;
-        issues.extend(merge_issues_medium);
-        save_merged_sheet(
-            &pair_destination,
-            stem_medium.as_str(),
-            &plist_medium,
-            &atlas_medium,
-        )?;
+            let completed_ref = Arc::clone(completed);
+            let on_progress_ref = Arc::clone(on_progress);
+            let plists_ref = Arc::clone(plists_done_atomic);
+            let label_medium = stem_medium.clone();
+            let (atlas_medium, _pw, _ph, _merged_count, merge_issues_medium) =
+                merge_plist_from_memory(
+                    &mut plist_medium,
+                    &mut sprites_medium,
+                    stem_medium.as_str(),
+                    merger_opts,
+                    &mut |_label| {
+                        let n = completed_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                        on_progress_ref.lock().unwrap()(operation_progress(
+                            format!("{label_medium} (pack)"),
+                            n,
+                            total_units,
+                            plists_ref.load(Ordering::Relaxed),
+                            plists_total,
+                        ));
+                    },
+                )?;
+            issues.extend(merge_issues_medium);
+            save_merged_sheet(
+                &pair_destination,
+                stem_medium.as_str(),
+                &plist_medium,
+                &atlas_medium,
+            )?;
+        }
 
         let mut plist_low = split.plist_root.clone();
-        let mut sprites_low = split.sprites.clone();
-        downscale_sprites(&mut sprites_low, scale_low);
+        downscale_sprites(&mut split.sprites, scale_low);
         scale_plist_geometry(&mut plist_low, scale_low)?;
         port_rename_plist_and_sprites(
             &mut plist_low,
-            &mut sprites_low,
+            &mut split.sprites,
             &pair.stem,
             PortPlistRenameMode::ForceLow,
         )?;
@@ -731,7 +750,7 @@ where
         let label_low = stem_low.clone();
         let (atlas_low, _pw2, _ph2, _merged_count2, merge_issues_low) = merge_plist_from_memory(
             &mut plist_low,
-            &sprites_low,
+            &mut split.sprites,
             stem_low.as_str(),
             merger_opts,
             &mut |_label| {
@@ -807,7 +826,7 @@ where
         let label_stem = output_stem.clone();
         let (atlas, _pw, _ph, _merged_count, merge_issues) = merge_plist_from_memory(
             &mut split.plist_root,
-            &split.sprites,
+            &mut split.sprites,
             label_stem.as_str(),
             merger_opts,
             &mut |_label| {
@@ -1275,4 +1294,121 @@ where
         issues,
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod splitter_frames_tests {
+    use super::*;
+    use crate::core::game_files::GameFilesLayout;
+    use image::{Rgba, RgbaImage};
+    use plist::{Dictionary, Value};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("tm-splitter-{label}-{nanos}"));
+        fs::create_dir_all(&dir).expect("temp");
+        dir
+    }
+
+    fn layout_without_geometry_dash(root: &Path) -> GameFilesLayout {
+        GameFilesLayout {
+            root: root.to_path_buf(),
+            geometry_dash_dir: root.join("missing-gd"),
+            resources: root.join("Resources"),
+            geode_resources: root.join("geode").join("resources"),
+            geode_unzipped: root.join("geode").join("unzipped"),
+            current_split: root.join("split-cache"),
+            legacy: root.join("legacy"),
+        }
+    }
+
+    fn write_frame_sheet(dir: &Path, stem: &str, frame: &str) {
+        RgbaImage::from_pixel(4, 4, Rgba([20, 180, 40, 255]))
+            .save(dir.join(format!("{stem}.png")))
+            .expect("png");
+        let mut frame_dict = Dictionary::new();
+        frame_dict.insert(
+            "textureRect".to_string(),
+            Value::String("{{0,0},{4,4}}".to_string()),
+        );
+        frame_dict.insert("spriteSize".to_string(), Value::String("{4,4}".to_string()));
+        frame_dict.insert(
+            "spriteOffset".to_string(),
+            Value::String("{0,0}".to_string()),
+        );
+        frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
+        let mut frames = Dictionary::new();
+        frames.insert(frame.to_string(), Value::Dictionary(frame_dict));
+        let mut metadata = Dictionary::new();
+        metadata.insert("format".to_string(), Value::Integer(3.into()));
+        let mut root = Dictionary::new();
+        root.insert("frames".to_string(), Value::Dictionary(frames));
+        root.insert("metadata".to_string(), Value::Dictionary(metadata));
+        Value::Dictionary(root)
+            .to_file_xml(dir.join(format!("{stem}.plist")))
+            .expect("plist");
+    }
+
+    #[test]
+    fn frames_less_plist_is_skipped_and_the_other_sheet_splits() {
+        let root = temp_dir("root");
+        let input = root.join("in");
+        let output = root.join("out");
+        fs::create_dir_all(&input).expect("input");
+        fs::create_dir_all(&output).expect("output");
+        write_frame_sheet(&input, "GJ_GameSheet03", "square_01.png");
+        let mut particle = Dictionary::new();
+        particle.insert("maxParticles".to_string(), Value::Integer(12.into()));
+        particle.insert(
+            "textureFileName".to_string(),
+            Value::String("particle.png".to_string()),
+        );
+        Value::Dictionary(particle)
+            .to_file_xml(input.join("particle.plist"))
+            .expect("particle");
+        RgbaImage::from_pixel(2, 2, Rgba([1, 2, 3, 255]))
+            .save(input.join("particle.png"))
+            .expect("particle png");
+
+        let plan = OperationPlan {
+            kind: OperationKind::Splitter,
+            input_dir: input.to_string_lossy().into_owned(),
+            output_dir: output.to_string_lossy().into_owned(),
+            options: OperationOptions::Splitter(SplitterOptions {
+                sheet_concurrency: 2,
+                skip_icons: false,
+            }),
+        };
+        let report = execute_operation_plan(
+            &plan,
+            &layout_without_geometry_dash(&root),
+            |_| {},
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("splitter");
+        assert_eq!(report.files_seen, 2, "{report:?}");
+        assert_eq!(report.files_processed, 1, "{report:?}");
+        assert!(output
+            .join("Split")
+            .join("GJ_GameSheet03")
+            .join("square_01.png")
+            .is_file());
+        assert!(
+            report.issues.iter().any(|issue| {
+                issue.level == ReportLevel::Warning
+                    && issue.message.contains("no frames section")
+                    && issue
+                        .file
+                        .as_deref()
+                        .is_some_and(|file| file.contains("particle.plist"))
+            }),
+            "{:?}",
+            report.issues
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }

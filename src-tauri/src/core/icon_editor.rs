@@ -315,7 +315,7 @@ pub fn icon_editor_save_plist(
         let mut on_sprite_loaded = |_label: String| {};
         let (merged_atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
             &mut plist_root,
-            &sprites,
+            &mut sprites,
             sheet_label.as_str(),
             &merger_options,
             &mut on_sprite_loaded,
@@ -332,7 +332,7 @@ pub fn icon_editor_save_plist(
         finalize_merged_atlas_preserving_texture_rotated(
             plist_path,
             &mut plist_root,
-            &sprites,
+            &mut sprites,
             &texture_rotated_snapshot,
         )?;
     }
@@ -420,7 +420,7 @@ pub fn icon_editor_create_sheet(
     finalize_merged_atlas_preserving_texture_rotated(
         plist_path,
         &mut plist_root,
-        &sprites,
+        &mut sprites,
         &texture_rotated_snapshot,
     )?;
     write_plist_atomically(plist_path, &plist_root)?;
@@ -455,7 +455,7 @@ pub fn icon_editor_import_frame(
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
     sprites.insert(actual_frame_key, imported);
 
-    remerge_and_write_sheet(plist_path, &mut plist_root, &sprites)
+    remerge_and_write_sheet(plist_path, &mut plist_root, &mut sprites)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -499,7 +499,7 @@ pub fn icon_editor_rotate_frame(
         .to_rgba8();
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
 
-    let Some(sprite) = sprites.get(&actual_frame_key).cloned() else {
+    let Some(sprite) = sprites.remove(&actual_frame_key) else {
         return Err(AppError::ParseError(format!(
             "sprite `{actual_frame_key}` missing from atlas"
         )));
@@ -523,34 +523,12 @@ pub fn icon_editor_rotate_frame(
         apply_rotation_metadata_to_frame(frame_dict, direction)?;
     }
 
-    merge_sheet_to_atlas(plist_path, &mut plist_root, &sprites)?;
-
-    {
-        let root_dict_mut = plist_root
-            .as_dictionary_mut()
-            .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-        let frames_mut = frames_dictionary_mut(root_dict_mut)?;
-        restore_texture_rotated_flags(frames_mut, &texture_rotated_snapshot);
-    }
-
-    let mut merged_atlas = image::open(&atlas_path)
-        .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
-    let root_dict = plist_root
-        .as_dictionary()
-        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let frames = frames_dictionary(root_dict)?;
-    for (frame_key, texture_rotated) in &texture_rotated_snapshot {
-        if !texture_rotated {
-            continue;
-        }
-        let Some(frame_dict) = frames.get(frame_key).and_then(Value::as_dictionary) else {
-            continue;
-        };
-        reencode_texture_rotated_frame_in_atlas(&mut merged_atlas, frame_dict)?;
-    }
-
-    save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))?;
+    finalize_merged_atlas_preserving_texture_rotated(
+        plist_path,
+        &mut plist_root,
+        &mut sprites,
+        &texture_rotated_snapshot,
+    )?;
     write_plist_atomically(plist_path, &plist_root)
 }
 
@@ -617,7 +595,7 @@ pub fn icon_editor_add_frame(
     }
     sprites.insert(plist_key, sprite);
 
-    remerge_and_write_sheet(plist_path, &mut plist_root, &sprites)
+    remerge_and_write_sheet(plist_path, &mut plist_root, &mut sprites)
 }
 
 pub fn icon_editor_extract_frames(
@@ -945,7 +923,7 @@ fn finalize_sheet_stem_in_plist(
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
         .to_rgba8();
-    let sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
+    let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
     let merger_options = MergerOptions {
         include_outside_plist_files: false,
         dimensions: None,
@@ -955,7 +933,7 @@ fn finalize_sheet_stem_in_plist(
     let mut on_sprite_loaded = |_label: String| {};
     let (merged_atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
         &mut plist_root,
-        &sprites,
+        &mut sprites,
         sheet_label.as_str(),
         &merger_options,
         &mut on_sprite_loaded,
@@ -1205,7 +1183,7 @@ pub fn icon_editor_copy_sheet(
         );
     }
 
-    let remerge_sprites = if frame_texture_updates.is_empty() {
+    let mut remerge_sprites = if frame_texture_updates.is_empty() {
         collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?
     } else {
         sprites
@@ -1221,7 +1199,7 @@ pub fn icon_editor_copy_sheet(
         finalize_merged_atlas_preserving_texture_rotated(
             &copied_plist_path,
             &mut plist_root,
-            &remerge_sprites,
+            &mut remerge_sprites,
             &texture_rotated_snapshot,
         )?;
     } else {
@@ -1234,7 +1212,7 @@ pub fn icon_editor_copy_sheet(
         let mut on_sprite_loaded = |_label: String| {};
         let (merged_atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
             &mut plist_root,
-            &remerge_sprites,
+            &mut remerge_sprites,
             sheet_label.as_str(),
             &merger_options,
             &mut on_sprite_loaded,
@@ -1571,35 +1549,44 @@ fn clear_atlas_rect(atlas: &mut RgbaImage, rect: &IconEditorRect) {
 fn remerge_and_write_sheet(
     plist_path: &Path,
     plist_root: &mut Value,
-    sprites: &BTreeMap<String, RgbaImage>,
+    sprites: &mut BTreeMap<String, RgbaImage>,
 ) -> Result<(), AppError> {
     merge_sheet_to_atlas(plist_path, plist_root, sprites)?;
     write_plist_atomically(plist_path, plist_root)
 }
 
-fn merge_sheet_to_atlas(
-    plist_path: &Path,
+fn merge_sprites_into_atlas(
     plist_root: &mut Value,
-    sprites: &BTreeMap<String, RgbaImage>,
-) -> Result<(), AppError> {
-    let root_dict = plist_root
-        .as_dictionary()
-        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let atlas_path = resolve_atlas_path_for_write(plist_path, root_dict)?;
+    sprites: &mut BTreeMap<String, RgbaImage>,
+    sheet_label: &str,
+) -> Result<RgbaImage, AppError> {
     let merger_options = MergerOptions {
         include_outside_plist_files: false,
         dimensions: None,
         sheet_concurrency: 1,
     };
-    let sheet_label = plist_path.to_string_lossy().to_string();
     let mut on_sprite_loaded = |_label: String| {};
     let (merged_atlas, _w, _h, _count, _issues) = merge_plist_from_memory(
         plist_root,
         sprites,
-        sheet_label.as_str(),
+        sheet_label,
         &merger_options,
         &mut on_sprite_loaded,
     )?;
+    Ok(merged_atlas)
+}
+
+fn merge_sheet_to_atlas(
+    plist_path: &Path,
+    plist_root: &mut Value,
+    sprites: &mut BTreeMap<String, RgbaImage>,
+) -> Result<(), AppError> {
+    let root_dict = plist_root
+        .as_dictionary()
+        .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+    let atlas_path = resolve_atlas_path_for_write(plist_path, root_dict)?;
+    let sheet_label = plist_path.to_string_lossy().to_string();
+    let merged_atlas = merge_sprites_into_atlas(plist_root, sprites, sheet_label.as_str())?;
     save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))
 }
 
@@ -1748,10 +1735,17 @@ fn apply_frame_texture_updates(
 fn finalize_merged_atlas_preserving_texture_rotated(
     plist_path: &Path,
     plist_root: &mut Value,
-    sprites: &BTreeMap<String, RgbaImage>,
+    sprites: &mut BTreeMap<String, RgbaImage>,
     texture_rotated_snapshot: &BTreeMap<String, bool>,
 ) -> Result<(), AppError> {
-    merge_sheet_to_atlas(plist_path, plist_root, sprites)?;
+    let atlas_path = {
+        let root_dict = plist_root
+            .as_dictionary()
+            .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+        resolve_atlas_path_for_write(plist_path, root_dict)?
+    };
+    let sheet_label = plist_path.to_string_lossy().to_string();
+    let mut merged_atlas = merge_sprites_into_atlas(plist_root, sprites, sheet_label.as_str())?;
 
     {
         let root_dict_mut = plist_root
@@ -1764,10 +1758,6 @@ fn finalize_merged_atlas_preserving_texture_rotated(
     let root_dict = plist_root
         .as_dictionary()
         .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
-    let mut merged_atlas = image::open(&atlas_path)
-        .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
     let frames = frames_dictionary(root_dict)?;
     for (frame_key, texture_rotated) in texture_rotated_snapshot {
         if !texture_rotated {
@@ -2337,5 +2327,154 @@ mod tests {
         assert_eq!(info.frames[0].name, "ship_23_001.png");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rotate_rewrites_the_target_and_keeps_texture_rotated_frame() {
+        let dir = std::env::temp_dir().join(format!("tm-icon-rotate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp");
+        let plist_path = dir.join("icons.plist");
+        let png_path = dir.join("icons.png");
+        let mut atlas = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
+        for y in 0..2 {
+            for x in 0..4 {
+                atlas.put_pixel(x, y, Rgba([(40 + x * 40) as u8, (10 + y * 80) as u8, 200, 255]));
+            }
+        }
+        for y in 0..3 {
+            for x in 0..2 {
+                atlas.put_pixel(x, 6 + y, Rgba([255, (20 + x * 40) as u8, (30 + y * 40) as u8, 255]));
+            }
+        }
+        atlas.save(&png_path).expect("atlas");
+        fs::write(
+            &plist_path,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>frames</key><dict>
+    <key>spin.png</key><dict>
+      <key>spriteOffset</key><string>{0,0}</string>
+      <key>spriteSize</key><string>{4,2}</string>
+      <key>spriteSourceSize</key><string>{4,2}</string>
+      <key>textureRect</key><string>{{0,0},{4,2}}</string>
+      <key>textureRotated</key><false/>
+    </dict>
+    <key>keep.png</key><dict>
+      <key>spriteOffset</key><string>{0,0}</string>
+      <key>spriteSize</key><string>{3,2}</string>
+      <key>spriteSourceSize</key><string>{3,2}</string>
+      <key>textureRect</key><string>{{0,6},{3,2}}</string>
+      <key>textureRotated</key><true/>
+    </dict>
+  </dict>
+  <key>metadata</key><dict>
+    <key>format</key><integer>3</integer>
+    <key>textureFileName</key><string>icons.png</string>
+  </dict>
+</dict></plist>"#,
+        )
+        .expect("plist");
+
+        let before_root = plist::Value::from_file(&plist_path).expect("plist");
+        let before_atlas = image::open(&png_path).expect("png").to_rgba8();
+        let before =
+            super::collect_sheet_sprites_for_remerge(&before_root, &before_atlas).expect("sprites");
+        let spin = before.get("spin.png").expect("spin").clone();
+
+        let new_dir = dir.join("new");
+        let old_dir = dir.join("old");
+        for target in [&new_dir, &old_dir] {
+            fs::create_dir_all(target).expect("copy dir");
+            fs::copy(&plist_path, target.join("icons.plist")).expect("copy plist");
+            fs::copy(&png_path, target.join("icons.png")).expect("copy png");
+        }
+
+        let new_plist = new_dir.join("icons.plist");
+        super::icon_editor_rotate_frame(&new_plist, "spin.png", "clockwise").expect("rotate");
+        rotate_frame_with_disk_roundtrip(&old_dir.join("icons.plist")).expect("old rotate");
+
+        let new_atlas = image::open(new_dir.join("icons.png")).expect("new png").to_rgba8();
+        let old_atlas = image::open(old_dir.join("icons.png")).expect("old png").to_rgba8();
+        assert_eq!(new_atlas.as_raw(), old_atlas.as_raw());
+        let new_text = fs::read_to_string(new_dir.join("icons.plist")).expect("new plist");
+        let old_text = fs::read_to_string(old_dir.join("icons.plist")).expect("old plist");
+        assert_eq!(new_text, old_text);
+
+        let after =
+            super::collect_sheet_sprites_for_remerge(&plist::Value::from_file(&new_plist).expect("plist"), &new_atlas)
+                .expect("sprites");
+        assert_eq!(
+            after.get("spin.png").expect("spin after"),
+            &image::imageops::rotate90(&spin)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The previous rotate path wrote the merged atlas, decoded it, then wrote it again.
+    fn rotate_frame_with_disk_roundtrip(plist_path: &std::path::Path) -> Result<(), AppError> {
+        let direction = super::parse_rotate_direction("clockwise")?;
+        let mut plist_root = super::load_icon_editor_plist(plist_path)?;
+        let root_dict = plist_root
+            .as_dictionary()
+            .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+        let frames = super::frames_dictionary(root_dict)?;
+        let actual_frame_key = super::find_frame_key(frames, "spin.png")
+            .ok_or_else(|| AppError::ParseError("frame `spin.png` not found in plist".to_string()))?;
+        let texture_rotated_snapshot = super::snapshot_texture_rotated_flags(frames);
+        let atlas_path = super::resolve_atlas_path(plist_path, root_dict)?;
+        let atlas_rgba = image::open(&atlas_path)
+            .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
+            .to_rgba8();
+        let mut sprites = super::collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
+        let sprite = sprites
+            .get(&actual_frame_key)
+            .cloned()
+            .ok_or_else(|| AppError::ParseError("sprite missing from atlas".to_string()))?;
+        sprites.insert(
+            actual_frame_key.clone(),
+            super::rotate_sprite_image(sprite, direction),
+        );
+        {
+            let root_dict_mut = plist_root.as_dictionary_mut().ok_or_else(|| {
+                AppError::ParseError("plist root must be a dictionary".to_string())
+            })?;
+            let frames_mut = super::frames_dictionary_mut(root_dict_mut)?;
+            let frame_dict = frames_mut
+                .get_mut(&actual_frame_key)
+                .and_then(plist::Value::as_dictionary_mut)
+                .ok_or_else(|| AppError::ParseError("frame is not a dictionary".to_string()))?;
+            super::apply_rotation_metadata_to_frame(frame_dict, direction)?;
+        }
+        super::merge_sheet_to_atlas(plist_path, &mut plist_root, &mut sprites)?;
+        {
+            let root_dict_mut = plist_root.as_dictionary_mut().ok_or_else(|| {
+                AppError::ParseError("plist root must be a dictionary".to_string())
+            })?;
+            let frames_mut = super::frames_dictionary_mut(root_dict_mut)?;
+            super::restore_texture_rotated_flags(frames_mut, &texture_rotated_snapshot);
+        }
+        let mut merged_atlas = image::open(&atlas_path)
+            .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
+            .to_rgba8();
+        let root_dict = plist_root
+            .as_dictionary()
+            .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
+        let frames = super::frames_dictionary(root_dict)?;
+        for (frame_key, texture_rotated) in &texture_rotated_snapshot {
+            if !texture_rotated {
+                continue;
+            }
+            let Some(frame_dict) = frames.get(frame_key).and_then(plist::Value::as_dictionary) else {
+                continue;
+            };
+            super::reencode_texture_rotated_frame_in_atlas(&mut merged_atlas, frame_dict)?;
+        }
+        super::save_dynamic_png_fast(
+            &atlas_path,
+            &image::DynamicImage::ImageRgba8(merged_atlas),
+        )?;
+        super::write_plist_atomically(plist_path, &plist_root)
     }
 }

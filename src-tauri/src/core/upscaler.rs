@@ -1413,7 +1413,7 @@ fn merge_and_save_sheet(
     let plists_total = run.plists_total;
     let (atlas, _pw, _ph, _merged_count, merge_issues) = merge_plist_from_memory(
         &mut split.plist_root,
-        &split.sprites,
+        &mut split.sprites,
         label_stem.as_str(),
         &merger_opts,
         &mut |_label| {
