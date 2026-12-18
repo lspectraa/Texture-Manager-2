@@ -9,6 +9,7 @@ import "@fontsource-variable/cinzel/wght.css";
 import "./styles/tokens.css";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { NativeTitleTooltipHost } from "./components/NativeTitleTooltipHost";
 import { mountTitleBar } from "./components/titlebar/mountTitleBar";
 import {
   DEFAULT_APP_SETTINGS_VIEW,
@@ -35,6 +36,20 @@ async function withTimeout<T>(
   ]);
 }
 
+function mountNativeTitleTooltips(): void {
+  if (document.getElementById("tm-title-tooltip-root")) {
+    return;
+  }
+  const host = document.createElement("div");
+  host.id = "tm-title-tooltip-root";
+  document.body.appendChild(host);
+  ReactDOM.createRoot(host).render(
+    <React.StrictMode>
+      <NativeTitleTooltipHost />
+    </React.StrictMode>,
+  );
+}
+
 function showBootError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   console.error("[TM2] bootstrap failed", error);
@@ -54,6 +69,7 @@ async function bootstrap(): Promise<void> {
   } catch (error) {
     console.error("[TM2] title bar failed to mount", error);
   }
+  mountNativeTitleTooltips();
   // First paint from localStorage; persisted settings refine it before render.
   initTheme();
 

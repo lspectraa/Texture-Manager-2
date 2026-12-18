@@ -331,12 +331,34 @@ function drawBackground(
   }
 }
 
+/** CSS pixel radius of the preview panel, so the game clip cannot out-round it. */
+function panelCornerRadiusCss(host: HTMLElement): number {
+  const wrap = host.closest(".tm-pe-canvas-wrap");
+  const card = host.closest(".tm-pe-stage-card");
+  const read = (element: Element | null): number => {
+    if (!element) {
+      return 0;
+    }
+    const parsed = Number.parseFloat(getComputedStyle(element).borderTopLeftRadius);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const wrapRadius = read(wrap);
+  const cardRadius = read(card);
+  if (wrapRadius > 0 && cardRadius > 0) {
+    return Math.min(wrapRadius, cardRadius);
+  }
+  return wrapRadius || cardRadius;
+}
+
 function clipRoundedCanvas(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  radius = 24,
+  radius: number,
 ): void {
+  if (radius <= 0) {
+    return;
+  }
   const r = Math.min(radius, w / 2, h / 2);
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") {
@@ -690,6 +712,8 @@ export function ParticlePreviewCanvas({
 }: ParticlePreviewCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** Game-clip radius in canvas pixels, capped to the preview panel's CSS radius. */
+  const cornerRadiusRef = useRef(0);
   const emitterRef = useRef<ParticleEmitter | null>(null);
   const rafRef = useRef<number>(0);
   const lastMsRef = useRef<number | null>(null);
@@ -862,6 +886,7 @@ export function ParticlePreviewCanvas({
       const nextHeight = Math.round(cssHeight * dpr);
       if (canvasEl.width !== nextWidth) canvasEl.width = nextWidth;
       if (canvasEl.height !== nextHeight) canvasEl.height = nextHeight;
+      cornerRadiusRef.current = panelCornerRadiusCss(host) * (nextWidth / cssWidth);
     };
 
     resize();
@@ -965,7 +990,7 @@ export function ParticlePreviewCanvas({
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvasW, canvasH);
       ctx.save();
-      clipRoundedCanvas(ctx, canvasW, canvasH);
+      clipRoundedCanvas(ctx, canvasW, canvasH, cornerRadiusRef.current);
       ctx.scale(viewScale, viewScale);
 
       drawBackground(

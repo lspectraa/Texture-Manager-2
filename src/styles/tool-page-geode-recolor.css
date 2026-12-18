@@ -191,8 +191,11 @@
   min-height: 180px;
 }
 [data-shell="desktop"] .tm-geode-preview-img {
-  max-width: 78%;
-  max-height: 60%;
+  /* 2× the bitmap set on the stage (--tm-geode-preview-bitmap / --tm-geode-preview-scale). */
+  width: calc(var(--tm-geode-preview-bitmap) * var(--tm-geode-preview-scale));
+  height: calc(var(--tm-geode-preview-bitmap) * var(--tm-geode-preview-scale));
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   image-rendering: auto;
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));

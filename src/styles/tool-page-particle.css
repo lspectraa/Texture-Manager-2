@@ -126,7 +126,8 @@
 [data-shell] .tm-particle-editor .tm-pe-canvas-wrap {
   min-height: 0;
   border: 0;
-  border-radius: 14px;
+  /* Match the stage card so the game frame cannot out-round the panel. */
+  border-radius: inherit;
   background: rgba(4, 8, 20, 0.86);
   box-shadow: inset 0 0 0 1px var(--rim);
 }

@@ -263,8 +263,12 @@ async function getOrLoadDiskTemplateImage(path: string): Promise<HTMLImageElemen
   return inflight;
 }
 
+/** Edge length of the HSV preview bitmap. Desktop preview CSS draws it at GEODE_DESKTOP_PREVIEW_SCALE. */
+const GEODE_PREVIEW_BITMAP_PX = 104;
+const GEODE_DESKTOP_PREVIEW_SCALE = 2;
+
 async function decodeImageToCanvasDataUrl(img: HTMLImageElement, hsv: HsvDelta): Promise<string | null> {
-  const size = 104;
+  const size = GEODE_PREVIEW_BITMAP_PX;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
@@ -1044,7 +1048,15 @@ export function GeodeButtonsToolPanel({
             subtitle={selectedFamily?.label ?? t("geodeButtons.noFamilySelected")}
           >
             <div className="tm-preview-frame">
-              <div className="tm-preview-c tm-geode-preview-stage">
+              <div
+                className="tm-preview-c tm-geode-preview-stage"
+                style={
+                  {
+                    "--tm-geode-preview-bitmap": `${GEODE_PREVIEW_BITMAP_PX}px`,
+                    "--tm-geode-preview-scale": String(GEODE_DESKTOP_PREVIEW_SCALE),
+                  } as CSSProperties
+                }
+              >
                 {selectedPreview ? (
                   <img
                     className="tm-geode-preview-img"

@@ -1767,8 +1767,16 @@ export function IconEditorToolPanel() {
     const anchorY = stagePaintOffsetY + stageOriginY;
     const maxLeft = Math.max(0, element.scrollWidth - element.clientWidth);
     const maxTop = Math.max(0, element.scrollHeight - element.clientHeight);
-    element.scrollLeft = Math.max(0, Math.min(maxLeft, anchorX - element.clientWidth / 2));
-    element.scrollTop = Math.max(0, Math.min(maxTop, anchorY - element.clientHeight / 2));
+    const nextLeft = Math.max(0, Math.min(maxLeft, anchorX - element.clientWidth / 2));
+    const nextTop = Math.max(0, Math.min(maxTop, anchorY - element.clientHeight / 2));
+    if (
+      Math.abs(element.scrollLeft - nextLeft) < 0.5 &&
+      Math.abs(element.scrollTop - nextTop) < 0.5
+    ) {
+      return;
+    }
+    element.scrollLeft = nextLeft;
+    element.scrollTop = nextTop;
     clampScrollPortScroll();
   }, [
     clampScrollPortScroll,
@@ -3246,8 +3254,19 @@ export function IconEditorToolPanel() {
     }
   };
 
+  const onStageScrollPortScroll = () => {
+    if (mobileShell) {
+      clampScrollPortScroll();
+      return;
+    }
+    focusStageAnchorInScrollPort();
+  };
+
   const onZoomWheel = (event: React.WheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey && !event.metaKey) {
+      if (!mobileShell) {
+        event.preventDefault();
+      }
       return;
     }
     event.preventDefault();
@@ -3256,7 +3275,7 @@ export function IconEditorToolPanel() {
   };
 
   const onScrollPortPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 1) {
+    if (!mobileShell || event.button !== 1) {
       return;
     }
     const element = stageScrollPortRef.current;
@@ -3347,9 +3366,6 @@ export function IconEditorToolPanel() {
       >
         <div className="tm-icon-editor-role-card-head">
           <span className="tm-icon-editor-role-chip">{t(`roles.${role}`)}</span>
-          <span className="tm-icon-editor-role-card-hint">
-            {roleValue.trim() ? roleValue : t("frames.none")}
-          </span>
         </div>
         <div className="tm-icon-editor-role-actions">
           <div
@@ -4017,16 +4033,12 @@ export function IconEditorToolPanel() {
                 ref={stageScrollPortRef}
                 className={`tm-icon-editor-stage-scrollport${isMiddlePanning ? " tm-icon-editor-stage-scrollport--panning" : ""}`}
                 onWheel={onZoomWheel}
-                onScroll={clampScrollPortScroll}
+                onScroll={onStageScrollPortScroll}
                 onPointerDown={onScrollPortPointerDown}
                 onPointerMove={onScrollPortPointerMove}
                 onPointerUp={endScrollPortPan}
                 onPointerCancel={endScrollPortPan}
-                title={t(
-                  mobileShell
-                    ? "viewport.mobilePanAndZoomHelp"
-                    : "viewport.panAndZoomHelp",
-                )}
+                title={mobileShell ? t("viewport.mobilePanAndZoomHelp") : undefined}
               >
                 <div
                   className="tm-icon-editor-stage-zoom-track"
