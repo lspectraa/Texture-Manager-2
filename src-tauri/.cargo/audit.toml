@@ -18,22 +18,22 @@ ignore = [
     # `cargo tree -e features -i serde_with` shows only alloc, std, default and
     # macros (no chrono / chrono_0_4). Cargo.lock still lists it, so cargo audit
     # reports it.
-    # Re-checked 2026-12-13 (advisory-db 9af89d8).
+    # Re-checked 2026-12-20 (advisory-db c5d0516).
     "RUSTSEC-2026-0543",
     # https://rustsec.org/advisories/RUSTSEC-2026-0371.html
     # zbus_names 4.3.5 is unmaintained with no fixed upgrade. tauri-plugin-opener
     # 2.7.3 (latest stable on crates.io) depends on zbus 5, which depends on this
     # crate. zbus 6 exists, but opener does not accept it.
-    # Re-checked 2026-12-13 (advisory-db 9af89d8).
+    # Re-checked 2026-12-20 (advisory-db c5d0516).
     "RUSTSEC-2026-0371",
     # https://rustsec.org/advisories/RUSTSEC-2026-0370.html
     # zvariant 5.15.1 is unmaintained with no fixed upgrade. Same zbus 5 stack
     # as tauri-plugin-opener; 5.15.1 is the newest zvariant release.
-    # Re-checked 2026-12-13 (advisory-db 9af89d8).
+    # Re-checked 2026-12-20 (advisory-db c5d0516).
     "RUSTSEC-2026-0370",
     # https://rustsec.org/advisories/RUSTSEC-2026-0372.html
     # zvariant_derive 5.15.1 is unmaintained with no fixed upgrade. Companion
     # proc-macro of zvariant on that same zbus stack.
-    # Re-checked 2026-12-13 (advisory-db 9af89d8).
+    # Re-checked 2026-12-20 (advisory-db c5d0516).
     "RUSTSEC-2026-0372",
 ]
