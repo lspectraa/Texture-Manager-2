@@ -82,9 +82,12 @@ sequenceDiagram
   main->>theme: initTheme
   main->>settings: getAppSettings (8s timeout)
   main->>theme: applyTheme from settings
-  main->>i18n: resolve language + initAppI18n
-  main->>App: render
+  main->>i18n: resolve language + initAppI18n (loads that catalog)
+  main->>App: render with the same settings request
 ```
+
+- `main.tsx` asks for the settings once; `App` gets the same promise as `initialSettings` and requests the app version and the tool defaults side by side.
+- The larger tool panels are separate files (`src/components/tools/lazyPanels.ts`, `src/utils/lazyPanel.tsx`). `preloadToolPanels` reads them one by one after the first screen, so opening a tool does not wait for a file. A panel that is opened before that shows as soon as its file is read.
 
 - `isMobileShell()` returns true when running in Android WebView UA or when `?shell=mobile` query param is present. Applies `document.documentElement.dataset.shell = "mobile"`.
 - **Render Phases**:
@@ -111,6 +114,7 @@ sequenceDiagram
 
 - Namespaces: `common`, `navigation`, `onboarding`, `settings`, `tools`, `iconEditor`, `reports`, `errors`.
 - Supported languages: `en` (source) + `es`, `ru`, `pt`, `de`, `fr`, `zh`, `ko`, `ja`, `vi`.
+- English is in the main bundle, because it is the fallback for missing keys. The other languages are one file each and load when they are selected (`LOCALE_LOADERS` in `src/i18n/index.ts`). If a file cannot be read, the app stays in English and logs the error.
 - Rust `SUPPORTED_LANGUAGES` in `src-tauri/src/core/settings.rs` must stay in sync with frontend catalogs.
 
 ---
@@ -143,7 +147,7 @@ flowchart LR
 | `menuRecolor` | `menuRecolor` | Hue-band recolor of discovered menu sprites, with per-sprite overrides | Tool output dir |
 | `upscaler` | `upscaler` | AI upscale pipeline with sidecars (desktop only) | `Upscaled/` |
 
-- **Concurrency**: Upscaler concurrency is strictly clamped to `1`. Other operations, including Menu Recolor, clamp sheet concurrency between 1 and 64 (default `5` from settings). Menu Recolor runs on a pool of that size, so a run holds at most that many decoded sheets. Splitter skips a plist that has no `frames` key and records a warning; the rest of the folder still splits. Porter's medium pass drops its sheet before the low pass starts, and an in-memory merge takes each sprite out of the map instead of cloning it.
+- **Concurrency**: Upscaler concurrency is strictly clamped to `1`. Other operations, including Menu Recolor, clamp sheet concurrency between 1 and 64 (default `5` from settings). All of them share one scheduler (`src-tauri/src/core/sheet_jobs.rs`): the setting limits how many sheets are open at once, not the number of threads. Sheets of up to 512 x 512 pixels are grouped, and a group counts as one sheet. Within a sheet, the work per sprite runs on the shared rayon pool. Never wait for a lock in a pool job while the thread that holds the lock waits for the pool. Splitter skips a plist that has no `frames` key and records a warning; the rest of the folder still splits. Porter's medium pass drops its sheet before the low pass starts, and an in-memory merge takes each sprite out of the map instead of cloning it. With Port to Low Graphics, `X-uhd` and `X-hd` would write the same files: the `-uhd` result is used, and `X-hd` is only processed when `X-uhd` fails.
 - **Cancellation**: Managed via `OperationCancel(AtomicBool)`. `cancel_operation` triggers the flag; workers check the flag and abort with `AppError::Cancelled`.
 
 ---
@@ -171,7 +175,7 @@ flowchart LR
 - Color is a weighted HSV band mixer with Lightroom hue centers (Neutral and Gold locks on by default). Each band has separate lower-hue and higher-hue falloff. Green starts at 56° on both sides; the other bands start at 40°. Value uses `apply_value_delta_rgb`. `points` stays empty. TS (`menuRecolorColor.ts`) and Rust (`color.rs`) stay aligned.
 - An excluded sprite is left unchanged, including any custom override. Unchecking include, switching rule sets, and loading a recipe drop overrides for sprites that are not included.
 - The right-rail Color Mixer edits the eight Lightroom bands (red through magenta). Each band's falloff is two widths, lower hues and higher hues (8°–90°, green starting at 56° and the others at 40°), drawn on a hue-colored track. Neutral and gold stay in the recipe as locks, not as mixer channels. Channels is the tab shown when the tool opens. Clicking a sprite writes a custom override seeded from its existing custom recipe, or from the global recipe, and the mixer edits that override. With no sprite selected the mixer edits the global recipe. Clicking outside the grid and mixer clears the selection.
-- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped). Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel, bounded by `sheetConcurrency` (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), decodes each sheet once, frees it when its group is done, and reports issues in source order (PERF-12). A plist with no `frames` section is skipped with a warning so the rest of the folder still runs.
+- Thumb batches reuse a per-input discover/decode session and prefer direct PNG reads from the split cache. The session keeps at most 4 decoded sheets (least recently used is dropped), and the sprites of a batch are cut, recolored, and encoded in parallel. Writes split PNGs that are in the apply set and differ from the source. A run recolors sheets in parallel, bounded by `sheetConcurrency` (one group per sheet; sources that write the same file, ignoring case, share a group so the last write still wins), recolors the sprites of a sheet on the shared pool, decodes each sheet once and only if one of its sprites changes, frees it when its group is done, and reports issues in source order (PERF-12). A plist with no `frames` section is skipped with a warning so the rest of the folder still runs.
 
 ```mermaid
 flowchart LR

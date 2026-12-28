@@ -28,6 +28,6 @@ npm run build
 node scripts/perf/run-ui-bench.mjs --out <results.json>
 ```
 
-This loads `dist/` in headless Chromium with a mocked backend (`scripts/perf/ui-mock.mjs`) and reports main-thread, script, and style and layout time for each case. `--dist <folder>` measures another build. `--shots <folder>` saves one screenshot per case to compare the look of two builds. `--browser <file>` uses an installed Chromium instead of the one Playwright expects. Chromium is close to WebView2 on Windows. It is not WebKit, so check macOS and Linux in the real app.
+This loads `dist/` in headless Chromium with a mocked backend (`scripts/perf/ui-mock.mjs`) and reports main-thread, script, and style and layout time for each case. `--dist <folder>` measures another build. `--shots <folder>` saves one screenshot per case to compare the look of two builds. `--profile` prints the script time per function; use it with a build made by `npx vite build --minify false`, and do not compare its times with a normal run. `--browser <file>` uses an installed Chromium instead of the one Playwright expects. Chromium is close to WebView2 on Windows. It is not WebKit, so check macOS and Linux in the real app.
 
 When you change a case, take new "before" numbers. Numbers from two versions of a case are not comparable.

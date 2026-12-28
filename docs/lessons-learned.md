@@ -2,6 +2,27 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-12-28 — Parallel writers must create the folder themselves
+
+- Context: writing many sprites or files into a tree from several threads
+- Mistake or surprise: a "does this folder exist" check in front of `create_dir_all` let one worker write before another had finished creating the folder. One sprite was lost in 29 of 75 runs on one large pack, with only a warning.
+- What to do next time: create the folders before the parallel part, or create and retry per file (`write_creating_folder`). Repeat a parallel case at least 25 times and compare the output digests; a single run does not show a race.
+- Files involved: `src-tauri/src/core/splitter.rs`, `src-tauri/src/core/perf_bench/`
+
+### 2026-12-28 — Sheets with the same name in different sub-packs
+
+- Context: Menu Recolor on a folder that holds several packs
+- Mistake or surprise: the sheets were listed twice and sorted by name only, so sheets of the same name came in a different order each time and sprites were cut from another sub-pack's sheet
+- What to do next time: list files once and pass the list on, and make every sort total (name, then path). Test with two sheets of the same name in different folders.
+- Files involved: `src-tauri/src/core/menu_recolor.rs`
+
+### 2026-12-28 — `plist::to_file_xml` waits for the disk
+
+- Context: operations that write one plist per sheet
+- Mistake or surprise: `to_file_xml` calls `sync_all` on every file, which took longer than the image work on packs with many small sheets
+- What to do next time: use `sheet_output::write_plist_xml` for generated output. Keep the sync for editor saves that overwrite a user's file.
+- Files involved: `src-tauri/src/core/sheet_output.rs`, `src-tauri/src/core/icon_editor.rs`, `src-tauri/src/core/particle_editor.rs`
+
 ### 2026-12-27 — Weekly compatible bumps; four unmaintained advisories stay
 
 - Context: weekly maintenance on `release/0.5.1` (app version still 0.5.0), starting from `c3ce272`.
