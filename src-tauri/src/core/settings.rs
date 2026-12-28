@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use crate::core::dir_entry::is_file;
 use crate::core::errors::AppError;
 use crate::core::game_files::{
     detect_geometry_dash_dir, looks_like_geometry_dash_dir, normalize_geometry_dash_user_path,
@@ -282,13 +283,10 @@ pub fn discover_app_backgrounds(resources_dir: &Path) -> Vec<AppBackgroundOption
     let mut options = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !is_game_bg_uhd_filename(name) {
+        if !is_game_bg_uhd_filename(name) || !is_file(&entry) {
             continue;
         }
         let label = game_bg_label(name).unwrap_or_else(|| name.to_string());
@@ -315,13 +313,10 @@ pub fn discover_custom_app_backgrounds(root: &Path) -> Vec<AppBackgroundOption> 
     let mut options = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !is_custom_bg_filename(name) {
+        if !is_custom_bg_filename(name) || !is_file(&entry) {
             continue;
         }
         options.push(AppBackgroundOption {

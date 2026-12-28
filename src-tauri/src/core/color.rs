@@ -219,14 +219,8 @@ pub fn apply_hsv_delta(img: &mut RgbaImage, hue_deg: f32, sat_delta: f32, val_de
         return;
     }
     let hue_delta = hue_deg / 360.0;
-    for pixel in img.pixels_mut() {
-        let a = pixel[3];
-        if a == 0 {
-            continue;
-        }
-        let r = pixel[0] as f32 / 255.0;
-        let g = pixel[1] as f32 / 255.0;
-        let b = pixel[2] as f32 / 255.0;
+    map_visible_colors(img, |rgb| {
+        let [r, g, b] = rgb.map(|channel| channel as f32 / 255.0);
         let (mut h, mut s, mut v) = rgb_to_hsv(r, g, b);
         h = (h + hue_delta).rem_euclid(1.0);
         // Do not introduce saturation into fully desaturated pixels (white/black/gray).
@@ -236,12 +230,55 @@ pub fn apply_hsv_delta(img: &mut RgbaImage, hue_deg: f32, sat_delta: f32, val_de
             s = clamp01(s + sat_delta);
         }
         v = clamp01(v);
-        let (nr, ng, nb) = hsv_to_rgb(h, s, v);
-        let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
-        pixel[0] = (clamp01(vr) * 255.0).round() as u8;
-        pixel[1] = (clamp01(vg) * 255.0).round() as u8;
-        pixel[2] = (clamp01(vb) * 255.0).round() as u8;
+        shifted_rgb(h, s, v, val_delta)
+    });
+}
+
+/// Final step of both recolor paths: HSV back to RGB8 with the Value delta applied.
+fn shifted_rgb(h: f32, s: f32, v: f32, val_delta: f32) -> [u8; 3] {
+    let (nr, ng, nb) = hsv_to_rgb(h, s, v);
+    let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
+    [vr, vg, vb].map(|channel| (clamp01(channel) * 255.0).round() as u8)
+}
+
+/// Upper bound for the [`map_visible_colors`] table: 512 KB, which fits in the L2 cache.
+const COLOR_MEMO_MAX_SLOTS: usize = 1 << 16;
+
+/// Replaces the RGB of every pixel that is not fully transparent with `map(rgb)`. Returns
+/// whether any byte changed.
+///
+/// `map` must depend on the color only. Sprites repeat a small set of colors, so results are kept
+/// in a direct-mapped table (one slot per hash, a collision recomputes) and most pixels cost a
+/// table read instead of the float math.
+fn map_visible_colors(img: &mut RgbaImage, map: impl Fn([u8; 3]) -> [u8; 3]) -> bool {
+    let pixels = (img.width() as usize).saturating_mul(img.height() as usize);
+    let slots = pixels
+        .clamp(2, COLOR_MEMO_MAX_SLOTS)
+        .next_power_of_two();
+    let shift = 32 - slots.trailing_zeros();
+    // `1 << 24 | color` in the high half marks a used slot, the result is in the low half.
+    let mut memo = vec![0u64; slots];
+    let mut changed = false;
+    for pixel in img.as_mut().chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        let rgb = [pixel[0], pixel[1], pixel[2]];
+        let color = u32::from_le_bytes([rgb[0], rgb[1], rgb[2], 0]);
+        let tag = 1 << 24 | color;
+        // Multiplicative (Fibonacci) hash: 2^32 divided by the golden ratio.
+        let slot = &mut memo[(color.wrapping_mul(0x9E37_79B1) >> shift) as usize];
+        if (*slot >> 32) as u32 != tag {
+            let [r, g, b] = map(rgb);
+            *slot = u64::from(tag) << 32 | u64::from(u32::from_le_bytes([r, g, b, 0]));
+        }
+        let mapped = *slot as u32;
+        if mapped != color {
+            changed = true;
+            pixel[..3].copy_from_slice(&mapped.to_le_bytes()[..3]);
+        }
     }
+    changed
 }
 
 fn smoothstep01(t: f32) -> f32 {
@@ -301,71 +338,116 @@ fn effective_radius_side(id: BandId, delta: BandDelta, side: f32) -> f32 {
     }
 }
 
-fn weighted_chromatic(hue: f32, recipe: &ColorRecipe) -> (f32, f32, f32) {
-    let mut hue_deg = 0.0;
-    let mut sat_delta = 0.0;
-    let mut val_delta = 0.0;
-    let mut sum = 0.0;
-    for (id, center_deg) in CHROMATIC_BANDS {
-        let delta = band_delta(recipe, id);
-        let low = effective_radius_side(id, delta, delta.radius_low_deg) / 360.0;
-        let high = effective_radius_side(id, delta, delta.radius_high_deg) / 360.0;
-        let weight = hue_weight(hue, center_deg / 360.0, low, high);
-        if weight <= 0.0 {
-            continue;
-        }
-        hue_deg += weight * delta.hue_deg;
-        sat_delta += weight * delta.sat_delta;
-        val_delta += weight * delta.val_delta;
-        sum += weight;
-    }
-    if sum <= 1e-6 {
-        return (0.0, 0.0, 0.0);
-    }
-    (hue_deg / sum, sat_delta / sum, val_delta / sum)
+/// A [`ColorRecipe`] with its band lookups done once, ready to map colors.
+struct RecipeMixer {
+    chromatic: [ChromaticBand; CHROMATIC_BANDS.len()],
+    neutral: BandDelta,
+    gold: BandDelta,
+    locks: ColorLocks,
+    strength: f32,
 }
 
-fn mixed_deltas(r: f32, g: f32, b: f32, recipe: &ColorRecipe, strength: f32) -> Option<(f32, f32, f32)> {
-    let (h, s, _v) = rgb_to_hsv(r, g, b);
-    let (hue_deg, sat_delta, val_delta) = if s <= NEUTRAL_SAT_MAX {
-        let neutral = band_delta(recipe, BandId::Neutral);
-        if recipe.locks.neutral {
-            (0.0, 0.0, neutral.val_delta)
-        } else {
-            (neutral.hue_deg, neutral.sat_delta, neutral.val_delta)
+/// Hues and falloffs in turns (0..1).
+struct ChromaticBand {
+    center: f32,
+    low: f32,
+    high: f32,
+    delta: BandDelta,
+}
+
+impl RecipeMixer {
+    fn new(recipe: &ColorRecipe, strength: f32) -> Self {
+        Self {
+            chromatic: CHROMATIC_BANDS.map(|(id, center_deg)| {
+                let delta = band_delta(recipe, id);
+                ChromaticBand {
+                    center: center_deg / 360.0,
+                    low: effective_radius_side(id, delta, delta.radius_low_deg) / 360.0,
+                    high: effective_radius_side(id, delta, delta.radius_high_deg) / 360.0,
+                    delta,
+                }
+            }),
+            neutral: band_delta(recipe, BandId::Neutral),
+            gold: band_delta(recipe, BandId::Gold),
+            locks: recipe.locks,
+            strength,
         }
-    } else {
-        let (ch, cs, cv) = weighted_chromatic(h, recipe);
-        let gold_m = if s >= GOLD_SAT_MIN {
-            hue_weight(
-                h,
-                GOLD_CENTER_DEG / 360.0,
-                GOLD_RADIUS_DEG / 360.0,
-                GOLD_RADIUS_DEG / 360.0,
-            )
-        } else {
-            0.0
-        };
-        if recipe.locks.gold {
-            let scale = 1.0 - gold_m;
-            (ch * scale, cs * scale, cv * scale)
-        } else {
-            let gold = band_delta(recipe, BandId::Gold);
-            let keep = 1.0 - gold_m;
-            (
-                ch * keep + gold.hue_deg * gold_m,
-                cs * keep + gold.sat_delta * gold_m,
-                cv * keep + gold.val_delta * gold_m,
-            )
-        }
-    };
-    let hue_deg = hue_deg * strength;
-    let sat_delta = sat_delta * strength;
-    let val_delta = val_delta * strength;
-    if hue_deg.abs() < 1e-6 && sat_delta.abs() < 1e-6 && val_delta.abs() < 1e-6 {
-        return None;
     }
-    Some((hue_deg, sat_delta, val_delta))
+
+    fn weighted_chromatic(&self, hue: f32) -> (f32, f32, f32) {
+        let mut hue_deg = 0.0;
+        let mut sat_delta = 0.0;
+        let mut val_delta = 0.0;
+        let mut sum = 0.0;
+        for band in &self.chromatic {
+            let weight = hue_weight(hue, band.center, band.low, band.high);
+            if weight <= 0.0 {
+                continue;
+            }
+            hue_deg += weight * band.delta.hue_deg;
+            sat_delta += weight * band.delta.sat_delta;
+            val_delta += weight * band.delta.val_delta;
+            sum += weight;
+        }
+        if sum <= 1e-6 {
+            return (0.0, 0.0, 0.0);
+        }
+        (hue_deg / sum, sat_delta / sum, val_delta / sum)
+    }
+
+    /// Hue (degrees), saturation and value deltas for a color, or `None` when all are zero.
+    fn deltas(&self, h: f32, s: f32) -> Option<(f32, f32, f32)> {
+        let (hue_deg, sat_delta, val_delta) = if s <= NEUTRAL_SAT_MAX {
+            if self.locks.neutral {
+                (0.0, 0.0, self.neutral.val_delta)
+            } else {
+                (
+                    self.neutral.hue_deg,
+                    self.neutral.sat_delta,
+                    self.neutral.val_delta,
+                )
+            }
+        } else {
+            let (ch, cs, cv) = self.weighted_chromatic(h);
+            let gold_m = if s >= GOLD_SAT_MIN {
+                hue_weight(
+                    h,
+                    GOLD_CENTER_DEG / 360.0,
+                    GOLD_RADIUS_DEG / 360.0,
+                    GOLD_RADIUS_DEG / 360.0,
+                )
+            } else {
+                0.0
+            };
+            let keep = 1.0 - gold_m;
+            if self.locks.gold {
+                (ch * keep, cs * keep, cv * keep)
+            } else {
+                (
+                    ch * keep + self.gold.hue_deg * gold_m,
+                    cs * keep + self.gold.sat_delta * gold_m,
+                    cv * keep + self.gold.val_delta * gold_m,
+                )
+            }
+        };
+        let hue_deg = hue_deg * self.strength;
+        let sat_delta = sat_delta * self.strength;
+        let val_delta = val_delta * self.strength;
+        if hue_deg.abs() < 1e-6 && sat_delta.abs() < 1e-6 && val_delta.abs() < 1e-6 {
+            return None;
+        }
+        Some((hue_deg, sat_delta, val_delta))
+    }
+
+    fn map(&self, rgb: [u8; 3]) -> [u8; 3] {
+        let [r, g, b] = rgb.map(|channel| channel as f32 / 255.0);
+        let (h, s, v) = rgb_to_hsv(r, g, b);
+        let Some((hue_deg, sat_delta, val_delta)) = self.deltas(h, s) else {
+            return rgb;
+        };
+        let h = (h + hue_deg / 360.0).rem_euclid(1.0);
+        shifted_rgb(h, clamp01(s + sat_delta), clamp01(v), val_delta)
+    }
 }
 
 /// Weighted hue-band mixer. `strength` is 0..1 and scales every delta.
@@ -377,37 +459,8 @@ pub fn apply_color_recipe(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f
     if strength <= 1e-6 || recipe.bands.values().all(|delta| delta.is_noop()) {
         return false;
     }
-    let mut changed = false;
-    for pixel in img.pixels_mut() {
-        let a = pixel[3];
-        if a == 0 {
-            continue;
-        }
-        let r = pixel[0] as f32 / 255.0;
-        let g = pixel[1] as f32 / 255.0;
-        let b = pixel[2] as f32 / 255.0;
-        let Some((hue_deg, sat_delta, val_delta)) = mixed_deltas(r, g, b, recipe, strength) else {
-            continue;
-        };
-        let (h, s, v) = rgb_to_hsv(r, g, b);
-        let h = (h + hue_deg / 360.0).rem_euclid(1.0);
-        let s = clamp01(s + sat_delta);
-        let v = clamp01(v);
-        let (nr, ng, nb) = hsv_to_rgb(h, s, v);
-        let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
-        let rgb = [
-            (clamp01(vr) * 255.0).round() as u8,
-            (clamp01(vg) * 255.0).round() as u8,
-            (clamp01(vb) * 255.0).round() as u8,
-        ];
-        if rgb != [pixel[0], pixel[1], pixel[2]] {
-            changed = true;
-            pixel[0] = rgb[0];
-            pixel[1] = rgb[1];
-            pixel[2] = rgb[2];
-        }
-    }
-    changed
+    let mixer = RecipeMixer::new(recipe, strength);
+    map_visible_colors(img, |rgb| mixer.map(rgb))
 }
 
 fn set_all_chromatic(recipe: &mut ColorRecipe, hue_deg: f32, sat_delta: f32, val_delta: f32) {
@@ -646,6 +699,104 @@ mod tests {
         assert_eq!(out[3], 255);
     }
 
+    // Verbatim copies of the per-pixel code before the color table (tm2-009).
+    fn weighted_chromatic(hue: f32, recipe: &ColorRecipe) -> (f32, f32, f32) {
+        let mut hue_deg = 0.0;
+        let mut sat_delta = 0.0;
+        let mut val_delta = 0.0;
+        let mut sum = 0.0;
+        for (id, center_deg) in CHROMATIC_BANDS {
+            let delta = band_delta(recipe, id);
+            let low = effective_radius_side(id, delta, delta.radius_low_deg) / 360.0;
+            let high = effective_radius_side(id, delta, delta.radius_high_deg) / 360.0;
+            let weight = hue_weight(hue, center_deg / 360.0, low, high);
+            if weight <= 0.0 {
+                continue;
+            }
+            hue_deg += weight * delta.hue_deg;
+            sat_delta += weight * delta.sat_delta;
+            val_delta += weight * delta.val_delta;
+            sum += weight;
+        }
+        if sum <= 1e-6 {
+            return (0.0, 0.0, 0.0);
+        }
+        (hue_deg / sum, sat_delta / sum, val_delta / sum)
+    }
+
+    fn mixed_deltas(r: f32, g: f32, b: f32, recipe: &ColorRecipe, strength: f32) -> Option<(f32, f32, f32)> {
+        let (h, s, _v) = rgb_to_hsv(r, g, b);
+        let (hue_deg, sat_delta, val_delta) = if s <= NEUTRAL_SAT_MAX {
+            let neutral = band_delta(recipe, BandId::Neutral);
+            if recipe.locks.neutral {
+                (0.0, 0.0, neutral.val_delta)
+            } else {
+                (neutral.hue_deg, neutral.sat_delta, neutral.val_delta)
+            }
+        } else {
+            let (ch, cs, cv) = weighted_chromatic(h, recipe);
+            let gold_m = if s >= GOLD_SAT_MIN {
+                hue_weight(
+                    h,
+                    GOLD_CENTER_DEG / 360.0,
+                    GOLD_RADIUS_DEG / 360.0,
+                    GOLD_RADIUS_DEG / 360.0,
+                )
+            } else {
+                0.0
+            };
+            if recipe.locks.gold {
+                let scale = 1.0 - gold_m;
+                (ch * scale, cs * scale, cv * scale)
+            } else {
+                let gold = band_delta(recipe, BandId::Gold);
+                let keep = 1.0 - gold_m;
+                (
+                    ch * keep + gold.hue_deg * gold_m,
+                    cs * keep + gold.sat_delta * gold_m,
+                    cv * keep + gold.val_delta * gold_m,
+                )
+            }
+        };
+        let hue_deg = hue_deg * strength;
+        let sat_delta = sat_delta * strength;
+        let val_delta = val_delta * strength;
+        if hue_deg.abs() < 1e-6 && sat_delta.abs() < 1e-6 && val_delta.abs() < 1e-6 {
+            return None;
+        }
+        Some((hue_deg, sat_delta, val_delta))
+    }
+
+    fn apply_hsv_delta_reference(img: &mut RgbaImage, hue_deg: f32, sat_delta: f32, val_delta: f32) {
+        if hue_deg.abs() < 1e-6 && sat_delta.abs() < 1e-6 && val_delta.abs() < 1e-6 {
+            return;
+        }
+        let hue_delta = hue_deg / 360.0;
+        for pixel in img.pixels_mut() {
+            let a = pixel[3];
+            if a == 0 {
+                continue;
+            }
+            let r = pixel[0] as f32 / 255.0;
+            let g = pixel[1] as f32 / 255.0;
+            let b = pixel[2] as f32 / 255.0;
+            let (mut h, mut s, mut v) = rgb_to_hsv(r, g, b);
+            h = (h + hue_delta).rem_euclid(1.0);
+            // Do not introduce saturation into fully desaturated pixels (white/black/gray).
+            if s <= 1e-6 && sat_delta > 0.0 {
+                s = 0.0;
+            } else {
+                s = clamp01(s + sat_delta);
+            }
+            v = clamp01(v);
+            let (nr, ng, nb) = hsv_to_rgb(h, s, v);
+            let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
+            pixel[0] = (clamp01(vr) * 255.0).round() as u8;
+            pixel[1] = (clamp01(vg) * 255.0).round() as u8;
+            pixel[2] = (clamp01(vb) * 255.0).round() as u8;
+        }
+    }
+
     /// Verbatim body of `apply_color_recipe` before PERF-12 (no `changed` result).
     fn apply_color_recipe_reference(img: &mut RgbaImage, recipe: &ColorRecipe, strength: f32) {
         let strength = clamp01(strength);
@@ -758,5 +909,41 @@ mod tests {
         }
         assert!(changed_cases > 500, "{changed_cases}");
         assert!(unchanged_cases > 500, "{unchanged_cases}");
+    }
+
+    /// More colors than table slots, so slots are overwritten and read again.
+    #[test]
+    fn colliding_colors_match_the_per_pixel_code() {
+        let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+        let palette: Vec<Rgba<u8>> = (0..300)
+            .map(|_| Rgba(rng.next().to_le_bytes()[..4].try_into().expect("four bytes")))
+            .collect();
+        for (w, h) in [(1, 1), (3, 5), (16, 16), (61, 40), (400, 300)] {
+            for noisy in [false, true] {
+                let before = RgbaImage::from_fn(w, h, |_, _| {
+                    let value = rng.next();
+                    if noisy {
+                        Rgba(value.to_le_bytes()[..4].try_into().expect("four bytes"))
+                    } else {
+                        palette[(value % 300) as usize]
+                    }
+                });
+                let recipe = random_recipe(&mut rng);
+                let (mut after, mut reference) = (before.clone(), before.clone());
+                apply_color_recipe(&mut after, &recipe, 0.8);
+                apply_color_recipe_reference(&mut reference, &recipe, 0.8);
+                assert!(after.as_raw() == reference.as_raw(), "recipe {w}x{h}");
+
+                let (hue, sat, val) = (
+                    rng.range(-180.0, 180.0),
+                    rng.range(-1.0, 1.0),
+                    rng.range(-1.0, 1.0),
+                );
+                let (mut after, mut reference) = (before.clone(), before);
+                apply_hsv_delta(&mut after, hue, sat, val);
+                apply_hsv_delta_reference(&mut reference, hue, sat, val);
+                assert!(after.as_raw() == reference.as_raw(), "hsv {w}x{h}");
+            }
+        }
     }
 }

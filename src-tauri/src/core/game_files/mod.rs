@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::core::contracts::SplitterOptions;
+use crate::core::dir_entry;
 use crate::core::discovery::{
-    discover_sheet_pairs, discover_unpaired_png_keys, FirstMatchNameIndex, SheetCandidate,
+    discover_sheet_pairs, FileListing, FirstMatchNameIndex, SheetCandidate,
 };
 use crate::core::errors::AppError;
 use crate::core::safe_fs::{
@@ -1308,13 +1309,26 @@ pub fn discover_sheet_pairs_with_game_plist_fallback_in(
     layout: &GameFilesLayout,
     vanilla_relative_prefix: &Path,
 ) -> Result<Vec<SheetCandidate>, AppError> {
-    let mut pairs = discover_sheet_pairs(input_dir)?;
+    sheet_pairs_with_game_plist_fallback(
+        &FileListing::walk(input_dir)?,
+        layout,
+        vanilla_relative_prefix,
+    )
+}
+
+/// [`discover_sheet_pairs_with_game_plist_fallback_in`] on a folder that is already listed.
+pub fn sheet_pairs_with_game_plist_fallback(
+    input: &FileListing,
+    layout: &GameFilesLayout,
+    vanilla_relative_prefix: &Path,
+) -> Result<Vec<SheetCandidate>, AppError> {
+    let mut pairs = input.sheet_pairs()?;
     if !layout.geometry_dash_found() {
         return Ok(pairs);
     }
 
     let paired_pngs: HashSet<PathBuf> = pairs.iter().map(|p| p.png_path.clone()).collect();
-    let unpaired = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+    let unpaired = input.unpaired_png_keys(&paired_pngs)?;
     // One plist-name index per mapped source folder for the whole loop (PERF-01).
     let mut lookup = CurrentSheetLookup::new(layout);
     // Vanilla sheets found, for best-effort sprite indexing in one batch after the loop (PERF-06).
@@ -1646,7 +1660,7 @@ fn collect_plists_recursive(root: &Path) -> Result<Vec<PathBuf>, AppError> {
         for entry in entries {
             let entry = entry?;
             let path = entry.path();
-            if path.is_dir() {
+            if dir_entry::is_dir(&entry) {
                 stack.push(path);
                 continue;
             }
@@ -1673,7 +1687,7 @@ fn recursive_find_file_named(root: &Path, wanted_file_name: &str) -> Option<Path
         let entries = fs::read_dir(&dir).ok()?;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if dir_entry::is_dir(&entry) {
                 stack.push(path);
                 continue;
             }
@@ -2363,7 +2377,8 @@ mod tests {
         }
 
         let paired_pngs: HashSet<PathBuf> = pairs.iter().map(|p| p.png_path.clone()).collect();
-        let unpaired = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+        let unpaired =
+            crate::core::discovery::discover_unpaired_png_keys(input_dir, &paired_pngs)?;
         for entry in unpaired {
             let lookup_dir = if vanilla_relative_prefix.as_os_str().is_empty() {
                 entry.relative_dir.clone()

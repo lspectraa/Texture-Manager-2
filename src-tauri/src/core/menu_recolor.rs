@@ -1,6 +1,6 @@
 //! Menu Recolor: discover sprites, tag them, apply a hue-band recipe, write changed PNGs.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,25 +8,27 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Instant, UNIX_EPOCH};
 
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine as _;
-use image::{imageops::FilterType, ImageFormat, RgbaImage};
+use image::{imageops::FilterType, RgbaImage};
 use plist::Value;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::color::{apply_color_recipe, ColorRecipe};
 use crate::core::contracts::{phase_defaults, MenuRecolorOptions, MenuRecolorRuleSet, SpriteOverride};
-use crate::core::discovery::{discover_sheet_pairs, discover_unpaired_png_keys, SheetCandidate};
+use crate::core::dir_entry::is_dir;
+use crate::core::discovery::{has_extension, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    ensure_sheet_split_cached, find_current_sheet_for_input, GameFilesLayout,
+    ensure_sheet_split_cached, locate_current_sheet_pair, GameFilesLayout,
 };
-use crate::core::image_io::save_rgba_png_fast;
+use crate::core::image_io::{rgba_png_data_url, save_rgba_png_fast};
 use crate::core::plist::normalize_plist_frames_to_format3;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
 use crate::core::safe_fs::path_from_slashes;
-use crate::core::splitter::split_sheet_candidate_memory;
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::splitter::{write_creating_folder, OpenSheet};
+use crate::core::sprite_index::try_index_sheet_pairs;
+use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
 const THUMB_MAX_EDGE: u32 = 72;
 const THUMB_BATCH_LIMIT: usize = 160;
@@ -105,7 +107,7 @@ struct ThumbSession {
     input_dir: PathBuf,
     sources_by_id: HashMap<String, SpriteSource>,
     sheets: Vec<SheetCandidate>,
-    decoded: BTreeMap<usize, Arc<BTreeMap<String, RgbaImage>>>,
+    decoded: BTreeMap<usize, OpenSheet>,
     /// Candidate indices in `decoded`, least recently used first.
     decoded_order: VecDeque<usize>,
 }
@@ -152,6 +154,18 @@ pub struct MenuRecolorThumb {
 struct SpriteSource {
     sprite: DiscoveredSprite,
     kind: SpriteKind,
+}
+
+impl SpriteSource {
+    /// The sheet the sprite is cut from. `None` for a loose PNG.
+    fn sheet_index(&self) -> Option<usize> {
+        match &self.kind {
+            SpriteKind::SheetFrame {
+                candidate_index, ..
+            } => Some(*candidate_index),
+            SpriteKind::LoosePng { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -282,7 +296,7 @@ fn sprite_included(sprite: &DiscoveredSprite, options: &MenuRecolorOptions) -> b
 }
 
 pub fn discover_menu_sprites(input_dir: &Path) -> Result<Vec<DiscoveredSprite>, AppError> {
-    let (sources, _skipped) = discover_sources(input_dir)?;
+    let sources = discover_sources(input_dir)?.sources;
     Ok(sources.into_iter().map(|source| source.sprite).collect())
 }
 
@@ -296,7 +310,7 @@ fn resolve_first_sheet(
     base: &str,
 ) -> Result<Option<SheetCandidate>, AppError> {
     for stem in preferred_tier_stems(base) {
-        if let Some(pair) = find_current_sheet_for_input(layout, relative_dir, &stem)? {
+        if let Some(pair) = locate_current_sheet_pair(layout, relative_dir, &stem)? {
             return Ok(Some(pair));
         }
     }
@@ -315,6 +329,19 @@ fn resolve_menu_sheets(layout: &GameFilesLayout) -> Result<Vec<SheetCandidate>, 
             pairs.push(pair);
         }
     }
+    // Best effort, in one batch: every sheet is decoded for its sprite hashes on first use.
+    let to_index: Vec<_> = pairs
+        .iter()
+        .map(|pair| {
+            (
+                pair.relative_dir.clone(),
+                pair.stem.clone(),
+                pair.plist_path.clone(),
+                pair.png_path.clone(),
+            )
+        })
+        .collect();
+    try_index_sheet_pairs(layout, &to_index);
     Ok(pairs)
 }
 
@@ -347,7 +374,7 @@ fn mirror_dir_hardlink(src: &Path, dest: &Path) -> Result<(), AppError> {
         let entry = entry?;
         let path = entry.path();
         let target = dest.join(entry.file_name());
-        if path.is_dir() {
+        if is_dir(&entry) {
             mirror_dir_hardlink(&path, &target)?;
         } else {
             link_or_copy(&path, &target)?;
@@ -553,7 +580,7 @@ pub fn ensure_menu_recolor_default_input(
 
     fs::create_dir_all(&stage)?;
     let previous = read_stage_manifest(&stage);
-    let splitter_opts = phase_defaults().splitter;
+    let mut outdated = Vec::new();
     for pair in &pairs {
         let Some(record) = sheets.iter().find(|sheet| sheet.stem == pair.stem) else {
             continue;
@@ -563,14 +590,27 @@ pub fn ensure_menu_recolor_default_input(
             manifest.sheets.iter().any(|sheet| sheet == record)
                 && dest.join(format!("{}.plist", pair.stem)).is_file()
         });
-        if unchanged {
-            continue;
+        if !unchanged {
+            outdated.push((pair, dest));
         }
-        let split_dir = ensure_sheet_split_cached(layout, pair, &splitter_opts)?;
-        if dest.exists() {
-            fs::remove_dir_all(&dest)?;
-        }
-        mirror_dir_hardlink(&split_dir, &dest)?;
+    }
+    let splitter_opts = phase_defaults().splitter;
+    let pixels: Vec<u64> = outdated
+        .iter()
+        .map(|(pair, _)| atlas_pixels(&pair.png_path))
+        .collect();
+    for window in weighted_windows(&pixels, SHEET_BATCH_MAX_PIXELS) {
+        let staged: Vec<Result<(), AppError>> = outdated[window]
+            .par_iter()
+            .map(|(pair, dest)| {
+                let split_dir = ensure_sheet_split_cached(layout, pair, &splitter_opts)?;
+                if dest.exists() {
+                    fs::remove_dir_all(dest)?;
+                }
+                mirror_dir_hardlink(&split_dir, dest)
+            })
+            .collect();
+        staged.into_iter().collect::<Result<(), AppError>>()?;
     }
     for png in &loose_paths {
         let Some(name) = png.file_name().and_then(|value| value.to_str()) else {
@@ -600,116 +640,149 @@ pub fn ensure_menu_recolor_default_input(
     }))
 }
 
-fn discover_sources(input_dir: &Path) -> Result<(Vec<SpriteSource>, Vec<ReportIssue>), AppError> {
-    let sheets = discover_sheet_pairs(input_dir)?;
+/// Everything recolorable below an input folder.
+struct DiscoveredSources {
+    sources: Vec<SpriteSource>,
+    /// `SpriteKind::SheetFrame::candidate_index` points into this list.
+    sheets: Vec<SheetCandidate>,
+    /// Plists without a `frames` section.
+    skipped: Vec<ReportIssue>,
+}
+
+fn discover_sources(input_dir: &Path) -> Result<DiscoveredSources, AppError> {
+    let listing = FileListing::walk(input_dir)?;
+    let sheets = listing.sheet_pairs()?;
     let mut paired_pngs = HashSet::new();
     for sheet in &sheets {
         paired_pngs.insert(sheet.png_path.clone());
     }
-    let orphan_stems = orphan_plist_stems_by_dir(input_dir, &sheets)?;
+    let orphan_stems = orphan_plist_stems_by_dir(&listing, &sheets);
+    let sheet_sources: Vec<Result<Option<Vec<SpriteSource>>, AppError>> = sheets
+        .par_iter()
+        .enumerate()
+        // Large sheets have similar names, so they are neighbours: hand them out one by one.
+        .with_max_len(1)
+        .map(|(index, sheet)| sheet_sources(index, sheet))
+        .collect();
     let mut sources = Vec::new();
     let mut skipped = Vec::new();
-    for (index, sheet) in sheets.iter().enumerate() {
-        if is_exempt_gamesheet_stem(&sheet.stem) {
-            continue;
-        }
-        let Some(frame_names) = frame_names_in_plist(&sheet.plist_path)? else {
-            skipped.push(ReportIssue {
+    for (sheet, found) in sheets.iter().zip(sheet_sources) {
+        match found? {
+            Some(found) => sources.extend(found),
+            None => skipped.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "Skipped plist with no frames section.".to_string(),
                 file: Some(sheet.plist_path.display().to_string()),
-            });
-            continue;
-        };
-        for frame_name in frame_names {
-            let name = file_name_only(&frame_name);
-            let relative_path = sheet_frame_relative(sheet, &name);
-            let id = format!("sheet:{relative_path}");
-            let tags = tag_sprite(&sheet_relative_for_tags(sheet, &name), &name, Some(&sheet.stem));
-            sources.push(SpriteSource {
-                sprite: DiscoveredSprite {
-                    id,
-                    name,
-                    relative_path,
-                    tags,
-                    sheet_stem: Some(sheet.stem.clone()),
-                },
-                kind: SpriteKind::SheetFrame {
-                    candidate_index: index,
-                    frame_name,
-                },
-            });
+            }),
         }
     }
-    let loose = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
-    for png in loose {
-        let relative = loose_relative(input_dir, &png.png_path)?;
-        let name = format!("{}.png", png.stem);
-        let id = format!("png:{relative}");
-        let parent = png
-            .png_path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        let sheet_stem = orphan_stems.get(&parent).cloned();
-        if is_exempt_gamesheet_reference(sheet_stem.as_deref(), &relative, &name) {
-            continue;
-        }
-        let tags = tag_sprite(&relative, &name, sheet_stem.as_deref());
-        sources.push(SpriteSource {
+    let loose_sources: Vec<Result<Option<SpriteSource>, AppError>> = listing
+        .unpaired_png_keys(&paired_pngs)?
+        .into_par_iter()
+        .with_min_len(LOOSE_PNGS_PER_JOB)
+        .map(|png| {
+            let folder = png.png_path.parent().unwrap_or(Path::new(""));
+            let sheet_stem = orphan_stems.get(folder).cloned();
+            loose_source(input_dir, png.png_path, &png.stem, sheet_stem)
+        })
+        .collect();
+    for source in loose_sources {
+        sources.extend(source?);
+    }
+    sources.par_sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
+    Ok(DiscoveredSources {
+        sources,
+        sheets,
+        skipped,
+    })
+}
+
+/// Naming and tagging a loose PNG takes a few microseconds, so workers take many at a time.
+const LOOSE_PNGS_PER_JOB: usize = 64;
+
+/// The sprites of one sheet. `None` when its plist has no `frames` section.
+fn sheet_sources(
+    index: usize,
+    sheet: &SheetCandidate,
+) -> Result<Option<Vec<SpriteSource>>, AppError> {
+    if is_exempt_gamesheet_stem(&sheet.stem) {
+        return Ok(Some(Vec::new()));
+    }
+    let Some(frame_names) = frame_names_in_plist(&sheet.plist_path)? else {
+        return Ok(None);
+    };
+    let sources = frame_names.into_iter().map(|frame_name| {
+        let name = file_name_only(&frame_name);
+        let relative_path = sheet_frame_relative(sheet, &name);
+        let id = format!("sheet:{relative_path}");
+        let tags = tag_sprite(&sheet_relative_for_tags(sheet, &name), &name, Some(&sheet.stem));
+        SpriteSource {
             sprite: DiscoveredSprite {
                 id,
                 name,
-                relative_path: relative,
+                relative_path,
                 tags,
-                sheet_stem,
+                sheet_stem: Some(sheet.stem.clone()),
             },
-            kind: SpriteKind::LoosePng { path: png.png_path },
-        });
+            kind: SpriteKind::SheetFrame {
+                candidate_index: index,
+                frame_name,
+            },
+        }
+    });
+    Ok(Some(sources.collect()))
+}
+
+/// A PNG without a plist. `None` when it belongs to a sheet that is never recolored.
+fn loose_source(
+    input_dir: &Path,
+    path: PathBuf,
+    stem: &str,
+    sheet_stem: Option<String>,
+) -> Result<Option<SpriteSource>, AppError> {
+    let relative = loose_relative(input_dir, &path)?;
+    let name = format!("{stem}.png");
+    if is_exempt_gamesheet_reference(sheet_stem.as_deref(), &relative, &name) {
+        return Ok(None);
     }
-    sources.sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
-    Ok((sources, skipped))
+    Ok(Some(SpriteSource {
+        sprite: DiscoveredSprite {
+            id: format!("png:{relative}"),
+            tags: tag_sprite(&relative, &name, sheet_stem.as_deref()),
+            name,
+            relative_path: relative,
+            sheet_stem,
+        },
+        kind: SpriteKind::LoosePng { path },
+    }))
 }
 
 /// Split-cache folders keep a plist without the atlas PNG. Attach that stem to loose frames.
 fn orphan_plist_stems_by_dir(
-    input_dir: &Path,
+    listing: &FileListing,
     sheets: &[SheetCandidate],
-) -> Result<HashMap<PathBuf, String>, AppError> {
-    let paired_plist: HashSet<PathBuf> = sheets.iter().map(|sheet| sheet.plist_path.clone()).collect();
+) -> HashMap<PathBuf, String> {
+    let paired_plist: HashSet<&Path> = sheets
+        .iter()
+        .map(|sheet| sheet.plist_path.as_path())
+        .collect();
     let mut stems = HashMap::new();
-    let mut stack = vec![input_dir.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            let is_plist = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.eq_ignore_ascii_case("plist"))
-                .unwrap_or(false);
-            if !is_plist || paired_plist.contains(&path) {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            let Some(parent) = path.parent() else {
-                continue;
-            };
-            stems
-                .entry(parent.to_path_buf())
-                .or_insert_with(|| stem.to_string());
+    for path in listing.paths() {
+        if !has_extension(path, "plist") || paired_plist.contains(path) {
+            continue;
         }
+        let (Some(stem), Some(parent)) = (
+            path.file_stem().and_then(|value| value.to_str()),
+            path.parent(),
+        ) else {
+            continue;
+        };
+        // The first plist in directory order names the folder.
+        stems
+            .entry(parent.to_path_buf())
+            .or_insert_with(|| stem.to_string());
     }
-    Ok(stems)
+    stems
 }
 
 pub fn menu_recolor_thumbs(
@@ -729,8 +802,9 @@ pub fn menu_recolor_thumbs(
         .map(|session| session.input_dir != input_dir)
         .unwrap_or(true)
     {
-        let (sources, _skipped) = discover_sources(input_dir)?;
-        let sheets = discover_sheet_pairs(input_dir)?;
+        let DiscoveredSources {
+            sources, sheets, ..
+        } = discover_sources(input_dir)?;
         let mut sources_by_id = HashMap::with_capacity(sources.len());
         for source in sources {
             sources_by_id.insert(source.sprite.id.clone(), source);
@@ -747,52 +821,125 @@ pub fn menu_recolor_thumbs(
         .as_mut()
         .ok_or_else(|| AppError::InvalidOperation("menu recolor thumb session missing"))?;
 
-    let mut pending: Vec<(String, RgbaImage)> = Vec::new();
-    for id in &ids {
-        let Some(source) = session.sources_by_id.get(id) else {
-            continue;
-        };
-        let image = match &source.kind {
-            SpriteKind::LoosePng { path } => image::open(path)
-                .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?
-                .to_rgba8(),
-            SpriteKind::SheetFrame {
-                candidate_index,
-                frame_name,
-            } => {
-                if !session.decoded.contains_key(candidate_index) {
-                    let sprites = load_sheet_sprites(&session.sheets[*candidate_index])?;
-                    session.decoded.insert(*candidate_index, Arc::new(sprites));
-                }
-                touch_decoded(
-                    &mut session.decoded,
-                    &mut session.decoded_order,
-                    *candidate_index,
-                );
-                let Some(frame) = session
-                    .decoded
-                    .get(candidate_index)
-                    .and_then(|map| map.get(frame_name))
-                else {
-                    continue;
-                };
-                frame.clone()
+    let mut thumbs = Vec::with_capacity(ids.len());
+    let requested = ids.iter().filter_map(|id| session.sources_by_id.get(id));
+    for run in thumb_runs(requested) {
+        let mut failed = open_sheets(
+            &run.sheets,
+            &session.sheets,
+            &mut session.decoded,
+            &mut session.decoded_order,
+        );
+        let rendered: Vec<Result<Option<MenuRecolorThumb>, AppError>> = run
+            .sources
+            .par_iter()
+            .map(|source| render_thumb(source, &session.decoded))
+            .collect();
+        // The first error in the order of the ids, whichever worker met it.
+        for (source, thumb) in run.sources.iter().zip(rendered) {
+            if let Some(err) = source.sheet_index().and_then(|index| failed.remove(&index)) {
+                return Err(err);
             }
-        };
-        pending.push((id.clone(), downscale_thumb(&image)));
+            thumbs.extend(thumb?);
+        }
     }
-    drop(guard);
+    Ok(thumbs)
+}
 
-    let thumbs: Result<Vec<MenuRecolorThumb>, AppError> = pending
-        .into_par_iter()
-        .map(|(id, thumb)| {
-            Ok(MenuRecolorThumb {
-                id,
-                data_url: rgba_to_data_url(&thumb)?,
-            })
-        })
+/// Consecutive sprites that need at most [`THUMB_DECODED_SHEETS_MAX`] sheets together.
+#[derive(Default)]
+struct ThumbRun<'a> {
+    sources: Vec<&'a SpriteSource>,
+    sheets: Vec<usize>,
+}
+
+fn thumb_runs<'a>(sources: impl Iterator<Item = &'a SpriteSource>) -> Vec<ThumbRun<'a>> {
+    let mut runs = Vec::new();
+    let mut run = ThumbRun::default();
+    for source in sources {
+        if let Some(sheet) = source.sheet_index() {
+            if !run.sheets.contains(&sheet) {
+                if run.sheets.len() == THUMB_DECODED_SHEETS_MAX {
+                    runs.push(std::mem::take(&mut run));
+                }
+                run.sheets.push(sheet);
+            }
+        }
+        run.sources.push(source);
+    }
+    runs.push(run);
+    runs
+}
+
+/// Decodes the `wanted` sheets that are not in `decoded` yet and marks all of them as just used.
+/// Returns the sheets that could not be read.
+fn open_sheets(
+    wanted: &[usize],
+    sheets: &[SheetCandidate],
+    decoded: &mut BTreeMap<usize, OpenSheet>,
+    order: &mut VecDeque<usize>,
+) -> BTreeMap<usize, AppError> {
+    // Sheets that are no longer needed go first, so they do not add to the peak memory.
+    for &index in wanted {
+        touch_decoded(decoded, order, index);
+    }
+    let missing: Vec<usize> = wanted
+        .iter()
+        .copied()
+        .filter(|index| !decoded.contains_key(index))
         .collect();
-    thumbs
+    let weights: Vec<u64> = missing
+        .iter()
+        .map(|&index| atlas_pixels(&sheets[index].png_path))
+        .collect();
+    let mut failed = BTreeMap::new();
+    for window in weighted_windows(&weights, SHEET_BATCH_MAX_PIXELS) {
+        let opened: Vec<(usize, Result<OpenSheet, AppError>)> = missing[window]
+            .par_iter()
+            .map(|&index| (index, OpenSheet::open(&sheets[index])))
+            .collect();
+        for (index, sheet) in opened {
+            match sheet {
+                Ok(sheet) => {
+                    decoded.insert(index, sheet);
+                }
+                Err(err) => {
+                    order.retain(|&other| other != index);
+                    failed.insert(index, err);
+                }
+            }
+        }
+    }
+    failed
+}
+
+/// `None` when the sheet of the sprite is not open or has no such frame.
+fn render_thumb(
+    source: &SpriteSource,
+    decoded: &BTreeMap<usize, OpenSheet>,
+) -> Result<Option<MenuRecolorThumb>, AppError> {
+    let image = match &source.kind {
+        SpriteKind::LoosePng { path } => Some(open_loose_png(path)?),
+        SpriteKind::SheetFrame {
+            candidate_index,
+            frame_name,
+        } => decoded
+            .get(candidate_index)
+            .and_then(|sheet| sheet.sprite(frame_name)),
+    };
+    let Some(image) = image else {
+        return Ok(None);
+    };
+    Ok(Some(MenuRecolorThumb {
+        id: source.sprite.id.clone(),
+        data_url: rgba_png_data_url(&downscale_thumb(image))?,
+    }))
+}
+
+fn open_loose_png(path: &Path) -> Result<RgbaImage, AppError> {
+    image::open(path)
+        .map(|image| image.into_rgba8())
+        .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))
 }
 
 pub fn normalize_menu_recolor_options(mut options: MenuRecolorOptions) -> MenuRecolorOptions {
@@ -832,31 +979,37 @@ where
     F: FnMut(OperationProgress),
 {
     let options = normalize_menu_recolor_options(options.clone());
-    let (sources, mut issues) = discover_sources(input_dir)?;
-    let sheets = discover_sheet_pairs(input_dir)?;
+    let DiscoveredSources {
+        sources,
+        sheets,
+        skipped: mut issues,
+    } = discover_sources(input_dir)?;
     let files_seen = sources.len();
     let total = files_seen as u32;
     let mut completed = 0u32;
-    let groups = recolor_groups(&sources);
+    let run = RecolorRun {
+        recipes: sources
+            .iter()
+            .map(|source| source_recipe(source, &options))
+            .collect(),
+        sources: &sources,
+        sheets: &sheets,
+        output_dir,
+        cancel: cancel.as_ref(),
+    };
 
-    // Groups run on a pool sized to sheet_concurrency (1–64), not the global rayon pool.
-    // Progress comes back over a channel, so `on_progress` stays on this thread.
-    let threads = options.sheet_concurrency.clamp(1, 64) as usize;
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .map_err(|_| AppError::InvalidOperation("failed to build thread pool"))?;
+    // sheet_concurrency limits how many sheets are open at once; the sprites of a sheet run on
+    // the shared pool. Progress comes back over a channel, so `on_progress` stays on this thread.
     let (events, received) = mpsc::channel::<RecolorEvent>();
     let group_results = thread::scope(|scope| {
-        let (sources, sheets, options, cancel) = (&sources, &sheets, &options, cancel.as_ref());
+        let (run, sheet_concurrency) = (&run, options.sheet_concurrency);
         let worker = scope.spawn(move || {
-            pool.install(|| {
-                groups
-                    .par_iter()
-                    .map(|group| {
-                        recolor_group(group, sources, sheets, options, output_dir, cancel, &events)
-                    })
-                    .collect::<Vec<_>>()
+            let jobs = recolor_groups(run.sources)
+                .into_par_iter()
+                .map(|group| (run.open_pixels(&group), group))
+                .collect();
+            run_sheet_jobs(jobs, sheet_concurrency, run.cancel, |group| {
+                run.recolor_group(&group, &events)
             })
         });
         for event in received {
@@ -874,7 +1027,7 @@ where
         worker
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    });
+    })?;
 
     let mut outcomes = Vec::with_capacity(files_seen);
     for group in group_results {
@@ -926,7 +1079,7 @@ enum SourceOutcome {
 /// group per sheet and one per loose PNG. Groups whose sources write the same output file
 /// (compared ignoring case, as on Windows and macOS) are merged, so those writes keep their
 /// source order and the last write still wins.
-fn recolor_groups(sources: &[SpriteSource]) -> Vec<Vec<usize>> {
+fn recolor_groups(sources: &[SpriteSource]) -> Vec<RecolorGroup> {
     fn root(parent: &mut [usize], mut unit: usize) -> usize {
         while parent[unit] != unit {
             parent[unit] = parent[parent[unit]];
@@ -939,13 +1092,12 @@ fn recolor_groups(sources: &[SpriteSource]) -> Vec<Vec<usize>> {
     let mut unit_ids: HashMap<(bool, usize), usize> = HashMap::new();
     let mut parent: Vec<usize> = Vec::new();
     let mut first_writer: HashMap<String, usize> = HashMap::new();
+    let mut shared_output_units: Vec<usize> = Vec::new();
     let mut source_units = Vec::with_capacity(sources.len());
     for (index, source) in sources.iter().enumerate() {
-        let key = match &source.kind {
-            SpriteKind::SheetFrame {
-                candidate_index, ..
-            } => (true, *candidate_index),
-            SpriteKind::LoosePng { .. } => (false, index),
+        let key = match source.sheet_index() {
+            Some(sheet) => (true, sheet),
+            None => (false, index),
         };
         let unit = *unit_ids.entry(key).or_insert_with(|| {
             parent.push(parent.len());
@@ -956,136 +1108,182 @@ fn recolor_groups(sources: &[SpriteSource]) -> Vec<Vec<usize>> {
         if let Some(&other) = first_writer.get(&path_key) {
             let (a, b) = (root(&mut parent, unit), root(&mut parent, other));
             parent[a.max(b)] = a.min(b);
+            shared_output_units.push(unit);
         } else {
             first_writer.insert(path_key, unit);
         }
     }
 
     let mut group_of_root: HashMap<usize, usize> = HashMap::new();
-    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut groups: Vec<RecolorGroup> = Vec::new();
     for (index, unit) in source_units.into_iter().enumerate() {
         let unit_root = root(&mut parent, unit);
         let group = *group_of_root.entry(unit_root).or_insert_with(|| {
-            groups.push(Vec::new());
+            groups.push(RecolorGroup::default());
             groups.len() - 1
         });
-        groups[group].push(index);
+        groups[group].sources.push(index);
+    }
+    for unit in shared_output_units {
+        groups[group_of_root[&root(&mut parent, unit)]].in_order = true;
     }
     groups
 }
 
-/// Recolors one group's sources in order. Its sheets are decoded once, each frame is taken
-/// out of the decoded sheet (no copy), and the sheets are dropped when the group is done.
-/// Only cancellation is an error; every other failure is an issue, as before.
-fn recolor_group(
-    group: &[usize],
-    sources: &[SpriteSource],
-    sheets: &[SheetCandidate],
-    options: &MenuRecolorOptions,
-    output_dir: &Path,
-    cancel: &AtomicBool,
-    events: &mpsc::Sender<RecolorEvent>,
-) -> Result<Vec<(usize, SourceOutcome)>, AppError> {
-    let mut decoded: BTreeMap<usize, BTreeMap<String, RgbaImage>> = BTreeMap::new();
-    let mut outcomes = Vec::with_capacity(group.len());
-    for &source_index in group {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(AppError::Cancelled);
-        }
-        let source = &sources[source_index];
-        let label = source
-            .sprite
-            .sheet_stem
-            .clone()
-            .unwrap_or_else(|| source.sprite.name.clone());
-        // The receiver lives until every worker is done, so a send cannot fail.
-        let _ = events.send(RecolorEvent::Started { label });
-        let outcome = recolor_source(source, sheets, options, output_dir, &mut decoded);
-        outcomes.push((source_index, outcome));
-        let _ = events.send(RecolorEvent::Finished);
-    }
-    Ok(outcomes)
+/// Sources (indices, in source order) that share a sheet or an output file.
+#[derive(Default)]
+struct RecolorGroup {
+    sources: Vec<usize>,
+    /// Two of the sources write the same file, so they run one after the other.
+    in_order: bool,
 }
 
-fn recolor_source(
+/// Recipe and strength for a sprite. `None` when the sprite stays as it is.
+fn source_recipe(
     source: &SpriteSource,
-    sheets: &[SheetCandidate],
     options: &MenuRecolorOptions,
-    output_dir: &Path,
-    decoded: &mut BTreeMap<usize, BTreeMap<String, RgbaImage>>,
-) -> SourceOutcome {
+) -> Option<(ColorRecipe, f32)> {
     let included = sprite_included(&source.sprite, options);
-    let ov = options
+    let sprite_override = options
         .overrides
         .get(&source.sprite.id)
-        .cloned()
-        .unwrap_or(SpriteOverride::Inherit);
-    let Some((recipe, strength)) = effective_recolor(included, &options.recipe, &ov) else {
-        return SourceOutcome::NotWritten;
-    };
-    let mut image = match take_sprite_image(source, sheets, decoded) {
-        Ok(image) => image,
-        Err(err) => {
-            return SourceOutcome::Issue(ReportIssue {
-                level: ReportLevel::Warning,
-                message: err.to_string(),
-                file: Some(source.sprite.name.clone()),
+        .unwrap_or(&SpriteOverride::Inherit);
+    effective_recolor(included, &options.recipe, sprite_override)
+}
+
+/// What every recolor worker reads.
+struct RecolorRun<'a> {
+    /// One per source.
+    recipes: Vec<Option<(ColorRecipe, f32)>>,
+    sources: &'a [SpriteSource],
+    sheets: &'a [SheetCandidate],
+    output_dir: &'a Path,
+    cancel: &'a AtomicBool,
+}
+
+impl RecolorRun<'_> {
+    /// Sheets of the group with a sprite to recolor. The others are never decoded.
+    fn sheets_to_open(&self, group: &RecolorGroup) -> BTreeSet<usize> {
+        group
+            .sources
+            .iter()
+            .filter(|&&index| self.recipes[index].is_some())
+            .filter_map(|&index| self.sources[index].sheet_index())
+            .collect()
+    }
+
+    /// Pixels of the images the group holds in memory.
+    fn open_pixels(&self, group: &RecolorGroup) -> u64 {
+        let sheets = self.sheets_to_open(group);
+        if !sheets.is_empty() {
+            return sheets
+                .iter()
+                .map(|&index| atlas_pixels(&self.sheets[index].png_path))
+                .sum();
+        }
+        group
+            .sources
+            .iter()
+            .filter(|&&index| self.recipes[index].is_some())
+            .map(|&index| match &self.sources[index].kind {
+                SpriteKind::LoosePng { path } => atlas_pixels(path),
+                SpriteKind::SheetFrame { .. } => 0,
             })
-        }
-    };
-    if !apply_color_recipe(&mut image, &recipe, strength) {
-        return SourceOutcome::NotWritten;
+            .max()
+            .unwrap_or(0)
     }
-    match write_sprite(output_dir, &source.sprite, &image) {
-        Ok(()) => SourceOutcome::Written,
-        Err(err) => SourceOutcome::Issue(ReportIssue {
-            level: ReportLevel::Warning,
-            message: err.to_string(),
-            file: Some(source.sprite.relative_path.clone()),
-        }),
-    }
-}
 
-/// The source's image. A sheet is decoded on first use (a failed decode is tried again by the
-/// next frame, as before) and the frame is moved out of it: no source reads a frame twice.
-fn take_sprite_image(
-    source: &SpriteSource,
-    sheets: &[SheetCandidate],
-    decoded: &mut BTreeMap<usize, BTreeMap<String, RgbaImage>>,
-) -> Result<RgbaImage, AppError> {
-    match &source.kind {
-        SpriteKind::LoosePng { path } => image::open(path)
-            .map(|img| img.to_rgba8())
-            .map_err(|err| AppError::ParseError(format!("failed to open png: {err}"))),
-        SpriteKind::SheetFrame {
-            candidate_index,
-            frame_name,
-        } => {
-            if !decoded.contains_key(candidate_index) {
-                let sprites = load_sheet_sprites(&sheets[*candidate_index])?;
-                decoded.insert(*candidate_index, sprites);
+    /// Recolors the sources of one group. Its sheets are decoded once and dropped when the group
+    /// is done; each sprite is cut out, recolored, written and dropped by one worker.
+    /// Only cancellation is an error; every other failure is an issue, as before.
+    fn recolor_group(
+        &self,
+        group: &RecolorGroup,
+        events: &mpsc::Sender<RecolorEvent>,
+    ) -> Result<Vec<(usize, SourceOutcome)>, AppError> {
+        // The receiver lives until every worker is done, so a send cannot fail.
+        let start = |index: usize| {
+            let sprite = &self.sources[index].sprite;
+            let label = sprite.sheet_stem.as_ref().unwrap_or(&sprite.name).clone();
+            let _ = events.send(RecolorEvent::Started { label });
+        };
+        // Decoding a large sheet takes a moment, so the group is announced before it.
+        let first = group.sources.first().copied();
+        if let Some(first) = first {
+            start(first);
+        }
+        let open: BTreeMap<usize, Result<OpenSheet, String>> = self
+            .sheets_to_open(group)
+            .into_iter()
+            .map(|index| {
+                let sheet = OpenSheet::open(&self.sheets[index]);
+                (index, sheet.map_err(|err| err.to_string()))
+            })
+            .collect();
+        let recolor = |&index: &usize| {
+            if self.cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Cancelled);
             }
-            decoded
-                .get_mut(candidate_index)
-                .and_then(|map| map.remove(frame_name))
-                .ok_or_else(|| AppError::ParseError(format!("missing frame `{frame_name}`")))
+            if Some(index) != first {
+                start(index);
+            }
+            let outcome = self.recolor_source(index, &open);
+            let _ = events.send(RecolorEvent::Finished);
+            Ok((index, outcome))
+        };
+        if group.in_order {
+            group.sources.iter().map(recolor).collect()
+        } else {
+            group.sources.par_iter().map(recolor).collect()
         }
     }
-}
 
-fn load_sheet_sprites(candidate: &SheetCandidate) -> Result<BTreeMap<String, RgbaImage>, AppError> {
-    let options = phase_defaults().splitter;
-    let split = split_sheet_candidate_memory(candidate, &options, || {})?;
-    Ok(split.sprites)
+    fn recolor_source(
+        &self,
+        index: usize,
+        open: &BTreeMap<usize, Result<OpenSheet, String>>,
+    ) -> SourceOutcome {
+        let source = &self.sources[index];
+        let Some((recipe, strength)) = &self.recipes[index] else {
+            return SourceOutcome::NotWritten;
+        };
+        let issue = |message: String, file: &str| {
+            SourceOutcome::Issue(ReportIssue {
+                level: ReportLevel::Warning,
+                message,
+                file: Some(file.to_string()),
+            })
+        };
+        let image = match &source.kind {
+            SpriteKind::LoosePng { path } => open_loose_png(path).map_err(|err| err.to_string()),
+            SpriteKind::SheetFrame {
+                candidate_index,
+                frame_name,
+            } => match &open[candidate_index] {
+                Ok(sheet) => sheet.sprite(frame_name).ok_or_else(|| {
+                    AppError::ParseError(format!("missing frame `{frame_name}`")).to_string()
+                }),
+                Err(message) => Err(message.clone()),
+            },
+        };
+        let mut image = match image {
+            Ok(image) => image,
+            Err(message) => return issue(message, &source.sprite.name),
+        };
+        if !apply_color_recipe(&mut image, recipe, *strength) {
+            return SourceOutcome::NotWritten;
+        }
+        match write_sprite(self.output_dir, &source.sprite, &image) {
+            Ok(()) => SourceOutcome::Written,
+            Err(err) => issue(err.to_string(), &source.sprite.relative_path),
+        }
+    }
 }
 
 fn write_sprite(output_dir: &Path, sprite: &DiscoveredSprite, image: &RgbaImage) -> Result<(), AppError> {
     let relative = path_from_slashes(&sprite.relative_path)?;
     let path = output_dir.join(relative);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    save_rgba_png_fast(&path, image)
+    write_creating_folder(&path, || save_rgba_png_fast(&path, image))
 }
 
 /// `Ok(None)` when the plist has no `frames` key (a particle plist). A non-dictionary
@@ -1460,27 +1658,16 @@ fn is_logo_name(flat: &str, sheet: &str) -> bool {
         || flat.contains("worldlogo")
 }
 
-fn downscale_thumb(image: &RgbaImage) -> RgbaImage {
+fn downscale_thumb(image: RgbaImage) -> RgbaImage {
     let (w, h) = image.dimensions();
     let edge = w.max(h).max(1);
     if edge <= THUMB_MAX_EDGE {
-        return image.clone();
+        return image;
     }
     let scale = THUMB_MAX_EDGE as f32 / edge as f32;
     let nw = ((w as f32) * scale).round().max(1.0) as u32;
     let nh = ((h as f32) * scale).round().max(1.0) as u32;
-    image::imageops::resize(image, nw, nh, FilterType::Triangle)
-}
-
-fn rgba_to_data_url(image: &RgbaImage) -> Result<String, AppError> {
-    let mut bytes = Vec::new();
-    {
-        let mut cursor = std::io::Cursor::new(&mut bytes);
-        image::DynamicImage::ImageRgba8(image.clone())
-            .write_to(&mut cursor, ImageFormat::Png)
-            .map_err(|err| AppError::ParseError(format!("failed to encode thumb: {err}")))?;
-    }
-    Ok(format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes)))
+    image::imageops::resize(&image, nw, nh, FilterType::Triangle)
 }
 
 /// Progress callback stored behind a mutex at the executor boundary.
@@ -2106,6 +2293,7 @@ mod perf12_tests {
     /// Verbatim copy of the sequential runner before PERF-12 (base 242ee7d).
     mod pre_perf12 {
         use super::super::*;
+        use crate::core::splitter::split_sheet_candidate_memory;
 
         pub(super) fn run_menu_recolor<F>(
             input_dir: &Path,
@@ -2119,8 +2307,11 @@ mod perf12_tests {
             F: FnMut(OperationProgress),
         {
             let options = normalize_menu_recolor_options(options.clone());
-            let (sources, mut issues) = discover_sources(input_dir)?;
-            let sheets = discover_sheet_pairs(input_dir)?;
+            let DiscoveredSources {
+                sources,
+                sheets,
+                skipped: mut issues,
+            } = discover_sources(input_dir)?;
             let files_seen = sources.len();
             let mut files_processed = 0usize;
             let total = files_seen as u32;
@@ -2209,7 +2400,9 @@ mod perf12_tests {
                     frame_name,
                 } => {
                     if !decoded.contains_key(candidate_index) {
-                        let sprites = load_sheet_sprites(&sheets[*candidate_index])?;
+                        let sheet = &sheets[*candidate_index];
+                        let options = phase_defaults().splitter;
+                        let sprites = split_sheet_candidate_memory(sheet, &options, || {})?.sprites;
                         decoded.insert(*candidate_index, sprites);
                     }
                     decoded
@@ -2537,25 +2730,147 @@ mod perf12_tests {
             frame(2, "C/x.png"),       // 7
             loose("png:x2", "X.png"),  // 8: same file as 1 when case is ignored
         ];
-        let mut groups = recolor_groups(&sources);
-        groups.sort();
+        let groups_of = |sources: &[SpriteSource]| -> Vec<(Vec<usize>, bool)> {
+            let mut groups: Vec<_> = recolor_groups(sources)
+                .into_iter()
+                .map(|group| (group.sources, group.in_order))
+                .collect();
+            groups.sort();
+            groups
+        };
         assert_eq!(
-            groups,
-            vec![vec![0, 3], vec![1, 8], vec![2, 4], vec![5, 7], vec![6]]
+            groups_of(&sources),
+            vec![
+                (vec![0, 3], false),
+                (vec![1, 8], true),
+                (vec![2, 4], true),
+                (vec![5, 7], false),
+                (vec![6], false),
+            ]
         );
         // A unit linked to two groups joins them all (sheet 2 writes `x.png` too).
         let mut linked = sources.clone();
         linked[7] = frame(2, "x.png");
-        let mut groups = recolor_groups(&linked);
-        groups.sort();
         assert_eq!(
-            groups,
-            vec![vec![0, 3], vec![1, 5, 7, 8], vec![2, 4], vec![6]]
+            groups_of(&linked),
+            vec![
+                (vec![0, 3], false),
+                (vec![1, 5, 7, 8], true),
+                (vec![2, 4], true),
+                (vec![6], false),
+            ]
         );
+        // Two frames of one sheet that write the same file run in order as well.
+        let twice = [frame(0, "A/a.png"), frame(0, "A/A.png")];
+        assert_eq!(groups_of(&twice), vec![(vec![0, 1], true)]);
+    }
+
+    /// The app has one thumbnail session, so tests that use it run one at a time.
+    fn use_thumb_session() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[test]
+    fn thumbnails_come_in_the_order_of_the_ids_and_report_the_first_error() {
+        let _session = use_thumb_session();
+        let input = temp_dir("thumb_order");
+        for number in 0..6 {
+            write_sheet(
+                &input,
+                &format!("GJ_LaunchSheet{number}"),
+                &[("GJ_button_01.png", RED), ("GJ_button_02.png", BLUE)],
+            );
+        }
+        write_png(&input.join("GJ_button_03.png"), GOLD);
+        let mut ids: Vec<String> = discover_menu_sprites(&input)
+            .expect("discover")
+            .into_iter()
+            .map(|sprite| sprite.id)
+            .collect();
+        assert_eq!(ids.len(), 13);
+        // Jump between sheets, ask for one sprite twice and for one that does not exist.
+        ids.reverse();
+        ids.sort_by_key(|id| id.len() % 2 + usize::from(id.contains("02")));
+        ids.push(ids[0].clone());
+        ids.insert(3, "sheet:missing".to_string());
+        let thumbs = menu_recolor_thumbs(&input, &ids).expect("thumbs");
+        let expected: Vec<&String> = ids.iter().filter(|id| *id != "sheet:missing").collect();
+        assert_eq!(thumbs.iter().map(|thumb| &thumb.id).collect::<Vec<_>>(), expected);
+
+        // The listing of a session is kept, so files that break later fail when they are read.
+        fs::write(input.join("GJ_button_03.png"), b"broken").expect("break");
+        let loose = ids.iter().find(|id| id.contains("button_03")).expect("loose").clone();
+        assert!(menu_recolor_thumbs(&input, &[ids[0].clone(), loose]).is_err());
+        let _ = fs::remove_dir_all(&input);
+    }
+
+    /// Regression: the sheets were listed twice, in a random order when several sub-packs have a
+    /// sheet of the same name, so sprites were cut from the sheet of another sub-pack.
+    #[test]
+    fn sheets_of_the_same_name_keep_their_own_sprites() {
+        let _session = use_thumb_session();
+        let input = temp_dir("same_name_in");
+        let output = temp_dir("same_name_out");
+        for pack in 0..12u8 {
+            let colour = [250 - pack * 10, 20, 20, 255];
+            let folder = input.join(format!("Pack {pack:02}"));
+            write_sheet(&folder, "GJ_GameSheet03-hd", &[("GJ_button_01.png", colour)]);
+        }
+        let ids: Vec<String> = discover_menu_sprites(&input)
+            .expect("discover")
+            .into_iter()
+            .map(|sprite| sprite.id)
+            .collect();
+        let thumbs = menu_recolor_thumbs(&input, &ids).expect("thumbs");
+        let mut different: Vec<&str> = thumbs.iter().map(|thumb| thumb.data_url.as_str()).collect();
+        different.sort();
+        different.dedup();
+        assert_eq!(different.len(), 12);
+
+        let options = MenuRecolorOptions {
+            rule_set: MenuRecolorRuleSet::ExceptIcons,
+            recipe: ColorRecipe {
+                bands: BTreeMap::from([(
+                    BandId::Red,
+                    BandDelta {
+                        hue_deg: 120.0,
+                        sat_delta: 0.0,
+                        val_delta: 0.0,
+                        radius_deg: 0.0,
+                        radius_low_deg: 0.0,
+                        radius_high_deg: 0.0,
+                    },
+                )]),
+                ..Default::default()
+            },
+            overrides: BTreeMap::new(),
+            includes: BTreeMap::new(),
+            sheet_concurrency: 4,
+        };
+        run_menu_recolor(
+            &input,
+            &output,
+            &options,
+            Instant::now(),
+            |_| {},
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("recolor");
+        let mut last_green = u8::MAX;
+        for pack in 0..12 {
+            let path = output.join(format!("Pack {pack:02}/GJ_GameSheet03-hd/GJ_button_01.png"));
+            let green = image::open(&path).expect("sprite").to_rgba8().get_pixel(1, 1).0[1];
+            assert!(green < last_green, "{}", path.display());
+            last_green = green;
+        }
+        let _ = fs::remove_dir_all(&input);
+        let _ = fs::remove_dir_all(&output);
     }
 
     #[test]
     fn thumbnail_session_keeps_at_most_four_sheets() {
+        let _session = use_thumb_session();
         let input = temp_dir("thumbs_in");
         let colours = [RED, GREEN, BLUE, GOLD, GREY, RED];
         for (number, colour) in colours.into_iter().enumerate() {

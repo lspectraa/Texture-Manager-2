@@ -1,10 +1,10 @@
-use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
+
+use rayon::prelude::*;
 
 use crate::core::contracts::{
     phase_defaults, GlowMakerOptions, MergerOptions, OperationPlan, SplitterOptions,
@@ -18,9 +18,12 @@ use crate::core::glow::{glow_primary_name_for, glow_maker_options_for_stem, rend
 use crate::core::glow_composite::composite_icon_layers_for_glow;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;
-use crate::core::plist::count_frames_in_plist;
+use crate::core::plist::{count_frames_in_plist, inspect_plists};
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::split_sheet_candidate_memory;
+use crate::core::work_windows::atlas_pixels;
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -53,115 +56,9 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), AppError> {
     Ok(())
 }
 
-fn sheet_input_weight_bytes(pair: &SheetCandidate) -> u64 {
-    let plist_bytes = fs::metadata(&pair.plist_path).map(|m| m.len()).unwrap_or(0);
-    let png_bytes = fs::metadata(&pair.png_path).map(|m| m.len()).unwrap_or(0);
-    plist_bytes.saturating_add(png_bytes)
-}
-
-fn scope_run_weighted_job_queue<J, R>(
-    jobs: Vec<(u64, J)>,
-    concurrency: u32,
-    cancel: Arc<AtomicBool>,
-    work: Arc<dyn Fn(J) -> R + Send + Sync>,
-) -> Result<Vec<R>, AppError>
-where
-    J: Send + 'static,
-    R: Send + 'static,
-{
-    let mut sorted = jobs;
-    sorted.sort_by_key(|(w, _)| *w);
-    let worker_count = concurrency.max(1).min(64) as usize;
-    let large_worker_count = (worker_count + 1) / 2;
-    let small_worker_count = worker_count.saturating_sub(large_worker_count);
-    let queue: Arc<Mutex<VecDeque<(u64, J)>>> = Arc::new(Mutex::new(VecDeque::from(sorted)));
-    let results: Arc<Mutex<Vec<R>>> = Arc::new(Mutex::new(Vec::new()));
-    let results_for_workers = Arc::clone(&results);
-
-    thread::scope(|scope| -> Result<(), AppError> {
-        let mut handles = Vec::with_capacity(worker_count);
-        for _ in 0..large_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_back().or_else(|| q.pop_front()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-        for _ in 0..small_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_front().or_else(|| q.pop_back()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-
-        for handle in handles {
-            match handle.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(e),
-                Err(_) => {
-                    return Err(AppError::IoError(
-                        "weighted job queue worker thread panicked".to_string(),
-                    ))
-                }
-            }
-        }
-        Ok(())
-    })?;
-
-    let taken = std::mem::take(&mut *results.lock().unwrap());
-    Ok(taken)
-}
-
 struct GlowSheetWorkOutcome {
     sheets_written: usize,
     issues: Vec<ReportIssue>,
-}
-
-fn save_merged_sheet(
-    destination_dir: &Path,
-    stem: &str,
-    plist_root: &plist::Value,
-    atlas: &image::RgbaImage,
-) -> Result<(), AppError> {
-    fs::create_dir_all(destination_dir)?;
-    let plist_path = destination_dir.join(format!("{stem}.plist"));
-    let png_path = destination_dir.join(format!("{stem}.png"));
-    plist_root
-        .to_file_xml(&plist_path)
-        .map_err(|err| AppError::IoError(format!("failed to write plist: {err}")))?;
-    crate::core::image_io::save_rgba_png_fast(&png_path, atlas)?;
-    Ok(())
 }
 
 fn glow_maker_process_one_sheet_candidate<F>(
@@ -285,7 +182,7 @@ where
     )?;
     issues.extend(merge_issues);
 
-    save_merged_sheet(
+    save_sheet(
         generated_glow_dir,
         pair.stem.as_str(),
         &split.plist_root,
@@ -353,12 +250,14 @@ where
         Path::new("icons"),
     )?;
     let plists_total = sheet_pairs.len() as u32;
-    let mut total_units = 0usize;
-    for pair in &sheet_pairs {
-        check_cancel(cancel.as_ref())?;
-        let n = count_frames_in_plist(&pair.plist_path)?;
-        total_units = total_units.saturating_add(n.saturating_mul(2));
-    }
+    let total_units = inspect_plists(
+        sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
+        cancel.as_ref(),
+        count_frames_in_plist,
+    )?
+    .into_iter()
+    .map(|frames| frames * 2)
+    .sum();
     let completed = Arc::new(AtomicUsize::new(0));
 
     on_progress.lock().unwrap()(operation_progress(
@@ -376,9 +275,9 @@ where
         sheet_concurrency: 1,
     };
 
-    let glow_sheet_jobs: Vec<(u64, SheetCandidate)> = sheet_pairs
-        .iter()
-        .map(|pair| (sheet_input_weight_bytes(pair), pair.clone()))
+    let glow_sheet_jobs: Vec<(u64, &SheetCandidate)> = sheet_pairs
+        .par_iter()
+        .map(|pair| (atlas_pixels(&pair.png_path), pair))
         .collect();
     let sheet_concurrency = phase_defaults().merger.sheet_concurrency;
 
@@ -396,33 +295,25 @@ where
     let plists_done_atomic = Arc::new(AtomicU32::new(0));
 
     check_cancel(cancel.as_ref())?;
-    let cancel_for_glow = Arc::clone(&cancel);
-    let completed_for_glow = Arc::clone(&completed);
-    let on_progress_for_glow = Arc::clone(on_progress);
-    let generated_glow_dir_for_glow = generated_glow_dir.clone();
-    let options_for_glow = options.clone();
-    let splitter_opts_for_glow = splitter_opts.clone();
-    let merger_opts_for_glow = merger_opts.clone();
-
-    let glow_results: Vec<Result<GlowSheetWorkOutcome, AppError>> = scope_run_weighted_job_queue(
+    let glow_results = run_sheet_jobs(
         glow_sheet_jobs,
         sheet_concurrency,
-        Arc::clone(&cancel),
-        Arc::new(move |pair: SheetCandidate| {
+        cancel.as_ref(),
+        |pair| {
             glow_maker_process_one_sheet_candidate(
-                &pair,
-                &splitter_opts_for_glow,
-                &merger_opts_for_glow,
-                &options_for_glow,
-                generated_glow_dir_for_glow.as_path(),
+                pair,
+                &splitter_opts,
+                &merger_opts,
+                options,
+                &generated_glow_dir,
                 total_units,
-                &completed_for_glow,
+                &completed,
                 &plists_done_atomic,
                 plists_total,
-                &on_progress_for_glow,
-                &cancel_for_glow,
+                on_progress,
+                &cancel,
             )
-        }),
+        },
     )?;
 
     for entry in glow_results {

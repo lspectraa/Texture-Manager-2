@@ -1,30 +1,34 @@
 //! Texture pack installer: discover zip/folder install units, copy into Geode paths,
 //! and scaffold new texture-loader packs.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::contracts::{
     ConvertToNewVersionOptions, OperationKind, OperationOptions, OperationPlan, PorterOptions,
 };
 use crate::core::convert_to_new_version::execute_convert_to_new_version;
+use crate::core::dir_entry::{entry_kind, EntryKind};
 use crate::core::discovery::is_reserved_output_dir_name;
 use crate::core::errors::AppError;
 use crate::core::executor::{execute_operation_plan, execute_porter_splitter};
 use crate::core::game_files::{geometry_dash_required_error, GameFilesLayout};
 use crate::core::report::{OperationProgress, ReportLevel};
 use crate::core::safe_fs::{
-    ensure_canonical_under_root, ensure_existing_user_file, ensure_no_parent_dir_components,
-    ensure_user_absolute_path, ensure_user_directory_path, is_safe_path_segment,
-    parse_user_absolute_path, remove_dir_all_under_root, shorten_path_for_display,
+    ensure_canonical_under_root, ensure_existing_user_file, ensure_user_absolute_path,
+    ensure_user_directory_path, is_safe_path_segment, parse_user_absolute_path,
+    remove_dir_all_under_root, shorten_path_for_display,
 };
+use crate::core::shared_file::SharedFile;
+use crate::core::tree_copy::copy_tree;
 
 const PACK_INSTALL_TEMP_DIR: &str = "pack-install-temp";
 /// Directory names created by [`create_pack_install_temp_dir`].
@@ -43,6 +47,8 @@ const MAX_PACKS_DIR_SEARCH_DEPTH: usize = 6;
 const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: usize = 50_000;
 const MAX_ZIP_COMPRESSION_RATIO: u64 = 1024;
+/// Bytes unpacked per write while a zip entry is extracted.
+const ZIP_EXTRACT_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug)]
 struct ZipExtractLimits {
@@ -758,28 +764,7 @@ fn overlay_directory_files(from: &Path, onto: &Path) -> Result<(), AppError> {
     if !from.is_dir() {
         return Ok(());
     }
-    let mut stack = vec![from.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir)? {
-            let entry = entry?;
-            let src = entry.path();
-            let rel = src
-                .strip_prefix(from)
-                .map_err(|_| AppError::InvalidPath("convert overlay path escape"))?;
-            ensure_no_parent_dir_components(rel)?;
-            let dest = onto.join(rel);
-            if src.is_dir() {
-                fs::create_dir_all(&dest)?;
-                stack.push(src);
-            } else if src.is_file() {
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::copy(&src, &dest)?;
-            }
-        }
-    }
-    Ok(())
+    copy_tree(from, onto, |_| false)
 }
 
 fn is_pack_metadata_valid(metadata: &PackMetadata) -> bool {
@@ -922,36 +907,14 @@ pub fn list_installed_packs(
         return Ok(Vec::new());
     }
 
-    let mut packs = Vec::new();
-    for child in list_child_dirs(&packs_dir) {
-        let Some(folder_name) = child
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| is_safe_path_segment(n))
-        else {
-            continue;
-        };
-        if is_reserved_output_dir_name(child.file_name().unwrap_or_default()) {
-            continue;
-        }
-
-        let meta_result = read_pack_metadata(&child.to_string_lossy())?;
-        let metadata = if child.join("pack.json").is_file() {
-            meta_result
-                .metadata
-                .or_else(|| Some(default_pack_metadata(folder_name)))
-        } else {
-            None
-        };
-        let (_, file_count) = build_tree_and_count(&child);
-        packs.push(InstalledPackSummary {
-            id: format!("library:{folder_name}"),
-            folder_name: folder_name.to_string(),
-            path: child.to_string_lossy().into_owned(),
-            metadata,
-            pack_png_path: meta_result.pack_png_path,
-            file_count: Some(file_count),
-        });
+    let summaries: Vec<Result<Option<InstalledPackSummary>, AppError>> =
+        list_child_dirs(&packs_dir)
+            .par_iter()
+            .map(|child| installed_pack_summary(child))
+            .collect();
+    let mut packs = Vec::with_capacity(summaries.len());
+    for summary in summaries {
+        packs.extend(summary?);
     }
 
     packs.sort_by(|a, b| {
@@ -968,6 +931,37 @@ pub fn list_installed_packs(
         a_name.to_lowercase().cmp(&b_name.to_lowercase())
     });
     Ok(packs)
+}
+
+/// `None` for folders that are not packs (reserved or unusable names).
+fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
+    let Some(folder_name) = child
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| is_safe_path_segment(n))
+    else {
+        return Ok(None);
+    };
+    if is_reserved_output_dir_name(child.file_name().unwrap_or_default()) {
+        return Ok(None);
+    }
+
+    let meta_result = read_pack_metadata(&child.to_string_lossy())?;
+    let metadata = if child.join("pack.json").is_file() {
+        meta_result
+            .metadata
+            .or_else(|| Some(default_pack_metadata(folder_name)))
+    } else {
+        None
+    };
+    Ok(Some(InstalledPackSummary {
+        id: format!("library:{folder_name}"),
+        folder_name: folder_name.to_string(),
+        path: child.to_string_lossy().into_owned(),
+        metadata,
+        pack_png_path: meta_result.pack_png_path,
+        file_count: Some(count_tree_files(child)),
+    }))
 }
 
 /// Write `pack.json` and optionally update/clear `pack.png` for an installed pack.
@@ -1038,7 +1032,7 @@ pub fn delete_installed_pack(pack_dir: &str, layout: &GameFilesLayout) -> Result
     #[cfg(target_os = "android")]
     {
         return fs::remove_dir_all(&dir).map_err(|err| {
-            if err.kind() == std::io::ErrorKind::PermissionDenied {
+            if err.kind() == ErrorKind::PermissionDenied {
                 AppError::IoError(
                     "Permission denied deleting pack. Grant All files access for Texture Manager, then try again.".to_string(),
                 )
@@ -1316,6 +1310,7 @@ fn extract_zip_to_dir(zip_path: &Path, dest: &Path) -> Result<(), AppError> {
             shorten_path_for_display(zip_path)
         ))
     })?;
+    let file = SharedFile::new(file).map_err(|err| zip_open_error(zip_path, err))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|err| zip_open_error(zip_path, err))?;
 
     if archive.len() > limits.max_entries {
@@ -1325,11 +1320,29 @@ fn extract_zip_to_dir(zip_path: &Path, dest: &Path) -> Result<(), AppError> {
     }
 
     let mut declared_total = 0u64;
+    let mut files = Vec::with_capacity(archive.len());
+    let mut folders = BTreeSet::new();
+    let mut has_unsafe_path = None;
     for i in 0..archive.len() {
         let entry = archive
             .by_index(i)
             .map_err(|err| AppError::IoError(format!("failed to read zip entry {i}: {err}")))?;
+        // enclosed_name() refuses absolute names, `..` and NUL; those entries are skipped.
+        let out_path = match entry.enclosed_name() {
+            Some(enclosed) if !enclosed.as_os_str().is_empty() => {
+                match safe_zip_entry_path(dest, &enclosed) {
+                    Ok(out_path) => Some(out_path),
+                    Err(err) => {
+                        // Reported after the size checks below have seen every entry.
+                        has_unsafe_path.get_or_insert(err);
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
         if entry.is_dir() {
+            folders.extend(out_path);
             continue;
         }
         let size = entry.size();
@@ -1354,56 +1367,114 @@ fn extract_zip_to_dir(zip_path: &Path, dest: &Path) -> Result<(), AppError> {
                 "zip archive exceeds the compression ratio limit",
             ));
         }
+        if let Some(out_path) = out_path {
+            folders.extend(out_path.parent().map(Path::to_path_buf));
+            files.push((i, out_path));
+        }
+    }
+    if let Some(err) = has_unsafe_path {
+        return Err(err);
     }
 
-    let mut remaining = limits.max_uncompressed_bytes;
-    for i in 0..archive.len() {
-        let mut entry = archive
-            .by_index(i)
-            .map_err(|err| AppError::IoError(format!("failed to read zip entry {i}: {err}")))?;
-        let Some(enclosed) = entry.enclosed_name() else {
-            // enclosed_name() refused this name (absolute, `..`, or NUL).
-            continue;
+    for folder in &folders {
+        fs::create_dir_all(folder)?;
+    }
+    let budget = ExtractBudget::new(limits.max_uncompressed_bytes);
+    if !has_colliding_paths(&files) {
+        let failed = AtomicBool::new(false);
+        let extracted: Vec<Result<(), AppError>> = files
+            .par_iter()
+            .with_max_len(1)
+            .map_init(
+                || archive.clone(),
+                |archive, (index, out_path)| {
+                    if failed.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    extract_zip_entry(archive, *index, out_path, &budget)
+                        .inspect_err(|_| failed.store(true, Ordering::Relaxed))
+                },
+            )
+            .collect();
+        return extracted.into_iter().collect();
+    }
+    // Two entries for one file: the later one has to win, so keep the archive order.
+    for (index, out_path) in &files {
+        extract_zip_entry(&mut archive, *index, out_path, &budget)?;
+    }
+    Ok(())
+}
+
+/// True when two entries end up in the same file, also on file systems that ignore case.
+fn has_colliding_paths(files: &[(usize, PathBuf)]) -> bool {
+    let mut seen = HashSet::with_capacity(files.len());
+    files
+        .iter()
+        .any(|(_, path)| !seen.insert(path.to_string_lossy().to_lowercase()))
+}
+
+/// Bytes that all entries of one archive may still unpack to. Counted while unpacking, because
+/// the sizes in the zip headers can lie.
+struct ExtractBudget {
+    limit: u64,
+    used: AtomicU64,
+}
+
+impl ExtractBudget {
+    fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            used: AtomicU64::new(0),
+        }
+    }
+
+    /// False once the archive has unpacked to more than the limit.
+    fn take(&self, bytes: usize) -> bool {
+        let bytes = bytes as u64;
+        self.used.fetch_add(bytes, Ordering::Relaxed) + bytes <= self.limit
+    }
+}
+
+/// Unpacks one entry into `out_path`, whose folder exists.
+///
+/// Nested archives inside a package are ignored after extract; discovery does not treat them as
+/// sources.
+///
+/// Symlink entries are written as regular files that contain the link target text. This never
+/// creates a filesystem symlink, so another entry cannot follow a link outside the extract
+/// folder.
+fn extract_zip_entry(
+    archive: &mut zip::ZipArchive<SharedFile>,
+    index: usize,
+    out_path: &Path,
+    budget: &ExtractBudget,
+) -> Result<(), AppError> {
+    let mut entry = archive
+        .by_index(index)
+        .map_err(|err| AppError::IoError(format!("failed to read zip entry {index}: {err}")))?;
+    let mut outfile = File::create(out_path).map_err(|err| {
+        AppError::IoError(format!(
+            "failed to create `{}`: {err}",
+            shorten_path_for_display(out_path)
+        ))
+    })?;
+    let mut buffer = vec![0u8; ZIP_EXTRACT_BUFFER_BYTES];
+    loop {
+        let count = match entry.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(count) => count,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err.into()),
         };
-        if enclosed.as_os_str().is_empty() {
-            continue;
-        }
-        let out_path = safe_zip_entry_path(dest, &enclosed)?;
-
-        if entry.is_dir() {
-            fs::create_dir_all(&out_path)?;
-            continue;
-        }
-
-        // Nested archives inside a package are ignored after extract; discovery
-        // does not treat them as sources. Still extract non-zip content normally.
-        //
-        // Symlink entries are written as regular files that contain the link
-        // target text. This never creates a filesystem symlink, so a later
-        // entry cannot follow a link outside `dest`.
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut outfile = File::create(&out_path).map_err(|err| {
-            AppError::IoError(format!(
-                "failed to create `{}`: {err}",
-                shorten_path_for_display(&out_path)
-            ))
-        })?;
-        let copied = io::copy(
-            &mut (&mut entry).take(remaining.saturating_add(1)),
-            &mut outfile,
-        )?;
-        if copied > remaining {
+        if !budget.take(count) {
             drop(outfile);
-            let _ = fs::remove_file(&out_path);
+            let _ = fs::remove_file(out_path);
             return Err(AppError::InvalidOperation(
                 "zip archive exceeds the uncompressed size limit",
             ));
         }
-        remaining -= copied;
+        outfile.write_all(&buffer[..count])?;
     }
-    Ok(())
 }
 
 /// Unwrap a single top-level folder wrapper when present.
@@ -1851,29 +1922,23 @@ fn directory_looks_like_pack(dir: &Path) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
     };
-    for entry in entries.flatten() {
+    entries.flatten().any(|entry| {
         let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-            continue;
-        };
         // pack.png is handled above; ignore it here so sheet detection stays separate.
-        if name.eq_ignore_ascii_case("pack.png") {
-            continue;
-        }
-        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-            continue;
-        };
-        if ext.eq_ignore_ascii_case("plist")
-            || ext.eq_ignore_ascii_case("png")
-            || ext.eq_ignore_ascii_case("fnt")
-        {
-            return true;
-        }
-    }
-    false
+        let is_asset = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| !name.eq_ignore_ascii_case("pack.png"))
+            && path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    ["plist", "png", "fnt"]
+                        .iter()
+                        .any(|known| extension.eq_ignore_ascii_case(known))
+                });
+        is_asset && entry_kind(&entry) == EntryKind::File
+    })
 }
 
 /// `pack.png` is always at the pack folder root (case-insensitive on disk).
@@ -1885,20 +1950,16 @@ fn find_pack_png_in_dir(dir: &Path) -> Option<PathBuf> {
     let Ok(entries) = fs::read_dir(dir) else {
         return None;
     };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        if path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case("pack.png"))
-        {
-            return Some(path);
-        }
-    }
-    None
+    entries
+        .flatten()
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("pack.png"))
+                && entry_kind(entry) == EntryKind::File
+        })
+        .map(|entry| entry.path())
 }
 
 fn has_config_or_mods(root: &Path) -> bool {
@@ -1974,64 +2035,85 @@ fn build_tree_children(
     if *budget == 0 {
         return Vec::new();
     }
-    let Ok(read) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut dirs = Vec::new();
-    let mut files = Vec::new();
-    for entry in read.flatten() {
-        let path = entry.path();
-        let Some(name) = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map(str::to_string)
-        else {
-            continue;
-        };
-        // Nested zips inside packages are not install sources; omit from preview.
-        if path.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-        {
-            continue;
-        }
-        if path.is_dir() {
-            dirs.push((name, path));
-        } else if path.is_file() {
-            files.push((name, path));
-        }
-    }
-    dirs.sort_by(|a, b| a.0.cmp(&b.0));
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let TreeLevel { dirs, mut files } = read_tree_level(dir);
+    files.sort();
 
     let mut nodes = Vec::new();
-    for (name, path) in dirs {
+    for name in dirs {
         if *budget == 0 {
             break;
         }
-        *budget = budget.saturating_sub(1);
-        let children = build_tree_children(&path, file_count, budget);
+        *budget -= 1;
+        let children = build_tree_children(&dir.join(&name), file_count, budget);
         nodes.push(InstallTreeNode {
             name,
             is_dir: true,
             children: Some(children),
         });
     }
-    for (name, _) in files {
-        if *budget == 0 {
-            break;
-        }
-        *budget = budget.saturating_sub(1);
-        *file_count += 1;
-        nodes.push(InstallTreeNode {
-            name,
-            is_dir: false,
-            children: None,
-        });
-    }
+    files.truncate(*budget);
+    *budget -= files.len();
+    *file_count += files.len();
+    nodes.extend(files.into_iter().map(|name| InstallTreeNode {
+        name,
+        is_dir: false,
+        children: None,
+    }));
     nodes
+}
+
+/// The file count of [`build_tree_and_count`] without the tree: it stops at the same
+/// [`MAX_TREE_ENTRIES`] entries.
+fn count_tree_files(root: &Path) -> usize {
+    fn count_level(dir: &Path, budget: &mut usize) -> usize {
+        if *budget == 0 {
+            return 0;
+        }
+        let level = read_tree_level(dir);
+        let mut count = 0;
+        for name in level.dirs {
+            if *budget == 0 {
+                break;
+            }
+            *budget -= 1;
+            count += count_level(&dir.join(&name), budget);
+        }
+        let files = level.files.len().min(*budget);
+        *budget -= files;
+        count + files
+    }
+    count_level(root, &mut { MAX_TREE_ENTRIES })
+}
+
+/// Names in one folder of the install preview.
+struct TreeLevel {
+    /// Sorted.
+    dirs: Vec<String>,
+    /// In listing order.
+    files: Vec<String>,
+}
+
+fn read_tree_level(dir: &Path) -> TreeLevel {
+    let mut level = TreeLevel {
+        dirs: Vec::new(),
+        files: Vec::new(),
+    };
+    let Ok(read) = fs::read_dir(dir) else {
+        return level;
+    };
+    for entry in read.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        match entry_kind(&entry) {
+            EntryKind::Dir => level.dirs.push(name),
+            // Nested zips inside packages are not install sources; omit from preview.
+            EntryKind::File if !is_zip_file(Path::new(&name)) => level.files.push(name),
+            EntryKind::File | EntryKind::Other => {}
+        }
+    }
+    level.dirs.sort();
+    level
 }
 
 /// Write edited `pack.json` / `pack.png` after a pack folder copy.
@@ -2364,34 +2446,9 @@ fn copy_dir_overwrite(source: &Path, destination: &Path) -> Result<(), AppError>
     copy_dir_recursive(source, destination)
 }
 
+/// Nested zip archives inside packages are skipped.
 fn copy_dir_recursive(source: &Path, destination: &Path) -> Result<(), AppError> {
-    fs::create_dir_all(destination)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let src = entry.path();
-        let Some(name) = src.file_name() else {
-            continue;
-        };
-        // Skip nested zip archives inside packages.
-        if src.is_file()
-            && src
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-        {
-            continue;
-        }
-        let dest = destination.join(name);
-        if src.is_dir() {
-            copy_dir_recursive(&src, &dest)?;
-        } else if src.is_file() {
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::copy(&src, &dest)?;
-        }
-    }
-    Ok(())
+    copy_tree(source, destination, is_zip_file)
 }
 
 fn ensure_destination_allowed(
@@ -2457,8 +2514,9 @@ fn list_child_dirs(dir: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut dirs: Vec<PathBuf> = read
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_dir())
+        .flatten()
+        .filter(|entry| entry_kind(entry) == EntryKind::Dir)
+        .map(|entry| entry.path())
         .collect();
     dirs.sort();
     dirs
@@ -2469,8 +2527,9 @@ fn list_child_files(dir: &Path) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut files: Vec<PathBuf> = read
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_file())
+        .flatten()
+        .filter(|entry| entry_kind(entry) == EntryKind::File)
+        .map(|entry| entry.path())
         .collect();
     files.sort();
     files
@@ -3658,6 +3717,83 @@ mod tests {
             .expect_err("too many entries");
         assert!(err.to_string().contains("too many entries"), "{err}");
         assert_eq!(temp_child_count(&layout), 0);
+    }
+
+    #[test]
+    fn extract_unpacks_every_entry_with_its_own_bytes() {
+        let parent = unique_temp("zip-many");
+        let dest = parent.join("dest");
+        fs::create_dir_all(&dest).expect("dest");
+        let zip_path = parent.join("many.zip");
+        let bytes = |index: usize| -> Vec<u8> {
+            (0..index * 977).map(|i| ((i * 31 + index) % 251) as u8).collect()
+        };
+        let name = |index: usize| format!("Pack/icons/level_{}/icon_{index}.png", index % 7);
+        {
+            let mut zip = zip::ZipWriter::new(File::create(&zip_path).expect("zip"));
+            let deflated = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.add_directory("Pack/empty/", deflated).expect("folder");
+            for index in 0..150 {
+                let options = if index % 2 == 0 {
+                    deflated
+                } else {
+                    stored_zip_options()
+                };
+                zip.start_file(name(index), options).expect("start");
+                zip.write_all(&bytes(index)).expect("write");
+            }
+            zip.finish().expect("finish");
+        }
+
+        extract_zip_to_dir(&zip_path, &dest).expect("extract");
+
+        for index in 0..150 {
+            assert_eq!(
+                fs::read(dest.join(name(index))).expect("file"),
+                bytes(index),
+                "entry {index}"
+            );
+        }
+        assert!(dest.join("Pack").join("empty").is_dir());
+        let _ = fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn colliding_entries_are_found_without_case() {
+        let files = |names: &[&str]| -> Vec<(usize, PathBuf)> {
+            names.iter().map(PathBuf::from).enumerate().collect()
+        };
+        assert!(!has_colliding_paths(&files(&["a/x.png", "b/x.png", "a/x.plist"])));
+        assert!(has_colliding_paths(&files(&["a/x.png", "b/x.png", "A/X.PNG"])));
+    }
+
+    #[test]
+    fn extract_budget_counts_all_entries_together() {
+        let budget = ExtractBudget::new(10);
+        assert!(budget.take(6));
+        assert!(budget.take(4));
+        assert!(!budget.take(1));
+    }
+
+    #[test]
+    fn file_count_matches_the_preview_tree_below_and_above_the_entry_limit() {
+        for files_per_folder in [3usize, 90, 500] {
+            let root = unique_temp("tree-count");
+            for folder in ["b", "a", "c/inner", "empty"] {
+                fs::create_dir_all(root.join(folder)).expect("folder");
+            }
+            for folder in ["", "b", "a", "c/inner"] {
+                for index in 0..files_per_folder {
+                    fs::write(root.join(folder).join(format!("f{index}.png")), b"x").expect("file");
+                }
+                fs::write(root.join(folder).join("nested.zip"), b"x").expect("zip");
+            }
+            let (tree, expected) = build_tree_and_count(&root);
+            assert_eq!(count_tree_files(&root), expected);
+            assert_eq!(tree.children.expect("children")[0].name, "a");
+            let _ = fs::remove_dir_all(&root);
+        }
     }
 
     #[test]

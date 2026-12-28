@@ -1,22 +1,23 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::sync::OnceLock;
 
-use image::imageops::overlay;
-use image::{Rgba, RgbaImage};
+use image::{Pixel, Rgba, RgbaImage};
 use plist::{Dictionary, Value};
 use rayon::prelude::*;
 
 use crate::core::contracts::{DimensionOverride, MergerOptions};
-use crate::core::discovery::FirstMatchNameIndex;
+use crate::core::dir_entry;
+use crate::core::discovery::{has_extension, FirstMatchNameIndex};
 use crate::core::errors::AppError;
-use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
-use crate::core::image_io::save_rgba_png_fast;
+use crate::core::image_alpha::{clear_orthogonally_isolated_pixels_in_place, occupied_bounds};
 use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
+use crate::core::sheet_output::save_sheet;
 
 /// Transparent gutter between packed sprite rects so bilinear filtering does not sample
 /// neighboring frames. Uses a **shared** seam: each slot is `w + gap` × `h + gap` and the
@@ -123,17 +124,11 @@ where
 
     // Pass 2 (parallel, order kept by the indexed collect): decode, clear isolated pixels and
     // compute the alpha trim, so only trimmed images are kept (same memory as before).
-    const LOCKED_ALPHA_TRIM: bool = true;
     let prepared: Vec<image::ImageResult<TrimResult>> = resolved
         .par_iter()
         .map(|(_, sprite_path)| {
             let sprite = image::open(sprite_path)?;
-            let rgba = clear_orthogonally_isolated_pixels(&sprite.to_rgba8());
-            Ok(if LOCKED_ALPHA_TRIM {
-                trim_transparent_edges(&rgba)
-            } else {
-                TrimResult::untrimmed(rgba)
-            })
+            Ok(prepare_for_packing(sprite.into_rgba8()))
         })
         .collect();
 
@@ -148,69 +143,14 @@ where
         else {
             continue;
         };
-        let rgba = if LOCKED_ALPHA_TRIM {
-            apply_trim_to_frame_dict(frame_dict, trim)
-        } else {
-            trim.image
-        };
-
-        let width = rgba.width().max(1);
-        let height = rgba.height().max(1);
-
-        frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
-        frame_dict.insert(
-            "spriteSize".to_string(),
-            Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-        );
-        frame_dict.insert(
-            "spriteSourceSize".to_string(),
-            Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-        );
-
-        placements.push(SpritePlacement {
-            name: frame_name,
-            image: rgba,
-            width,
-            height,
-            x: 0,
-            y: 0,
-        });
+        placements.push(placement_for_frame(frame_name, frame_dict, trim));
         on_sprite_loaded(gamesheet_label.clone());
     }
 
     let target_width = resolve_target_width(&placements, options.dimensions.as_ref());
     let (packed_width, packed_height) = pack_sprites_maxrects(&mut placements, target_width);
-    let mut atlas = RgbaImage::from_pixel(
-        packed_width.max(1),
-        packed_height.max(1),
-        Rgba([0, 0, 0, 0]),
-    );
-
-    for placement in &placements {
-        let draw_x = placement.x;
-        let draw_y = placement.y;
-        overlay(
-            &mut atlas,
-            &placement.image,
-            i64::from(draw_x),
-            i64::from(draw_y),
-        );
-
-        if let Some(frame_value) = frames.get_mut(&placement.name) {
-            if let Some(frame_dict) = frame_value.as_dictionary_mut() {
-                frame_dict.insert(
-                    "textureRect".to_string(),
-                    Value::String(
-                        format!(
-                            "{{{{{},{}}},{{{},{} }}}}",
-                            draw_x, draw_y, placement.width, placement.height
-                        )
-                        .replace(" ", ""),
-                    ),
-                );
-            }
-        }
-    }
+    let atlas = draw_atlas(&placements, packed_width, packed_height);
+    write_texture_rects(frames, &placements);
 
     if !root_dict.contains_key("metadata") {
         root_dict.insert("metadata".to_string(), Value::Dictionary(Dictionary::new()));
@@ -229,28 +169,11 @@ where
     );
     denormalize_plist_if_format2(&mut plist_root);
 
-    fs::create_dir_all(destination_dir)?;
     let output_base_name = plist_file
         .file_stem()
         .and_then(|value| value.to_str())
         .ok_or(AppError::InvalidOperation("invalid plist file name"))?;
-    let output_png = destination_dir.join(format!("{output_base_name}.png"));
-    let output_plist = destination_dir.join(format!("{output_base_name}.plist"));
-
-    thread::scope(|s| {
-        let png_path = &output_png;
-        let plist_path = &output_plist;
-        let rgba = &atlas;
-        let png_handle = s.spawn(|| save_rgba_png_fast(png_path, rgba));
-        plist_root
-            .to_file_xml(plist_path)
-            .map_err(|err| AppError::IoError(err.to_string()))?;
-        match png_handle.join() {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(AppError::IoError("png write thread panicked".to_string())),
-        }
-    })?;
+    save_sheet(destination_dir, output_base_name, &plist_root, &atlas)?;
 
     Ok((placements.len(), issues))
 }
@@ -281,20 +204,21 @@ where
     let mut frame_names: Vec<String> = frames.keys().cloned().collect();
     frame_names.sort();
 
+    let mut found: Vec<(String, RgbaImage)> = Vec::with_capacity(frame_names.len());
     for frame_name in frame_names {
-        let Some(frame_value) = frames.get_mut(&frame_name) else {
+        let Some(frame_value) = frames.get(&frame_name) else {
             continue;
         };
-        let Some(frame_dict) = frame_value.as_dictionary_mut() else {
+        if frame_value.as_dictionary().is_none() {
             issues.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "frame entry is not a dictionary; skipping".to_string(),
                 file: Some(frame_name.clone()),
             });
             continue;
-        };
+        }
 
-        let Some(mut rgba) = sprites.remove(&frame_name) else {
+        let Some(sprite) = sprites.remove(&frame_name) else {
             issues.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "sprite not present after in-memory split; skipping".to_string(),
@@ -302,70 +226,29 @@ where
             });
             continue;
         };
-        rgba = clear_orthogonally_isolated_pixels(&rgba);
+        found.push((frame_name, sprite));
+    }
 
-        const LOCKED_ALPHA_TRIM: bool = true;
-        if LOCKED_ALPHA_TRIM {
-            rgba = apply_alpha_trim_to_frame_dict(frame_dict, rgba);
-        }
-
-        let width = rgba.width().max(1);
-        let height = rgba.height().max(1);
-
-        frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
-        frame_dict.insert(
-            "spriteSize".to_string(),
-            Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-        );
-        frame_dict.insert(
-            "spriteSourceSize".to_string(),
-            Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-        );
-
-        placements.push(SpritePlacement {
-            name: frame_name,
-            image: rgba,
-            width,
-            height,
-            x: 0,
-            y: 0,
-        });
+    // The pixel work runs in parallel; plist edits and progress stay in sorted frame order.
+    let prepared: Vec<(String, TrimResult)> = found
+        .into_par_iter()
+        .map(|(frame_name, sprite)| (frame_name, prepare_for_packing(sprite)))
+        .collect();
+    for (frame_name, trim) in prepared {
+        let Some(frame_dict) = frames
+            .get_mut(&frame_name)
+            .and_then(Value::as_dictionary_mut)
+        else {
+            continue;
+        };
+        placements.push(placement_for_frame(frame_name, frame_dict, trim));
         on_sprite_loaded(gamesheet_label.to_string());
     }
 
     let target_width = resolve_target_width(&placements, options.dimensions.as_ref());
     let (packed_width, packed_height) = pack_sprites_maxrects(&mut placements, target_width);
-    let mut atlas = RgbaImage::from_pixel(
-        packed_width.max(1),
-        packed_height.max(1),
-        Rgba([0, 0, 0, 0]),
-    );
-
-    for placement in &placements {
-        let draw_x = placement.x;
-        let draw_y = placement.y;
-        overlay(
-            &mut atlas,
-            &placement.image,
-            i64::from(draw_x),
-            i64::from(draw_y),
-        );
-
-        if let Some(frame_value) = frames.get_mut(&placement.name) {
-            if let Some(frame_dict) = frame_value.as_dictionary_mut() {
-                frame_dict.insert(
-                    "textureRect".to_string(),
-                    Value::String(
-                        format!(
-                            "{{{{{},{}}},{{{},{} }}}}",
-                            draw_x, draw_y, placement.width, placement.height
-                        )
-                        .replace(" ", ""),
-                    ),
-                );
-            }
-        }
-    }
+    let atlas = draw_atlas(&placements, packed_width, packed_height);
+    write_texture_rects(frames, &placements);
 
     let placed: HashSet<String> = placements
         .iter()
@@ -399,18 +282,125 @@ where
     ))
 }
 
+/// Clears isolated pixels and trims the transparent border.
+fn prepare_for_packing(mut sprite: RgbaImage) -> TrimResult {
+    clear_orthogonally_isolated_pixels_in_place(&mut sprite);
+    trim_transparent_edges(Cow::Owned(sprite))
+}
+
+/// Writes a prepared sprite's geometry into its frame and queues it for packing.
+fn placement_for_frame(
+    name: String,
+    frame_dict: &mut Dictionary,
+    trim: TrimResult,
+) -> SpritePlacement {
+    let image = apply_trim_to_frame_dict(frame_dict, trim);
+    let width = image.width().max(1);
+    let height = image.height().max(1);
+    let size = format!("{{{width},{height}}}");
+    frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
+    frame_dict.insert("spriteSize".to_string(), Value::String(size.clone()));
+    frame_dict.insert("spriteSourceSize".to_string(), Value::String(size));
+    SpritePlacement {
+        name,
+        image,
+        width,
+        height,
+        x: 0,
+        y: 0,
+    }
+}
+
+fn write_texture_rects(frames: &mut Dictionary, placements: &[SpritePlacement]) {
+    for placement in placements {
+        let SpritePlacement {
+            x,
+            y,
+            width,
+            height,
+            ..
+        } = placement;
+        if let Some(frame_dict) = frames
+            .get_mut(&placement.name)
+            .and_then(Value::as_dictionary_mut)
+        {
+            frame_dict.insert(
+                "textureRect".to_string(),
+                Value::String(format!("{{{{{x},{y}}},{{{width},{height}}}}}")),
+            );
+        }
+    }
+}
+
+/// What `image::imageops::overlay` turns a pixel into when it lands on a clear canvas:
+/// `[alpha][channel]` for the color channels, and the resulting alpha.
+///
+/// Its alpha blend goes through floats and truncates, so semi-transparent colors can drop by
+/// one. The table is filled by that same blend, which keeps atlases bit-identical.
+struct ClearCanvasBlend {
+    channel: Vec<[u8; 256]>,
+    alpha: [u8; 256],
+}
+
+fn clear_canvas_blend() -> &'static ClearCanvasBlend {
+    static TABLE: OnceLock<ClearCanvasBlend> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = ClearCanvasBlend {
+            channel: vec![[0; 256]; 256],
+            alpha: [0; 256],
+        };
+        for a in 0..=u8::MAX {
+            for value in 0..=u8::MAX {
+                let mut canvas = Rgba([0, 0, 0, 0]);
+                canvas.blend(&Rgba([value, value, value, a]));
+                table.channel[usize::from(a)][usize::from(value)] = canvas.0[0];
+                table.alpha[usize::from(a)] = canvas.0[3];
+            }
+        }
+        table
+    })
+}
+
+/// Draws the packed sprites. Slots never overlap, so every sprite lands on clear pixels.
+fn draw_atlas(placements: &[SpritePlacement], width: u32, height: u32) -> RgbaImage {
+    let mut atlas = RgbaImage::new(width.max(1), height.max(1));
+    let stride = atlas.width() as usize * 4;
+    let blend = clear_canvas_blend();
+    let target: &mut [u8] = atlas.as_mut();
+    for placement in placements {
+        let row_bytes = placement.image.width() as usize * 4;
+        if row_bytes == 0 {
+            continue;
+        }
+        let first = placement.y as usize * stride + placement.x as usize * 4;
+        for (row, source) in placement.image.as_raw().chunks_exact(row_bytes).enumerate() {
+            let start = first + row * stride;
+            let line = &mut target[start..start + row_bytes];
+            for (to, from) in line.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+                match from[3] {
+                    0 => {}
+                    u8::MAX => to.copy_from_slice(from),
+                    a => {
+                        let channel = &blend.channel[usize::from(a)];
+                        to[0] = channel[usize::from(from[0])];
+                        to[1] = channel[usize::from(from[1])];
+                        to[2] = channel[usize::from(from[2])];
+                        to[3] = blend.alpha[usize::from(a)];
+                    }
+                }
+            }
+        }
+    }
+    atlas
+}
+
 fn direct_plist_files_inner(source_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
     let mut files: Vec<PathBuf> = fs::read_dir(source_dir)?
         .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .map(|ext| ext.eq_ignore_ascii_case("plist"))
-                    .unwrap_or(false)
+        .filter(|entry| {
+            has_extension(Path::new(&entry.file_name()), "plist") && dir_entry::is_file(entry)
         })
+        .map(|entry| entry.path())
         .collect();
     files.sort();
     Ok(files)
@@ -726,7 +716,7 @@ pub(crate) fn apply_alpha_trim_to_frame_dict(
     frame_dict: &mut Dictionary,
     rgba: RgbaImage,
 ) -> RgbaImage {
-    apply_trim_to_frame_dict(frame_dict, trim_transparent_edges(&rgba))
+    apply_trim_to_frame_dict(frame_dict, trim_transparent_edges(Cow::Owned(rgba)))
 }
 
 /// The "apply" half of [`apply_alpha_trim_to_frame_dict`]: fold an already computed trim into
@@ -749,43 +739,15 @@ fn apply_trim_to_frame_dict(frame_dict: &mut Dictionary, trimmed: TrimResult) ->
 
 /// Public trim used by the sprite hash index (same opaque-crop rules as merge).
 pub fn trim_transparent_rgba(image: &RgbaImage) -> RgbaImage {
-    trim_transparent_edges(image).image
+    trim_transparent_edges(Cow::Borrowed(image)).image
 }
 
-fn trim_transparent_edges(image: &RgbaImage) -> TrimResult {
+/// Takes the image by value or by reference: an owned image without a transparent border is
+/// returned as is.
+fn trim_transparent_edges(image: Cow<'_, RgbaImage>) -> TrimResult {
     let width = image.width();
     let height = image.height();
-    if width == 0 || height == 0 {
-        return TrimResult {
-            image: RgbaImage::from_pixel(1, 1, Rgba([0, 0, 0, 0])),
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-    }
-
-    let mut min_x = width;
-    let mut min_y = height;
-    let mut max_x = 0_u32;
-    let mut max_y = 0_u32;
-    let mut found = false;
-
-    for y in 0..height {
-        for x in 0..width {
-            let alpha = image.get_pixel(x, y).0[3];
-            if alpha == 0 {
-                continue;
-            }
-            found = true;
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
-            max_x = max_x.max(x);
-            max_y = max_y.max(y);
-        }
-    }
-
-    if !found {
+    let Some((left, top, trimmed_width, trimmed_height)) = occupied_bounds(&image) else {
         return TrimResult {
             image: RgbaImage::from_pixel(1, 1, Rgba([0, 0, 0, 0])),
             left: 0,
@@ -793,18 +755,19 @@ fn trim_transparent_edges(image: &RgbaImage) -> TrimResult {
             right: width.saturating_sub(1),
             bottom: height.saturating_sub(1),
         };
+    };
+    if (trimmed_width, trimmed_height) == (width, height) {
+        return TrimResult::untrimmed(image.into_owned());
     }
 
-    let trimmed_width = max_x.saturating_sub(min_x) + 1;
-    let trimmed_height = max_y.saturating_sub(min_y) + 1;
     let cropped =
-        image::imageops::crop_imm(image, min_x, min_y, trimmed_width, trimmed_height).to_image();
+        image::imageops::crop_imm(&*image, left, top, trimmed_width, trimmed_height).to_image();
     TrimResult {
         image: cropped,
-        left: min_x,
-        top: min_y,
-        right: width.saturating_sub(max_x + 1),
-        bottom: height.saturating_sub(max_y + 1),
+        left,
+        top,
+        right: width - left - trimmed_width,
+        bottom: height - top - trimmed_height,
     }
 }
 
@@ -918,6 +881,10 @@ fn resolve_sprite_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
+    use crate::core::image_io::save_rgba_png_fast;
+    use image::imageops::overlay;
+    use std::thread;
 
     /// Small deterministic generator: the same seed gives the same list on every platform and
     /// for every `rand` version, so a failing case can be replayed exactly.
@@ -1564,10 +1531,16 @@ mod tests {
         for y in top..height.saturating_sub(bottom).max(top + 1) {
             for x in left..width.saturating_sub(right).max(left + 1) {
                 let value = rng.next_u32();
+                // A third of the pixels are translucent: the atlas blend changes their color.
+                let alpha = if rng.range(0, 2) == 0 {
+                    (value >> 24) as u8
+                } else {
+                    255
+                };
                 image.put_pixel(
                     x.min(width - 1),
                     y.min(height - 1),
-                    Rgba([value as u8, (value >> 8) as u8, (value >> 16) as u8, 255]),
+                    Rgba([value as u8, (value >> 8) as u8, (value >> 16) as u8, alpha]),
                 );
             }
         }

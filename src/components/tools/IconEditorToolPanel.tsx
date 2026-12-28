@@ -12,7 +12,6 @@ import {
 import { basenameForDisplay } from "../../utils/pathDisplay";
 import { invoke } from "@tauri-apps/api/core";
 import { pickUserFile, pickUserSaveFile, finalizeUserSave } from "../../services/tauriPicker";
-import html2canvas from "html2canvas";
 import { useTranslation } from "react-i18next";
 import { AppTooltip } from "../AppTooltip";
 import { OverlayPortal } from "../OverlayPortal";
@@ -3034,6 +3033,8 @@ export function IconEditorToolPanel() {
     };
 
     try {
+      // Large, and only this export needs it.
+      const { default: html2canvas } = await import("html2canvas");
       const stageCanvas = await html2canvas(stageElement, {
         backgroundColor: null,
         scale: 1,

@@ -1,34 +1,37 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
 
 use image::{DynamicImage, RgbaImage};
 use plist::{Dictionary, Value};
+use rayon::prelude::*;
 
 use crate::core::contracts::{
     phase_defaults, ConvertToNewVersionOptions, MergerOptions, OperationPlan, SplitterOptions,
 };
-use crate::core::discovery::{discover_unpaired_pngs, SheetCandidate};
+use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::glow_composite::icon_stem_from_frame_name;
 use crate::core::sprite_index::base_stem_from_stem;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, find_current_sheet_for_input,
-    normalize_legacy_version, sheet_uses_external_plist, GameFilesLayout,
+    find_current_sheet_for_input, normalize_legacy_version, sheet_pairs_with_game_plist_fallback,
+    sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::{
-    count_frames_in_plist, force_plist_frames_to_format3,
-    frame_matches_icon_plist_format, normalize_plist_frames_to_format3,
+    count_frames_in_plist, force_plist_frames_to_format3, frame_matches_icon_plist_format,
+    inspect_plists, normalize_plist_frames_to_format3,
 };
 use crate::core::porter::flattened_bundle_output_dir;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{extract_frame_image, split_sheet_candidate_memory, SplitMemoryResult};
+use crate::core::work_windows::atlas_pixels;
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -59,96 +62,6 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), AppError> {
         return Err(AppError::Cancelled);
     }
     Ok(())
-}
-
-fn sheet_input_weight_bytes(pair: &SheetCandidate) -> u64 {
-    let plist_bytes = fs::metadata(&pair.plist_path).map(|m| m.len()).unwrap_or(0);
-    let png_bytes = fs::metadata(&pair.png_path).map(|m| m.len()).unwrap_or(0);
-    plist_bytes.saturating_add(png_bytes)
-}
-
-fn scope_run_weighted_job_queue<J, R>(
-    jobs: Vec<(u64, J)>,
-    concurrency: u32,
-    cancel: Arc<AtomicBool>,
-    work: Arc<dyn Fn(J) -> R + Send + Sync>,
-) -> Result<Vec<R>, AppError>
-where
-    J: Send + 'static,
-    R: Send + 'static,
-{
-    let mut sorted = jobs;
-    sorted.sort_by_key(|(w, _)| *w);
-    let worker_count = concurrency.max(1).min(64) as usize;
-    let large_worker_count = (worker_count + 1) / 2;
-    let small_worker_count = worker_count.saturating_sub(large_worker_count);
-    let queue: Arc<Mutex<VecDeque<(u64, J)>>> = Arc::new(Mutex::new(VecDeque::from(sorted)));
-    let results: Arc<Mutex<Vec<R>>> = Arc::new(Mutex::new(Vec::new()));
-    let results_for_workers = Arc::clone(&results);
-
-    thread::scope(|scope| -> Result<(), AppError> {
-        let mut handles = Vec::with_capacity(worker_count);
-        for _ in 0..large_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_back().or_else(|| q.pop_front()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-        for _ in 0..small_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_front().or_else(|| q.pop_back()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-
-        for handle in handles {
-            match handle.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(e),
-                Err(_) => {
-                    return Err(AppError::IoError(
-                        "weighted job queue worker thread panicked".to_string(),
-                    ))
-                }
-            }
-        }
-        Ok(())
-    })?;
-
-    let taken = std::mem::take(&mut *results.lock().unwrap());
-    Ok(taken)
 }
 
 fn frames_dictionary<'a>(plist_root: &'a Value) -> Result<&'a Dictionary, AppError> {
@@ -197,7 +110,6 @@ pub(crate) fn insert_missing_latest_frames(
     plist_root: &mut Value,
     sprites: &mut BTreeMap<String, RgbaImage>,
     game_files: &GameFilesLayout,
-    splitter_opts: &SplitterOptions,
 ) -> Result<(usize, Vec<ReportIssue>), AppError> {
     let mut issues = Vec::new();
     let input_names = frame_name_set(plist_root)?;
@@ -221,8 +133,7 @@ pub(crate) fn insert_missing_latest_frames(
     }
 
     let latest_image = open_sheet_image(&latest_pair.png_path)?;
-    let mut extracted =
-        extract_named_frames(&latest_image, &mut latest_plist, &missing, splitter_opts)?;
+    let mut extracted = extract_named_frames(&latest_image, &mut latest_plist, &missing)?;
     drop(latest_image);
 
     let mut additions: Vec<(String, Value, RgbaImage)> = Vec::new();
@@ -273,13 +184,15 @@ fn load_plist_normalized(path: &Path) -> Result<Value, AppError> {
     Ok(root)
 }
 
-fn open_sheet_image(path: &Path) -> Result<DynamicImage, AppError> {
-    image::open(path).map_err(|err| {
-        AppError::ParseError(format!(
-            "failed to open png `{}`: {err}",
-            path.to_string_lossy()
-        ))
-    })
+fn open_sheet_image(path: &Path) -> Result<RgbaImage, AppError> {
+    image::open(path)
+        .map(DynamicImage::into_rgba8)
+        .map_err(|err| {
+            AppError::ParseError(format!(
+                "failed to open png `{}`: {err}",
+                path.to_string_lossy()
+            ))
+        })
 }
 
 fn emit_convert_progress<F>(
@@ -302,10 +215,9 @@ fn emit_convert_progress<F>(
 }
 
 fn extract_named_frames(
-    source_image: &DynamicImage,
+    source_image: &RgbaImage,
     plist_root: &mut Value,
     names: &[String],
-    splitter_opts: &SplitterOptions,
 ) -> Result<BTreeMap<String, RgbaImage>, AppError> {
     let frames = frames_dictionary_mut(plist_root)?;
     let mut sprites: BTreeMap<String, RgbaImage> = BTreeMap::new();
@@ -316,11 +228,8 @@ fn extract_named_frames(
         let Some(frame_dict) = frame_value.as_dictionary_mut() else {
             continue;
         };
-        match extract_frame_image(source_image, frame_dict, splitter_opts) {
-            Ok(extracted) => {
-                sprites.insert(name.clone(), extracted.to_rgba8());
-            }
-            Err(_) => {}
+        if let Ok(extracted) = extract_frame_image(source_image, frame_dict) {
+            sprites.insert(name.clone(), extracted);
         }
     }
     Ok(sprites)
@@ -1581,7 +1490,7 @@ where
     let mut relocated_gs04 = BTreeMap::new();
     if !gs04_names.is_empty() {
         let extracted =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names, splitter_opts)?;
+            extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names)?;
         let frames = frames_dictionary_mut(&mut gs02_plist)?;
         for name in &gs04_names {
             let Some(frame_value) = frames.remove(name) else {
@@ -1602,7 +1511,6 @@ where
             &gs02_image,
             &mut gs02_plist,
             &[String::from("fireBoost_001.png")],
-            splitter_opts,
         )?;
         if let Some(sprite) = extracted.get("fireBoost_001.png") {
             let fireboost_path =
@@ -1619,7 +1527,7 @@ where
 
     let excluded_names = excluded_legacy_frame_names(&gs02_plist)?;
     let excluded_sprites =
-        extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names, splitter_opts)?;
+        extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names)?;
     let excluded_frames = collect_excluded_legacy_frames(&gs02_plist, &excluded_sprites)?;
 
     let standalone_names: Vec<String> = frame_names
@@ -1640,7 +1548,6 @@ where
         &gs02_image,
         &mut gs02_plist,
         &standalone_names,
-        splitter_opts,
     )?;
     for (frame_name, sprite) in &standalone_sprites {
         let exported_path = export_standalone_converted_png(converted_dir, frame_name, sprite)?;
@@ -1718,7 +1625,7 @@ where
             match (glow_image.as_ref(), glow_plist.as_mut()) {
                 (Some(image), Some(plist)) => {
                     let sprites =
-                        extract_named_frames(image, plist, &glow_names_from_sheet, splitter_opts)?;
+                        extract_named_frames(image, plist, &glow_names_from_sheet)?;
                     let values = frame_values_for_names(plist, &glow_names_from_sheet);
                     (sprites, values)
                 }
@@ -1727,7 +1634,7 @@ where
         } else {
             let names = glow_frame_names_for_icon(&gs02_plist, icon_id.as_str());
             let sprites =
-                extract_named_frames(&gs02_image, &mut gs02_plist, &names, splitter_opts)?;
+                extract_named_frames(&gs02_image, &mut gs02_plist, &names)?;
             let values = frame_values_for_names(&gs02_plist, &names);
             (sprites, values)
         };
@@ -1736,7 +1643,6 @@ where
             &gs02_image,
             &mut gs02_plist,
             icon_frame_names,
-            splitter_opts,
         )?;
         let mut frame_entries = frame_values_for_names(&gs02_plist, icon_frame_names);
         for (frame_name, value) in glow_values {
@@ -1824,7 +1730,7 @@ where
             .cloned()
             .collect();
         let leftover_sprites =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names, splitter_opts)?;
+            extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names)?;
         let leftover_split = split_memory_from_parts(gs02_plist.clone(), leftover_sprites);
         sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
             &leftover_split,
@@ -1864,7 +1770,7 @@ where
                 })
                 .collect();
             let leftover_sprites =
-                extract_named_frames(image, plist, &leftover_names, splitter_opts)?;
+                extract_named_frames(image, plist, &leftover_names)?;
             let leftover_split = split_memory_from_parts(plist.clone(), leftover_sprites);
             sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
                 &leftover_split,
@@ -1912,16 +1818,9 @@ fn save_merged_sheet(
     plist_root: &Value,
     atlas: &image::RgbaImage,
 ) -> Result<(), AppError> {
-    fs::create_dir_all(destination_dir)?;
-    let plist_path = destination_dir.join(format!("{stem}.plist"));
-    let png_path = destination_dir.join(format!("{stem}.png"));
     let mut output_plist = plist_root.clone();
     force_plist_frames_to_format3(&mut output_plist);
-    output_plist
-        .to_file_xml(&plist_path)
-        .map_err(|err| AppError::IoError(format!("failed to write plist: {err}")))?;
-    crate::core::image_io::save_rgba_png_fast(&png_path, atlas)?;
-    Ok(())
+    save_sheet(destination_dir, stem, &output_plist, atlas)
 }
 
 fn copy_unpaired_png_to_converted(
@@ -2107,7 +2006,6 @@ where
             &latest_image,
             &mut latest_plist_root,
             &missing_frame_keys,
-            splitter_opts,
         )?;
         drop(latest_image);
 
@@ -2253,15 +2151,21 @@ where
     };
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let all_sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?;
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?;
     let legacy_icon_split = is_legacy_icon_split_version(&options.game_version)
         || pack_uses_legacy_combined_icons(&all_sheet_pairs);
     let paired_pngs: HashSet<PathBuf> = all_sheet_pairs
         .iter()
         .map(|pair| pair.png_path.clone())
         .collect();
-    let unpaired_pngs = discover_unpaired_pngs(input_dir, &paired_pngs)?;
+    // With no stem rule, to copy assets like `edit_eAlphaBtn_001.png` through.
+    let unpaired_pngs: Vec<PathBuf> = input
+        .unpaired_png_keys(&paired_pngs)?
+        .into_iter()
+        .map(|unpaired| unpaired.png_path)
+        .collect();
     let sheet_pairs: Vec<SheetCandidate> = all_sheet_pairs
         .iter()
         .filter(|pair| !sheet_is_under_icons(&pair.relative_dir))
@@ -2269,11 +2173,13 @@ where
         .cloned()
         .collect();
     let plists_total = sheet_pairs.len() as u32;
-    let mut input_total_sprites = 0usize;
-    for pair in &sheet_pairs {
-        input_total_sprites =
-            input_total_sprites.saturating_add(count_frames_in_plist(&pair.plist_path)?);
-    }
+    let input_total_sprites: usize = inspect_plists(
+        sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
+        cancel.as_ref(),
+        count_frames_in_plist,
+    )?
+    .into_iter()
+    .sum();
     let total_units = input_total_sprites
         .saturating_mul(2)
         .saturating_add(sheet_pairs.len())
@@ -2325,42 +2231,31 @@ where
     });
     let mut sheets_written = 0usize;
 
-    let convert_sheet_jobs: Vec<(u64, SheetCandidate)> = sheet_pairs
-        .iter()
-        .map(|pair| (sheet_input_weight_bytes(pair), pair.clone()))
+    let convert_sheet_jobs: Vec<(u64, &SheetCandidate)> = sheet_pairs
+        .par_iter()
+        .map(|pair| (atlas_pixels(&pair.png_path), pair))
         .collect();
-    check_cancel(cancel.as_ref())?;
-    let cancel_for_convert = Arc::clone(&cancel);
-    let completed_for_pool = Arc::clone(&completed);
-    let plists_for_pool = Arc::clone(&plists_done_atomic);
-    let progress_for_pool = Arc::clone(on_progress);
-    let splitter_opts_for_convert = splitter_opts.clone();
-    let merger_opts_for_convert = merger_opts.clone();
-    let game_files_for_convert = game_files.clone();
-    let converted_dir_for_convert = converted_dir.clone();
-    let all_sheet_pairs_for_convert = all_sheet_pairs.clone();
-    let results: Vec<Result<ConvertSheetWorkOutcome, AppError>> = scope_run_weighted_job_queue(
+    let results = run_sheet_jobs(
         convert_sheet_jobs,
         options.sheet_concurrency,
-        Arc::clone(&cancel),
-        Arc::new(move |pair: SheetCandidate| {
-            check_cancel(cancel_for_convert.as_ref())?;
+        cancel.as_ref(),
+        |pair| {
             convert_process_one_sheet_candidate(
-                &pair,
-                all_sheet_pairs_for_convert.as_slice(),
-                &splitter_opts_for_convert,
-                &merger_opts_for_convert,
-                &game_files_for_convert,
-                converted_dir_for_convert.as_path(),
+                pair,
+                &all_sheet_pairs,
+                &splitter_opts,
+                &merger_opts,
+                game_files,
+                &converted_dir,
                 total_units,
-                &completed_for_pool,
-                &plists_for_pool,
+                &completed,
+                &plists_done_atomic,
                 plists_total,
                 legacy_icon_split,
-                &progress_for_pool,
-                cancel_for_convert.as_ref(),
+                on_progress,
+                cancel.as_ref(),
             )
-        }),
+        },
     )?;
 
     let mut relocated_gs04 = BTreeMap::new();

@@ -17,9 +17,9 @@ use crate::core::game_files::{
 };
 use crate::core::icon_editor::icon_editor_extract_frames;
 use crate::core::merger::{apply_alpha_trim_to_frame_dict, merge_plist_from_memory};
-use crate::core::porter::save_merged_sheet;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
 use crate::core::safe_fs::{ensure_readable_image_file, ensure_user_absolute_path};
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::split_sheet_candidate_memory;
 use crate::core::{
     contracts::GeodeButtonsOptions,
@@ -998,7 +998,7 @@ where
     issues.append(&mut merge_issues);
 
     let out_dir = output_dir.join(&candidate.relative_dir);
-    save_merged_sheet(&out_dir, candidate.stem.as_str(), &plist_root, &atlas)?;
+    save_sheet(&out_dir, candidate.stem.as_str(), &plist_root, &atlas)?;
 
     Ok(OperationReport {
         operation: plan_kind_label.to_string(),

@@ -23,6 +23,8 @@ Rust **>= 1.94** (`src-tauri/Cargo.toml` `rust-version`). `tauri` 2.13.1 and `ta
 
 Also: `npm run dev` / `preview` (Vite only). VS Code / Cursor: **Tauri: Dev (Desktop)** in `.vscode/launch.json`.
 
+Speed before and after a change: [[performance-benchmarks]].
+
 Rust unit tests: `cargo test --locked` from `src-tauri/` (many `#[cfg(test)]` modules). Not wired into npm or CI. `cargo audit` must be installed (`cargo install cargo-audit --locked`) before `npm run check:deps`. Refresh the advisory DB with `cargo audit update-db` (cargo-audit 0.23 has no `fetch` subcommand; a plain `cargo audit` also fetches).
 
 ## Concurrent execution

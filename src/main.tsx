@@ -78,8 +78,10 @@ async function bootstrap(): Promise<void> {
     event.preventDefault();
   });
 
+  // `App` uses the same answer, and reports the error if there is one.
+  const settingsRequest = getAppSettings();
   const settings = await withTimeout(
-    getAppSettings().catch(() => ({
+    settingsRequest.catch(() => ({
       ...DEFAULT_APP_SETTINGS_VIEW,
     })),
     { ...DEFAULT_APP_SETTINGS_VIEW },
@@ -96,7 +98,7 @@ async function bootstrap(): Promise<void> {
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      <App initialSettings={settingsRequest} />
     </React.StrictMode>,
   );
 }

@@ -3,7 +3,9 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use crate::core::dir_entry::{self, EntryKind};
 use crate::core::errors::AppError;
+use crate::core::plist_assets::{resolve_image_beside_plist_in, SiblingIndex};
 use crate::core::porter::porter_stem_eligible;
 
 /// True when `path` is under `input_root` and either:
@@ -57,12 +59,129 @@ pub struct SheetCandidate {
     pub png_path: PathBuf,
 }
 
+/// Every non-folder entry below a folder, from one walk. Tool-output folders
+/// ([`path_is_under_reserved_output_subtree`]) are left out.
+///
+/// An operation that needs several of the `discover_*` lists walks the tree once and asks this
+/// listing for each of them.
+pub struct FileListing {
+    root: PathBuf,
+    /// In walk order: files of one folder keep the order of its directory listing.
+    files: Vec<ListedFile>,
+}
+
+struct ListedFile {
+    path: PathBuf,
+    /// False for broken links and special files.
+    is_file: bool,
+}
+
+impl FileListing {
+    pub fn walk(root: &Path) -> Result<Self, AppError> {
+        Ok(Self {
+            root: root.to_path_buf(),
+            files: collect_files_recursive(root)?,
+        })
+    }
+
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.files.iter().map(|file| file.path.as_path())
+    }
+
+    pub fn sheet_pairs(&self) -> Result<Vec<SheetCandidate>, AppError> {
+        sheet_pairs_in(&self.root, &self.files)
+    }
+
+    /// `.png` files that are not the sheet image for any discovered plist/png pair (same relative
+    /// folder + stem as a paired plist).
+    pub fn standalone_pngs(&self, paired_png_paths: &HashSet<PathBuf>) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = self
+            .unpaired_pngs(paired_png_paths)
+            .filter(|(_, stem)| porter_stem_eligible(stem))
+            .map(|(path, _)| path.to_path_buf())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Unpaired `.png` files with relative folder + stem keys. Used when resolving a vanilla
+    /// game-files plist for PNG-only spritesheets.
+    pub fn unpaired_png_keys(
+        &self,
+        paired_png_paths: &HashSet<PathBuf>,
+    ) -> Result<Vec<UnpairedPngKey>, AppError> {
+        let mut out: Vec<UnpairedPngKey> = Vec::new();
+        for (path, stem) in self.unpaired_pngs(paired_png_paths) {
+            let relative_file = path
+                .strip_prefix(&self.root)
+                .map_err(|_| AppError::InvalidOperation("failed to compute relative file path"))?;
+            let relative_dir = relative_file
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            out.push(UnpairedPngKey {
+                stem: stem.to_string(),
+                relative_dir,
+                png_path: path.to_path_buf(),
+            });
+        }
+        out.sort_by(|left, right| {
+            left.relative_dir
+                .cmp(&right.relative_dir)
+                .then_with(|| left.stem.cmp(&right.stem))
+        });
+        Ok(out)
+    }
+
+    /// `.fnt` files whose stem ends with `-hd` or `-uhd` (classic porter eligibility).
+    pub fn standalone_fnts(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = self
+            .paths()
+            .filter(|path| has_extension(path, "fnt"))
+            .filter(|path| {
+                path.file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(porter_stem_eligible)
+            })
+            .map(Path::to_path_buf)
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn unpaired_pngs<'a>(
+        &'a self,
+        paired_png_paths: &'a HashSet<PathBuf>,
+    ) -> impl Iterator<Item = (&'a Path, &'a str)> {
+        self.files
+            .iter()
+            .filter(|file| {
+                file.is_file
+                    && has_extension(&file.path, "png")
+                    && !paired_png_paths.contains(&file.path)
+            })
+            .filter_map(|file| {
+                let stem = file.path.file_stem()?.to_str()?;
+                Some((file.path.as_path(), stem))
+            })
+    }
+}
+
+pub(crate) fn has_extension(path: &Path, wanted: &str) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(wanted))
+}
+
 pub fn discover_sheet_pairs(input_dir: &Path) -> Result<Vec<SheetCandidate>, AppError> {
-    let files = collect_files_recursive(input_dir)?;
+    FileListing::walk(input_dir)?.sheet_pairs()
+}
+
+fn sheet_pairs_in(input_dir: &Path, files: &[ListedFile]) -> Result<Vec<SheetCandidate>, AppError> {
     let mut plists: HashMap<PathBuf, PathBuf> = HashMap::new();
     let mut pngs: HashMap<PathBuf, PathBuf> = HashMap::new();
 
-    for file in files {
+    for ListedFile { path: file, .. } in files {
         let Some(stem) = file.file_stem().and_then(|value| value.to_str()) else {
             continue;
         };
@@ -111,12 +230,12 @@ pub fn discover_sheet_pairs(input_dir: &Path) -> Result<Vec<SheetCandidate>, App
         }
     }
 
+    let mut siblings = SiblingIndex::default();
     for plist_path in plists.into_values() {
         if paired_plist_paths.contains(&plist_path) {
             continue;
         }
-        let Some(png_path) = crate::core::plist_assets::resolve_image_beside_plist(&plist_path, None)
-        else {
+        let Some(png_path) = resolve_image_beside_plist_in(&mut siblings, &plist_path, None) else {
             continue;
         };
         let stem = plist_path
@@ -138,44 +257,18 @@ pub fn discover_sheet_pairs(input_dir: &Path) -> Result<Vec<SheetCandidate>, App
         });
     }
 
-    pairs.sort_by(|left, right| left.stem.cmp(&right.stem));
+    // The folder breaks ties, so sheets that share a stem do not come out in hash-map order.
+    pairs.sort_by(|left, right| {
+        left.stem
+            .cmp(&right.stem)
+            .then_with(|| left.relative_dir.cmp(&right.relative_dir))
+    });
     Ok(pairs)
-}
-
-/// `.png` files under `input_dir` that are not the sheet image for any discovered plist/png pair
-/// (same relative folder + stem as a paired plist).
-pub fn discover_standalone_pngs(
-    input_dir: &Path,
-    paired_png_paths: &HashSet<PathBuf>,
-) -> Result<Vec<PathBuf>, AppError> {
-    let files = collect_files_recursive(input_dir)?;
-    let mut out: Vec<PathBuf> = Vec::new();
-    for file in files {
-        if !file.is_file() {
-            continue;
-        }
-        let is_png = file
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("png"))
-            .unwrap_or(false);
-        if !is_png || paired_png_paths.contains(&file) {
-            continue;
-        }
-        let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if !porter_stem_eligible(stem) {
-            continue;
-        }
-        out.push(file);
-    }
-    out.sort();
-    Ok(out)
 }
 
 /// Unpaired `.png` files under `input_dir` (no matching plist), with no stem eligibility filter.
 /// Used by Convert to New Version to copy-through assets like `edit_eAlphaBtn_001.png`.
+#[cfg(test)]
 pub fn discover_unpaired_pngs(
     input_dir: &Path,
     paired_png_paths: &HashSet<PathBuf>,
@@ -194,71 +287,12 @@ pub struct UnpairedPngKey {
 
 /// Unpaired `.png` files under `input_dir` with relative folder + stem keys.
 /// Used when resolving a vanilla game-files plist for PNG-only spritesheets.
+#[cfg(test)]
 pub fn discover_unpaired_png_keys(
     input_dir: &Path,
     paired_png_paths: &HashSet<PathBuf>,
 ) -> Result<Vec<UnpairedPngKey>, AppError> {
-    let files = collect_files_recursive(input_dir)?;
-    let mut out: Vec<UnpairedPngKey> = Vec::new();
-    for file in files {
-        if !file.is_file() {
-            continue;
-        }
-        let is_png = file
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("png"))
-            .unwrap_or(false);
-        if !is_png || paired_png_paths.contains(&file) {
-            continue;
-        }
-        let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        let relative_file = file
-            .strip_prefix(input_dir)
-            .map_err(|_| AppError::InvalidOperation("failed to compute relative file path"))?;
-        let relative_dir = relative_file
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        out.push(UnpairedPngKey {
-            stem: stem.to_string(),
-            relative_dir,
-            png_path: file,
-        });
-    }
-    out.sort_by(|left, right| {
-        left.relative_dir
-            .cmp(&right.relative_dir)
-            .then_with(|| left.stem.cmp(&right.stem))
-    });
-    Ok(out)
-}
-
-/// `.fnt` files under `input_dir` whose stem ends with `-hd` or `-uhd` (classic porter eligibility).
-pub fn discover_standalone_fnts(input_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
-    let files = collect_files_recursive(input_dir)?;
-    let mut out: Vec<PathBuf> = Vec::new();
-    for file in files {
-        let is_fnt = file
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("fnt"))
-            .unwrap_or(false);
-        if !is_fnt {
-            continue;
-        }
-        let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if !porter_stem_eligible(stem) {
-            continue;
-        }
-        out.push(file);
-    }
-    out.sort();
-    Ok(out)
+    FileListing::walk(input_dir)?.unpaired_png_keys(paired_png_paths)
 }
 
 pub fn discover_merge_source_dirs(input_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
@@ -300,18 +334,20 @@ impl FirstMatchNameIndex {
                 break;
             };
             for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
+                if dir_entry::is_dir(&entry) {
+                    stack.push(entry.path());
                     continue;
                 }
-                let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                let file_name = entry.file_name();
+                let Some(name) = file_name.to_str() else {
                     continue;
                 };
                 if !keep(name) {
                     continue;
                 }
-                by_name.entry(name.to_ascii_lowercase()).or_insert(path);
+                by_name
+                    .entry(name.to_ascii_lowercase())
+                    .or_insert_with(|| entry.path());
             }
         }
         Self { by_name }
@@ -348,8 +384,8 @@ pub(crate) mod name_index_test_hooks {
     }
 }
 
-fn collect_files_recursive(root: &Path) -> Result<Vec<PathBuf>, AppError> {
-    let mut files: Vec<PathBuf> = Vec::new();
+fn collect_files_recursive(root: &Path) -> Result<Vec<ListedFile>, AppError> {
+    let mut files: Vec<ListedFile> = Vec::new();
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
 
@@ -361,12 +397,16 @@ fn collect_files_recursive(root: &Path) -> Result<Vec<PathBuf>, AppError> {
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_dir() {
-                if !path_is_under_reserved_output_subtree(root, &path) {
-                    stack.push(path);
+            match dir_entry::entry_kind(&entry) {
+                EntryKind::Dir => {
+                    if !path_is_under_reserved_output_subtree(root, &path) {
+                        stack.push(path);
+                    }
                 }
-            } else {
-                files.push(path);
+                kind => files.push(ListedFile {
+                    path,
+                    is_file: kind == EntryKind::File,
+                }),
             }
         }
     }
@@ -387,8 +427,8 @@ fn collect_dirs_recursive(root: &Path) -> Result<Vec<PathBuf>, AppError> {
 
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() {
+            if dir_entry::is_dir(&entry) {
+                let path = entry.path();
                 if !path_is_under_reserved_output_subtree(root, &path) {
                     stack.push(path);
                 }
@@ -404,17 +444,9 @@ fn directory_has_direct_plist_file(directory: &Path) -> bool {
         return false;
     };
 
-    read_dir
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .any(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .map(|ext| ext.eq_ignore_ascii_case("plist"))
-                    .unwrap_or(false)
-        })
+    read_dir.filter_map(Result::ok).any(|entry| {
+        has_extension(Path::new(&entry.file_name()), "plist") && dir_entry::is_file(&entry)
+    })
 }
 
 #[cfg(test)]

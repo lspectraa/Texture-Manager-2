@@ -27,6 +27,6 @@ Leave product names, paths, filenames, operation IDs, plist/frame identifiers, v
 
 1. Extend `AppLanguage` and `APP_LANGUAGES` in `languages.ts` (set `showTranslationDisclaimer: true` for non-English).
 2. Add `src/i18n/locales/<code>/` catalogs typed as `AppLocaleResources`.
-3. Register the locale in `src/i18n/index.ts` `resources`.
+3. Register the locale in `src/i18n/index.ts` `LOCALE_LOADERS`. Languages other than English are loaded when they are used.
 4. Add the code to Rust `SUPPORTED_LANGUAGES` and tests in `settings.rs`.
 5. The onboarding/settings pickers and disclaimers pick up the registry automatically.

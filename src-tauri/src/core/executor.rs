@@ -1,9 +1,8 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
 
 use image::imageops::{self, FilterType};
@@ -16,30 +15,35 @@ use crate::core::contracts::{
 use crate::core::convert_to_new_version::{
     execute_convert_to_new_version as run_convert_to_new_version, sheet_is_under_icons,
 };
-use crate::core::discovery::{
-    discover_merge_source_dirs, discover_standalone_fnts, discover_standalone_pngs, SheetCandidate,
-};
+use crate::core::discovery::{discover_merge_source_dirs, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist, GameFilesLayout,
+    discover_sheet_pairs_with_game_plist_fallback, sheet_pairs_with_game_plist_fallback,
+    sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::geode_buttons::run_geode_buttons;
 use crate::core::glow_maker::execute_glow_maker as run_glow_maker;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::menu_recolor::run_menu_recolor_shared;
 use crate::core::merger::{direct_plist_files, merge_one_plist_file, merge_plist_from_memory};
-use crate::core::plist::{count_frames_in_plist, inspect_plist_frames, PlistFrames};
+use crate::core::plist::{
+    count_frames_in_plist, frames_and_sprite_pixels, inspect_plist_frames, inspect_plists,
+    PlistFrames,
+};
 use crate::core::porter::{
-    downscale_sprites, flattened_bundle_output_dir, port_bitmap_fnt, port_rename_identifier,
-    port_rename_identifier_force_low, port_rename_plist_and_sprites, port_source_tier_from_stem,
-    porter_medium_and_low_linear_scales, porter_options_to_merger_options,
-    porter_sheet_scale_factor, porter_stem_eligible, save_merged_sheet, scale_plist_geometry,
-    standalone_asset_port_scale, PortPlistRenameMode, PortSourceGraphicsTier,
+    downscale_sprites, flattened_bundle_output_dir, pair_port_sources, port_bitmap_fnt,
+    port_rename_identifier, port_rename_identifier_force_low, port_rename_plist_and_sprites,
+    port_source_tier_from_stem, porter_medium_and_low_linear_scales,
+    porter_options_to_merger_options, porter_sheet_scale_factor, porter_stem_eligible,
+    scale_plist_geometry, standalone_asset_port_scale, PortPlistRenameMode, PortSourceGraphicsTier,
 };
 use crate::core::randomizer::execute_randomizer;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{split_sheet_candidate, split_sheet_candidate_memory};
 use crate::core::upscaler::execute_upscaler;
+use crate::core::work_windows::atlas_pixels;
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -65,14 +69,6 @@ fn operation_progress(
     }
 }
 
-fn build_sheet_pool(concurrency: u32) -> Result<rayon::ThreadPool, AppError> {
-    let n = concurrency.max(1).min(64) as usize;
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(n)
-        .build()
-        .map_err(|_| AppError::InvalidOperation("failed to build thread pool"))
-}
-
 fn check_cancel(cancel: &AtomicBool) -> Result<(), AppError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(AppError::Cancelled);
@@ -94,100 +90,6 @@ fn append_vanilla_plist_fallback_issues(
             });
         }
     }
-}
-
-/// Heuristic input size for a gamesheet (plist + png on disk). Used to order parallel merge-related work.
-fn sheet_input_weight_bytes(pair: &SheetCandidate) -> u64 {
-    let plist_bytes = fs::metadata(&pair.plist_path).map(|m| m.len()).unwrap_or(0);
-    let png_bytes = fs::metadata(&pair.png_path).map(|m| m.len()).unwrap_or(0);
-    plist_bytes.saturating_add(png_bytes)
-}
-
-/// Run `jobs` on `concurrency` OS threads: jobs sorted ascending by weight; half the workers drain
-/// largest-first (`pop_back`), half smallest-first (`pop_front`), so heavy sheets start early while
-/// light work fills the tail (same strategy as merger plist scheduling).
-fn scope_run_weighted_job_queue<J, R>(
-    jobs: Vec<(u64, J)>,
-    concurrency: u32,
-    cancel: Arc<AtomicBool>,
-    work: Arc<dyn Fn(J) -> R + Send + Sync>,
-) -> Result<Vec<R>, AppError>
-where
-    J: Send + 'static,
-    R: Send + 'static,
-{
-    let mut sorted = jobs;
-    sorted.sort_by_key(|(w, _)| *w);
-    let worker_count = concurrency.max(1).min(64) as usize;
-    let large_worker_count = (worker_count + 1) / 2;
-    let small_worker_count = worker_count.saturating_sub(large_worker_count);
-    let queue: Arc<Mutex<VecDeque<(u64, J)>>> = Arc::new(Mutex::new(VecDeque::from(sorted)));
-    let results: Arc<Mutex<Vec<R>>> = Arc::new(Mutex::new(Vec::new()));
-    let results_for_workers = Arc::clone(&results);
-
-    thread::scope(|scope| -> Result<(), AppError> {
-        let mut handles = Vec::with_capacity(worker_count);
-        for _ in 0..large_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_back().or_else(|| q.pop_front()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-        for _ in 0..small_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_front().or_else(|| q.pop_back()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-
-        for handle in handles {
-            match handle.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(e),
-                Err(_) => {
-                    return Err(AppError::IoError(
-                        "weighted job queue worker thread panicked".to_string(),
-                    ))
-                }
-            }
-        }
-        Ok(())
-    })?;
-
-    let taken = std::mem::take(&mut *results.lock().unwrap());
-    Ok(taken)
 }
 
 pub fn execute_operation_plan<F>(
@@ -317,7 +219,14 @@ where
             cancel,
         )?,
         (OperationKind::MenuRecolor, OperationOptions::MenuRecolor(options)) => {
-            execute_menu_recolor(input_dir, output_dir, started_at, options, &on_progress, cancel)?
+            execute_menu_recolor(
+                input_dir,
+                output_dir,
+                started_at,
+                options,
+                &on_progress,
+                cancel,
+            )?
         }
         _ => {
             return Err(AppError::InvalidOperation(
@@ -448,8 +357,13 @@ where
     let discovered = sheet_pairs.len();
     let mut runnable = Vec::with_capacity(discovered);
     let mut total_sprites = 0usize;
-    for pair in sheet_pairs {
-        match inspect_plist_frames(&pair.plist_path)? {
+    let frames = inspect_plists(
+        sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
+        cancel.as_ref(),
+        inspect_plist_frames,
+    )?;
+    for (pair, frames) in sheet_pairs.into_iter().zip(frames) {
+        match frames {
             PlistFrames::Absent => {
                 issues.push(ReportIssue {
                     level: ReportLevel::Warning,
@@ -466,42 +380,31 @@ where
 
     on_progress.lock().unwrap()(operation_progress(String::new(), 0, total_sprites, 0, 0));
 
-    let pool = build_sheet_pool(options.sheet_concurrency)?;
-    let completed = Arc::new(AtomicUsize::new(0));
-
-    check_cancel(cancel.as_ref())?;
-    let cancel_for_pool = Arc::clone(&cancel);
-    let sheet_results: Vec<Result<(usize, Vec<ReportIssue>), AppError>> = pool.install(|| {
-        runnable
-            .par_iter()
-            .map(|pair| -> Result<(usize, Vec<ReportIssue>), AppError> {
-                check_cancel(cancel_for_pool.as_ref())?;
-                let pair_output = split_dir.join(&pair.relative_dir).join(&pair.stem);
-                fs::create_dir_all(&pair_output)?;
-                let stem = pair.stem.clone();
-                let completed = Arc::clone(&completed);
-                let on_progress = Arc::clone(on_progress);
-                let split_result = split_sheet_candidate(pair, &pair_output, options, || {
-                    let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
-                    on_progress.lock().unwrap()(operation_progress(
-                        stem.clone(),
-                        n,
-                        total_sprites,
-                        0,
-                        0,
-                    ));
-                })?;
-                Ok((split_result.files_processed, split_result.issues))
-            })
-            .collect()
-    });
+    let completed = AtomicUsize::new(0);
+    let sheet_results = run_sheet_jobs(
+        weigh_sheets(runnable),
+        options.sheet_concurrency,
+        cancel.as_ref(),
+        |pair| -> Result<(usize, Vec<ReportIssue>), AppError> {
+            let pair_output = split_dir.join(&pair.relative_dir).join(&pair.stem);
+            fs::create_dir_all(&pair_output)?;
+            let split_result = split_sheet_candidate(&pair, &pair_output, options, || {
+                let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                on_progress.lock().unwrap()(operation_progress(
+                    pair.stem.clone(),
+                    n,
+                    total_sprites,
+                    0,
+                    0,
+                ));
+            })?;
+            Ok((split_result.files_processed, split_result.issues))
+        },
+    )?;
 
     let mut processed = 0_usize;
     for entry in sheet_results {
-        let (count, mut local_issues) = match entry {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
+        let (count, mut local_issues) = entry?;
         processed += count;
         issues.append(&mut local_issues);
     }
@@ -523,6 +426,14 @@ where
         issues,
         ..Default::default()
     })
+}
+
+/// Adds the size of each decoded sheet, for [`run_sheet_jobs`].
+fn weigh_sheets(sheets: Vec<SheetCandidate>) -> Vec<(u64, SheetCandidate)> {
+    sheets
+        .into_par_iter()
+        .map(|sheet| (atlas_pixels(&sheet.png_path), sheet))
+        .collect()
 }
 
 /// Output basename (no extension) for a plist-less png, using the same stem rename rules as packed sheets.
@@ -582,6 +493,14 @@ fn save_standalone_png_to_ported(
     let cleaned = clear_orthogonally_isolated_pixels(&out);
     crate::core::image_io::save_rgba_png_fast(&dest_png, &cleaned)?;
     Ok(())
+}
+
+/// File name for progress and issues.
+fn display_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| path.to_string_lossy().to_string())
 }
 
 struct PorterSheetWorkOutcome {
@@ -726,7 +645,7 @@ where
                     },
                 )?;
             issues.extend(merge_issues_medium);
-            save_merged_sheet(
+            save_sheet(
                 &pair_destination,
                 stem_medium.as_str(),
                 &plist_medium,
@@ -765,7 +684,7 @@ where
             },
         )?;
         issues.extend(merge_issues_low);
-        save_merged_sheet(&pair_destination, stem_low.as_str(), &plist_low, &atlas_low)?;
+        save_sheet(&pair_destination, stem_low.as_str(), &plist_low, &atlas_low)?;
         let plist_done_now = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
         on_progress.lock().unwrap()(operation_progress(
             stem.clone(),
@@ -842,7 +761,7 @@ where
         )?;
         issues.extend(merge_issues);
 
-        save_merged_sheet(
+        save_sheet(
             &pair_destination,
             output_stem.as_str(),
             &split.plist_root,
@@ -934,20 +853,30 @@ where
     let merger_opts = porter_options_to_merger_options(porter_opts);
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?
             .into_iter()
             .filter(|p| porter_stem_eligible(&p.stem))
             .collect();
     let paired_pngs: HashSet<PathBuf> = sheet_pairs.iter().map(|p| p.png_path.clone()).collect();
-    let standalone_pngs = discover_standalone_pngs(input_dir, &paired_pngs)?;
-    let standalone_fnts = discover_standalone_fnts(input_dir)?;
+    let standalone_pngs = input.standalone_pngs(&paired_pngs);
+    let standalone_fnts = input.standalone_fnts();
     let plists_total = sheet_pairs.len() as u32;
     let mut total_units = 0usize;
-    let mut porter_sheet_jobs: Vec<(u64, SheetCandidate)> = Vec::with_capacity(sheet_pairs.len());
-    for pair in &sheet_pairs {
+    struct SheetJob {
+        pair: SheetCandidate,
+        pixels: u64,
+        progress_units: usize,
+    }
+    let mut sheet_jobs: Vec<SheetJob> = Vec::with_capacity(sheet_pairs.len());
+    let frame_counts = inspect_plists(
+        sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
+        cancel.as_ref(),
+        count_frames_in_plist,
+    )?;
+    for (pair, n) in sheet_pairs.iter().zip(frame_counts) {
         check_cancel(cancel.as_ref())?;
-        let n = count_frames_in_plist(&pair.plist_path)?;
         let (sheet_w, sheet_h) = image::image_dimensions(&pair.png_path)
             .map_err(|e| AppError::IoError(e.to_string()))?;
         let tier = port_source_tier_from_stem(&pair.stem);
@@ -957,9 +886,13 @@ where
             } else {
                 1
             };
-        total_units = total_units.saturating_add(n.saturating_mul(1 + merge_passes));
-        let weight = sheet_input_weight_bytes(pair).saturating_mul(merge_passes as u64);
-        porter_sheet_jobs.push((weight, pair.clone()));
+        let progress_units = n.saturating_mul(1 + merge_passes);
+        total_units = total_units.saturating_add(progress_units);
+        sheet_jobs.push(SheetJob {
+            pair: pair.clone(),
+            pixels: u64::from(sheet_w) * u64::from(sheet_h),
+            progress_units,
+        });
     }
     total_units = total_units.saturating_add(standalone_pngs.len());
     total_units = total_units.saturating_add(standalone_fnts.len());
@@ -980,43 +913,64 @@ where
     let mut fnts_written = 0_usize;
     let plists_done_atomic = Arc::new(AtomicU32::new(0));
 
-    let pool = build_sheet_pool(porter_opts.sheet_concurrency)?;
     check_cancel(cancel.as_ref())?;
-    let cancel_for_sheets = Arc::clone(&cancel);
-    let completed_for_sheets = Arc::clone(&completed);
-    let on_progress_for_sheets = Arc::clone(on_progress);
-    let plists_atomic_for_sheets = Arc::clone(&plists_done_atomic);
-    let porter_dir_for_sheets = porter_dir.clone();
-    let splitter_opts_for_sheets = splitter_opts.clone();
-    let merger_opts_for_sheets = merger_opts.clone();
-    let porter_opts_for_sheets = porter_opts.clone();
-    let sheet_results: Vec<(String, Result<PorterSheetWorkOutcome, AppError>)> =
-        scope_run_weighted_job_queue(
-            porter_sheet_jobs,
-            porter_opts.sheet_concurrency,
-            Arc::clone(&cancel),
-            Arc::new(move |pair: SheetCandidate| {
-                let sheet_label = format!("{}.plist", pair.stem);
-                if let Err(e) = check_cancel(cancel_for_sheets.as_ref()) {
-                    return (sheet_label, Err(e));
-                }
+    let sheet_sources = pair_port_sources(sheet_jobs, porter_opts.low_port, |job| {
+        (job.pair.relative_dir.clone(), job.pair.stem.clone())
+    });
+    let sheet_results = run_sheet_jobs(
+        sheet_sources
+            .into_iter()
+            .map(|source| (source.item.pixels, source))
+            .collect(),
+        porter_opts.sheet_concurrency,
+        cancel.as_ref(),
+        |source| {
+            let port = |job: &SheetJob| {
                 let result = porter_process_one_sheet_candidate(
-                    &pair,
-                    porter_dir_for_sheets.as_path(),
-                    &splitter_opts_for_sheets,
-                    &merger_opts_for_sheets,
-                    &porter_opts_for_sheets,
+                    &job.pair,
+                    &porter_dir,
+                    &splitter_opts,
+                    &merger_opts,
+                    porter_opts,
                     total_units,
-                    &completed_for_sheets,
-                    &plists_atomic_for_sheets,
+                    &completed,
+                    &plists_done_atomic,
                     plists_total,
-                    &on_progress_for_sheets,
+                    on_progress,
                 );
-                (sheet_label, result)
-            }),
-        )?;
+                (format!("{}.plist", job.pair.stem), result)
+            };
+            let mut results = vec![port(&source.item)];
+            let Some(same_output) = source.same_output else {
+                return results;
+            };
+            match &results[0].1 {
+                Ok(outcome) if outcome.sheets_written > 0 => {
+                    // The files of this sheet are written already; count it like before.
+                    let sheets_written = outcome.sheets_written;
+                    let units = same_output.progress_units;
+                    let n = completed.fetch_add(units, Ordering::Relaxed) + units;
+                    let plists_done = plists_done_atomic.fetch_add(1, Ordering::Relaxed) + 1;
+                    on_progress.lock().unwrap()(operation_progress(
+                        same_output.pair.stem.clone(),
+                        n,
+                        total_units,
+                        plists_done,
+                        plists_total,
+                    ));
+                    let outcome = PorterSheetWorkOutcome {
+                        sheets_written,
+                        issues: Vec::new(),
+                    };
+                    results.push((format!("{}.plist", same_output.pair.stem), Ok(outcome)));
+                }
+                _ => results.push(port(&same_output)),
+            }
+            results
+        },
+    )?;
 
-    for (sheet_label, entry) in sheet_results {
+    for (sheet_label, entry) in sheet_results.into_iter().flatten() {
         let outcome = match entry {
             Ok(v) => v,
             Err(e) => {
@@ -1034,41 +988,65 @@ where
 
     let gamesheets_done = plists_done_atomic.load(Ordering::Relaxed);
     check_cancel(cancel.as_ref())?;
-    let cancel_for_standalone = Arc::clone(&cancel);
-    let completed_for_standalone = Arc::clone(&completed);
-    let on_progress_for_standalone = Arc::clone(on_progress);
-    let standalone_results: Vec<(String, Result<(usize, Vec<ReportIssue>), AppError>)> = pool
-        .install(|| {
-            standalone_pngs
-                .par_iter()
-                .map(
-                    |png_path| -> (String, Result<(usize, Vec<ReportIssue>), AppError>) {
-                        let label = png_path
-                            .file_name()
-                            .and_then(|v| v.to_str())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| png_path.to_string_lossy().to_string());
-                        if let Err(e) = check_cancel(cancel_for_standalone.as_ref()) {
-                            return (label, Err(e));
-                        }
-                        let result = porter_process_one_standalone_png(
-                            png_path.as_path(),
-                            input_dir,
-                            porter_dir.as_path(),
-                            porter_opts,
-                            total_units,
-                            &completed_for_standalone,
-                            gamesheets_done,
-                            plists_total,
-                            &on_progress_for_standalone,
-                        );
-                        (label, result)
-                    },
-                )
-                .collect()
-        });
+    let standalone_sources = pair_port_sources(
+        standalone_pngs.iter().collect(),
+        porter_opts.low_port,
+        |path| {
+            let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            let stem = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned());
+            (folder, stem.unwrap_or_default())
+        },
+    );
+    let standalone_results = run_sheet_jobs(
+        standalone_sources
+            .into_par_iter()
+            .map(|source| (atlas_pixels(source.item), source))
+            .collect(),
+        porter_opts.sheet_concurrency,
+        cancel.as_ref(),
+        |source| {
+            let port = |png_path: &Path| {
+                let result = porter_process_one_standalone_png(
+                    png_path,
+                    input_dir,
+                    &porter_dir,
+                    porter_opts,
+                    total_units,
+                    &completed,
+                    gamesheets_done,
+                    plists_total,
+                    on_progress,
+                );
+                (display_name(png_path), result)
+            };
+            let mut results = vec![port(source.item)];
+            let Some(same_output) = source.same_output else {
+                return results;
+            };
+            match &results[0].1 {
+                Ok((written, _)) if *written > 0 => {
+                    // This file is written already; count it like before.
+                    let written = *written;
+                    let label = display_name(same_output);
+                    let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                    on_progress.lock().unwrap()(operation_progress(
+                        label.clone(),
+                        n,
+                        total_units,
+                        gamesheets_done,
+                        plists_total,
+                    ));
+                    results.push((label, Ok((written, Vec::new()))));
+                }
+                _ => results.push(port(same_output)),
+            }
+            results
+        },
+    )?;
 
-    for (label, entry) in standalone_results {
+    for (label, entry) in standalone_results.into_iter().flatten() {
         let (written, mut local_issues) = match entry {
             Ok(v) => v,
             Err(e) => {
@@ -1085,80 +1063,39 @@ where
     }
 
     check_cancel(cancel.as_ref())?;
-    let cancel_for_fnt = Arc::clone(&cancel);
-    let completed_for_fnt = Arc::clone(&completed);
-    let on_progress_for_fnt = Arc::clone(on_progress);
-    let porter_dir_for_fnt = porter_dir.clone();
-    let input_dir_for_fnt = input_dir.to_path_buf();
-    let porter_opts_for_fnt = porter_opts.clone();
-    let fnt_results: Vec<(String, Result<(usize, Vec<ReportIssue>), AppError>)> =
-        pool.install(|| {
-            standalone_fnts
-                .par_iter()
-                .map(
-                    |fnt_path| -> (String, Result<(usize, Vec<ReportIssue>), AppError>) {
-                        let mut local_issues: Vec<ReportIssue> = Vec::new();
-                        let label = fnt_path
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| fnt_path.to_string_lossy().to_string());
-                        if let Err(e) = check_cancel(cancel_for_fnt.as_ref()) {
-                            return (label, Err(e));
-                        }
-                        match port_bitmap_fnt(
-                            fnt_path.as_path(),
-                            input_dir_for_fnt.as_path(),
-                            porter_dir_for_fnt.as_path(),
-                            &porter_opts_for_fnt,
-                        ) {
-                            Ok(()) => {
-                                let n = completed_for_fnt.fetch_add(1, Ordering::Relaxed) + 1;
-                                on_progress_for_fnt.lock().unwrap()(operation_progress(
-                                    label.clone(),
-                                    n,
-                                    total_units,
-                                    gamesheets_done,
-                                    plists_total,
-                                ));
-                                (label, Ok((1, local_issues)))
-                            }
-                            Err(e) => {
-                                local_issues.push(ReportIssue {
-                                    level: ReportLevel::Warning,
-                                    message: format!("Failed to port .fnt: {e}"),
-                                    file: Some(fnt_path.to_string_lossy().to_string()),
-                                });
-                                let n = completed_for_fnt.fetch_add(1, Ordering::Relaxed) + 1;
-                                on_progress_for_fnt.lock().unwrap()(operation_progress(
-                                    label.clone(),
-                                    n,
-                                    total_units,
-                                    gamesheets_done,
-                                    plists_total,
-                                ));
-                                (label, Ok((0, local_issues)))
-                            }
-                        }
-                    },
-                )
-                .collect()
+    let fnt_results = run_sheet_jobs(
+        standalone_fnts
+            .iter()
+            .map(|fnt_path| (0, fnt_path))
+            .collect(),
+        porter_opts.sheet_concurrency,
+        cancel.as_ref(),
+        |fnt_path| {
+            let ported = port_bitmap_fnt(fnt_path, input_dir, &porter_dir, porter_opts);
+            let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+            on_progress.lock().unwrap()(operation_progress(
+                display_name(fnt_path),
+                n,
+                total_units,
+                gamesheets_done,
+                plists_total,
+            ));
+            ported
+        },
+    )?;
+    // Written in name order: two fonts can name the same output (`X-hd.fnt`, then `X-uhd.fnt`).
+    for (fnt_path, ported) in standalone_fnts.iter().zip(fnt_results) {
+        let written = ported.and_then(|(path, text)| {
+            fs::write(path, text).map_err(|e| AppError::IoError(e.to_string()))
         });
-
-    for (label, entry) in fnt_results {
-        let (written, mut local_issues) = match entry {
-            Ok(v) => v,
-            Err(e) => {
-                issues.push(ReportIssue {
-                    level: ReportLevel::Warning,
-                    message: format!("porter bitmap font failed; continuing: {e}"),
-                    file: Some(label),
-                });
-                continue;
-            }
-        };
-        fnts_written = fnts_written.saturating_add(written);
-        issues.append(&mut local_issues);
+        match written {
+            Ok(()) => fnts_written += 1,
+            Err(e) => issues.push(ReportIssue {
+                level: ReportLevel::Warning,
+                message: format!("Failed to port .fnt: {e}"),
+                file: Some(fnt_path.to_string_lossy().to_string()),
+            }),
+        }
     }
 
     if sheet_pairs.is_empty() && standalone_pngs.is_empty() && standalone_fnts.is_empty() {
@@ -1198,51 +1135,49 @@ where
 
     check_cancel(cancel.as_ref())?;
     let source_dirs = discover_merge_source_dirs(input_dir)?;
-    let mut total_sprites = 0usize;
+    struct MergeJob<'a> {
+        source: &'a Path,
+        destination: PathBuf,
+        plist: PathBuf,
+    }
+    let mut jobs: Vec<MergeJob> = Vec::new();
     for source in &source_dirs {
         check_cancel(cancel.as_ref())?;
-        let plists = direct_plist_files(source)?;
-        for plist in &plists {
-            total_sprites = total_sprites.saturating_add(count_frames_in_plist(plist)?);
-        }
-    }
-    on_progress.lock().unwrap()(operation_progress(String::new(), 0, total_sprites, 0, 0));
-
-    let mut plist_jobs: Vec<(u64, PathBuf, PathBuf, PathBuf)> = Vec::new();
-    for source in &source_dirs {
         let relative_dir = source
             .strip_prefix(input_dir)
             .map_err(|_| AppError::InvalidOperation("failed to compute merger relative dir"))?;
         let destination = flattened_bundle_output_dir(&merged_dir, relative_dir);
-        for plist_path in direct_plist_files(source)? {
-            let plist_size_bytes = fs::metadata(&plist_path)
-                .map(|meta| meta.len())
-                .unwrap_or(0);
-            plist_jobs.push((
-                plist_size_bytes,
-                source.clone(),
-                destination.clone(),
-                plist_path,
-            ));
-        }
+        jobs.extend(
+            direct_plist_files(source)?
+                .into_iter()
+                .map(|plist| MergeJob {
+                    source,
+                    destination: destination.clone(),
+                    plist,
+                }),
+        );
     }
-    let completed = Arc::new(AtomicUsize::new(0));
-    check_cancel(cancel.as_ref())?;
-    let merger_options = options.clone();
-    let completed_for_jobs = Arc::clone(&completed);
-    let on_progress_for_jobs = Arc::clone(on_progress);
-    let merge_results = scope_run_weighted_job_queue(
-        plist_jobs
-            .into_iter()
-            .map(|(w, s, d, p)| (w, (s, d, p)))
+    let frames_and_pixels = inspect_plists(
+        jobs.iter().map(|job| job.plist.as_path()),
+        cancel.as_ref(),
+        frames_and_sprite_pixels,
+    )?;
+    let total_sprites = frames_and_pixels.iter().map(|(frames, _)| frames).sum();
+    on_progress.lock().unwrap()(operation_progress(String::new(), 0, total_sprites, 0, 0));
+
+    let completed = AtomicUsize::new(0);
+    let merge_results = run_sheet_jobs(
+        frames_and_pixels
+            .iter()
+            .map(|(_, pixels)| *pixels)
+            .zip(jobs)
             .collect(),
         options.sheet_concurrency,
-        Arc::clone(&cancel),
-        Arc::new(move |(source_dir, destination_dir, plist_path)| {
-            let plist_display = plist_path.to_string_lossy().to_string();
+        cancel.as_ref(),
+        |job| {
             let mut emit = |gamesheet_name: String| {
-                let n = completed_for_jobs.fetch_add(1, Ordering::Relaxed) + 1;
-                on_progress_for_jobs.lock().unwrap()(operation_progress(
+                let n = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                on_progress.lock().unwrap()(operation_progress(
                     gamesheet_name,
                     n,
                     total_sprites,
@@ -1250,24 +1185,16 @@ where
                     0,
                 ));
             };
-            match merge_one_plist_file(
-                source_dir.as_path(),
-                destination_dir.as_path(),
-                plist_path.as_path(),
-                &merger_options,
-                &mut emit,
-            ) {
-                Ok(pair) => pair,
-                Err(e) => (
-                    0,
-                    vec![ReportIssue {
+            merge_one_plist_file(job.source, &job.destination, &job.plist, options, &mut emit)
+                .unwrap_or_else(|e| {
+                    let issue = ReportIssue {
                         level: ReportLevel::Error,
                         message: e.to_string(),
-                        file: Some(plist_display),
-                    }],
-                ),
-            }
-        }),
+                        file: Some(job.plist.to_string_lossy().to_string()),
+                    };
+                    (0, vec![issue])
+                })
+        },
     )?;
 
     let mut issues: Vec<ReportIssue> = Vec::new();
@@ -1409,6 +1336,75 @@ mod splitter_frames_tests {
             "{:?}",
             report.issues
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `X-uhd` and `X-hd` both port to the medium and low `X`. The larger source is kept, and the
+    /// `-hd` file still fills in when the `-uhd` file is broken.
+    #[test]
+    fn low_port_keeps_the_uhd_output_and_falls_back_to_the_hd_file() {
+        let root = temp_dir("porter-same-output");
+        let input = root.join("in");
+        fs::create_dir_all(&input).expect("input");
+        let red = Rgba([200, 10, 10, 255]);
+        let blue = Rgba([10, 10, 200, 255]);
+        let save = |name: &str, color| {
+            RgbaImage::from_pixel(8, 8, color)
+                .save(input.join(name))
+                .expect("png");
+        };
+        save("Both-uhd.png", red);
+        save("Both-hd.png", blue);
+        fs::write(input.join("Broken-uhd.png"), b"not a png").expect("broken");
+        save("Broken-hd.png", blue);
+        write_frame_sheet(&input, "Sheet-uhd", "a.png");
+        write_frame_sheet(&input, "Sheet-hd", "a.png");
+
+        let plan = OperationPlan {
+            kind: OperationKind::PorterSplitter,
+            input_dir: input.to_string_lossy().into_owned(),
+            output_dir: root.join("out").to_string_lossy().into_owned(),
+            options: OperationOptions::PorterSplitter(PorterOptions {
+                low_port: true,
+                dimensions: None,
+                sheet_concurrency: 4,
+            }),
+        };
+        let progress = Arc::new(Mutex::new(Vec::new()));
+        let seen = progress.clone();
+        let report = execute_operation_plan(
+            &plan,
+            &layout_without_geometry_dash(&root),
+            move |update| {
+                seen.lock()
+                    .unwrap()
+                    .push((update.sprites_completed, update.sprites_total))
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("porter");
+
+        let ported = root.join("out").join("Ported");
+        let first_pixel = |name: &str| {
+            *image::open(ported.join(name))
+                .expect("ported png")
+                .to_rgba8()
+                .get_pixel(0, 0)
+        };
+        assert_eq!(first_pixel("Both.png"), red);
+        assert_eq!(first_pixel("Broken.png"), blue);
+        for name in ["Sheet-hd.plist", "Sheet-hd.png", "Sheet.plist", "Sheet.png"] {
+            assert!(ported.join(name).is_file(), "{name}");
+        }
+        // Every source counts, as it did when each one was processed.
+        assert_eq!(report.files_seen, 6, "{report:?}");
+        assert_eq!(report.files_processed, 7, "{report:?}");
+        assert_eq!(report.issues.len(), 1, "{:?}", report.issues);
+        assert_eq!(report.issues[0].file.as_deref(), Some("Broken-uhd.png"));
+        let progress = progress.lock().unwrap();
+        let (completed, total) = *progress.iter().max().expect("progress");
+        // Only the broken file is missing.
+        assert_eq!(completed + 1, total);
         let _ = fs::remove_dir_all(&root);
     }
 }

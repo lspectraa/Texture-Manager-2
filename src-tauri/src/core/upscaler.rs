@@ -24,11 +24,11 @@ use crate::core::convert_to_new_version::{
     stem_looks_like_icon_id, take_gamesheet04_menu_buttons, target_graphics_quality_suffix,
     write_converted_legacy_icons_from_memory, write_modern_gamesheet04,
 };
-use crate::core::discovery::{discover_standalone_pngs, SheetCandidate};
+use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, locate_current_sheet_pair,
-    sheet_uses_external_plist, GameFilesLayout,
+    locate_current_sheet_pair, sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist,
+    GameFilesLayout,
 };
 use crate::core::glow::glow_primary_name_for;
 use crate::core::glow::render_icon_glow_from_primary;
@@ -40,10 +40,11 @@ use crate::core::image_io::save_rgba_png_fast;
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::count_frames_in_plist;
 use crate::core::porter::{
-    flattened_bundle_output_dir, port_source_tier_from_stem, save_merged_sheet,
-    scale_plist_geometry, PortSourceGraphicsTier,
+    flattened_bundle_output_dir, port_source_tier_from_stem, scale_plist_geometry,
+    PortSourceGraphicsTier,
 };
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{split_sheet_candidate_memory, SplitMemoryResult};
 use crate::core::sprite_index::{
     apply_extracted_geometry_to_frame, extract_indexed_sprites_batch,
@@ -1427,7 +1428,7 @@ fn merge_and_save_sheet(
         },
     )?;
     issues.extend(merge_issues);
-    save_merged_sheet(
+    save_sheet(
         &pair_destination,
         output_stem,
         &split.plist_root,
@@ -1566,14 +1567,12 @@ fn process_one_sheet(
     }
 
     if run.opts.convert_to_latest {
-        let splitter_opts = phase_defaults().splitter;
         let (_added, convert_issues) = insert_missing_latest_frames(
             output_stem.as_str(),
             &pair.relative_dir,
             &mut split.plist_root,
             &mut split.sprites,
             run.game_files,
-            &splitter_opts,
         )?;
         issues.extend(convert_issues);
         if !is_gamesheet04_stem(output_stem.as_str()) {
@@ -1669,7 +1668,7 @@ fn process_standalone_pngs_batched(
                 }
                 let image = image::open(png_path)
                     .map_err(|e| AppError::IoError(e.to_string()))?
-                    .to_rgba8();
+                    .into_rgba8();
                 jobs.push(Job {
                     png_path: png_path.clone(),
                     source_stem,
@@ -1913,10 +1912,11 @@ where
     };
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?;
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?;
     let paired_pngs: HashSet<PathBuf> = sheet_pairs.iter().map(|p| p.png_path.clone()).collect();
-    let standalone_pngs = discover_standalone_pngs(input_dir, &paired_pngs)?;
+    let standalone_pngs = input.standalone_pngs(&paired_pngs);
 
     let mut eligible_sheets = Vec::new();
     let mut issues: Vec<ReportIssue> = Vec::new();

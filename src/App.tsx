@@ -26,11 +26,11 @@ import "./styles/tool-page-pack.css";
 import "./styles/tool-page-app.css";
 import "./styles/mobile-shell.css";
 import {
-  OperationProgress,
   OperationReport,
   OperationRequest,
   DEFAULT_UPSCALER_MODEL,
 } from "./domain/operations";
+import { OperationProgressFeed } from "./domain/operationProgressFeed";
 import type {
   GeodeButtonsOptions,
   UpscalerTargetGraphics,
@@ -46,26 +46,30 @@ import {
 import {
   getPhaseDefaults,
   isTauriRuntime,
-  requestOperationCancel,
   runOperation,
 } from "./services/tauriOperations";
-import { GlowMakerToolPanel } from "./components/tools/GlowMakerToolPanel";
 import { MergerToolPanel } from "./components/tools/MergerToolPanel";
 import { PorterToolPanel } from "./components/tools/PorterToolPanel";
 import { UpscalerToolPanel } from "./components/tools/UpscalerToolPanel";
 import { SplitterToolPanel } from "./components/tools/SplitterToolPanel";
 import { ConvertToNewVersionToolPanel } from "./components/tools/ConvertToNewVersionToolPanel";
-import { IconEditorToolPanel } from "./components/tools/IconEditorToolPanel";
 import { RandomizerToolPanel } from "./components/tools/RandomizerToolPanel";
-import { GeodeButtonsToolPanel } from "./components/tools/GeodeButtonsToolPanel";
-import { MenuRecolorToolPanel } from "./components/tools/MenuRecolorToolPanel";
-import { ParticleEditorToolPanel } from "./components/tools/ParticleEditorToolPanel";
-import { SettingsToolPanel } from "./components/tools/SettingsToolPanel";
+import type { PackInstallerSidebarActions } from "./components/tools/TexturePackInstallerToolPanel";
 import {
+  GeodeButtonsToolPanel,
+  GlowMakerToolPanel,
+  IconEditorToolPanel,
+  MenuRecolorToolPanel,
+  PackInstallerMetadataSidebar,
+  ParticleEditorToolPanel,
+  preloadToolPanels,
+  SettingsToolPanel,
   TexturePackInstallerToolPanel,
-  type PackInstallerSidebarActions,
-} from "./components/tools/TexturePackInstallerToolPanel";
-import { PackInstallerMetadataSidebar } from "./components/tools/PackInstallerMetadataSidebar";
+} from "./components/tools/lazyPanels";
+import {
+  OperationProgressOverlay,
+  type OperationOverlayState,
+} from "./components/OperationProgressOverlay";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
 import { MobileHome } from "./components/mobile/MobileHome";
 import { MobileSheet } from "./components/mobile/MobileSheet";
@@ -155,82 +159,6 @@ import type { PickFolderOptions } from "./components/tools/types";
 
 type PrimaryTool = MobileShellPage;
 
-type Rgb = [number, number, number];
-
-const PROGRESS_COLOR_STOPS: Rgb[] = [
-  [87, 182, 255],
-  [77, 218, 255],
-  [92, 241, 208],
-  [129, 242, 146],
-  [255, 209, 112],
-];
-
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
-
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-
-const interpolateProgressColor = (ratio: number): Rgb => {
-  const normalized = clamp01(ratio);
-  const segmentCount = PROGRESS_COLOR_STOPS.length - 1;
-  const scaled = normalized * segmentCount;
-  const segmentIndex = Math.min(segmentCount - 1, Math.floor(scaled));
-  const t = scaled - segmentIndex;
-  const from = PROGRESS_COLOR_STOPS[segmentIndex];
-  const to = PROGRESS_COLOR_STOPS[segmentIndex + 1];
-  return [
-    Math.round(lerp(from[0], to[0], t)),
-    Math.round(lerp(from[1], to[1], t)),
-    Math.round(lerp(from[2], to[2], t)),
-  ];
-};
-
-const rgbCss = ([r, g, b]: Rgb): string => `rgb(${r} ${g} ${b})`;
-const rgbaCss = ([r, g, b]: Rgb, alpha: number): string =>
-  `rgb(${r} ${g} ${b} / ${clamp01(alpha)})`;
-
-const operationWorkRatio = (progress: OperationProgress): number => {
-  if (progress.spritesTotal > 0) {
-    return clamp01(progress.spritesCompleted / progress.spritesTotal);
-  }
-  if ((progress.plistsTotal ?? 0) > 0) {
-    return clamp01((progress.plistsCompleted ?? 0) / (progress.plistsTotal ?? 1));
-  }
-  return 0;
-};
-
-const formatEtaDuration = (ms: number): string => {
-  const totalSec = Math.max(0, Math.round(ms / 1000));
-  if (totalSec < 60) {
-    return `${totalSec}s`;
-  }
-  const hours = Math.floor(totalSec / 3600);
-  const minutes = Math.floor((totalSec % 3600) / 60);
-  const seconds = totalSec % 60;
-  if (hours > 0) {
-    return seconds > 0
-      ? `${hours}h ${minutes}m ${seconds}s`
-      : `${hours}h ${minutes}m`;
-  }
-  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
-};
-
-const estimateRemainingMs = (
-  startedAt: number,
-  sampledAt: number,
-  now: number,
-  ratio: number,
-): number | null => {
-  if (ratio <= 0) {
-    return null;
-  }
-  const sample = Math.max(sampledAt, startedAt);
-  const clock = Math.max(now, sample);
-  const elapsed = clock - startedAt;
-  if (elapsed < 800) {
-    return null;
-  }
-  return Math.max(0, elapsed * ((1 - ratio) / ratio));
-};
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_SHEET_CONCURRENCY = 5;
 const REPORT_COLLAPSED_STORAGE_KEY = "texture-manager-2.report-collapsed";
@@ -249,23 +177,19 @@ function toolIdOf(tool: PrimaryTool): AppToolId | null {
   return tool === "home" || tool === "settings" || tool === "about" ? null : tool;
 }
 
-function App() {
+type AppProps = {
+  /** The settings request `main.tsx` made for the theme and language of the first paint. */
+  initialSettings: Promise<AppSettingsView>;
+};
+
+function App({ initialSettings }: AppProps) {
   const { t } = useTranslation();
   const mobileShell = isMobileShell();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [isCancelling, setIsCancelling] = useState(false);
-  const [isCancelHovered, setIsCancelHovered] = useState(false);
-  const [overlayState, setOverlayState] = useState<
-    "working" | "success" | "warning" | "error"
-  >("working");
-  const [operationProgress, setOperationProgress] =
-    useState<OperationProgress | null>(null);
-  const operationStartedAtRef = useRef<number | null>(null);
-  const lastProgressAtRef = useRef<number | null>(null);
-  const lastRemainingMsRef = useRef<number | null>(null);
-  const [etaNow, setEtaNow] = useState(0);
+  const [overlayState, setOverlayState] = useState<OperationOverlayState>("working");
+  const [progressFeed] = useState(() => new OperationProgressFeed());
   const [report, setReport] = useState<OperationReport | null>(null);
   const [isReportCollapsed, setIsReportCollapsed] = useState(() =>
     readStoredCollapsed(REPORT_COLLAPSED_STORAGE_KEY),
@@ -438,8 +362,13 @@ function App() {
 
   useEffect(() => {
     const loadDefaults = async (): Promise<void> => {
+      // Asked for together. A failure is reported below, in the order of use.
+      const versionRequest = getAppPackageVersion();
+      const defaultsRequest = getPhaseDefaults();
+      versionRequest.catch(() => undefined);
+      defaultsRequest.catch(() => undefined);
       try {
-        const settings = await getAppSettings();
+        const settings = await initialSettings;
         const language = resolveInitialAppLanguage({
           persistedLanguage: settings.language,
           onboardingComplete:
@@ -451,10 +380,10 @@ function App() {
         setAppSettings(resolvedSettings);
         applyTheme(settings.theme);
         setStoredTheme(settings.theme);
-        const version = await getAppPackageVersion();
+        const version = await versionRequest;
         setAppVersion(version);
 
-        const response = await getPhaseDefaults();
+        const response = await defaultsRequest;
         const concurrency = settings.defaultSheetConcurrency;
         setSplitterSheetConcurrency(
           response.splitter.sheetConcurrency || concurrency,
@@ -501,6 +430,9 @@ function App() {
       setSettingsHydrated(true);
     });
   }, []);
+
+  // Panels that are separate files are read while the first screen is open.
+  useEffect(() => (settingsHydrated ? preloadToolPanels() : undefined), [settingsHydrated]);
 
   const applySettingsView = useCallback((view: AppSettingsView): void => {
     setAppSettings((prev) => {
@@ -955,16 +887,10 @@ function App() {
 
     try {
       setIsRunning(true);
-      setIsCancelling(false);
-      setIsCancelHovered(false);
       setOverlayState("working");
-      setOperationProgress(null);
-      operationStartedAtRef.current = Date.now();
-      lastProgressAtRef.current = null;
-      lastRemainingMsRef.current = null;
+      progressFeed.start();
       const operationReport = await runOperation(request, (progress) => {
-        lastProgressAtRef.current = Date.now();
-        setOperationProgress(progress);
+        progressFeed.push(progress);
       });
       setReport(operationReport);
       setReportTool(selectedTool);
@@ -995,82 +921,8 @@ function App() {
       );
     } finally {
       setIsRunning(false);
-      setIsCancelling(false);
-      setIsCancelHovered(false);
-      setOperationProgress(null);
-      operationStartedAtRef.current = null;
-      lastProgressAtRef.current = null;
-      lastRemainingMsRef.current = null;
     }
   };
-
-  useEffect(() => {
-    if (!isRunning || overlayState !== "working") {
-      return;
-    }
-    const tick = () => {
-      setEtaNow(Date.now());
-    };
-    tick();
-    const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
-  }, [isRunning, overlayState]);
-
-  const progressRatio =
-    operationProgress !== null && operationProgress.spritesTotal > 0
-      ? Math.min(
-          1,
-          Math.max(0, operationProgress.spritesCompleted / operationProgress.spritesTotal),
-        )
-      : 0;
-  const progressAccentRgb = interpolateProgressColor(progressRatio);
-  const progressAccent = rgbCss(progressAccentRgb);
-  const cancelHoverAccentRgb: Rgb = [255, 104, 126];
-  const activeWorkingAccentRgb = isCancelHovered ? cancelHoverAccentRgb : progressAccentRgb;
-  const activeWorkingAccent = rgbCss(activeWorkingAccentRgb);
-  const spinnerAccent =
-    overlayState === "working"
-      ? activeWorkingAccent
-      : overlayState === "warning"
-        ? "hsl(44 88% 58%)"
-        : overlayState === "error"
-          ? "hsl(351 84% 63%)"
-          : progressAccent
-  ;
-  const showProgressDetails = overlayState === "working";
-  let remainingMs: number | null = lastRemainingMsRef.current;
-  if (
-    showProgressDetails &&
-    operationProgress &&
-    operationStartedAtRef.current !== null
-  ) {
-    const nextRemaining = estimateRemainingMs(
-      operationStartedAtRef.current,
-      lastProgressAtRef.current ?? operationStartedAtRef.current,
-      etaNow,
-      operationWorkRatio(operationProgress),
-    );
-    if (nextRemaining !== null) {
-      lastRemainingMsRef.current = nextRemaining;
-      remainingMs = nextRemaining;
-    }
-  } else if (!showProgressDetails) {
-    remainingMs = null;
-  }
-  const progressCardStyle =
-    overlayState === "working"
-      ? {
-          borderColor: activeWorkingAccent,
-          boxShadow: `0 0 0 1px ${rgbaCss(activeWorkingAccentRgb, 0.24)}, 0 30px 64px rgba(2, 8, 22, 0.6)`,
-        }
-      : undefined;
-  const showCompletionCheck = overlayState !== "working";
-  const completionCheckClass =
-    overlayState === "warning"
-      ? "tm-progress-check-warning"
-      : overlayState === "error"
-        ? "tm-progress-check-error"
-        : "tm-progress-check-success";
 
   const groupedIssues = useMemo(() => {
     if (!report) {
@@ -2151,107 +2003,7 @@ function App() {
     >
       <ShellBackdrop game={shellBackdropGame} />
       {isRunning ? (
-        <div
-          className={`tm-progress-overlay tm-progress-state-${overlayState}`}
-          role="alertdialog"
-          aria-busy="true"
-          aria-live="polite"
-          aria-label={t("reports:progress.aria")}
-        >
-          <div
-            className={`tm-progress-card ${overlayState !== "working" ? "tm-progress-complete" : ""}`}
-            style={progressCardStyle}
-          >
-            {showCompletionCheck ? (
-              <svg
-                className={`tm-progress-check ${completionCheckClass}`}
-                viewBox="0 0 64 64"
-                aria-hidden="true"
-              >
-                <circle className="tm-progress-check-circle" cx="32" cy="32" r="26" />
-                <path className="tm-progress-check-mark" d="M18 33.5 28.5 44 46 24" />
-              </svg>
-            ) : (
-              <div
-                className="tm-progress-spinner"
-                style={{
-                  borderTopColor: spinnerAccent,
-                }}
-              />
-            )}
-            <p className="tm-progress-title">
-              {isCancelling
-                ? t("reports:progress.cancelling")
-                : overlayState === "success"
-                  ? t("reports:progress.completed")
-                  : overlayState === "warning"
-                    ? t("reports:progress.completedWithWarnings")
-                    : overlayState === "error"
-                      ? t("reports:progress.completedWithErrors")
-                      : t("reports:progress.working")}
-            </p>
-            {showProgressDetails && operationProgress ? (
-              <>
-                <p className="tm-progress-sheet">
-                  <span className="tm-progress-label">
-                    {t("reports:progress.gamesheet")}
-                  </span>{" "}
-                  {operationProgress.gamesheetName.trim() || "—"}
-                </p>
-                <p className="tm-progress-count">
-                  {t("reports:progress.sprites", {
-                    count: operationProgress.spritesTotal,
-                    completed: operationProgress.spritesCompleted,
-                    total: operationProgress.spritesTotal,
-                  })}
-                </p>
-                {(operationProgress.plistsTotal ?? 0) > 0 ? (
-                  <p className="tm-progress-count">
-                    {t("reports:progress.plists", {
-                      count: operationProgress.plistsTotal,
-                      completed: operationProgress.plistsCompleted ?? 0,
-                      total: operationProgress.plistsTotal,
-                    })}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            {showProgressDetails && !operationProgress ? (
-              <p className="tm-progress-muted">
-                {t("reports:progress.preparing")}
-              </p>
-            ) : null}
-            {showProgressDetails && !isCancelling ? (
-              <p className="tm-progress-count">
-                {remainingMs === null
-                  ? t("reports:progress.remainingEstimating")
-                  : t("reports:progress.remaining", {
-                      time:
-                        remainingMs < 1000
-                          ? "< 1s"
-                          : formatEtaDuration(remainingMs),
-                    })}
-              </p>
-            ) : null}
-            {showProgressDetails && isTauriRuntime() ? (
-              <button
-                type="button"
-                className="tm-progress-cancel"
-                disabled={isCancelling}
-                onMouseEnter={() => setIsCancelHovered(true)}
-                onMouseLeave={() => setIsCancelHovered(false)}
-                onClick={() => {
-                  setIsCancelling(true);
-                  requestOperationCancel().catch(() => {
-                    setIsCancelling(false);
-                  });
-                }}
-              >
-                {t("reports:progress.cancel")}
-              </button>
-            ) : null}
-          </div>
-        </div>
+        <OperationProgressOverlay state={overlayState} feed={progressFeed} />
       ) : null}
 
       {pathHomeActive ? (
