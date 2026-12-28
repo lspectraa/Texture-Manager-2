@@ -12,6 +12,8 @@ The cases are in `src-tauri/src/core/perf_bench/` as `#[ignore]`d tests, because
 
 Equal digests before and after mean the result is the same: decoded pixels, plist and JSON bytes, file names. A changed digest is a behavior change, not a speedup.
 
+Several digests in one row mean the output differs from run to run. Set `TM_PERF_DIGEST_LIST=<file>` and use `--only` on that case to get one line per output file, then compare the files.
+
 - `--only name,name` runs the cases whose name contains one of the values.
 - `--runs 5` is the number of processes per case.
 - `--bin <file>` reuses a test binary. Keep a copy of the "before" binary to run both versions back to back.

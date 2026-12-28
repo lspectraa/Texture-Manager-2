@@ -596,7 +596,11 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Every file below `dir`. A single file (an installed `.geode` mod) lists itself.
 pub(super) fn sorted_files(dir: &Path) -> Vec<PathBuf> {
+    if dir.is_file() {
+        return vec![dir.to_path_buf()];
+    }
     let mut files = Vec::new();
     collect_files(dir, &mut files);
     files.sort();

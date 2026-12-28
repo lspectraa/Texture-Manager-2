@@ -8,6 +8,7 @@
 //!   never touch a real install or the real app data.
 //! - `TM_PERF_CASE`: one case name. The runner starts a new process per case, which gives cold
 //!   in-process caches and a clean peak-memory reading.
+//! - `TM_PERF_DIGEST_LIST` (optional): file that gets one `digest name` line per output file.
 //!
 //! Cases call only entry points the UI reaches, so the same file runs before and after an
 //! optimization. Every case also prints a digest of what it produced (decoded pixels, plist and
@@ -18,6 +19,7 @@ mod packs;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -194,7 +196,8 @@ fn digest_data_urls<'a>(urls: impl IntoIterator<Item = &'a str>) -> String {
 }
 
 fn digest_tree(root: &Path) -> String {
-    let parts: Vec<String> = sorted_files(root)
+    let files = sorted_files(root);
+    let parts: Vec<String> = files
         .par_iter()
         .map(|file| {
             let mut hasher = Sha256::new();
@@ -208,6 +211,19 @@ fn digest_tree(root: &Path) -> String {
             hex(hasher)
         })
         .collect();
+    if let Some(list) = std::env::var_os("TM_PERF_DIGEST_LIST") {
+        let mut lines = String::new();
+        for (file, digest) in files.iter().zip(&parts) {
+            let name = file.strip_prefix(root).expect("under root");
+            lines += &format!("{digest} {}\n", name.display());
+        }
+        let mut out = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(list)
+            .expect("digest list");
+        out.write_all(lines.as_bytes()).expect("write digest list");
+    }
     digest_text(&parts.concat())
 }
 
