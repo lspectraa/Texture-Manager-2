@@ -17,11 +17,12 @@ use crate::core::convert_to_new_version::{
     execute_convert_to_new_version as run_convert_to_new_version, sheet_is_under_icons,
 };
 use crate::core::discovery::{
-    discover_merge_source_dirs, discover_standalone_fnts, discover_standalone_pngs, SheetCandidate,
+    discover_merge_source_dirs, FileListing, SheetCandidate,
 };
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist, GameFilesLayout,
+    discover_sheet_pairs_with_game_plist_fallback, sheet_pairs_with_game_plist_fallback,
+    sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::geode_buttons::run_geode_buttons;
 use crate::core::glow_maker::execute_glow_maker as run_glow_maker;
@@ -934,14 +935,15 @@ where
     let merger_opts = porter_options_to_merger_options(porter_opts);
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?
             .into_iter()
             .filter(|p| porter_stem_eligible(&p.stem))
             .collect();
     let paired_pngs: HashSet<PathBuf> = sheet_pairs.iter().map(|p| p.png_path.clone()).collect();
-    let standalone_pngs = discover_standalone_pngs(input_dir, &paired_pngs)?;
-    let standalone_fnts = discover_standalone_fnts(input_dir)?;
+    let standalone_pngs = input.standalone_pngs(&paired_pngs);
+    let standalone_fnts = input.standalone_fnts();
     let plists_total = sheet_pairs.len() as u32;
     let mut total_units = 0usize;
     let mut porter_sheet_jobs: Vec<(u64, SheetCandidate)> = Vec::with_capacity(sheet_pairs.len());

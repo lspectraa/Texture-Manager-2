@@ -6,13 +6,14 @@
 use std::fs;
 use std::io::{BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rayon::prelude::*;
 use zip::write::{PreparedZipFile, SimpleFileOptions};
 use zip::CompressionMethod;
 use zip::ZipWriter;
 
+use crate::core::dir_entry::{entry_kind, EntryKind};
 use crate::core::errors::AppError;
 use crate::core::game_files::resolve_game_files_root;
 use crate::core::safe_fs::{is_safe_path_segment, parse_user_absolute_path};
@@ -122,8 +123,10 @@ const ZIP_WRITE_BUFFER_BYTES: usize = 1 << 20;
 
 /// Cap parallel deflate jobs. Each job holds one uncompressed file.
 const ZIP_EXPORT_MAX_THREADS: usize = 8;
-/// Stop a compression window once this many uncompressed bytes are in flight.
+/// Uncompressed bytes that may be read and not yet written to the zip.
 const ZIP_EXPORT_MAX_IN_FLIGHT_BYTES: u64 = 32 * 1024 * 1024;
+/// Small files that may be read and not yet written to the zip, per compression thread.
+const ZIP_EXPORT_FILES_PER_THREAD: usize = 8;
 
 enum ZipWalkEntry {
     Directory(String),
@@ -145,12 +148,16 @@ fn collect_zip_entries(root: &Path, current: &Path, out: &mut Vec<ZipWalkEntry>)
             .strip_prefix(root)
             .map_err(|_| AppError::IoError("failed to build zip entry path".to_string()))?;
         let name = relative.to_string_lossy().replace('\\', "/");
-        if path.is_dir() {
-            out.push(ZipWalkEntry::Directory(format!("{name}/")));
-            collect_zip_entries(root, &path, out)?;
-        } else if path.is_file() {
-            let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-            out.push(ZipWalkEntry::File { name, path, len });
+        match entry_kind(&entry) {
+            EntryKind::Dir => {
+                out.push(ZipWalkEntry::Directory(format!("{name}/")));
+                collect_zip_entries(root, &path, out)?;
+            }
+            EntryKind::File => {
+                let len = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                out.push(ZipWalkEntry::File { name, path, len });
+            }
+            EntryKind::Other => {}
         }
     }
     Ok(())
@@ -173,79 +180,158 @@ fn zip_add_directory<W: Write + Seek>(zip: &mut ZipWriter<W>, name: &str) -> Res
         .map_err(|err| AppError::IoError(format!("failed to add zip directory: {err}")))
 }
 
-/// Compress files on a bounded pool, then append them in `read_dir` order.
-/// Directory entries stay on the writer thread so that order is unchanged.
+/// Files handed to the compression threads and not yet written to the zip.
+struct ZipExportState {
+    /// Index of the next file to compress.
+    next: usize,
+    in_flight_files: usize,
+    in_flight_bytes: u64,
+    finished: Vec<Option<Result<PreparedZipFile, AppError>>>,
+    /// Set when the export fails or a compression thread panics: everybody stops waiting.
+    stopped: bool,
+}
+
+struct ZipExportQueue<'a> {
+    files: Vec<(&'a str, &'a Path, u64)>,
+    max_in_flight_files: usize,
+    state: Mutex<ZipExportState>,
+    changed: Condvar,
+}
+
+impl ZipExportQueue<'_> {
+    fn lock(&self) -> MutexGuard<'_, ZipExportState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wait<'g>(&self, state: MutexGuard<'g, ZipExportState>) -> MutexGuard<'g, ZipExportState> {
+        self.changed
+            .wait(state)
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn stop(&self) {
+        self.lock().stopped = true;
+        self.changed.notify_all();
+    }
+
+    /// Takes files in order while the in-flight limits allow it, until none are left.
+    fn compress_files(&self) {
+        let mut state = self.lock();
+        while !state.stopped {
+            let index = state.next;
+            let Some(&(name, path, len)) = self.files.get(index) else {
+                return;
+            };
+            let has_room = state.in_flight_files < self.max_in_flight_files
+                && state.in_flight_bytes.saturating_add(len) <= ZIP_EXPORT_MAX_IN_FLIGHT_BYTES;
+            // A file over the byte limit runs alone.
+            if state.in_flight_files > 0 && !has_room {
+                state = self.wait(state);
+                continue;
+            }
+            state.next += 1;
+            state.in_flight_files += 1;
+            state.in_flight_bytes += len;
+            drop(state);
+            let prepared = prepare_zip_file(name, path);
+            state = self.lock();
+            state.finished[index] = Some(prepared);
+            self.changed.notify_all();
+        }
+    }
+
+    /// Waits for the file at `index`.
+    fn take(&self, index: usize) -> Result<PreparedZipFile, AppError> {
+        let mut state = self.lock();
+        loop {
+            if let Some(prepared) = state.finished[index].take() {
+                return prepared;
+            }
+            if state.stopped {
+                return Err(AppError::IoError(format!(
+                    "failed to compress zip file `{}`",
+                    self.files[index].0
+                )));
+            }
+            state = self.wait(state);
+        }
+    }
+
+    /// The file at `index` is written: make room for the next ones.
+    fn release(&self, index: usize) {
+        let mut state = self.lock();
+        state.in_flight_files -= 1;
+        state.in_flight_bytes -= self.files[index].2;
+        drop(state);
+        self.changed.notify_all();
+    }
+}
+
+/// Stops the queue when it goes out of scope, also while a panic unwinds, so that no thread
+/// waits for work that will never come.
+struct StopOnDrop<'a, 'b>(&'a ZipExportQueue<'b>);
+
+impl Drop for StopOnDrop<'_, '_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+/// Compress files on a bounded set of threads and append them in `read_dir` order. A slow file
+/// only holds back the writer: the other threads keep compressing until
+/// [`ZIP_EXPORT_MAX_IN_FLIGHT_BYTES`] are waiting behind it.
 /// Prepared entries store sizes in the local header, so the zip container bytes
 /// differ from the old single-threaded writer. Extracted bytes do not.
 fn write_zip_entries<W: Write + Seek>(
     zip: &mut ZipWriter<W>,
     entries: &[ZipWalkEntry],
 ) -> Result<(), AppError> {
-    let threads = zip_export_threads();
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .build()
-        .map_err(|_| AppError::InvalidOperation("failed to build thread pool"))?;
+    let files: Vec<(&str, &Path, u64)> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            ZipWalkEntry::Directory(_) => None,
+            ZipWalkEntry::File { name, path, len } => Some((name.as_str(), path.as_path(), *len)),
+        })
+        .collect();
+    let threads = zip_export_threads().min(files.len());
+    let queue = ZipExportQueue {
+        max_in_flight_files: threads * ZIP_EXPORT_FILES_PER_THREAD,
+        state: Mutex::new(ZipExportState {
+            next: 0,
+            in_flight_files: 0,
+            in_flight_bytes: 0,
+            finished: files.iter().map(|_| None).collect(),
+            stopped: false,
+        }),
+        changed: Condvar::new(),
+        files,
+    };
 
-    let mut index = 0usize;
-    while index < entries.len() {
-        let mut end = index;
-        let mut file_count = 0usize;
-        let mut file_bytes = 0u64;
-        while end < entries.len() {
-            match &entries[end] {
-                ZipWalkEntry::Directory(_) => {
-                    if file_count >= threads || file_bytes >= ZIP_EXPORT_MAX_IN_FLIGHT_BYTES {
-                        break;
-                    }
-                    end += 1;
-                }
-                ZipWalkEntry::File { len, .. } => {
-                    if file_count >= threads {
-                        break;
-                    }
-                    if file_count > 0 && file_bytes.saturating_add(*len) > ZIP_EXPORT_MAX_IN_FLIGHT_BYTES
-                    {
-                        break;
-                    }
-                    file_bytes = file_bytes.saturating_add(*len);
-                    file_count += 1;
-                    end += 1;
-                    if file_bytes >= ZIP_EXPORT_MAX_IN_FLIGHT_BYTES {
-                        break;
-                    }
-                }
-            }
+    std::thread::scope(|scope| {
+        let _stop_when_done = StopOnDrop(&queue);
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let stop_on_panic = StopOnDrop(&queue);
+                queue.compress_files();
+                std::mem::forget(stop_on_panic);
+            });
         }
-        if end == index {
-            end = index + 1;
-        }
-        let window = &entries[index..end];
-        let prepared: Vec<Option<PreparedZipFile>> = pool.install(|| {
-            window
-                .par_iter()
-                .map(|entry| match entry {
-                    ZipWalkEntry::Directory(_) => Ok(None),
-                    ZipWalkEntry::File { name, path, .. } => prepare_zip_file(name, path).map(Some),
-                })
-                .collect::<Result<Vec<_>, AppError>>()
-        })?;
-        for (entry, file) in window.iter().zip(prepared) {
+        let mut next_file = 0;
+        for entry in entries {
             match entry {
                 ZipWalkEntry::Directory(name) => zip_add_directory(zip, name)?,
-                ZipWalkEntry::File { name, .. } => {
-                    let prepared = file.ok_or_else(|| {
-                        AppError::IoError(format!("failed to compress zip file `{name}`"))
-                    })?;
+                ZipWalkEntry::File { .. } => {
+                    let prepared = queue.take(next_file)?;
                     zip.add_prepared_file(prepared).map_err(|err| {
                         AppError::IoError(format!("failed to write zip file: {err}"))
                     })?;
+                    queue.release(next_file);
+                    next_file += 1;
                 }
             }
         }
-        index = end;
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub fn export_directory_as_zip(source_dir: &str, zip_path: &str) -> Result<(), AppError> {
@@ -496,6 +582,67 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn many_files_keep_their_order_and_bytes() {
+        let root = zip_test_dir("many-src");
+        let out = zip_test_dir("many-out");
+        for index in 0..300usize {
+            let folder = root.join(format!("folder_{}", index % 5));
+            fs::create_dir_all(&folder).expect("folder");
+            // Every 50th file is large, so small files finish long before it.
+            let len = if index % 50 == 0 { 400_000 } else { index };
+            let bytes: Vec<u8> = (0..len).map(|i| ((i * 7 + index) % 253) as u8).collect();
+            fs::write(folder.join(format!("file_{index}.bin")), bytes).expect("file");
+        }
+        let zip_path = out.join("many.zip");
+        export_directory_as_zip(&root.to_string_lossy(), &zip_path.to_string_lossy())
+            .expect("export");
+
+        let mut expected = Vec::new();
+        expected_zip_names(&root, &root, &mut expected);
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(&zip_path).expect("zip")).expect("archive");
+        assert_eq!(archive.len(), expected.len());
+        for (index, name) in expected.iter().enumerate() {
+            let mut entry = archive.by_index(index).expect("entry");
+            assert_eq!(&entry.name().expect("name").into_owned(), name);
+            if entry.is_file() {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut entry, &mut bytes).expect("read");
+                assert_eq!(bytes, fs::read(root.join(path_from_zip_name(name))).expect("source"));
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_fails_the_export() {
+        let out = zip_test_dir("unreadable");
+        let mut entries: Vec<ZipWalkEntry> = (0..40)
+            .map(|index| {
+                let path = out.join(format!("file_{index}"));
+                fs::write(&path, [index as u8; 100]).expect("file");
+                ZipWalkEntry::File {
+                    name: format!("file_{index}"),
+                    path,
+                    len: 100,
+                }
+            })
+            .collect();
+        entries.insert(
+            20,
+            ZipWalkEntry::File {
+                name: "missing".to_string(),
+                path: out.join("missing"),
+                len: 1,
+            },
+        );
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        assert!(write_zip_entries(&mut zip, &entries).is_err());
+        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]

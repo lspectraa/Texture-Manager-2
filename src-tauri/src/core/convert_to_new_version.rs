@@ -12,13 +12,13 @@ use plist::{Dictionary, Value};
 use crate::core::contracts::{
     phase_defaults, ConvertToNewVersionOptions, MergerOptions, OperationPlan, SplitterOptions,
 };
-use crate::core::discovery::{discover_unpaired_pngs, SheetCandidate};
+use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::glow_composite::icon_stem_from_frame_name;
 use crate::core::sprite_index::base_stem_from_stem;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, find_current_sheet_for_input,
-    normalize_legacy_version, sheet_uses_external_plist, GameFilesLayout,
+    find_current_sheet_for_input, normalize_legacy_version, sheet_pairs_with_game_plist_fallback,
+    sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;
@@ -2245,15 +2245,21 @@ where
     };
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let all_sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?;
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?;
     let legacy_icon_split = is_legacy_icon_split_version(&options.game_version)
         || pack_uses_legacy_combined_icons(&all_sheet_pairs);
     let paired_pngs: HashSet<PathBuf> = all_sheet_pairs
         .iter()
         .map(|pair| pair.png_path.clone())
         .collect();
-    let unpaired_pngs = discover_unpaired_pngs(input_dir, &paired_pngs)?;
+    // With no stem rule, to copy assets like `edit_eAlphaBtn_001.png` through.
+    let unpaired_pngs: Vec<PathBuf> = input
+        .unpaired_png_keys(&paired_pngs)?
+        .into_iter()
+        .map(|unpaired| unpaired.png_path)
+        .collect();
     let sheet_pairs: Vec<SheetCandidate> = all_sheet_pairs
         .iter()
         .filter(|pair| !sheet_is_under_icons(&pair.relative_dir))

@@ -15,16 +15,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::color::{apply_color_recipe, ColorRecipe};
 use crate::core::contracts::{phase_defaults, MenuRecolorOptions, MenuRecolorRuleSet, SpriteOverride};
+use crate::core::dir_entry::is_dir;
 use crate::core::discovery::{has_extension, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    ensure_sheet_split_cached, find_current_sheet_for_input, GameFilesLayout,
+    ensure_sheet_split_cached, locate_current_sheet_pair, GameFilesLayout,
 };
 use crate::core::image_io::{rgba_png_data_url, save_rgba_png_fast};
 use crate::core::plist::normalize_plist_frames_to_format3;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
 use crate::core::safe_fs::path_from_slashes;
 use crate::core::splitter::split_sheet_candidate_memory;
+use crate::core::sprite_index::try_index_sheet_pairs;
+use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
 const THUMB_MAX_EDGE: u32 = 72;
 const THUMB_BATCH_LIMIT: usize = 160;
@@ -294,7 +297,7 @@ fn resolve_first_sheet(
     base: &str,
 ) -> Result<Option<SheetCandidate>, AppError> {
     for stem in preferred_tier_stems(base) {
-        if let Some(pair) = find_current_sheet_for_input(layout, relative_dir, &stem)? {
+        if let Some(pair) = locate_current_sheet_pair(layout, relative_dir, &stem)? {
             return Ok(Some(pair));
         }
     }
@@ -313,6 +316,19 @@ fn resolve_menu_sheets(layout: &GameFilesLayout) -> Result<Vec<SheetCandidate>, 
             pairs.push(pair);
         }
     }
+    // Best effort, in one batch: every sheet is decoded for its sprite hashes on first use.
+    let to_index: Vec<_> = pairs
+        .iter()
+        .map(|pair| {
+            (
+                pair.relative_dir.clone(),
+                pair.stem.clone(),
+                pair.plist_path.clone(),
+                pair.png_path.clone(),
+            )
+        })
+        .collect();
+    try_index_sheet_pairs(layout, &to_index);
     Ok(pairs)
 }
 
@@ -345,7 +361,7 @@ fn mirror_dir_hardlink(src: &Path, dest: &Path) -> Result<(), AppError> {
         let entry = entry?;
         let path = entry.path();
         let target = dest.join(entry.file_name());
-        if path.is_dir() {
+        if is_dir(&entry) {
             mirror_dir_hardlink(&path, &target)?;
         } else {
             link_or_copy(&path, &target)?;
@@ -551,7 +567,7 @@ pub fn ensure_menu_recolor_default_input(
 
     fs::create_dir_all(&stage)?;
     let previous = read_stage_manifest(&stage);
-    let splitter_opts = phase_defaults().splitter;
+    let mut outdated = Vec::new();
     for pair in &pairs {
         let Some(record) = sheets.iter().find(|sheet| sheet.stem == pair.stem) else {
             continue;
@@ -561,14 +577,27 @@ pub fn ensure_menu_recolor_default_input(
             manifest.sheets.iter().any(|sheet| sheet == record)
                 && dest.join(format!("{}.plist", pair.stem)).is_file()
         });
-        if unchanged {
-            continue;
+        if !unchanged {
+            outdated.push((pair, dest));
         }
-        let split_dir = ensure_sheet_split_cached(layout, pair, &splitter_opts)?;
-        if dest.exists() {
-            fs::remove_dir_all(&dest)?;
-        }
-        mirror_dir_hardlink(&split_dir, &dest)?;
+    }
+    let splitter_opts = phase_defaults().splitter;
+    let pixels: Vec<u64> = outdated
+        .iter()
+        .map(|(pair, _)| atlas_pixels(&pair.png_path))
+        .collect();
+    for window in weighted_windows(&pixels, SHEET_BATCH_MAX_PIXELS) {
+        let staged: Vec<Result<(), AppError>> = outdated[window]
+            .par_iter()
+            .map(|(pair, dest)| {
+                let split_dir = ensure_sheet_split_cached(layout, pair, &splitter_opts)?;
+                if dest.exists() {
+                    fs::remove_dir_all(dest)?;
+                }
+                mirror_dir_hardlink(&split_dir, dest)
+            })
+            .collect();
+        staged.into_iter().collect::<Result<(), AppError>>()?;
     }
     for png in &loose_paths {
         let Some(name) = png.file_name().and_then(|value| value.to_str()) else {

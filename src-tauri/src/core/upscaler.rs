@@ -24,11 +24,11 @@ use crate::core::convert_to_new_version::{
     stem_looks_like_icon_id, take_gamesheet04_menu_buttons, target_graphics_quality_suffix,
     write_converted_legacy_icons_from_memory, write_modern_gamesheet04,
 };
-use crate::core::discovery::{discover_standalone_pngs, SheetCandidate};
+use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
-    discover_sheet_pairs_with_game_plist_fallback, locate_current_sheet_pair,
-    sheet_uses_external_plist, GameFilesLayout,
+    locate_current_sheet_pair, sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist,
+    GameFilesLayout,
 };
 use crate::core::glow::glow_primary_name_for;
 use crate::core::glow::render_icon_glow_from_primary;
@@ -1911,10 +1911,11 @@ where
     };
 
     check_cancel(cancel.as_ref())?;
+    let input = FileListing::walk(input_dir)?;
     let sheet_pairs: Vec<SheetCandidate> =
-        discover_sheet_pairs_with_game_plist_fallback(input_dir, game_files)?;
+        sheet_pairs_with_game_plist_fallback(&input, game_files, Path::new(""))?;
     let paired_pngs: HashSet<PathBuf> = sheet_pairs.iter().map(|p| p.png_path.clone()).collect();
-    let standalone_pngs = discover_standalone_pngs(input_dir, &paired_pngs)?;
+    let standalone_pngs = input.standalone_pngs(&paired_pngs);
 
     let mut eligible_sheets = Vec::new();
     let mut issues: Vec<ReportIssue> = Vec::new();

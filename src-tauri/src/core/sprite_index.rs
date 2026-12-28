@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use image::imageops::FilterType;
 use image::{DynamicImage, Rgba, RgbaImage};
 use plist::{Dictionary, Value};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -21,6 +22,7 @@ use crate::core::merger::trim_transparent_rgba;
 use crate::core::plist::normalize_plist_frames_to_format3;
 use crate::core::porter::{port_source_tier_from_stem, PortSourceGraphicsTier};
 use crate::core::safe_fs::ensure_no_parent_dir_components;
+use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
 const INDEX_FILE_NAME: &str = "sprite-index.json";
 /// Bump when the sprite pixel-hash algorithm changes so sheets are forced to rebuild.
@@ -211,11 +213,6 @@ fn parse_tier_label(label: &str) -> PortSourceGraphicsTier {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Always reads the file (and refreshes the session hash cache). Lookups that may reuse a hash
 /// use [`sha256_file_cached`].
 fn sha256_file(path: &Path) -> Result<String, AppError> {
@@ -230,11 +227,12 @@ pub fn hash_trimmed_rgba(image: &RgbaImage) -> String {
 }
 
 fn hash_rgba_canvas(image: &RgbaImage) -> String {
-    let mut payload = Vec::with_capacity(8 + image.as_raw().len());
-    payload.extend_from_slice(&image.width().to_le_bytes());
-    payload.extend_from_slice(&image.height().to_le_bytes());
-    payload.extend_from_slice(image.as_raw());
-    sha256_hex(&payload)
+    let digest = Sha256::new()
+        .chain_update(image.width().to_le_bytes())
+        .chain_update(image.height().to_le_bytes())
+        .chain_update(image.as_raw())
+        .finalize();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// One sprite preprocessed for in-memory exact/loose matching (sheet IO already done).
@@ -280,19 +278,19 @@ pub fn prepare_sheet_batch(
 
 /// Preprocess an in-memory name→image map (e.g. splitter output) without sheet IO.
 pub fn prepare_batch_from_images(images: &BTreeMap<String, RgbaImage>) -> PreparedSheetBatch {
-    let mut frames = BTreeMap::new();
-    for (name, image) in images {
-        frames.insert(name.clone(), prepare_frame(image));
-    }
+    let frames = images
+        .par_iter()
+        .map(|(name, image)| (name.clone(), prepare_frame(image)))
+        .collect();
     PreparedSheetBatch { frames }
 }
 
 /// Preprocess owned frames (consumes the map).
 pub fn prepare_batch_from_owned(images: BTreeMap<String, RgbaImage>) -> PreparedSheetBatch {
-    let mut frames = BTreeMap::new();
-    for (name, image) in images {
-        frames.insert(name, prepare_frame(&image));
-    }
+    let frames = images
+        .into_par_iter()
+        .map(|(name, image)| (name, prepare_frame(&image)))
+        .collect();
     PreparedSheetBatch { frames }
 }
 
@@ -311,11 +309,10 @@ pub fn hash_all_frames_in_sheet(
     png_path: &Path,
 ) -> Result<BTreeMap<String, String>, AppError> {
     let frames = extract_all_frames_raw(plist_path, png_path)?;
-    let mut out = BTreeMap::new();
-    for (name, image) in frames {
-        out.insert(name, hash_trimmed_rgba(&image));
-    }
-    Ok(out)
+    Ok(frames
+        .into_par_iter()
+        .map(|(name, image)| (name, hash_trimmed_rgba(&image)))
+        .collect())
 }
 
 /// Raw atlas crops (no offset-bake) for every frame in a sheet.
@@ -323,17 +320,15 @@ pub fn extract_all_frames_raw(
     plist_path: &Path,
     png_path: &Path,
 ) -> Result<BTreeMap<String, RgbaImage>, AppError> {
-    let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
-    let mut out = BTreeMap::new();
-    for (name, frame_val) in frames.iter() {
-        let Some(frame_dict) = frame_val.as_dictionary() else {
-            continue;
-        };
-        if let Ok(image) = extract_frame_rgba_raw(&atlas, frame_dict) {
-            out.insert(name.clone(), image);
-        }
-    }
-    Ok(out)
+    let (atlas, frames) = read_sheet_frames(plist_path, png_path)?;
+    let frames: Vec<(String, Value)> = frames.into_iter().collect();
+    Ok(frames
+        .into_par_iter()
+        .filter_map(|(name, frame)| {
+            let image = extract_frame_rgba_raw(&atlas, frame.as_dictionary()?).ok()?;
+            Some((name, image))
+        })
+        .collect())
 }
 
 /// Difference hash (64-bit) of a trimmed sprite — used for loose matching.
@@ -895,7 +890,7 @@ pub fn extract_frame_rgba_raw(
 fn read_sheet_frames(
     plist_path: &Path,
     png_path: &Path,
-) -> Result<(Value, RgbaImage, Dictionary), AppError> {
+) -> Result<(RgbaImage, Dictionary), AppError> {
     let mut plist_root = Value::from_file(plist_path).map_err(|err| {
         AppError::ParseError(format!(
             "failed to read plist `{}`: {err}",
@@ -909,12 +904,11 @@ fn read_sheet_frames(
         })?
         .into_rgba8();
     let frames = plist_root
-        .as_dictionary()
-        .and_then(|d| d.get("frames"))
-        .and_then(Value::as_dictionary)
-        .cloned()
+        .into_dictionary()
+        .and_then(|mut root| root.remove("frames"))
+        .and_then(Value::into_dictionary)
         .ok_or_else(|| AppError::ParseError("plist missing `frames` dictionary".to_string()))?;
-    Ok((plist_root, atlas, frames))
+    Ok((atlas, frames))
 }
 
 fn relative_dir_string(relative_dir: &Path) -> String {
@@ -938,11 +932,14 @@ pub fn index_sheet_pair(
     else {
         return Ok(0);
     };
+    if sheet.is_up_to_date_in(load_index_snapshot(layout)?.as_ref()) {
+        return Ok(0);
+    }
+    let sprites = compute_sheet_sprites(&sheet)?;
     with_index_mut(layout, |file| {
         if sheet.is_up_to_date_in(file) {
             return Ok((0, false));
         }
-        let sprites = compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)?;
         Ok((apply_sheet_sprites(file, &sheet, sprites), true))
     })
 }
@@ -1001,27 +998,64 @@ struct SheetSprite {
     height: u32,
 }
 
+/// `None` when the frame cannot be cut out of the atlas.
+fn sheet_sprite(atlas: &RgbaImage, name: &str, frame: &Value) -> Option<SheetSprite> {
+    let trimmed = trim_transparent_rgba(&extract_frame_rgba_raw(atlas, frame.as_dictionary()?).ok()?);
+    Some(SheetSprite {
+        name: name.to_string(),
+        hash: hash_rgba_canvas(&trimmed),
+        width: trimmed.width(),
+        height: trimmed.height(),
+    })
+}
+
 /// Decodes the sheet and hashes every frame, in plist order. Frames that cannot be cut out
-/// are skipped. Does not touch the index, so it can run outside the index lock.
-fn compute_sheet_sprites(plist_path: &Path, png_path: &Path) -> Result<Vec<SheetSprite>, AppError> {
-    let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
-    let mut sprites = Vec::with_capacity(frames.len());
-    for (sprite_name, frame_val) in frames.iter() {
-        let Some(frame_dict) = frame_val.as_dictionary() else {
-            continue;
-        };
-        let Ok(raw) = extract_frame_rgba_raw(&atlas, frame_dict) else {
-            continue;
-        };
-        let trimmed = trim_transparent_rgba(&raw);
-        sprites.push(SheetSprite {
-            name: sprite_name.clone(),
-            hash: hash_trimmed_rgba(&raw),
-            width: trimmed.width(),
-            height: trimmed.height(),
-        });
+/// are skipped. Does not touch the index. Runs on the shared thread pool, so it must not be
+/// called while the index lock is held: a pool thread waiting for that lock could be the one
+/// this work needs. Use [`compute_sheet_sprites_on_this_thread`] there.
+fn compute_sheet_sprites(sheet: &PreparedSheet) -> Result<Vec<SheetSprite>, AppError> {
+    let (atlas, frames) = read_sheet_frames(&sheet.plist_path, &sheet.png_path)?;
+    let frames: Vec<(&String, &Value)> = frames.iter().collect();
+    let sprites: Vec<Option<SheetSprite>> = frames
+        .into_par_iter()
+        .map(|(name, frame)| sheet_sprite(&atlas, name, frame))
+        .collect();
+    Ok(sprites.into_iter().flatten().collect())
+}
+
+/// Same result as [`compute_sheet_sprites`]; safe under the index lock.
+fn compute_sheet_sprites_on_this_thread(
+    sheet: &PreparedSheet,
+) -> Result<Vec<SheetSprite>, AppError> {
+    let (atlas, frames) = read_sheet_frames(&sheet.plist_path, &sheet.png_path)?;
+    Ok(frames
+        .iter()
+        .filter_map(|(name, frame)| sheet_sprite(&atlas, name, frame))
+        .collect())
+}
+
+/// [`compute_sheet_sprites`] for every sheet that `index` does not have up to date (`None` for
+/// the others), several sheets at a time.
+fn compute_outdated_sheets(
+    sheets: &[PreparedSheet],
+    index: &SpriteIndexFile,
+) -> Vec<Option<Result<Vec<SheetSprite>, AppError>>> {
+    let outdated: Vec<bool> = sheets
+        .iter()
+        .map(|sheet| !sheet.is_up_to_date_in(index))
+        .collect();
+    let pixels: Vec<u64> = sheets
+        .iter()
+        .zip(&outdated)
+        .map(|(sheet, outdated)| if *outdated { atlas_pixels(&sheet.png_path) } else { 0 })
+        .collect();
+    let mut computed = Vec::with_capacity(sheets.len());
+    for window in weighted_windows(&pixels, SHEET_BATCH_MAX_PIXELS) {
+        computed.par_extend(window.into_par_iter().map(|i| {
+            outdated[i].then(|| compute_sheet_sprites(&sheets[i]))
+        }));
     }
-    Ok(sprites)
+    computed
 }
 
 /// Replaces the sheet's entries in the index with `sprites` and returns how many were written.
@@ -1088,14 +1122,18 @@ pub fn index_sheet_pairs_batch(
         }
     }
 
+    let computed = compute_outdated_sheets(&prepared, load_index_snapshot(layout)?.as_ref());
     with_index_mut(layout, |file| {
         let mut added_total = 0usize;
         let mut dirty = false;
-        for sheet in &prepared {
+        for (sheet, computed) in prepared.iter().zip(computed) {
             if sheet.is_up_to_date_in(file) {
                 continue;
             }
-            let sprites = compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)?;
+            let sprites = match computed {
+                Some(sprites) => sprites,
+                None => compute_sheet_sprites_on_this_thread(sheet),
+            }?;
             added_total = added_total.saturating_add(apply_sheet_sprites(file, sheet, sprites));
             dirty = true;
         }
@@ -1137,13 +1175,7 @@ pub fn try_index_sheet_pairs(
         return;
     };
     // Decode, outside the lock, the sheets the index does not have up to date right now.
-    let computed: Vec<Option<Result<Vec<SheetSprite>, AppError>>> = prepared
-        .iter()
-        .map(|sheet| {
-            (!sheet.is_up_to_date_in(&index))
-                .then(|| compute_sheet_sprites(&sheet.plist_path, &sheet.png_path))
-        })
-        .collect();
+    let computed = compute_outdated_sheets(&prepared, &index);
     drop(index);
     if computed.iter().all(Option::is_none) {
         return;
@@ -1158,7 +1190,7 @@ pub fn try_index_sheet_pairs(
             }
             let sprites = match computed {
                 Some(sprites) => sprites,
-                None => compute_sheet_sprites(&sheet.plist_path, &sheet.png_path),
+                None => compute_sheet_sprites_on_this_thread(sheet),
             };
             // A sheet that cannot be decoded keeps its entry, like a failed single call.
             let Ok(sprites) = sprites else {
@@ -1385,7 +1417,7 @@ pub fn extract_indexed_sprite(
     frame_name_aliases: &[String],
 ) -> Result<ExtractedIndexedSprite, AppError> {
     let (plist_path, png_path, _stem) = resolve_target_sheet_paths(layout, hit, target_tier)?;
-    let (_root, atlas, frames) = read_sheet_frames(&plist_path, &png_path)?;
+    let (atlas, frames) = read_sheet_frames(&plist_path, &png_path)?;
     extract_sprite_from_loaded(
         &atlas,
         &frames,
@@ -1434,7 +1466,7 @@ pub fn extract_indexed_sprites_batch(
     for ((plist_path, png_path), indices) in groups {
         let loaded = read_sheet_frames(&plist_path, &png_path);
         match loaded {
-            Ok((_root, atlas, frames)) => {
+            Ok((atlas, frames)) => {
                 for idx in indices {
                     let req = &requests[idx];
                     out.insert(
@@ -1708,8 +1740,9 @@ pub fn regenerate_indexed_sheets(layout: &GameFilesLayout) -> Result<usize, AppE
         let sheet =
             PreparedSheet::prepare(&rel, &meta.stem, &plist, &png, sha256_file).and_then(|sheet| {
                 match sheet {
-                    Some(sheet) => compute_sheet_sprites(&sheet.plist_path, &sheet.png_path)
-                        .map(|sprites| Some((sheet, sprites))),
+                    Some(sheet) => {
+                        compute_sheet_sprites(&sheet).map(|sprites| Some((sheet, sprites)))
+                    }
                     None => Ok(None),
                 }
             });
@@ -2228,8 +2261,8 @@ mod tests {
                     if sample_diff < 8 {
                         sample_diff += 1;
                         // Compare trimmed dims
-                        let (_r1, atlas_p, frames_p) = read_sheet_frames(&plist, &png).unwrap();
-                        let (_r2, atlas_v, frames_v) = read_sheet_frames(&v_plist, &v_png).unwrap();
+                        let (atlas_p, frames_p) = read_sheet_frames(&plist, &png).unwrap();
+                        let (atlas_v, frames_v) = read_sheet_frames(&v_plist, &v_png).unwrap();
                         let dp = frames_p.get(name).unwrap().as_dictionary().unwrap();
                         let dv = frames_v.get(name).unwrap().as_dictionary().unwrap();
                         let ip =
@@ -2258,8 +2291,8 @@ mod tests {
         );
 
         // Same-size frames: how many pixels differ? Is it tiny noise or full redraw?
-        let (_r1, atlas_p, frames_p) = read_sheet_frames(&plist, &png).unwrap();
-        let (_r2, atlas_v, frames_v) = read_sheet_frames(&v_plist, &v_png).unwrap();
+        let (atlas_p, frames_p) = read_sheet_frames(&plist, &png).unwrap();
+        let (atlas_v, frames_v) = read_sheet_frames(&v_plist, &v_png).unwrap();
         let mut same_dims = 0usize;
         let mut near_exact = 0usize; // <=0.5% pixels differ
         let mut mild = 0usize; // <=5%
@@ -2507,7 +2540,7 @@ mod tests {
             let h = hash_trimmed_rgba(img);
             atlas_hashes.get(*n).map(|a| a != &h).unwrap_or(false)
         }) {
-            let (_root, atlas, frames) = read_sheet_frames(
+            let (atlas, frames) = read_sheet_frames(
                 &resources.join("GJ_GameSheet03.plist"),
                 &resources.join("GJ_GameSheet03.png"),
             )
@@ -2700,7 +2733,7 @@ mod perf06_tests {
                     file.sprites.retain(|_, meta| meta.sheet_key != key);
                 }
 
-                let (_root, atlas, frames) = read_sheet_frames(plist_path, png_path)?;
+                let (atlas, frames) = read_sheet_frames(plist_path, png_path)?;
                 let mut added = 0usize;
                 for (sprite_name, frame_val) in frames.iter() {
                     let Some(frame_dict) = frame_val.as_dictionary() else {

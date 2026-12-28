@@ -266,6 +266,7 @@ fn sheet_pairs_in(input_dir: &Path, files: &[ListedFile]) -> Result<Vec<SheetCan
 
 /// `.png` files under `input_dir` that are not the sheet image for any discovered plist/png pair
 /// (same relative folder + stem as a paired plist).
+#[cfg(test)]
 pub fn discover_standalone_pngs(
     input_dir: &Path,
     paired_png_paths: &HashSet<PathBuf>,
@@ -275,6 +276,7 @@ pub fn discover_standalone_pngs(
 
 /// Unpaired `.png` files under `input_dir` (no matching plist), with no stem eligibility filter.
 /// Used by Convert to New Version to copy-through assets like `edit_eAlphaBtn_001.png`.
+#[cfg(test)]
 pub fn discover_unpaired_pngs(
     input_dir: &Path,
     paired_png_paths: &HashSet<PathBuf>,
@@ -293,6 +295,7 @@ pub struct UnpairedPngKey {
 
 /// Unpaired `.png` files under `input_dir` with relative folder + stem keys.
 /// Used when resolving a vanilla game-files plist for PNG-only spritesheets.
+#[cfg(test)]
 pub fn discover_unpaired_png_keys(
     input_dir: &Path,
     paired_png_paths: &HashSet<PathBuf>,
@@ -301,6 +304,7 @@ pub fn discover_unpaired_png_keys(
 }
 
 /// `.fnt` files under `input_dir` whose stem ends with `-hd` or `-uhd` (classic porter eligibility).
+#[cfg(test)]
 pub fn discover_standalone_fnts(input_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
     Ok(FileListing::walk(input_dir)?.standalone_fnts())
 }
