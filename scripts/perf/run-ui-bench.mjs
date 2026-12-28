@@ -1,0 +1,449 @@
+// Measures the production frontend (`dist/`) in headless Chromium with a mocked Tauri backend.
+// Usage: node scripts/perf/run-ui-bench.mjs --out <results.json> [--dist dist] [--runs 7]
+//        [--only substring,substring] [--shots <folder>] [--browser <chromium executable>]
+// Every run uses a new browser context. Main-thread time comes from the Chromium
+// `Performance.getMetrics` counters, so it excludes the raster and GPU work of other threads.
+// See docs/processes/performance-benchmarks.md.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { extname, join, normalize, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { chromium } from "@playwright/test";
+import { installMock, mockData } from "./ui-mock.mjs";
+
+const { values: args } = parseArgs({
+  options: {
+    dist: { type: "string", default: "dist" },
+    out: { type: "string" },
+    runs: { type: "string", default: "7" },
+    only: { type: "string", default: "" },
+    shots: { type: "string" },
+    browser: { type: "string" },
+  },
+});
+
+const MIME = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+const VIEWPORT = { width: 1440, height: 900 };
+/** Layers a robot icon draws: four parts with a glow, a secondary and a primary layer each. */
+const EDITOR_LAYERS = 12;
+
+const dist = resolve(args.dist);
+const server = createServer((request, response) => {
+  const path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname));
+  const file = join(dist, path === "/" ? "index.html" : path);
+  try {
+    const body = readFileSync(file);
+    response.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const origin = `http://127.0.0.1:${server.address().port}/`;
+
+const data = mockData();
+const browser = await chromium.launch({
+  args: ["--js-flags=--expose-gc"],
+  executablePath: args.browser,
+});
+
+const version = browser.version();
+
+async function openPage({ reducedMotion = "reduce" } = {}) {
+  const context = await browser.newContext({ viewport: VIEWPORT, reducedMotion });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.addInitScript(installMock, data);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const transferred = { js: 0, css: 0, font: 0, requests: 0 };
+  page.on("response", async (response) => {
+    if (!response.url().startsWith(origin)) {
+      return;
+    }
+    transferred.requests += 1;
+    const extension = extname(new URL(response.url()).pathname);
+    const size = Number((await response.body().catch(() => Buffer.alloc(0))).length);
+    if (extension === ".js") transferred.js += size;
+    if (extension === ".css") transferred.css += size;
+    if (extension.startsWith(".woff")) transferred.font += size;
+  });
+  return { context, page, cdp, errors, transferred };
+}
+
+async function metrics(cdp) {
+  const { metrics: list } = await cdp.send("Performance.getMetrics");
+  return Object.fromEntries(list.map(({ name, value }) => [name, value]));
+}
+
+/** Lets pending effects, timers of up to 50 ms and one paint finish. */
+async function settle(page) {
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 60);
+      }),
+  );
+}
+
+/** Main-thread cost of `action`, up to the moment the page is idle again. */
+async function cost(session, action) {
+  const before = await metrics(session.cdp);
+  const started = performance.now();
+  await action();
+  const elapsedMs = performance.now() - started;
+  await settle(session.page);
+  const after = await metrics(session.cdp);
+  return {
+    elapsedMs,
+    mainThreadMs: (after.TaskDuration - before.TaskDuration) * 1000,
+    scriptMs: (after.ScriptDuration - before.ScriptDuration) * 1000,
+    styleLayoutMs:
+      (after.LayoutDuration +
+        after.RecalcStyleDuration -
+        before.LayoutDuration -
+        before.RecalcStyleDuration) *
+      1000,
+  };
+}
+
+async function heapMb(session) {
+  await session.page.evaluate(() => globalThis.gc?.());
+  return (await metrics(session.cdp)).JSHeapUsedSize / 2 ** 20;
+}
+
+async function openHome(session) {
+  await session.page.goto(origin);
+  await session.page.waitForSelector(".tm-path-home");
+}
+
+async function openTool(page, id) {
+  await page.click(`[data-tool-id="${id}"]`);
+}
+
+/** Runs `step` once per animation frame inside the page. */
+function everyFrame(page, count, step, argument) {
+  return page.evaluate(
+    async ([total, source, value]) => {
+      const run = new Function(`return (${source})`)();
+      for (let index = 0; index < total; index += 1) {
+        run(index, value);
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+    },
+    [count, step.toString(), argument],
+  );
+}
+
+const cases = [
+  {
+    name: "ui_startup",
+    workload: "load the app to the first Home screen",
+    async run() {
+      const session = await openPage();
+      const started = performance.now();
+      await openHome(session);
+      const readyMs = performance.now() - started;
+      const paint = await session.page.evaluate(
+        () =>
+          new Promise((done) => {
+            const read = () => {
+              const entry = performance
+                .getEntriesByType("paint")
+                .find(({ name }) => name === "first-contentful-paint");
+              if (entry) done(entry.startTime);
+              else requestAnimationFrame(read);
+            };
+            read();
+          }),
+      );
+      const now = await metrics(session.cdp);
+      const loaded = { ...session.transferred };
+      await settle(session.page);
+      return {
+        session,
+        values: {
+          homeReadyMs: readyMs,
+          firstPaintMs: paint,
+          mainThreadMs: now.TaskDuration * 1000,
+          scriptMs: now.ScriptDuration * 1000,
+          jsKb: loaded.js / 1024,
+          cssKb: loaded.css / 1024,
+          heapMb: await heapMb(session),
+        },
+      };
+    },
+  },
+  {
+    name: "ui_idle_home",
+    workload: "Home screen left open for 3 s with animations on",
+    async run() {
+      const session = await openPage({ reducedMotion: "no-preference" });
+      await openHome(session);
+      await session.page.waitForTimeout(2500);
+      return {
+        session,
+        values: await cost(session, () => session.page.waitForTimeout(3000)),
+      };
+    },
+  },
+  {
+    name: "ui_switch_tools",
+    workload: "open each of the 12 tools once from the dock",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await settle(session.page);
+      const ids = await session.page.$$eval("[data-tool-id]", (nodes) => [
+        ...new Set(nodes.filter((node) => !node.disabled).map((node) => node.dataset.toolId)),
+      ]);
+      const values = await cost(session, async () => {
+        for (const id of ids) {
+          await openTool(session.page, id);
+          await session.page.waitForSelector(`[data-tool-id="${id}"].is-on`);
+        }
+      });
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_recolor_open",
+    workload: "open Menu Recolor with 3,000 sprites until the visible thumbnails are drawn",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await settle(session.page);
+      const values = await cost(session, () => openRecolor(session.page));
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_recolor_scroll",
+    workload: "scroll the Menu Recolor grid for 60 frames, 90 px each",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openRecolor(session.page);
+      await settle(session.page);
+      const values = await cost(session, () =>
+        everyFrame(session.page, 60, () => {
+          document.querySelector(".tm-menu-recolor-grid").scrollTop += 90;
+        }),
+      );
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_recolor_slider",
+    workload: "drag a Menu Recolor hue slider for 40 frames with the grid visible",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openRecolor(session.page);
+      await settle(session.page);
+      const values = await cost(session, () => dragRecolorSlider(session.page, 40));
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_library_open",
+    workload: "open the pack library with 200 installed packs",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await settle(session.page);
+      const values = await cost(session, () => openLibrary(session.page));
+      return { session, values: { ...values, heapMb: await heapMb(session) } };
+    },
+  },
+  {
+    name: "ui_progress",
+    workload: "a Splitter run that reports progress on 120 frames",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openTool(session.page, "splitter");
+      await startOperation(session.page);
+      await settle(session.page);
+      const values = await cost(session, () =>
+        everyFrame(session.page, 120, (index) => {
+          window.__perf.emit("operation-progress", {
+            gamesheetName: `GJ_GameSheet0${(index % 4) + 1}-uhd`,
+            spritesCompleted: index * 10,
+            spritesTotal: 1200,
+            plistsCompleted: Math.floor(index / 4),
+            plistsTotal: 30,
+          });
+        }),
+      );
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_editor_open",
+    workload: "open a robot icon (4 parts, 12 layers) in the Icon Editor",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openTool(session.page, "iconEditor");
+      await settle(session.page);
+      const values = await cost(session, () => openIcon(session.page));
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_editor_drag",
+    workload: "drag a layer in the Icon Editor for 60 frames",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openTool(session.page, "iconEditor");
+      await openIcon(session.page);
+      await settle(session.page);
+      const values = await cost(session, () => dragLayer(session.page, 60));
+      return { session, values };
+    },
+  },
+  {
+    name: "ui_particles",
+    workload: "Particle Editor preview running for 3 s",
+    async run() {
+      const session = await openPage({ reducedMotion: "no-preference" });
+      await openHome(session);
+      await openTool(session.page, "particleEditor");
+      await session.page.waitForTimeout(1500);
+      return {
+        session,
+        values: await cost(session, () => session.page.waitForTimeout(3000)),
+      };
+    },
+  },
+];
+
+async function openRecolor(page) {
+  await openTool(page, "menuRecolor");
+  await page.waitForFunction(() => {
+    const tiles = document.querySelectorAll(".tm-menu-recolor-tile");
+    return (
+      tiles.length > 0 && [...tiles].every((tile) => tile.querySelector("img.tm-menu-recolor-thumb"))
+    );
+  });
+}
+
+async function dragRecolorSlider(page, frames) {
+  await everyFrame(
+    page,
+    frames,
+    (index) => {
+      const input = document.querySelector("#tm-menu-recolor-channels input[type=range]");
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      const low = Number(input.min);
+      const high = Number(input.max);
+      setValue.call(input, String(Math.round(low + ((high - low) * (index + 1)) / 60)));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    null,
+  );
+}
+
+async function openLibrary(page) {
+  await openTool(page, "texturePackInstaller");
+  await page.click(".tm-pack-mode-btn:has-text('Library')");
+  await page.waitForFunction(() => document.body.innerText.includes("Fixture Pack 199"));
+}
+
+async function startOperation(page) {
+  for (const field of await page.locator(".tm-fld-path input.tm-inp").all()) {
+    await field.fill("/fixture/input");
+  }
+  await page.click(".tm-tool-runbar .tm-btn-primary");
+  await page.waitForFunction(() => window.__perf.pending !== null);
+}
+
+async function openIcon(page) {
+  await page.evaluate(() => {
+    window.__perf.pickedPath = "/fixture/icons/robot_01-uhd.plist";
+  });
+  await page.click('button[aria-label="Open sheet"]');
+  await page.waitForFunction(
+    (layers) =>
+      document.querySelectorAll(".tm-icon-editor-layer canvas.tm-icon-editor-layer-canvas").length >=
+      layers,
+    EDITOR_LAYERS,
+  );
+}
+
+async function dragLayer(page, frames) {
+  const layer = page.locator(".tm-icon-editor-layer-primary").first();
+  const box = await layer.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let index = 1; index <= frames; index += 1) {
+    await page.mouse.move(x + index, y + (index % 20));
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+  }
+  await page.mouse.up();
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+const wanted = args.only.split(",").filter(Boolean);
+const results = [];
+try {
+  if (args.shots) {
+    mkdirSync(resolve(args.shots), { recursive: true });
+  }
+  for (const { name, workload, run } of cases) {
+    if (wanted.length > 0 && !wanted.some((part) => name.includes(part))) {
+      continue;
+    }
+    const samples = [];
+    for (let index = 0; index < Number(args.runs); index += 1) {
+      const { session, values } = await run();
+      if (args.shots && index === 0) {
+        await session.page.screenshot({ path: join(resolve(args.shots), `${name}.png`) });
+      }
+      if (session.errors.length > 0) {
+        throw new Error(`${name}: page errors ${session.errors.join("; ")}`);
+      }
+      samples.push(values);
+      await session.context.close();
+    }
+    const medians = Object.fromEntries(
+      Object.keys(samples[0]).map((key) => [key, median(samples.map((sample) => sample[key]))]),
+    );
+    results.push({ name, workload, medians, samples });
+    const line = Object.entries(medians).map(([key, value]) => `${key}=${value.toFixed(1)}`);
+    console.log(`${name.padEnd(22)} ${line.join("  ")}  n=${samples.length}`);
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+if (args.out) {
+  writeFileSync(
+    resolve(args.out),
+    `${JSON.stringify(
+      { date: new Date().toISOString(), browser: version, runs: Number(args.runs), results },
+      null,
+      2,
+    )}\n`,
+  );
+}
