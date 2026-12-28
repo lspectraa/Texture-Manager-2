@@ -5,14 +5,13 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use image::imageops::overlay;
-use image::{ImageFormat, Rgba, RgbaImage};
+use image::{Rgba, RgbaImage};
 use plist::Value;
 use rand::RngExt;
 
@@ -25,6 +24,7 @@ use crate::core::glow_composite::{
     composite_icon_layers_for_glow, icon_stem_from_frame_name, sprite_offset_for_frame,
     trimmed_sprite_anchor,
 };
+use crate::core::image_io::rgba_png_data_url;
 use crate::core::icon_editor::icon_editor_load_sheet_sprites_from_atlas;
 use crate::core::particle_sprites::ParticlePreviewSprite;
 use crate::core::splitter::split_sheet_candidate_memory;
@@ -834,19 +834,7 @@ pub fn generate_icon_glow_data_url(
     if let Some(rgb) = color.and_then(parse_hex_rgb) {
         tint_glow_rgb(&mut glow, rgb);
     }
-    rgba_to_png_data_url(&glow)
-}
-
-fn rgba_to_png_data_url(img: &RgbaImage) -> Result<String, AppError> {
-    let mut bytes = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut bytes);
-        img.write_to(&mut cursor, ImageFormat::Png).map_err(|err| {
-            AppError::ParseError(format!("failed to encode glow preview PNG: {err}"))
-        })?;
-    }
-    let b64 = BASE64_STANDARD.encode(&bytes);
-    Ok(format!("data:image/png;base64,{b64}"))
+    rgba_png_data_url(&glow)
 }
 
 /// Generate a PNG data URL of a UHD game icon with glow behind it.
@@ -874,7 +862,7 @@ pub fn glow_maker_preview_data_url(
     let glow = render_icon_glow_from_primary(&source, &tier_options);
     // Overlay the same composite used for glow so extras stay visible at native size.
     let composed = compose_glow_under_icon(&glow, &source);
-    rgba_to_png_data_url(&composed)
+    rgba_png_data_url(&composed)
 }
 
 /// Anchored PNG of an eligible UHD icon (no glow) for Particle Editor silhouettes.
@@ -917,16 +905,8 @@ pub fn random_uhd_icon_preview_data_url(
         (blank_preview_rgba(), 0.5, 0.5)
     };
 
-    let mut bytes = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut bytes);
-        icon.write_to(&mut cursor, ImageFormat::Png)
-            .map_err(|err| {
-                AppError::ParseError(format!("failed to encode glow preview PNG: {err}"))
-            })?;
-    }
     Ok(ParticlePreviewSprite {
-        data_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&bytes)),
+        data_url: rgba_png_data_url(&icon)?,
         anchor_x,
         anchor_y,
     })
@@ -1388,7 +1368,7 @@ mod tests {
     #[test]
     fn generate_icon_glow_data_url_pads_and_tints() {
         let source = tiny_primary();
-        let source_url = rgba_to_png_data_url(&source).expect("encode source");
+        let source_url = rgba_png_data_url(&source).expect("encode source");
         let glow_url =
             generate_icon_glow_data_url(&source_url, 2, Some("#ff0000")).expect("generate");
         let glow = decode_png_data_url(&glow_url).expect("decode glow");

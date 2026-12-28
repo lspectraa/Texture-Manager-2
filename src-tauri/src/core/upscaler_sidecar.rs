@@ -971,7 +971,7 @@ pub fn upscale_rgba_image(
 
     let upscaled = image::open(&output_path)
         .map_err(|e| AppError::IoError(e.to_string()))?
-        .to_rgba8();
+        .into_rgba8();
     let cropped = crop_scaled_padding(&upscaled, image.width(), image.height(), scale)?;
     validate_scaled_dims(image, &cropped, scale)?;
     let _ = fs::remove_file(&input_path);
@@ -1013,7 +1013,7 @@ fn upscale_chunk_directory(
         }
         let upscaled = image::open(&path)
             .map_err(|e| AppError::IoError(e.to_string()))?
-            .to_rgba8();
+            .into_rgba8();
         let cropped = crop_scaled_padding(&upscaled, src.width(), src.height(), scale)?;
         validate_scaled_dims(src, &cropped, scale)?;
         out.push(cropped);

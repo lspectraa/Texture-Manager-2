@@ -1,16 +1,15 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use image::imageops::rotate270;
-use image::{DynamicImage, GenericImageView, Rgba, RgbaImage};
+use image::RgbaImage;
 use plist::{Dictionary, Value};
 use rayon::prelude::*;
 
 use crate::core::contracts::SplitterOptions;
 use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
-use crate::core::image_io::save_dynamic_png_fast;
+use crate::core::image_io::save_rgba_png_fast;
 use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
@@ -28,20 +27,24 @@ pub struct SplitMemoryResult {
     pub issues: Vec<ReportIssue>,
 }
 
-pub fn split_sheet_candidate_memory<F>(
-    candidate: &SheetCandidate,
-    options: &SplitterOptions,
-    mut on_sprite_done: F,
-) -> Result<SplitMemoryResult, AppError>
-where
-    F: FnMut() + Send,
-{
+/// Parsed plist (frames normalized to format 3) and decoded atlas of a sheet.
+fn read_sheet(candidate: &SheetCandidate) -> Result<(Value, RgbaImage), AppError> {
     let mut plist_root = Value::from_file(&candidate.plist_path)
         .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
     normalize_plist_frames_to_format3(&mut plist_root);
-    let source_image = image::open(&candidate.png_path)
-        .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?;
+    let atlas = image::open(&candidate.png_path)
+        .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?
+        .into_rgba8();
+    Ok((plist_root, atlas))
+}
 
+/// Computes where every frame of `plist_root` sits in the atlas and rewrites its geometry to
+/// the extracted sprite's. Frames that cannot be extracted are dropped and reported.
+fn plan_frames(
+    plist_root: &mut Value,
+    atlas: &RgbaImage,
+    issues: &mut Vec<ReportIssue>,
+) -> Result<Vec<(String, FramePlan)>, AppError> {
     let frames = plist_root
         .as_dictionary_mut()
         .and_then(|root| root.get_mut("frames"))
@@ -50,42 +53,59 @@ where
             "plist missing top-level `frames` dictionary".to_string(),
         ))?;
 
-    let mut issues: Vec<ReportIssue> = Vec::new();
-    let mut sprites: BTreeMap<String, RgbaImage> = BTreeMap::new();
-    let mut files_processed = 0_usize;
-
-    for (frame_name, frame_value) in frames.iter_mut() {
-        let Some(frame_dict) = frame_value.as_dictionary_mut() else {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: "frame is not a dictionary; skipping".to_string(),
-                file: Some(frame_name.clone()),
-            });
-            continue;
+    let mut plans = Vec::with_capacity(frames.len());
+    frames.retain(|frame_name, frame_value| {
+        let planned = match frame_value.as_dictionary_mut() {
+            Some(frame_dict) => plan_frame(frame_dict, atlas.width(), atlas.height())
+                .map_err(|err| err.to_string()),
+            None => Err("frame is not a dictionary; skipping".to_string()),
         };
-
-        match extract_frame_image(&source_image, frame_dict, options) {
-            Ok(extracted) => {
-                sprites.insert(frame_name.clone(), extracted.to_rgba8());
-                files_processed += 1;
-                on_sprite_done();
+        match planned {
+            Ok(plan) => {
+                plans.push((frame_name.clone(), plan));
+                true
             }
-            Err(err) => {
+            Err(message) => {
                 issues.push(ReportIssue {
                     level: ReportLevel::Warning,
-                    message: err.to_string(),
+                    message,
                     file: Some(frame_name.clone()),
                 });
+                false
             }
         }
-    }
+    });
+    Ok(plans)
+}
 
-    let extracted: HashSet<String> = sprites.keys().cloned().collect();
-    frames.retain(|name, _| extracted.contains(name));
+pub fn split_sheet_candidate_memory<F>(
+    candidate: &SheetCandidate,
+    _options: &SplitterOptions,
+    mut on_sprite_done: F,
+) -> Result<SplitMemoryResult, AppError>
+where
+    F: FnMut() + Send,
+{
+    let (mut plist_root, atlas) = read_sheet(candidate)?;
+    let mut issues: Vec<ReportIssue> = Vec::new();
+    let plans = plan_frames(&mut plist_root, &atlas, &mut issues)?;
+    let extracted: Vec<(String, RgbaImage)> = plans
+        .into_par_iter()
+        .map(|(name, plan)| {
+            let sprite = extract_planned_frame(&atlas, &plan);
+            (name, sprite)
+        })
+        .collect();
+    drop(atlas);
+
+    let files_processed = extracted.len();
+    for _ in 0..files_processed {
+        on_sprite_done();
+    }
 
     Ok(SplitMemoryResult {
         plist_root,
-        sprites,
+        sprites: extracted.into_iter().collect(),
         files_processed,
         issues,
     })
@@ -94,72 +114,29 @@ where
 pub fn split_sheet_candidate<F>(
     candidate: &SheetCandidate,
     output_dir: &Path,
-    options: &SplitterOptions,
+    _options: &SplitterOptions,
     mut on_sprite_done: F,
 ) -> Result<SplitExecutionResult, AppError>
 where
     F: FnMut() + Send,
 {
-    let mut plist_root = Value::from_file(&candidate.plist_path)
-        .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
-    normalize_plist_frames_to_format3(&mut plist_root);
-    let source_image = image::open(&candidate.png_path)
-        .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?;
-
-    let frames = plist_root
-        .as_dictionary_mut()
-        .and_then(|root| root.get_mut("frames"))
-        .and_then(Value::as_dictionary_mut)
-        .ok_or(AppError::ParseError(
-            "plist missing top-level `frames` dictionary".to_string(),
-        ))?;
-
+    let (mut plist_root, atlas) = read_sheet(candidate)?;
     let mut issues: Vec<ReportIssue> = Vec::new();
-    let mut files_processed = 0_usize;
+    let plans = plan_frames(&mut plist_root, &atlas, &mut issues)?;
 
-    let mut pending: Vec<(PathBuf, DynamicImage, String)> = Vec::new();
-    for (frame_name, frame_value) in frames.iter_mut() {
-        let Some(frame_dict) = frame_value.as_dictionary_mut() else {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: "frame is not a dictionary; skipping".to_string(),
-                file: Some(frame_name.clone()),
-            });
-            continue;
-        };
-
-        match extract_frame_image(&source_image, frame_dict, options) {
-            Ok(extracted) => {
-                let sprite_path = build_sprite_output_path(candidate, output_dir, frame_name);
-                pending.push((sprite_path, extracted, frame_name.clone()));
-            }
-            Err(err) => {
-                issues.push(ReportIssue {
-                    level: ReportLevel::Warning,
-                    message: err.to_string(),
-                    file: Some(frame_name.clone()),
-                });
-            }
-        }
-    }
-
-    let extracted: HashSet<String> = pending.iter().map(|(_, _, name)| name.clone()).collect();
-    frames.retain(|name, _| extracted.contains(name));
-
-    let write_results: Vec<(String, Result<(), AppError>)> = pending
+    // Each sprite is extracted, written and dropped by one worker, so a sheet never holds all
+    // of its sprites in memory next to the atlas.
+    let write_results: Vec<(String, Result<(), AppError>)> = plans
         .into_par_iter()
-        .map(|(sprite_path, extracted, frame_name)| {
-            let write = (|| -> Result<(), AppError> {
-                if let Some(parent) = sprite_path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                save_dynamic_png_fast(&sprite_path, &extracted)?;
-                Ok(())
-            })();
-            (frame_name, write)
+        .map(|(frame_name, plan)| {
+            let sprite_path = build_sprite_output_path(candidate, output_dir, &frame_name);
+            let sprite = extract_planned_frame(&atlas, &plan);
+            (frame_name, write_sprite_png(&sprite_path, &sprite))
         })
         .collect();
+    drop(atlas);
 
+    let mut files_processed = 0_usize;
     for (frame_name, write) in write_results {
         match write {
             Ok(()) => {
@@ -186,6 +163,21 @@ where
         files_processed,
         issues,
     })
+}
+
+/// Writes a sprite, creating its folder when it is missing. Nearly every sprite goes into a
+/// folder that exists already, so the folder is only touched after a failed write.
+pub(crate) fn write_sprite_png(path: &Path, sprite: &RgbaImage) -> Result<(), AppError> {
+    let Err(first_error) = save_rgba_png_fast(path, sprite) else {
+        return Ok(());
+    };
+    match path.parent() {
+        Some(parent) if !parent.is_dir() => {
+            fs::create_dir_all(parent)?;
+            save_rgba_png_fast(path, sprite)
+        }
+        _ => Err(first_error),
+    }
 }
 
 fn build_sprite_output_path(
@@ -260,81 +252,101 @@ pub(crate) fn atlas_frame_crop(
     })
 }
 
-pub(crate) fn extract_frame_image(
-    source_image: &DynamicImage,
-    frame_dict: &mut Dictionary,
-    _options: &SplitterOptions,
-) -> Result<DynamicImage, AppError> {
-    let sprite_offset_raw =
-        get_optional_string(frame_dict, "spriteOffset").map(std::string::ToString::to_string);
-    let texture_rotated = get_bool(frame_dict, "textureRotated").unwrap_or(false);
-
-    let (img_w, img_h) = source_image.dimensions();
-    let crop = atlas_frame_crop(frame_dict, img_w, img_h)?;
-    let mut sprite = source_image.crop_imm(crop.x, crop.y, crop.width, crop.height);
-
-    const LOCKED_PRE_ROTATE: bool = true;
-    if LOCKED_PRE_ROTATE && texture_rotated {
-        let rotated = rotate270(&sprite.to_rgba8());
-        sprite = DynamicImage::ImageRgba8(rotated);
-        frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
-    }
-
-    const LOCKED_OFFSET_NULLIFY: bool = true;
-    if LOCKED_OFFSET_NULLIFY {
-        let offset_raw = sprite_offset_raw.as_deref().unwrap_or("{0,0}");
-        let (offset_x_raw, offset_y_raw) = parse_pair_signed(offset_raw)?;
-        let offset_x = (offset_x_raw * 2.0).round() as i32;
-        let offset_y = (offset_y_raw * 2.0).round() as i32;
-        let baked = bake_offset(sprite, offset_x, offset_y);
-
-        let baked_w = baked.width();
-        let baked_h = baked.height();
-        frame_dict.insert(
-            "spriteOffset".to_string(),
-            Value::String("{0,0}".to_string()),
-        );
-        frame_dict.insert(
-            "spriteSize".to_string(),
-            Value::String(format!("{{{},{} }}", baked_w, baked_h).replace(" ", "")),
-        );
-        frame_dict.insert(
-            "spriteSourceSize".to_string(),
-            Value::String(format!("{{{},{} }}", baked_w, baked_h).replace(" ", "")),
-        );
-        return Ok(DynamicImage::ImageRgba8(baked));
-    }
-
-    Ok(sprite)
+/// Where a frame's pixels are in the atlas and how they land in its sprite.
+pub(crate) struct FramePlan {
+    crop: AtlasFrameCrop,
+    rotated: bool,
+    /// `spriteOffset`, doubled: the sprite grows by this much so that it needs no offset.
+    offset_x: i32,
+    offset_y: i32,
 }
 
-fn bake_offset(image: DynamicImage, offset_x: i32, offset_y: i32) -> RgbaImage {
-    let sprite = image.to_rgba8();
-    // Zero offset: return pixels unchanged. `overlay` alpha-blends onto a clear canvas and
-    // can alter semi-transparent edge texels (breaking sprite-hash cache lookups).
-    if offset_x == 0 && offset_y == 0 {
-        return sprite;
+impl FramePlan {
+    fn sprite_size(&self) -> (u32, u32) {
+        let (width, height) = if self.rotated {
+            (self.crop.height, self.crop.width)
+        } else {
+            (self.crop.width, self.crop.height)
+        };
+        (
+            width + self.offset_x.unsigned_abs(),
+            height + self.offset_y.unsigned_abs(),
+        )
     }
+}
 
-    let width = sprite.width() + offset_x.unsigned_abs();
-    let height = sprite.height() + offset_y.unsigned_abs();
-
-    let mut canvas = RgbaImage::from_pixel(width.max(1), height.max(1), Rgba([0, 0, 0, 0]));
-
-    let paste_x = if offset_x <= 0 {
-        0
-    } else {
-        offset_x.unsigned_abs()
+/// Reads a frame's geometry and rewrites it for the extracted sprite: upright, no offset.
+fn plan_frame(frame_dict: &mut Dictionary, img_w: u32, img_h: u32) -> Result<FramePlan, AppError> {
+    let rotated = get_bool(frame_dict, "textureRotated").unwrap_or(false);
+    let crop = atlas_frame_crop(frame_dict, img_w, img_h)?;
+    if rotated {
+        frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
+    }
+    let offset_raw = get_optional_string(frame_dict, "spriteOffset").unwrap_or("{0,0}");
+    let (offset_x_raw, offset_y_raw) = parse_pair_signed(offset_raw)?;
+    let plan = FramePlan {
+        crop,
+        rotated,
+        offset_x: (offset_x_raw * 2.0).round() as i32,
+        offset_y: (offset_y_raw * 2.0).round() as i32,
     };
-    let paste_y = if offset_y <= 0 {
-        offset_y.unsigned_abs()
+
+    let (width, height) = plan.sprite_size();
+    let size = format!("{{{width},{height}}}");
+    frame_dict.insert(
+        "spriteOffset".to_string(),
+        Value::String("{0,0}".to_string()),
+    );
+    frame_dict.insert("spriteSize".to_string(), Value::String(size.clone()));
+    frame_dict.insert("spriteSourceSize".to_string(), Value::String(size));
+    Ok(plan)
+}
+
+/// Copies a planned frame out of the atlas in one pass. Pixels are copied, never blended, so
+/// semi-transparent edges stay bit-identical (sprite hashes depend on that).
+fn extract_planned_frame(atlas: &RgbaImage, plan: &FramePlan) -> RgbaImage {
+    const BYTES_PER_PIXEL: usize = 4;
+    let (sprite_w, sprite_h) = plan.sprite_size();
+    let paste_x = plan.offset_x.max(0) as usize;
+    let paste_y = if plan.offset_y <= 0 {
+        plan.offset_y.unsigned_abs() as usize
     } else {
         0
     };
+    let mut sprite = RgbaImage::new(sprite_w, sprite_h);
+    let sprite_stride = sprite_w as usize * BYTES_PER_PIXEL;
+    let atlas_stride = atlas.width() as usize * BYTES_PER_PIXEL;
+    let (crop_x, crop_y) = (plan.crop.x as usize, plan.crop.y as usize);
+    let (crop_w, crop_h) = (plan.crop.width as usize, plan.crop.height as usize);
+    let source = atlas.as_raw();
+    let target: &mut [u8] = sprite.as_mut();
 
-    // Copy (no blend) so RGB/A of the crop stay bit-identical after padding.
-    let _ = image::imageops::replace(&mut canvas, &sprite, i64::from(paste_x), i64::from(paste_y));
-    canvas
+    for row in 0..crop_h {
+        let start = (crop_y + row) * atlas_stride + crop_x * BYTES_PER_PIXEL;
+        let line = &source[start..start + crop_w * BYTES_PER_PIXEL];
+        if plan.rotated {
+            // Quarter turn counterclockwise: atlas row `row` becomes sprite column `row`,
+            // read bottom to top.
+            let column = (paste_x + row) * BYTES_PER_PIXEL;
+            for (x, pixel) in line.chunks_exact(BYTES_PER_PIXEL).enumerate() {
+                let at = (paste_y + crop_w - 1 - x) * sprite_stride + column;
+                target[at..at + BYTES_PER_PIXEL].copy_from_slice(pixel);
+            }
+        } else {
+            let at = (paste_y + row) * sprite_stride + paste_x * BYTES_PER_PIXEL;
+            target[at..at + line.len()].copy_from_slice(line);
+        }
+    }
+    sprite
+}
+
+/// Extracts one frame and rewrites its plist geometry to match the sprite.
+pub(crate) fn extract_frame_image(
+    atlas: &RgbaImage,
+    frame_dict: &mut Dictionary,
+) -> Result<RgbaImage, AppError> {
+    let plan = plan_frame(frame_dict, atlas.width(), atlas.height())?;
+    Ok(extract_planned_frame(atlas, &plan))
 }
 
 fn get_string<'a>(dict: &'a Dictionary, key: &str) -> Result<&'a str, AppError> {
@@ -420,8 +432,7 @@ fn parse_numbers(value: &str) -> Result<Vec<f32>, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_frame_image;
-    use crate::core::contracts::SplitterOptions;
+    use super::{extract_frame_image, get_bool, get_string};
     use crate::core::plist::normalize_plist_frames_to_format3;
     use image::{Rgba, RgbaImage};
     use plist::{Dictionary, Value};
@@ -461,16 +472,74 @@ mod tests {
 
         let mut atlas = RgbaImage::from_pixel(8, 8, Rgba([0, 0, 0, 0]));
         atlas.put_pixel(1, 2, Rgba([255, 0, 0, 255]));
-        let extracted = extract_frame_image(
-            &image::DynamicImage::ImageRgba8(atlas),
-            frame_dict,
-            &SplitterOptions {
-                sheet_concurrency: 1,
-                skip_icons: false,
-            },
-        )
-        .expect("extract");
+        let extracted = extract_frame_image(&atlas, frame_dict).expect("extract");
         assert!(extracted.width() >= 1);
         assert!(extracted.height() >= 1);
+    }
+
+    /// Rotate, then paste onto a padded canvas: the steps the one-pass copy replaced.
+    fn extract_step_by_step(
+        atlas: &RgbaImage,
+        rect: (u32, u32, u32, u32),
+        rotated: bool,
+        offset: (f32, f32),
+    ) -> RgbaImage {
+        use image::imageops::{crop_imm, replace, rotate270};
+        let (x, y, width, height) = rect;
+        let (crop_w, crop_h) = if rotated { (height, width) } else { (width, height) };
+        let crop_w = crop_w.min(atlas.width() - x).max(1);
+        let crop_h = crop_h.min(atlas.height() - y).max(1);
+        let mut sprite = crop_imm(atlas, x, y, crop_w, crop_h).to_image();
+        if rotated {
+            sprite = rotate270(&sprite);
+        }
+        let offset_x = (offset.0 * 2.0).round() as i32;
+        let offset_y = (offset.1 * 2.0).round() as i32;
+        let mut canvas = RgbaImage::new(
+            sprite.width() + offset_x.unsigned_abs(),
+            sprite.height() + offset_y.unsigned_abs(),
+        );
+        let paste_y = if offset_y <= 0 { offset_y.unsigned_abs() } else { 0 };
+        replace(&mut canvas, &sprite, i64::from(offset_x.max(0)), i64::from(paste_y));
+        canvas
+    }
+
+    #[test]
+    fn one_pass_extraction_matches_crop_rotate_and_paste() {
+        let atlas = RgbaImage::from_fn(37, 29, |x, y| {
+            Rgba([x as u8, y as u8, (x * y) as u8, (x * 7 + y * 13) as u8])
+        });
+        let rects = [(0, 0, 1, 1), (3, 5, 9, 4), (30, 20, 12, 12), (0, 0, 37, 29), (36, 28, 5, 5)];
+        let offsets = [(0.0, 0.0), (1.5, -2.0), (-3.0, 4.5), (0.2, 0.3)];
+        for rect in rects {
+            for rotated in [false, true] {
+                for offset in offsets {
+                    let (x, y, width, height) = rect;
+                    let mut frame = Dictionary::new();
+                    let text = |value: String| Value::String(value);
+                    frame.insert(
+                        "textureRect".into(),
+                        text(format!("{{{{{x},{y}}},{{{width},{height}}}}}")),
+                    );
+                    frame.insert("spriteSize".into(), text(format!("{{{width},{height}}}")));
+                    frame.insert(
+                        "spriteOffset".into(),
+                        text(format!("{{{},{}}}", offset.0, offset.1)),
+                    );
+                    frame.insert("textureRotated".into(), Value::Boolean(rotated));
+
+                    let sprite = extract_frame_image(&atlas, &mut frame).expect("extract");
+                    let expected = extract_step_by_step(&atlas, rect, rotated, offset);
+                    let label = format!("{rect:?} rotated={rotated} offset={offset:?}");
+                    assert_eq!(sprite.dimensions(), expected.dimensions(), "{label}");
+                    assert!(sprite.as_raw() == expected.as_raw(), "{label}");
+                    let size = format!("{{{},{}}}", sprite.width(), sprite.height());
+                    assert_eq!(get_string(&frame, "spriteSize").unwrap(), size);
+                    assert_eq!(get_string(&frame, "spriteSourceSize").unwrap(), size);
+                    assert_eq!(get_string(&frame, "spriteOffset").unwrap(), "{0,0}");
+                    assert_eq!(get_bool(&frame, "textureRotated"), Some(false));
+                }
+            }
+        }
     }
 }

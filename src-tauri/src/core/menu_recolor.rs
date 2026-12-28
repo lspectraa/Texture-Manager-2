@@ -8,21 +8,19 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Instant, UNIX_EPOCH};
 
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine as _;
-use image::{imageops::FilterType, ImageFormat, RgbaImage};
+use image::{imageops::FilterType, RgbaImage};
 use plist::Value;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::color::{apply_color_recipe, ColorRecipe};
 use crate::core::contracts::{phase_defaults, MenuRecolorOptions, MenuRecolorRuleSet, SpriteOverride};
-use crate::core::discovery::{discover_sheet_pairs, discover_unpaired_png_keys, SheetCandidate};
+use crate::core::discovery::{has_extension, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
     ensure_sheet_split_cached, find_current_sheet_for_input, GameFilesLayout,
 };
-use crate::core::image_io::save_rgba_png_fast;
+use crate::core::image_io::{rgba_png_data_url, save_rgba_png_fast};
 use crate::core::plist::normalize_plist_frames_to_format3;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
 use crate::core::safe_fs::path_from_slashes;
@@ -282,7 +280,7 @@ fn sprite_included(sprite: &DiscoveredSprite, options: &MenuRecolorOptions) -> b
 }
 
 pub fn discover_menu_sprites(input_dir: &Path) -> Result<Vec<DiscoveredSprite>, AppError> {
-    let (sources, _skipped) = discover_sources(input_dir)?;
+    let sources = discover_sources(input_dir)?.sources;
     Ok(sources.into_iter().map(|source| source.sprite).collect())
 }
 
@@ -600,20 +598,36 @@ pub fn ensure_menu_recolor_default_input(
     }))
 }
 
-fn discover_sources(input_dir: &Path) -> Result<(Vec<SpriteSource>, Vec<ReportIssue>), AppError> {
-    let sheets = discover_sheet_pairs(input_dir)?;
+/// Everything recolorable below an input folder.
+struct DiscoveredSources {
+    sources: Vec<SpriteSource>,
+    /// `SpriteKind::SheetFrame::candidate_index` points into this list.
+    sheets: Vec<SheetCandidate>,
+    /// Plists without a `frames` section.
+    skipped: Vec<ReportIssue>,
+}
+
+fn discover_sources(input_dir: &Path) -> Result<DiscoveredSources, AppError> {
+    let listing = FileListing::walk(input_dir)?;
+    let sheets = listing.sheet_pairs()?;
     let mut paired_pngs = HashSet::new();
     for sheet in &sheets {
         paired_pngs.insert(sheet.png_path.clone());
     }
-    let orphan_stems = orphan_plist_stems_by_dir(input_dir, &sheets)?;
+    let orphan_stems = orphan_plist_stems_by_dir(&listing, &sheets);
     let mut sources = Vec::new();
     let mut skipped = Vec::new();
-    for (index, sheet) in sheets.iter().enumerate() {
-        if is_exempt_gamesheet_stem(&sheet.stem) {
-            continue;
-        }
-        let Some(frame_names) = frame_names_in_plist(&sheet.plist_path)? else {
+    let names_by_sheet: Vec<Result<Option<Vec<String>>, AppError>> = sheets
+        .par_iter()
+        .map(|sheet| {
+            if is_exempt_gamesheet_stem(&sheet.stem) {
+                return Ok(Some(Vec::new()));
+            }
+            frame_names_in_plist(&sheet.plist_path)
+        })
+        .collect();
+    for ((index, sheet), frame_names) in sheets.iter().enumerate().zip(names_by_sheet) {
+        let Some(frame_names) = frame_names? else {
             skipped.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "Skipped plist with no frames section.".to_string(),
@@ -641,7 +655,7 @@ fn discover_sources(input_dir: &Path) -> Result<(Vec<SpriteSource>, Vec<ReportIs
             });
         }
     }
-    let loose = discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+    let loose = listing.unpaired_png_keys(&paired_pngs)?;
     for png in loose {
         let relative = loose_relative(input_dir, &png.png_path)?;
         let name = format!("{}.png", png.stem);
@@ -668,48 +682,39 @@ fn discover_sources(input_dir: &Path) -> Result<(Vec<SpriteSource>, Vec<ReportIs
         });
     }
     sources.sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
-    Ok((sources, skipped))
+    Ok(DiscoveredSources {
+        sources,
+        sheets,
+        skipped,
+    })
 }
 
 /// Split-cache folders keep a plist without the atlas PNG. Attach that stem to loose frames.
 fn orphan_plist_stems_by_dir(
-    input_dir: &Path,
+    listing: &FileListing,
     sheets: &[SheetCandidate],
-) -> Result<HashMap<PathBuf, String>, AppError> {
-    let paired_plist: HashSet<PathBuf> = sheets.iter().map(|sheet| sheet.plist_path.clone()).collect();
+) -> HashMap<PathBuf, String> {
+    let paired_plist: HashSet<&Path> = sheets
+        .iter()
+        .map(|sheet| sheet.plist_path.as_path())
+        .collect();
     let mut stems = HashMap::new();
-    let mut stack = vec![input_dir.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-                continue;
-            }
-            let is_plist = path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.eq_ignore_ascii_case("plist"))
-                .unwrap_or(false);
-            if !is_plist || paired_plist.contains(&path) {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            let Some(parent) = path.parent() else {
-                continue;
-            };
-            stems
-                .entry(parent.to_path_buf())
-                .or_insert_with(|| stem.to_string());
+    for path in listing.paths() {
+        if !has_extension(path, "plist") || paired_plist.contains(path) {
+            continue;
         }
+        let (Some(stem), Some(parent)) = (
+            path.file_stem().and_then(|value| value.to_str()),
+            path.parent(),
+        ) else {
+            continue;
+        };
+        // The first plist in directory order names the folder.
+        stems
+            .entry(parent.to_path_buf())
+            .or_insert_with(|| stem.to_string());
     }
-    Ok(stems)
+    stems
 }
 
 pub fn menu_recolor_thumbs(
@@ -729,8 +734,9 @@ pub fn menu_recolor_thumbs(
         .map(|session| session.input_dir != input_dir)
         .unwrap_or(true)
     {
-        let (sources, _skipped) = discover_sources(input_dir)?;
-        let sheets = discover_sheet_pairs(input_dir)?;
+        let DiscoveredSources {
+            sources, sheets, ..
+        } = discover_sources(input_dir)?;
         let mut sources_by_id = HashMap::with_capacity(sources.len());
         for source in sources {
             sources_by_id.insert(source.sprite.id.clone(), source);
@@ -755,7 +761,7 @@ pub fn menu_recolor_thumbs(
         let image = match &source.kind {
             SpriteKind::LoosePng { path } => image::open(path)
                 .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?
-                .to_rgba8(),
+                .into_rgba8(),
             SpriteKind::SheetFrame {
                 candidate_index,
                 frame_name,
@@ -788,7 +794,7 @@ pub fn menu_recolor_thumbs(
         .map(|(id, thumb)| {
             Ok(MenuRecolorThumb {
                 id,
-                data_url: rgba_to_data_url(&thumb)?,
+                data_url: rgba_png_data_url(&thumb)?,
             })
         })
         .collect();
@@ -832,8 +838,11 @@ where
     F: FnMut(OperationProgress),
 {
     let options = normalize_menu_recolor_options(options.clone());
-    let (sources, mut issues) = discover_sources(input_dir)?;
-    let sheets = discover_sheet_pairs(input_dir)?;
+    let DiscoveredSources {
+        sources,
+        sheets,
+        skipped: mut issues,
+    } = discover_sources(input_dir)?;
     let files_seen = sources.len();
     let total = files_seen as u32;
     let mut completed = 0u32;
@@ -1472,17 +1481,6 @@ fn downscale_thumb(image: &RgbaImage) -> RgbaImage {
     image::imageops::resize(image, nw, nh, FilterType::Triangle)
 }
 
-fn rgba_to_data_url(image: &RgbaImage) -> Result<String, AppError> {
-    let mut bytes = Vec::new();
-    {
-        let mut cursor = std::io::Cursor::new(&mut bytes);
-        image::DynamicImage::ImageRgba8(image.clone())
-            .write_to(&mut cursor, ImageFormat::Png)
-            .map_err(|err| AppError::ParseError(format!("failed to encode thumb: {err}")))?;
-    }
-    Ok(format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes)))
-}
-
 /// Progress callback stored behind a mutex at the executor boundary.
 pub fn run_menu_recolor_shared<F>(
     input_dir: &Path,
@@ -2119,8 +2117,11 @@ mod perf12_tests {
             F: FnMut(OperationProgress),
         {
             let options = normalize_menu_recolor_options(options.clone());
-            let (sources, mut issues) = discover_sources(input_dir)?;
-            let sheets = discover_sheet_pairs(input_dir)?;
+            let DiscoveredSources {
+                sources,
+                sheets,
+                skipped: mut issues,
+            } = discover_sources(input_dir)?;
             let files_seen = sources.len();
             let mut files_processed = 0usize;
             let total = files_seen as u32;

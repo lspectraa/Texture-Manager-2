@@ -1,18 +1,18 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
-use image::{DynamicImage, ImageFormat, RgbaImage};
+use image::RgbaImage;
 use plist::{Dictionary, Value};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::contracts::MergerOptions;
 use crate::core::errors::AppError;
 use crate::core::glow_composite::icon_stem_from_frame_name;
-use crate::core::image_io::save_dynamic_png_fast;
+use crate::core::image_io::{rgba_png_data_url, save_rgba_png_fast};
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::{
     denormalize_plist_if_format2, frame_matches_icon_plist_format,
@@ -214,7 +214,7 @@ pub fn icon_editor_save_plist(
     let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
 
     let frames = frames_dictionary(root_dict)?;
     let mut frame_names: Vec<String> = frames.keys().cloned().collect();
@@ -320,7 +320,7 @@ pub fn icon_editor_save_plist(
             &merger_options,
             &mut on_sprite_loaded,
         )?;
-        save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))?;
+        save_rgba_png_fast(&atlas_path, &merged_atlas)?;
     } else {
         let texture_rotated_snapshot = {
             let root_dict = plist_root.as_dictionary().ok_or_else(|| {
@@ -448,10 +448,10 @@ pub fn icon_editor_import_frame(
 
     let imported = image::open(texture_path)
         .map_err(|err| AppError::ParseError(format!("failed to open imported png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
     sprites.insert(actual_frame_key, imported);
 
@@ -496,7 +496,7 @@ pub fn icon_editor_rotate_frame(
     let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
 
     let Some(sprite) = sprites.remove(&actual_frame_key) else {
@@ -558,12 +558,12 @@ pub fn icon_editor_add_frame(
 
     let sprite = image::open(texture_path)
         .map_err(|err| AppError::ParseError(format!("failed to open imported png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let sprite_width = sprite.width().max(1);
     let sprite_height = sprite.height().max(1);
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
 
     let plist_key = ensure_png_frame_key(frame_name);
@@ -612,15 +612,14 @@ pub fn icon_editor_extract_frames(
         ));
     }
     let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
-    let atlas_image = image::open(&atlas_path)
-        .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?;
-    let atlas_rgba = atlas_image.to_rgba8();
+    let atlas_rgba = image::open(&atlas_path)
+        .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
+        .into_rgba8();
 
     let mut names: Vec<String> = frames_dict.keys().cloned().collect();
     names.sort();
 
-    let mut extracted: Vec<IconEditorExtractedFrame> = Vec::with_capacity(names.len());
-    for frame_name in names {
+    let extract = |frame_name: String| -> Result<IconEditorExtractedFrame, AppError> {
         let frame_dict = frames_dict
             .get(&frame_name)
             .and_then(Value::as_dictionary)
@@ -640,18 +639,14 @@ pub fn icon_editor_extract_frames(
             texture_rotated,
         )?;
 
-        let mut cursor = Cursor::new(Vec::<u8>::new());
-        DynamicImage::ImageRgba8(final_sprite)
-            .write_to(&mut cursor, ImageFormat::Png)
-            .map_err(|err| AppError::IoError(err.to_string()))?;
-        let encoded = BASE64_STANDARD.encode(cursor.into_inner());
-        extracted.push(IconEditorExtractedFrame {
+        Ok(IconEditorExtractedFrame {
             name: frame_name,
-            png_data_url: format!("data:image/png;base64,{encoded}"),
-        });
-    }
-
-    Ok(extracted)
+            png_data_url: rgba_png_data_url(&final_sprite)?,
+        })
+    };
+    // Collected before looking at errors, so the first frame in name order decides the message.
+    let extracted: Vec<_> = names.into_par_iter().map(extract).collect();
+    extracted.into_iter().collect()
 }
 
 /// Load gamesheet frame sprites as RGBA images (same atlas resolution as the Icon Editor).
@@ -694,7 +689,7 @@ pub(crate) fn icon_editor_load_sheet_sprites_from_atlas(
                 atlas_path.display()
             ))
         })?
-        .to_rgba8();
+        .into_rgba8();
 
     let mut sprites: BTreeMap<String, RgbaImage> = BTreeMap::new();
     for (frame_name, frame_value) in frames_dict {
@@ -922,7 +917,7 @@ fn finalize_sheet_stem_in_plist(
 
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
     let mut sprites = collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
     let merger_options = MergerOptions {
         include_outside_plist_files: false,
@@ -938,7 +933,7 @@ fn finalize_sheet_stem_in_plist(
         &merger_options,
         &mut on_sprite_loaded,
     )?;
-    save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))?;
+    save_rgba_png_fast(&atlas_path, &merged_atlas)?;
     write_plist_atomically(plist_path, &plist_root)
 }
 
@@ -1055,7 +1050,7 @@ pub fn icon_editor_copy_sheet(
     let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-        .to_rgba8();
+        .into_rgba8();
 
     let frames = frames_dictionary(root_dict)?;
     let mut frame_names: Vec<String> = frames.keys().cloned().collect();
@@ -1217,7 +1212,7 @@ pub fn icon_editor_copy_sheet(
             &merger_options,
             &mut on_sprite_loaded,
         )?;
-        save_dynamic_png_fast(&copied_atlas_path, &DynamicImage::ImageRgba8(merged_atlas))?;
+        save_rgba_png_fast(&copied_atlas_path, &merged_atlas)?;
     }
     write_plist_atomically(&copied_plist_path, &plist_root)?;
 
@@ -1587,7 +1582,7 @@ fn merge_sheet_to_atlas(
     let atlas_path = resolve_atlas_path_for_write(plist_path, root_dict)?;
     let sheet_label = plist_path.to_string_lossy().to_string();
     let merged_atlas = merge_sprites_into_atlas(plist_root, sprites, sheet_label.as_str())?;
-    save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))
+    save_rgba_png_fast(&atlas_path, &merged_atlas)
 }
 
 fn rotate_sprite_image(sprite: RgbaImage, direction: IconEditorRotateDirection) -> RgbaImage {
@@ -1769,7 +1764,7 @@ fn finalize_merged_atlas_preserving_texture_rotated(
         reencode_texture_rotated_frame_in_atlas(&mut merged_atlas, frame_dict)?;
     }
 
-    save_dynamic_png_fast(&atlas_path, &DynamicImage::ImageRgba8(merged_atlas))
+    save_rgba_png_fast(&atlas_path, &merged_atlas)
 }
 
 fn apply_rotation_metadata_to_frame(
@@ -2426,7 +2421,7 @@ mod tests {
         let atlas_path = super::resolve_atlas_path(plist_path, root_dict)?;
         let atlas_rgba = image::open(&atlas_path)
             .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-            .to_rgba8();
+            .into_rgba8();
         let mut sprites = super::collect_sheet_sprites_for_remerge(&plist_root, &atlas_rgba)?;
         let sprite = sprites
             .get(&actual_frame_key)
@@ -2457,7 +2452,7 @@ mod tests {
         }
         let mut merged_atlas = image::open(&atlas_path)
             .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
-            .to_rgba8();
+            .into_rgba8();
         let root_dict = plist_root
             .as_dictionary()
             .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
@@ -2471,9 +2466,9 @@ mod tests {
             };
             super::reencode_texture_rotated_frame_in_atlas(&mut merged_atlas, frame_dict)?;
         }
-        super::save_dynamic_png_fast(
+        super::save_rgba_png_fast(
             &atlas_path,
-            &image::DynamicImage::ImageRgba8(merged_atlas),
+            &merged_atlas,
         )?;
         super::write_plist_atomically(plist_path, &plist_root)
     }

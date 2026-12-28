@@ -1566,14 +1566,12 @@ fn process_one_sheet(
     }
 
     if run.opts.convert_to_latest {
-        let splitter_opts = phase_defaults().splitter;
         let (_added, convert_issues) = insert_missing_latest_frames(
             output_stem.as_str(),
             &pair.relative_dir,
             &mut split.plist_root,
             &mut split.sprites,
             run.game_files,
-            &splitter_opts,
         )?;
         issues.extend(convert_issues);
         if !is_gamesheet04_stem(output_stem.as_str()) {
@@ -1669,7 +1667,7 @@ fn process_standalone_pngs_batched(
                 }
                 let image = image::open(png_path)
                     .map_err(|e| AppError::IoError(e.to_string()))?
-                    .to_rgba8();
+                    .into_rgba8();
                 jobs.push(Job {
                     png_path: png_path.clone(),
                     source_stem,

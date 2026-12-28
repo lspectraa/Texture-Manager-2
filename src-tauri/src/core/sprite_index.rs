@@ -907,7 +907,7 @@ fn read_sheet_frames(
         .map_err(|err| {
             AppError::IoError(format!("failed to open `{}`: {err}", png_path.display()))
         })?
-        .to_rgba8();
+        .into_rgba8();
     let frames = plist_root
         .as_dictionary()
         .and_then(|d| d.get("frames"))

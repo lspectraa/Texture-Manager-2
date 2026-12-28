@@ -197,7 +197,6 @@ pub(crate) fn insert_missing_latest_frames(
     plist_root: &mut Value,
     sprites: &mut BTreeMap<String, RgbaImage>,
     game_files: &GameFilesLayout,
-    splitter_opts: &SplitterOptions,
 ) -> Result<(usize, Vec<ReportIssue>), AppError> {
     let mut issues = Vec::new();
     let input_names = frame_name_set(plist_root)?;
@@ -221,8 +220,7 @@ pub(crate) fn insert_missing_latest_frames(
     }
 
     let latest_image = open_sheet_image(&latest_pair.png_path)?;
-    let mut extracted =
-        extract_named_frames(&latest_image, &mut latest_plist, &missing, splitter_opts)?;
+    let mut extracted = extract_named_frames(&latest_image, &mut latest_plist, &missing)?;
     drop(latest_image);
 
     let mut additions: Vec<(String, Value, RgbaImage)> = Vec::new();
@@ -273,13 +271,15 @@ fn load_plist_normalized(path: &Path) -> Result<Value, AppError> {
     Ok(root)
 }
 
-fn open_sheet_image(path: &Path) -> Result<DynamicImage, AppError> {
-    image::open(path).map_err(|err| {
-        AppError::ParseError(format!(
-            "failed to open png `{}`: {err}",
-            path.to_string_lossy()
-        ))
-    })
+fn open_sheet_image(path: &Path) -> Result<RgbaImage, AppError> {
+    image::open(path)
+        .map(DynamicImage::into_rgba8)
+        .map_err(|err| {
+            AppError::ParseError(format!(
+                "failed to open png `{}`: {err}",
+                path.to_string_lossy()
+            ))
+        })
 }
 
 fn emit_convert_progress<F>(
@@ -302,10 +302,9 @@ fn emit_convert_progress<F>(
 }
 
 fn extract_named_frames(
-    source_image: &DynamicImage,
+    source_image: &RgbaImage,
     plist_root: &mut Value,
     names: &[String],
-    splitter_opts: &SplitterOptions,
 ) -> Result<BTreeMap<String, RgbaImage>, AppError> {
     let frames = frames_dictionary_mut(plist_root)?;
     let mut sprites: BTreeMap<String, RgbaImage> = BTreeMap::new();
@@ -316,11 +315,8 @@ fn extract_named_frames(
         let Some(frame_dict) = frame_value.as_dictionary_mut() else {
             continue;
         };
-        match extract_frame_image(source_image, frame_dict, splitter_opts) {
-            Ok(extracted) => {
-                sprites.insert(name.clone(), extracted.to_rgba8());
-            }
-            Err(_) => {}
+        if let Ok(extracted) = extract_frame_image(source_image, frame_dict) {
+            sprites.insert(name.clone(), extracted);
         }
     }
     Ok(sprites)
@@ -1581,7 +1577,7 @@ where
     let mut relocated_gs04 = BTreeMap::new();
     if !gs04_names.is_empty() {
         let extracted =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names, splitter_opts)?;
+            extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names)?;
         let frames = frames_dictionary_mut(&mut gs02_plist)?;
         for name in &gs04_names {
             let Some(frame_value) = frames.remove(name) else {
@@ -1602,7 +1598,6 @@ where
             &gs02_image,
             &mut gs02_plist,
             &[String::from("fireBoost_001.png")],
-            splitter_opts,
         )?;
         if let Some(sprite) = extracted.get("fireBoost_001.png") {
             let fireboost_path =
@@ -1619,7 +1614,7 @@ where
 
     let excluded_names = excluded_legacy_frame_names(&gs02_plist)?;
     let excluded_sprites =
-        extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names, splitter_opts)?;
+        extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names)?;
     let excluded_frames = collect_excluded_legacy_frames(&gs02_plist, &excluded_sprites)?;
 
     let standalone_names: Vec<String> = frame_names
@@ -1640,7 +1635,6 @@ where
         &gs02_image,
         &mut gs02_plist,
         &standalone_names,
-        splitter_opts,
     )?;
     for (frame_name, sprite) in &standalone_sprites {
         let exported_path = export_standalone_converted_png(converted_dir, frame_name, sprite)?;
@@ -1718,7 +1712,7 @@ where
             match (glow_image.as_ref(), glow_plist.as_mut()) {
                 (Some(image), Some(plist)) => {
                     let sprites =
-                        extract_named_frames(image, plist, &glow_names_from_sheet, splitter_opts)?;
+                        extract_named_frames(image, plist, &glow_names_from_sheet)?;
                     let values = frame_values_for_names(plist, &glow_names_from_sheet);
                     (sprites, values)
                 }
@@ -1727,7 +1721,7 @@ where
         } else {
             let names = glow_frame_names_for_icon(&gs02_plist, icon_id.as_str());
             let sprites =
-                extract_named_frames(&gs02_image, &mut gs02_plist, &names, splitter_opts)?;
+                extract_named_frames(&gs02_image, &mut gs02_plist, &names)?;
             let values = frame_values_for_names(&gs02_plist, &names);
             (sprites, values)
         };
@@ -1736,7 +1730,6 @@ where
             &gs02_image,
             &mut gs02_plist,
             icon_frame_names,
-            splitter_opts,
         )?;
         let mut frame_entries = frame_values_for_names(&gs02_plist, icon_frame_names);
         for (frame_name, value) in glow_values {
@@ -1824,7 +1817,7 @@ where
             .cloned()
             .collect();
         let leftover_sprites =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names, splitter_opts)?;
+            extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names)?;
         let leftover_split = split_memory_from_parts(gs02_plist.clone(), leftover_sprites);
         sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
             &leftover_split,
@@ -1864,7 +1857,7 @@ where
                 })
                 .collect();
             let leftover_sprites =
-                extract_named_frames(image, plist, &leftover_names, splitter_opts)?;
+                extract_named_frames(image, plist, &leftover_names)?;
             let leftover_split = split_memory_from_parts(plist.clone(), leftover_sprites);
             sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
                 &leftover_split,
@@ -2107,7 +2100,6 @@ where
             &latest_image,
             &mut latest_plist_root,
             &missing_frame_keys,
-            splitter_opts,
         )?;
         drop(latest_image);
 

@@ -31,6 +31,7 @@ pub mod particle_sprites;
 mod perf_bench;
 pub mod pipeline;
 pub mod plist;
+pub mod png_fast;
 pub mod png_region;
 pub mod plist_assets;
 pub mod porter;

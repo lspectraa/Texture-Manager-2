@@ -6,20 +6,16 @@
 //! module resolves it against `{GD}/Resources` and returns a PNG data URL plus
 //! the Cocos/node origin inside that image (`spriteOffset` anchor).
 
-use std::io::Cursor;
 use std::path::Path;
 use std::sync::Mutex;
 
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine as _;
-use image::{DynamicImage, ImageFormat};
 use plist::Value;
 use serde::Serialize;
 
-use crate::core::contracts::phase_defaults;
 use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::glow_composite::{sprite_offset_for_frame, trimmed_sprite_anchor};
+use crate::core::image_io::rgba_png_data_url;
 use crate::core::safe_fs::is_safe_path_segment;
 use crate::core::png_region::decode_rgba8_rect;
 use crate::core::splitter::{atlas_frame_crop, extract_frame_image};
@@ -62,15 +58,8 @@ fn rgba_to_preview_sprite(
     anchor_x: f32,
     anchor_y: f32,
 ) -> Result<ParticlePreviewSprite, AppError> {
-    let mut bytes = Vec::new();
-    {
-        let mut cursor = Cursor::new(&mut bytes);
-        img.write_to(&mut cursor, ImageFormat::Png).map_err(|err| {
-            AppError::ParseError(format!("failed to encode sheet frame PNG: {err}"))
-        })?;
-    }
     Ok(ParticlePreviewSprite {
-        data_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&bytes)),
+        data_url: rgba_png_data_url(img)?,
         anchor_x,
         anchor_y,
     })
@@ -122,7 +111,6 @@ pub fn particle_editor_sheet_frame_data_url(
     let (img_w, img_h) = image::image_dimensions(&png_path).map_err(|err| {
         AppError::ParseError(format!("failed to read gamesheet image size: {err}"))
     })?;
-    let splitter_options = phase_defaults().splitter;
     let offset = sprite_offset_for_frame(&plist_root, frame_name);
     let sprite = {
         let frames = plist_root
@@ -145,8 +133,7 @@ pub fn particle_editor_sheet_frame_data_url(
             "textureRect".to_string(),
             Value::String(format!("{{{{0,0}},{{{0},{1}}}}}", crop.width, crop.height)),
         );
-        let source = DynamicImage::ImageRgba8(cropped);
-        extract_frame_image(&source, frame_dict, &splitter_options)?.to_rgba8()
+        extract_frame_image(&cropped, frame_dict)?
     };
 
     let (anchor_x, anchor_y) = trimmed_sprite_anchor(sprite.width(), sprite.height(), offset);
@@ -158,6 +145,7 @@ pub fn particle_editor_sheet_frame_data_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{prelude::BASE64_STANDARD, Engine as _};
 
     #[test]
     fn cache_key_separates_sheet_and_frame() {
@@ -244,7 +232,6 @@ mod tests {
         };
         assert!(layout.geometry_dash_found());
 
-        let options = phase_defaults().splitter;
         let full = image::open(&png_path).expect("full").to_rgba8();
         for frame_name in ["plain_001.png", "turned_001.png"] {
             let mut expected_root = Value::from_file(&plist_path).expect("plist");
@@ -261,9 +248,7 @@ mod tests {
                     .unwrap()
                     .as_dictionary_mut()
                     .unwrap();
-                extract_frame_image(&DynamicImage::ImageRgba8(full.clone()), frame_dict, &options)
-                    .expect("extract")
-                    .to_rgba8()
+                extract_frame_image(&full, frame_dict).expect("extract")
             };
             let preview =
                 particle_editor_sheet_frame_data_url(&layout, "PreviewSheet", frame_name)
