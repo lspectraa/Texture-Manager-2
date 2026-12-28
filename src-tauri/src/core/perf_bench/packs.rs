@@ -120,7 +120,8 @@ fn tool(
 }
 
 /// Splitter output of the pack. Kept beside the copies, so before and after merge the same files.
-fn split_copy(ctx: &Context, pack: &Pack) -> PathBuf {
+/// An error when the Splitter cannot read the pack.
+fn split_copy(ctx: &Context, pack: &Pack) -> Result<PathBuf, AppError> {
     let root = ctx.work.parent().expect("bench root").join("packs-split");
     let split = root.join(&pack.name);
     if !split.exists() {
@@ -129,10 +130,10 @@ fn split_copy(ctx: &Context, pack: &Pack) -> PathBuf {
             fs::remove_dir_all(&partial).expect("clear partial split");
         }
         fs::create_dir_all(&partial).expect("split dir");
-        run_tool(ctx, &pack.dir, &partial, splitter_options());
+        try_tool(ctx, &pack.dir, &partial, splitter_options())?;
         fs::rename(&partial, &split).expect("finish split");
     }
-    split.join("Split")
+    Ok(split.join("Split"))
 }
 
 fn cases() -> Vec<PackCase> {
@@ -196,8 +197,15 @@ fn cases() -> Vec<PackCase> {
             section: "preview",
             workload: "first 4 pages of Menu Recolor thumbnails (up to 640), nothing cached",
             run: |_, pack, rec| {
-                let ids: Vec<String> = discover_menu_sprites(&pack.dir)
-                    .expect("sprites")
+                // A pack Menu Recolor cannot list has no thumbnails: record the error instead.
+                let sprites = match discover_menu_sprites(&pack.dir) {
+                    Ok(sprites) => sprites,
+                    Err(err) => {
+                        rec.digest = format!("error: {err}");
+                        return;
+                    }
+                };
+                let ids: Vec<String> = sprites
                     .into_iter()
                     .map(|sprite| sprite.id)
                     .take(THUMB_PAGE * THUMB_PAGES)
@@ -363,7 +371,13 @@ fn cases() -> Vec<PackCase> {
             section: "apply",
             workload: "Merger on the split pack",
             run: |ctx, pack, rec| {
-                let split = split_copy(ctx, pack);
+                let split = match split_copy(ctx, pack) {
+                    Ok(split) => split,
+                    Err(err) => {
+                        rec.digest = format!("not applicable: the pack cannot be split: {err}");
+                        return;
+                    }
+                };
                 tool(ctx, rec, &split, || {
                     OperationOptions::Merger(MergerOptions {
                         include_outside_plist_files: false,
