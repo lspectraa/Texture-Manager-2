@@ -91,6 +91,8 @@ pub fn inspect_plists<'a, T: Send>(
     let paths: Vec<&Path> = plist_paths.into_iter().collect();
     let results: Vec<Result<T, AppError>> = paths
         .into_par_iter()
+        // Large sheets have similar names, so they are neighbours: hand them out one by one.
+        .with_max_len(1)
         .map(|path| {
             if cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Cancelled);

@@ -660,6 +660,8 @@ fn discover_sources(input_dir: &Path) -> Result<DiscoveredSources, AppError> {
     let sheet_sources: Vec<Result<Option<Vec<SpriteSource>>, AppError>> = sheets
         .par_iter()
         .enumerate()
+        // Large sheets have similar names, so they are neighbours: hand them out one by one.
+        .with_max_len(1)
         .map(|(index, sheet)| sheet_sources(index, sheet))
         .collect();
     let mut sources = Vec::new();
