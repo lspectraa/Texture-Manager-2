@@ -492,8 +492,7 @@ mod tests {
         denormalize_plist_frames_to_format2, detect_plist_sprite_format,
         force_plist_frames_to_format3, format_pair, frame_matches_icon_plist_format,
         frames_and_sprite_pixels, inspect_plists, normalize_plist_frames_to_format3, parse_pair,
-        scale_pair_floor,
-        strip_incompatible_icon_plist_frames, PlistSpriteFormat, PointF32,
+        scale_pair_floor, strip_incompatible_icon_plist_frames, PlistSpriteFormat, PointF32,
     };
     use crate::core::errors::AppError;
     use plist::{Dictionary, Value};
@@ -513,7 +512,8 @@ mod tests {
         frames.insert("c.png".to_string(), frame("spriteSize", "broken"));
         let mut root = Dictionary::new();
         root.insert("frames".to_string(), Value::Dictionary(frames));
-        let path = std::env::temp_dir().join(format!("tm-frames-pixels-{}.plist", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("tm-frames-pixels-{}.plist", std::process::id()));
         Value::Dictionary(root).to_file_xml(&path).expect("plist");
         assert_eq!(frames_and_sprite_pixels(&path).expect("counted"), (3, 120));
         let _ = std::fs::remove_file(&path);

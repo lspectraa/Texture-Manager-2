@@ -881,10 +881,10 @@ fn resolve_sprite_path(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::image_io::save_rgba_png_fast;
-    use std::thread;
     use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
+    use crate::core::image_io::save_rgba_png_fast;
     use image::imageops::overlay;
+    use std::thread;
 
     /// Small deterministic generator: the same seed gives the same list on every platform and
     /// for every `rand` version, so a failing case can be replayed exactly.
@@ -1532,7 +1532,11 @@ mod tests {
             for x in left..width.saturating_sub(right).max(left + 1) {
                 let value = rng.next_u32();
                 // A third of the pixels are translucent: the atlas blend changes their color.
-                let alpha = if rng.range(0, 2) == 0 { (value >> 24) as u8 } else { 255 };
+                let alpha = if rng.range(0, 2) == 0 {
+                    (value >> 24) as u8
+                } else {
+                    255
+                };
                 image.put_pixel(
                     x.min(width - 1),
                     y.min(height - 1),

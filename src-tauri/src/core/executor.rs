@@ -15,9 +15,7 @@ use crate::core::contracts::{
 use crate::core::convert_to_new_version::{
     execute_convert_to_new_version as run_convert_to_new_version, sheet_is_under_icons,
 };
-use crate::core::discovery::{
-    discover_merge_source_dirs, FileListing, SheetCandidate,
-};
+use crate::core::discovery::{discover_merge_source_dirs, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::{
     discover_sheet_pairs_with_game_plist_fallback, sheet_pairs_with_game_plist_fallback,
@@ -34,11 +32,10 @@ use crate::core::plist::{
 };
 use crate::core::porter::{
     downscale_sprites, flattened_bundle_output_dir, pair_port_sources, port_bitmap_fnt,
-    port_rename_identifier,
-    port_rename_identifier_force_low, port_rename_plist_and_sprites, port_source_tier_from_stem,
-    porter_medium_and_low_linear_scales, porter_options_to_merger_options,
-    porter_sheet_scale_factor, porter_stem_eligible, scale_plist_geometry,
-    standalone_asset_port_scale, PortPlistRenameMode, PortSourceGraphicsTier,
+    port_rename_identifier, port_rename_identifier_force_low, port_rename_plist_and_sprites,
+    port_source_tier_from_stem, porter_medium_and_low_linear_scales,
+    porter_options_to_merger_options, porter_sheet_scale_factor, porter_stem_eligible,
+    scale_plist_geometry, standalone_asset_port_scale, PortPlistRenameMode, PortSourceGraphicsTier,
 };
 use crate::core::randomizer::execute_randomizer;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
@@ -94,7 +91,6 @@ fn append_vanilla_plist_fallback_issues(
         }
     }
 }
-
 
 pub fn execute_operation_plan<F>(
     plan: &OperationPlan,
@@ -223,7 +219,14 @@ where
             cancel,
         )?,
         (OperationKind::MenuRecolor, OperationOptions::MenuRecolor(options)) => {
-            execute_menu_recolor(input_dir, output_dir, started_at, options, &on_progress, cancel)?
+            execute_menu_recolor(
+                input_dir,
+                output_dir,
+                started_at,
+                options,
+                &on_progress,
+                cancel,
+            )?
         }
         _ => {
             return Err(AppError::InvalidOperation(
@@ -985,12 +988,17 @@ where
 
     let gamesheets_done = plists_done_atomic.load(Ordering::Relaxed);
     check_cancel(cancel.as_ref())?;
-    let standalone_sources =
-        pair_port_sources(standalone_pngs.iter().collect(), porter_opts.low_port, |path| {
+    let standalone_sources = pair_port_sources(
+        standalone_pngs.iter().collect(),
+        porter_opts.low_port,
+        |path| {
             let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-            let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned());
+            let stem = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned());
             (folder, stem.unwrap_or_default())
-        });
+        },
+    );
     let standalone_results = run_sheet_jobs(
         standalone_sources
             .into_par_iter()
@@ -1056,7 +1064,10 @@ where
 
     check_cancel(cancel.as_ref())?;
     let fnt_results = run_sheet_jobs(
-        standalone_fnts.iter().map(|fnt_path| (0, fnt_path)).collect(),
+        standalone_fnts
+            .iter()
+            .map(|fnt_path| (0, fnt_path))
+            .collect(),
         porter_opts.sheet_concurrency,
         cancel.as_ref(),
         |fnt_path| {
@@ -1136,11 +1147,15 @@ where
             .strip_prefix(input_dir)
             .map_err(|_| AppError::InvalidOperation("failed to compute merger relative dir"))?;
         let destination = flattened_bundle_output_dir(&merged_dir, relative_dir);
-        jobs.extend(direct_plist_files(source)?.into_iter().map(|plist| MergeJob {
-            source,
-            destination: destination.clone(),
-            plist,
-        }));
+        jobs.extend(
+            direct_plist_files(source)?
+                .into_iter()
+                .map(|plist| MergeJob {
+                    source,
+                    destination: destination.clone(),
+                    plist,
+                }),
+        );
     }
     let frames_and_pixels = inspect_plists(
         jobs.iter().map(|job| job.plist.as_path()),
@@ -1334,7 +1349,9 @@ mod splitter_frames_tests {
         let red = Rgba([200, 10, 10, 255]);
         let blue = Rgba([10, 10, 200, 255]);
         let save = |name: &str, color| {
-            RgbaImage::from_pixel(8, 8, color).save(input.join(name)).expect("png");
+            RgbaImage::from_pixel(8, 8, color)
+                .save(input.join(name))
+                .expect("png");
         };
         save("Both-uhd.png", red);
         save("Both-hd.png", blue);
@@ -1358,14 +1375,21 @@ mod splitter_frames_tests {
         let report = execute_operation_plan(
             &plan,
             &layout_without_geometry_dash(&root),
-            move |update| seen.lock().unwrap().push((update.sprites_completed, update.sprites_total)),
+            move |update| {
+                seen.lock()
+                    .unwrap()
+                    .push((update.sprites_completed, update.sprites_total))
+            },
             Arc::new(AtomicBool::new(false)),
         )
         .expect("porter");
 
         let ported = root.join("out").join("Ported");
         let first_pixel = |name: &str| {
-            *image::open(ported.join(name)).expect("ported png").to_rgba8().get_pixel(0, 0)
+            *image::open(ported.join(name))
+                .expect("ported png")
+                .to_rgba8()
+                .get_pixel(0, 0)
         };
         assert_eq!(first_pixel("Both.png"), red);
         assert_eq!(first_pixel("Broken.png"), blue);

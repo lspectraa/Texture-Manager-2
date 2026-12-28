@@ -109,7 +109,9 @@ mod tests {
         RgbaImage::from_fn(image.width(), image.height(), |x, y| {
             let (px, py) = (i64::from(x), i64::from(y));
             let neighbors = [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)];
-            let isolated = neighbors.iter().all(|&(nx, ny)| alpha_at(image, nx, ny) == 0);
+            let isolated = neighbors
+                .iter()
+                .all(|&(nx, ny)| alpha_at(image, nx, ny) == 0);
             let pixel = *image.get_pixel(x, y);
             if pixel.0[3] > 0 && isolated {
                 Rgba([0; 4])
@@ -152,7 +154,10 @@ mod tests {
                     });
                     let cleared = clear_orthogonally_isolated_pixels(&image);
                     let expected = cleared_by_definition(&image);
-                    assert!(cleared.as_raw() == expected.as_raw(), "{w}x{h} 1/{sparsity}");
+                    assert!(
+                        cleared.as_raw() == expected.as_raw(),
+                        "{w}x{h} 1/{sparsity}"
+                    );
                     assert_eq!(occupied_bounds(&image), bounds_by_definition(&image));
                     assert_eq!(occupied_bounds(&cleared), bounds_by_definition(&cleared));
                 }

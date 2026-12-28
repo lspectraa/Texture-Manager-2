@@ -57,8 +57,9 @@ fn plan_frames(
     let mut plans = Vec::with_capacity(frames.len());
     frames.retain(|frame_name, frame_value| {
         let planned = match frame_value.as_dictionary_mut() {
-            Some(frame_dict) => plan_frame(frame_dict, atlas.width(), atlas.height())
-                .map_err(|err| err.to_string()),
+            Some(frame_dict) => {
+                plan_frame(frame_dict, atlas.width(), atlas.height()).map_err(|err| err.to_string())
+            }
             None => Err("frame is not a dictionary; skipping".to_string()),
         };
         match planned {
@@ -537,7 +538,11 @@ mod tests {
     ) -> RgbaImage {
         use image::imageops::{crop_imm, replace, rotate270};
         let (x, y, width, height) = rect;
-        let (crop_w, crop_h) = if rotated { (height, width) } else { (width, height) };
+        let (crop_w, crop_h) = if rotated {
+            (height, width)
+        } else {
+            (width, height)
+        };
         let crop_w = crop_w.min(atlas.width() - x).max(1);
         let crop_h = crop_h.min(atlas.height() - y).max(1);
         let mut sprite = crop_imm(atlas, x, y, crop_w, crop_h).to_image();
@@ -550,8 +555,17 @@ mod tests {
             sprite.width() + offset_x.unsigned_abs(),
             sprite.height() + offset_y.unsigned_abs(),
         );
-        let paste_y = if offset_y <= 0 { offset_y.unsigned_abs() } else { 0 };
-        replace(&mut canvas, &sprite, i64::from(offset_x.max(0)), i64::from(paste_y));
+        let paste_y = if offset_y <= 0 {
+            offset_y.unsigned_abs()
+        } else {
+            0
+        };
+        replace(
+            &mut canvas,
+            &sprite,
+            i64::from(offset_x.max(0)),
+            i64::from(paste_y),
+        );
         canvas
     }
 
@@ -560,7 +574,13 @@ mod tests {
         let atlas = RgbaImage::from_fn(37, 29, |x, y| {
             Rgba([x as u8, y as u8, (x * y) as u8, (x * 7 + y * 13) as u8])
         });
-        let rects = [(0, 0, 1, 1), (3, 5, 9, 4), (30, 20, 12, 12), (0, 0, 37, 29), (36, 28, 5, 5)];
+        let rects = [
+            (0, 0, 1, 1),
+            (3, 5, 9, 4),
+            (30, 20, 12, 12),
+            (0, 0, 37, 29),
+            (36, 28, 5, 5),
+        ];
         let offsets = [(0.0, 0.0), (1.5, -2.0), (-3.0, 4.5), (0.2, 0.3)];
         for rect in rects {
             for rotated in [false, true] {

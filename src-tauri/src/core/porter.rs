@@ -125,8 +125,11 @@ pub fn pair_port_sources<T>(
     let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
     let mut same_output: Vec<Option<T>> = items.iter().map(|_| None).collect();
     if low_port {
-        let positions: HashMap<&(PathBuf, String), usize> =
-            names.iter().enumerate().map(|(at, name)| (name, at)).collect();
+        let positions: HashMap<&(PathBuf, String), usize> = names
+            .iter()
+            .enumerate()
+            .map(|(at, name)| (name, at))
+            .collect();
         for (at, (folder, stem)) in names.iter().enumerate() {
             if port_source_tier_from_stem(stem) != PortSourceGraphicsTier::Uhd {
                 continue;
@@ -140,7 +143,12 @@ pub fn pair_port_sources<T>(
     items
         .into_iter()
         .zip(same_output)
-        .filter_map(|(item, same_output)| Some(PortSource { item: item?, same_output }))
+        .filter_map(|(item, same_output)| {
+            Some(PortSource {
+                item: item?,
+                same_output,
+            })
+        })
         .collect()
 }
 
@@ -477,10 +485,7 @@ static FNT_COMMON: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 static FNT_PAGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"page id=(?P<id>\w+) file=(?P<file>[\w".-]+)"#,
-    )
-    .expect("valid pattern")
+    Regex::new(r#"page id=(?P<id>\w+) file=(?P<file>[\w".-]+)"#).expect("valid pattern")
 });
 static FNT_CHAR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -489,10 +494,8 @@ static FNT_CHAR: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 static FNT_KERNING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"[ ]*kerning first=(?P<first>\w+) second=(?P<second>\w+) amount=(?P<amount>[\w-]+)",
-    )
-    .expect("valid pattern")
+    Regex::new(r"[ ]*kerning first=(?P<first>\w+) second=(?P<second>\w+) amount=(?P<amount>[\w-]+)")
+        .expect("valid pattern")
 });
 
 /// Port one BMFont `.fnt` (ASCII) like classic `Porter.py`: scale glyph metrics and rewrite the
@@ -837,7 +840,9 @@ mod port_rename_tests {
             ]
         );
         // Without the low port, `-uhd` becomes medium and `-hd` becomes low: different files.
-        assert!(paired(false).iter().all(|(_, same_output)| same_output.is_none()));
+        assert!(paired(false)
+            .iter()
+            .all(|(_, same_output)| same_output.is_none()));
         assert_eq!(paired(false).len(), files.len());
     }
 

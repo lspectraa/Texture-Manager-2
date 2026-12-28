@@ -52,7 +52,10 @@ mod tests {
         frame.insert("note".into(), Value::String("a < b & \"c\" é".into()));
         let mut frames = Dictionary::new();
         for index in 0..300 {
-            frames.insert(format!("frame_{index}.png"), Value::Dictionary(frame.clone()));
+            frames.insert(
+                format!("frame_{index}.png"),
+                Value::Dictionary(frame.clone()),
+            );
         }
         let mut root = Dictionary::new();
         root.insert("frames".into(), Value::Dictionary(frames));
@@ -67,7 +70,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("dir");
         let root = sample();
-        root.to_file_xml(dir.join("reference.plist")).expect("reference");
+        root.to_file_xml(dir.join("reference.plist"))
+            .expect("reference");
         let expected = fs::read(dir.join("reference.plist")).expect("read");
 
         write_plist_xml(&dir.join("ours.plist"), &root).expect("write");
@@ -76,9 +80,14 @@ mod tests {
         let atlas = RgbaImage::from_fn(40, 30, |x, y| Rgba([x as u8, y as u8, 7, 200]));
         save_sheet(&dir.join("new").join("folder"), "Sheet-uhd", &root, &atlas).expect("save");
         let saved = dir.join("new").join("folder").join("Sheet-uhd");
-        assert_eq!(fs::read(saved.with_extension("plist")).expect("read"), expected);
         assert_eq!(
-            image::open(saved.with_extension("png")).expect("png").into_rgba8(),
+            fs::read(saved.with_extension("plist")).expect("read"),
+            expected
+        );
+        assert_eq!(
+            image::open(saved.with_extension("png"))
+                .expect("png")
+                .into_rgba8(),
             atlas
         );
 

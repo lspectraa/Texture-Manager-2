@@ -45,10 +45,41 @@ const LITERALS: [(u16, u8); 256] = literal_codes();
 
 /// `CODE_LENGTHS` as `(length, number of consecutive symbols)`.
 const CODE_LENGTH_RUNS: [(u8, usize); 35] = [
-    (2, 1), (3, 1), (4, 1), (5, 2), (6, 2), (7, 3), (8, 5), (9, 7), (10, 9), (11, 12), (12, 171),
-    (11, 10), (10, 1), (11, 1), (10, 9), (9, 5), (8, 1), (9, 1), (8, 5), (7, 3), (6, 3), (5, 1),
-    (4, 1), (3, 1), (12, 3), (9, 2), (11, 1), (10, 1), (11, 2), (10, 1), (11, 6), (12, 1),
-    (11, 1), (12, 11), (9, 1),
+    (2, 1),
+    (3, 1),
+    (4, 1),
+    (5, 2),
+    (6, 2),
+    (7, 3),
+    (8, 5),
+    (9, 7),
+    (10, 9),
+    (11, 12),
+    (12, 171),
+    (11, 10),
+    (10, 1),
+    (11, 1),
+    (10, 9),
+    (9, 5),
+    (8, 1),
+    (9, 1),
+    (8, 5),
+    (7, 3),
+    (6, 3),
+    (5, 1),
+    (4, 1),
+    (3, 1),
+    (12, 3),
+    (9, 2),
+    (11, 1),
+    (10, 1),
+    (11, 2),
+    (10, 1),
+    (11, 6),
+    (12, 1),
+    (11, 1),
+    (12, 11),
+    (9, 1),
 ];
 
 const fn code_lengths() -> [u8; SYMBOLS] {
@@ -126,7 +157,11 @@ pub fn encode_rgba(pixels: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     };
 
     let mut png = Vec::with_capacity(
-        bands.iter().map(|band| band.bits.bytes.len() + 8).sum::<usize>() + 256,
+        bands
+            .iter()
+            .map(|band| band.bits.bytes.len() + 8)
+            .sum::<usize>()
+            + 256,
     );
     png.extend_from_slice(&SIGNATURE);
     let mut header = Vec::with_capacity(13);
@@ -487,7 +522,11 @@ fn match_length_code(length: u32) -> (usize, u32, u32) {
     let extra_bits = offset.ilog2() - 2;
     let group = offset >> extra_bits;
     let symbol = END_OF_BLOCK as u32 + 1 + extra_bits * 4 + group;
-    (symbol as usize, extra_bits, offset & ((1 << extra_bits) - 1))
+    (
+        symbol as usize,
+        extra_bits,
+        offset & ((1 << extra_bits) - 1),
+    )
 }
 
 /// zlib's checksum, with its two sums kept apart so that parts can be combined.
@@ -603,8 +642,18 @@ mod tests {
     #[test]
     fn files_are_byte_identical_to_the_image_crate() {
         let sizes = [
-            (1, 1), (1, 40), (2, 3), (3, 2), (7, 7), (8, 1), (9, 31), (33, 17), (64, 64),
-            (127, 90), (257, 130), (900, 700),
+            (1, 1),
+            (1, 40),
+            (2, 3),
+            (3, 2),
+            (7, 7),
+            (8, 1),
+            (9, 31),
+            (33, 17),
+            (64, 64),
+            (127, 90),
+            (257, 130),
+            (900, 700),
         ];
         let mut encoded = 0;
         for (width, height) in sizes {
@@ -615,7 +664,9 @@ mod tests {
                     assert!(actual == expected, "{width}x{height} style {style}");
                     encoded += 1;
                 }
-                let decoded = image::load_from_memory(&expected).expect("decode").to_rgba8();
+                let decoded = image::load_from_memory(&expected)
+                    .expect("decode")
+                    .to_rgba8();
                 assert!(decoded.as_raw() == image.as_raw());
             }
         }
@@ -641,8 +692,18 @@ mod tests {
     fn match_length_codes_follow_the_deflate_table() {
         // (first length of the symbol, symbol, extra bits) from RFC 1951, section 3.2.5.
         let table = [
-            (3, 257, 0), (10, 264, 0), (11, 265, 1), (17, 268, 1), (19, 269, 2), (31, 272, 2),
-            (35, 273, 3), (59, 276, 3), (67, 277, 4), (115, 280, 4), (131, 281, 5), (227, 284, 5),
+            (3, 257, 0),
+            (10, 264, 0),
+            (11, 265, 1),
+            (17, 268, 1),
+            (19, 269, 2),
+            (31, 272, 2),
+            (35, 273, 3),
+            (59, 276, 3),
+            (67, 277, 4),
+            (115, 280, 4),
+            (131, 281, 5),
+            (227, 284, 5),
         ];
         for (length, symbol, extra_bits) in table {
             assert_eq!(match_length_code(length), (symbol, extra_bits, 0));

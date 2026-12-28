@@ -1000,7 +1000,8 @@ struct SheetSprite {
 
 /// `None` when the frame cannot be cut out of the atlas.
 fn sheet_sprite(atlas: &RgbaImage, name: &str, frame: &Value) -> Option<SheetSprite> {
-    let trimmed = trim_transparent_rgba(&extract_frame_rgba_raw(atlas, frame.as_dictionary()?).ok()?);
+    let trimmed =
+        trim_transparent_rgba(&extract_frame_rgba_raw(atlas, frame.as_dictionary()?).ok()?);
     Some(SheetSprite {
         name: name.to_string(),
         hash: hash_rgba_canvas(&trimmed),
@@ -1047,13 +1048,21 @@ fn compute_outdated_sheets(
     let pixels: Vec<u64> = sheets
         .iter()
         .zip(&outdated)
-        .map(|(sheet, outdated)| if *outdated { atlas_pixels(&sheet.png_path) } else { 0 })
+        .map(|(sheet, outdated)| {
+            if *outdated {
+                atlas_pixels(&sheet.png_path)
+            } else {
+                0
+            }
+        })
         .collect();
     let mut computed = Vec::with_capacity(sheets.len());
     for window in weighted_windows(&pixels, SHEET_BATCH_MAX_PIXELS) {
-        computed.par_extend(window.into_par_iter().map(|i| {
-            outdated[i].then(|| compute_sheet_sprites(&sheets[i]))
-        }));
+        computed.par_extend(
+            window
+                .into_par_iter()
+                .map(|i| outdated[i].then(|| compute_sheet_sprites(&sheets[i]))),
+        );
     }
     computed
 }

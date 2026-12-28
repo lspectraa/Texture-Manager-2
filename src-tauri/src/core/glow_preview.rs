@@ -24,8 +24,8 @@ use crate::core::glow_composite::{
     composite_icon_layers_for_glow, icon_stem_from_frame_name, sprite_offset_for_frame,
     trimmed_sprite_anchor,
 };
-use crate::core::image_io::rgba_png_data_url;
 use crate::core::icon_editor::icon_editor_load_sheet_sprites_from_atlas;
+use crate::core::image_io::rgba_png_data_url;
 use crate::core::particle_sprites::ParticlePreviewSprite;
 use crate::core::splitter::split_sheet_candidate_memory;
 

@@ -77,7 +77,12 @@ where
         }
         Ok::<(), AppError>(())
     })?;
-    Ok(results.into_inner().unwrap().into_iter().flatten().collect())
+    Ok(results
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .flatten()
+        .collect())
 }
 
 /// Jobs that run together, each with its position in the job list.
@@ -138,8 +143,10 @@ mod tests {
             .collect();
         for concurrency in [0, 1, 2, 5, 200] {
             let results =
-                run_sheet_jobs(jobs.clone(), concurrency, &AtomicBool::new(false), |job| job * 3)
-                    .expect("run");
+                run_sheet_jobs(jobs.clone(), concurrency, &AtomicBool::new(false), |job| {
+                    job * 3
+                })
+                .expect("run");
             assert_eq!(results, (0..500).map(|index| index * 3).collect::<Vec<_>>());
         }
         let none: Vec<(u64, usize)> = Vec::new();
@@ -175,7 +182,13 @@ mod tests {
             assert!(group.len() <= GROUP_SHEETS);
             let pixels: u64 = group
                 .iter()
-                .map(|(index, _)| if *index <= 200 { 100 } else { SMALL_SHEET_PIXELS })
+                .map(|(index, _)| {
+                    if *index <= 200 {
+                        100
+                    } else {
+                        SMALL_SHEET_PIXELS
+                    }
+                })
                 .sum();
             assert!(group.len() == 1 || pixels <= GROUP_PIXELS);
         }

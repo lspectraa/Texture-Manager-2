@@ -98,9 +98,8 @@ fn shuffle_with_seed<T>(items: &mut [T], seed: u64) {
     items.shuffle(&mut rng);
 }
 
-static TEXTURE_RECT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\{\{-?\d+,-?\d+\},\{(\d+),(\d+)\}\}").expect("valid pattern")
-});
+static TEXTURE_RECT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{\{-?\d+,-?\d+\},\{(\d+),(\d+)\}\}").expect("valid pattern"));
 
 fn extract_texture_rect_size(texture_rect: &str) -> Option<(u32, u32)> {
     let captures = TEXTURE_RECT.captures(texture_rect)?;

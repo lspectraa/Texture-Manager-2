@@ -92,7 +92,8 @@ impl FileListing {
         sheet_pairs_in(&self.root, &self.files)
     }
 
-    /// See [`discover_standalone_pngs`].
+    /// `.png` files that are not the sheet image for any discovered plist/png pair (same relative
+    /// folder + stem as a paired plist).
     pub fn standalone_pngs(&self, paired_png_paths: &HashSet<PathBuf>) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = self
             .unpaired_pngs(paired_png_paths)
@@ -103,7 +104,8 @@ impl FileListing {
         out
     }
 
-    /// See [`discover_unpaired_png_keys`].
+    /// Unpaired `.png` files with relative folder + stem keys. Used when resolving a vanilla
+    /// game-files plist for PNG-only spritesheets.
     pub fn unpaired_png_keys(
         &self,
         paired_png_paths: &HashSet<PathBuf>,
@@ -131,7 +133,7 @@ impl FileListing {
         Ok(out)
     }
 
-    /// See [`discover_standalone_fnts`].
+    /// `.fnt` files whose stem ends with `-hd` or `-uhd` (classic porter eligibility).
     pub fn standalone_fnts(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = self
             .paths()
@@ -264,16 +266,6 @@ fn sheet_pairs_in(input_dir: &Path, files: &[ListedFile]) -> Result<Vec<SheetCan
     Ok(pairs)
 }
 
-/// `.png` files under `input_dir` that are not the sheet image for any discovered plist/png pair
-/// (same relative folder + stem as a paired plist).
-#[cfg(test)]
-pub fn discover_standalone_pngs(
-    input_dir: &Path,
-    paired_png_paths: &HashSet<PathBuf>,
-) -> Result<Vec<PathBuf>, AppError> {
-    Ok(FileListing::walk(input_dir)?.standalone_pngs(paired_png_paths))
-}
-
 /// Unpaired `.png` files under `input_dir` (no matching plist), with no stem eligibility filter.
 /// Used by Convert to New Version to copy-through assets like `edit_eAlphaBtn_001.png`.
 #[cfg(test)]
@@ -301,12 +293,6 @@ pub fn discover_unpaired_png_keys(
     paired_png_paths: &HashSet<PathBuf>,
 ) -> Result<Vec<UnpairedPngKey>, AppError> {
     FileListing::walk(input_dir)?.unpaired_png_keys(paired_png_paths)
-}
-
-/// `.fnt` files under `input_dir` whose stem ends with `-hd` or `-uhd` (classic porter eligibility).
-#[cfg(test)]
-pub fn discover_standalone_fnts(input_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
-    Ok(FileListing::walk(input_dir)?.standalone_fnts())
 }
 
 pub fn discover_merge_source_dirs(input_dir: &Path) -> Result<Vec<PathBuf>, AppError> {

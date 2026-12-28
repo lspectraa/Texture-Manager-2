@@ -52,10 +52,10 @@ mod tests {
 
     #[test]
     fn an_item_over_the_limit_runs_alone() {
+        assert_eq!(weighted_windows(&[1, 50, 1, 1], 10), vec![0..1, 1..2, 2..4]);
         assert_eq!(
-            weighted_windows(&[1, 50, 1, 1], 10),
-            vec![0..1, 1..2, 2..4]
+            weighted_windows(&[u64::MAX, u64::MAX], 10),
+            vec![0..1, 1..2]
         );
-        assert_eq!(weighted_windows(&[u64::MAX, u64::MAX], 10), vec![0..1, 1..2]);
     }
 }
