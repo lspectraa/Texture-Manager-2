@@ -26,6 +26,8 @@ pub mod operations;
 pub mod pack_installer;
 pub mod particle_editor;
 pub mod particle_sprites;
+#[cfg(test)]
+mod perf_bench;
 pub mod pipeline;
 pub mod plist;
 pub mod png_region;
