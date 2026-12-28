@@ -53,65 +53,48 @@ pub fn glow_primary_name_for(glow_frame_name: &str) -> Option<String> {
     })
 }
 
-fn disk_offsets(radius: u32) -> Vec<(i32, i32)> {
-    if radius == 0 {
-        return vec![(0, 0)];
-    }
-    let r = radius as i32;
-    let rr = r.saturating_mul(r);
-    let mut out: Vec<(i32, i32)> = Vec::new();
-    for dy in -r..=r {
-        for dx in -r..=r {
-            let d2 = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
-            if d2 <= rr {
-                out.push((dx, dy));
-            }
-        }
-    }
-    out
-}
-
-/// Box blur for alpha channels (3×3).
-fn blur_alpha_box3(alpha: &[u8], width: u32, height: u32) -> Vec<u8> {
+/// Box blur for alpha channels, `RADIUS` pixels to each side. The window is clipped at the image
+/// border and the mean is rounded down.
+///
+/// Running column sums make the cost independent of the radius.
+fn blur_alpha_box<const RADIUS: usize>(alpha: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let (width, height) = (width as usize, height as usize);
     let mut out = vec![0_u8; alpha.len()];
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = 0_u32;
-            let mut n = 0_u32;
-            let x0 = x.saturating_sub(1);
-            let y0 = y.saturating_sub(1);
-            let x1 = x.saturating_add(1).min(width.saturating_sub(1));
-            let y1 = y.saturating_add(1).min(height.saturating_sub(1));
-            for ny in y0..=y1 {
-                for nx in x0..=x1 {
-                    sum = sum.saturating_add(alpha[idx(nx, ny, width)] as u32);
-                    n = n.saturating_add(1);
-                }
-            }
-            out[idx(x, y, width)] = if n == 0 { 0 } else { (sum / n) as u8 };
-        }
+    if width == 0 || height == 0 {
+        return out;
     }
-    out
-}
-
-/// Box blur for alpha channels (5×5).
-fn blur_alpha_box5(alpha: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let mut out = vec![0_u8; alpha.len()];
-    for y in 0..height {
-        for x in 0..width {
-            let mut sum = 0_u32;
-            let mut n = 0_u32;
-            let x0 = x.saturating_sub(2);
-            let y0 = y.saturating_sub(2);
-            let x1 = x.saturating_add(2).min(width.saturating_sub(1));
-            let y1 = y.saturating_add(2).min(height.saturating_sub(1));
-            for ny in y0..=y1 {
-                for nx in x0..=x1 {
-                    sum = sum.saturating_add(alpha[idx(nx, ny, width)] as u32);
-                    n = n.saturating_add(1);
-                }
+    let mut column_sums = vec![0_u32; width];
+    let mut rows = 0_u32;
+    for y in 0..height + RADIUS {
+        if y < height {
+            for (sum, &a) in column_sums.iter_mut().zip(&alpha[y * width..][..width]) {
+                *sum += u32::from(a);
             }
-            out[idx(x, y, width)] = if n == 0 { 0 } else { (sum / n) as u8 };
+            rows += 1;
+        }
+        if y > 2 * RADIUS {
+            let leaving = &alpha[(y - 2 * RADIUS - 1) * width..][..width];
+            for (sum, &a) in column_sums.iter_mut().zip(leaving) {
+                *sum -= u32::from(a);
+            }
+            rows -= 1;
+        }
+        // The sums now cover the rows around `y - RADIUS`.
+        let Some(center) = y.checked_sub(RADIUS) else {
+            continue;
+        };
+        let mut columns = RADIUS.min(width);
+        let mut window: u32 = column_sums[..columns].iter().sum();
+        for (x, value) in out[center * width..][..width].iter_mut().enumerate() {
+            if x + RADIUS < width {
+                window += column_sums[x + RADIUS];
+                columns += 1;
+            }
+            if x > RADIUS {
+                window -= column_sums[x - RADIUS - 1];
+                columns -= 1;
+            }
+            *value = (window / (rows * columns as u32)) as u8;
         }
     }
     out
@@ -155,57 +138,85 @@ fn build_alpha_field(
     alpha
 }
 
+/// Half-width of a disk's horizontal chord `dy` rows from its centre: the largest `dx` with
+/// `dx² + dy² <= radius²`.
+fn disk_chord_half_width(radius: usize, dy: usize) -> usize {
+    (radius * radius - dy * dy).isqrt()
+}
+
 /// Grayscale morphological dilation: output = max(alpha in disk neighborhood).
 /// Spreads partial edge alphas outward so the stroke connects to the sprite.
+///
+/// The disk is a stack of horizontal chords. For one source row, the maximum over any chord is
+/// the maximum of two overlapping power-of-two windows, so `windows` keeps the running maxima
+/// for 1, 2, 4, ... pixels. Each source row is then spread to the rows the disk reaches with
+/// whole-row maxima. That is O(width · height · radius) with a very small constant, instead of
+/// one lookup per disk pixel, and the result is identical.
 fn dilate_alpha_grayscale(alpha: &[u8], width: u32, height: u32, radius: u32) -> Vec<u8> {
-    if radius == 0 {
-        return alpha.to_vec();
+    let mut out = alpha.to_vec();
+    if radius == 0 || width == 0 {
+        return out;
     }
-    let offsets = disk_offsets(radius);
-    let mut out = vec![0_u8; alpha.len()];
-    for y in 0..height {
-        for x in 0..width {
-            let mut max_a = alpha[idx(x, y, width)];
-            for (dx, dy) in &offsets {
-                let nx = x as i32 + dx;
-                let ny = y as i32 + dy;
-                if nx < 0 || ny < 0 {
-                    continue;
-                }
-                let ux = nx as u32;
-                let uy = ny as u32;
-                if ux >= width || uy >= height {
-                    continue;
-                }
-                max_a = max_a.max(alpha[idx(ux, uy, width)]);
+    let (width, height, radius) = (width as usize, height as usize, radius as usize);
+    // Zero padding on both sides: a chord that leaves the image adds nothing to the maximum.
+    let padded = width + 2 * radius;
+    let levels = (2 * radius + 1).ilog2() as usize + 1;
+    let mut windows = vec![0_u8; padded * levels];
+    let chords: Vec<(usize, usize, usize)> = (0..=radius)
+        .map(|dy| {
+            let half = disk_chord_half_width(radius, dy);
+            let length = 2 * half + 1;
+            let level = length.ilog2() as usize;
+            let left = level * padded + radius - half;
+            (left, left + length - (1 << level), dy)
+        })
+        .collect();
+
+    for (y, row) in alpha.chunks_exact(width).enumerate() {
+        if row.iter().all(|&a| a == 0) {
+            continue;
+        }
+        windows[radius..radius + width].copy_from_slice(row);
+        for level in 1..levels {
+            let (shorter, longer) = windows.split_at_mut(level * padded);
+            let shorter = &shorter[(level - 1) * padded..];
+            // Windows that would leave the padded row are never read, so the zip may stop early.
+            let shifted = &shorter[1 << (level - 1)..];
+            for ((longer, &a), &b) in longer.iter_mut().zip(shorter).zip(shifted) {
+                *longer = a.max(b);
             }
-            out[idx(x, y, width)] = max_a;
+        }
+        for &(left, right, dy) in &chords {
+            let left = &windows[left..left + width];
+            let right = &windows[right..right + width];
+            let mut spread = |target: usize| {
+                let target = &mut out[target * width..][..width];
+                for ((value, &a), &b) in target.iter_mut().zip(left).zip(right) {
+                    *value = (*value).max(a.max(b));
+                }
+            };
+            if dy <= y {
+                spread(y - dy);
+            }
+            if dy > 0 && y + dy < height {
+                spread(y + dy);
+            }
         }
     }
     out
 }
 
-/// Photoshop-style outside stroke alpha from a soft alpha field.
-///
-/// `stroke = dilated − original` (clamped), then `final = original + stroke = dilated`.
-/// Because dilation uses max-filter on partial edge alphas, the stroke meets the sprite
-/// without a binary seam.
-fn compose_outside_stroke_alpha(original: &[u8], dilated: &[u8]) -> Vec<u8> {
-    let mut out = vec![0_u8; original.len()];
-    for i in 0..out.len() {
-        let orig_f = original[i] as f32 / 255.0;
-        let dil_f = dilated[i] as f32 / 255.0;
-        let stroke_f = (dil_f - orig_f).max(0.0);
-        let final_f = (orig_f + stroke_f).min(1.0);
-        out[i] = (final_f * 255.0).round().clamp(0.0, 255.0) as u8;
+/// Pixel-wise maximum of two alpha fields of the same size.
+fn raise_alpha(alpha: &mut [u8], other: &[u8]) {
+    for (a, &b) in alpha.iter_mut().zip(other) {
+        *a = (*a).max(b);
     }
-    out
 }
 
 /// Soften only the exterior boundary of the stroke without re-opening an inner gap.
 fn soften_exterior_alpha(original: &[u8], composed: &mut [u8], width: u32, height: u32) {
-    let blurred = blur_alpha_box5(composed, width, height);
-    let twice_blurred = blur_alpha_box3(&blurred, width, height);
+    let blurred = blur_alpha_box::<2>(composed, width, height);
+    let twice_blurred = blur_alpha_box::<1>(&blurred, width, height);
     for i in 0..composed.len() {
         if original[i] > 0 {
             continue;
@@ -227,7 +238,7 @@ fn soften_exterior_alpha(original: &[u8], composed: &mut [u8], width: u32, heigh
 /// Alpha-aware outside stroke (Photoshop-style):
 /// - build a soft alpha field from the primary (not binarized)
 /// - grayscale max-filter dilation spreads edge coverage outward
-/// - outside stroke = dilated − original; composite = original + stroke (no seam)
+/// - outside stroke = dilated − original; composite = original + stroke = dilated (no seam)
 /// - exterior-only multi-pass blur for smoother outer AA
 /// - outline seed uses `tolerance` as minimum alpha (ignores faint edge debris)
 /// - interior fully whitened; rainbow mode recolors RGB only
@@ -245,35 +256,20 @@ pub fn render_icon_glow_from_primary(primary: &RgbaImage, options: &GlowMakerOpt
         .saturating_add(pad.saturating_mul(2))
         .max(1);
 
-    let mut interior_alpha = build_alpha_field(primary, out_w, out_h, pad, pad, 0);
-    let closed_interior = dilate_alpha_grayscale(&interior_alpha, out_w, out_h, 1);
-    for i in 0..interior_alpha.len() {
-        interior_alpha[i] = interior_alpha[i].max(closed_interior[i]);
-    }
+    // A dilation never lowers a value, so a dilated field already contains its source.
+    let interior = build_alpha_field(primary, out_w, out_h, pad, pad, 0);
+    let mut glow_alpha = dilate_alpha_grayscale(&interior, out_w, out_h, 1);
 
     let outline_seed = build_alpha_field(primary, out_w, out_h, pad, pad, outline_min_alpha);
-    let closed_outline = dilate_alpha_grayscale(&outline_seed, out_w, out_h, 1);
-    let mut outline_source = outline_seed.clone();
-    for i in 0..outline_source.len() {
-        outline_source[i] = outline_source[i].max(closed_outline[i]);
-    }
-
-    let dilated_outline = dilate_alpha_grayscale(&outline_source, out_w, out_h, radius);
-    let mut outline_glow = compose_outside_stroke_alpha(&outline_source, &dilated_outline);
+    let outline_source = dilate_alpha_grayscale(&outline_seed, out_w, out_h, 1);
+    let mut outline_glow = dilate_alpha_grayscale(&outline_source, out_w, out_h, radius);
     soften_exterior_alpha(&outline_source, &mut outline_glow, out_w, out_h);
+    raise_alpha(&mut glow_alpha, &outline_glow);
 
-    let mut glow_alpha = interior_alpha;
-    for i in 0..glow_alpha.len() {
-        glow_alpha[i] = glow_alpha[i].max(outline_glow[i]);
-    }
-
-    let mut out = RgbaImage::from_pixel(out_w, out_h, Rgba([0, 0, 0, 0]));
-    for y in 0..out_h {
-        for x in 0..out_w {
-            let a = glow_alpha[idx(x, y, out_w)];
-            if a > 0 {
-                out.put_pixel(x, y, Rgba([255, 255, 255, a]));
-            }
+    let mut out = RgbaImage::new(out_w, out_h);
+    for (pixel, &a) in out.pixels_mut().zip(&glow_alpha) {
+        if a > 0 {
+            *pixel = Rgba([255, 255, 255, a]);
         }
     }
 
@@ -367,12 +363,139 @@ fn apply_rainbow_gradient(image: &mut RgbaImage) {
 #[cfg(test)]
 mod tests {
     use super::{
-        glow_thickness_for_tier, parse_hex_rgb, render_icon_glow_from_primary, tier_content_scale,
-        tint_glow_rgb,
+        blur_alpha_box, dilate_alpha_grayscale, glow_thickness_for_tier, parse_hex_rgb,
+        render_icon_glow_from_primary, tier_content_scale, tint_glow_rgb,
     };
     use crate::core::contracts::GlowMakerOptions;
     use crate::core::porter::PortSourceGraphicsTier;
     use image::{Rgba, RgbaImage};
+
+    /// The original per-pixel versions, kept as the reference for the faster ones.
+    mod reference {
+        use super::super::idx;
+
+        pub fn dilate(alpha: &[u8], width: u32, height: u32, radius: u32) -> Vec<u8> {
+            let r = radius as i32;
+            let mut out = vec![0_u8; alpha.len()];
+            for y in 0..height as i32 {
+                for x in 0..width as i32 {
+                    let mut max = alpha[idx(x as u32, y as u32, width)];
+                    for dy in -r..=r {
+                        for dx in -r..=r {
+                            let (nx, ny) = (x + dx, y + dy);
+                            if dx * dx + dy * dy <= r * r
+                                && (0..width as i32).contains(&nx)
+                                && (0..height as i32).contains(&ny)
+                            {
+                                max = max.max(alpha[idx(nx as u32, ny as u32, width)]);
+                            }
+                        }
+                    }
+                    out[idx(x as u32, y as u32, width)] = max;
+                }
+            }
+            out
+        }
+
+        pub fn blur(alpha: &[u8], width: u32, height: u32, radius: u32) -> Vec<u8> {
+            let mut out = vec![0_u8; alpha.len()];
+            for y in 0..height {
+                for x in 0..width {
+                    let (mut sum, mut n) = (0_u32, 0_u32);
+                    for ny in y.saturating_sub(radius)..=(y + radius).min(height - 1) {
+                        for nx in x.saturating_sub(radius)..=(x + radius).min(width - 1) {
+                            sum += u32::from(alpha[idx(nx, ny, width)]);
+                            n += 1;
+                        }
+                    }
+                    out[idx(x, y, width)] = (sum / n) as u8;
+                }
+            }
+            out
+        }
+
+        pub fn outside_stroke(original: u8, dilated: u8) -> u8 {
+            let original = original as f32 / 255.0;
+            let stroke = (dilated as f32 / 255.0 - original).max(0.0);
+            ((original + stroke).min(1.0) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        }
+    }
+
+    /// Sparse soft pixels, the kind of field an icon edge gives.
+    fn alpha_field(width: u32, height: u32, seed: u32) -> Vec<u8> {
+        let mut state = seed | 1;
+        (0..width * height)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                if state % 11 < 3 {
+                    (state >> 8) as u8
+                } else {
+                    0
+                }
+            })
+            .collect()
+    }
+
+    const FIELD_SIZES: [(u32, u32); 7] = [
+        (1, 1),
+        (1, 17),
+        (19, 1),
+        (2, 3),
+        (16, 16),
+        (37, 23),
+        (70, 41),
+    ];
+
+    #[test]
+    fn dilation_matches_the_per_pixel_disk() {
+        for (width, height) in FIELD_SIZES {
+            for radius in [1, 2, 3, 4, 5, 7, 8, 12, 16, 31, 45] {
+                let alpha = alpha_field(width, height, width * 31 + radius);
+                assert_eq!(
+                    dilate_alpha_grayscale(&alpha, width, height, radius),
+                    reference::dilate(&alpha, width, height, radius),
+                    "{width}x{height} radius {radius}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dilation_radius_zero_and_empty_fields_are_unchanged() {
+        let alpha = alpha_field(9, 9, 3);
+        assert_eq!(dilate_alpha_grayscale(&alpha, 9, 9, 0), alpha);
+        assert!(dilate_alpha_grayscale(&[], 0, 0, 4).is_empty());
+        assert_eq!(dilate_alpha_grayscale(&[0; 12], 4, 3, 6), [0; 12]);
+    }
+
+    #[test]
+    fn box_blurs_match_the_per_pixel_window() {
+        for (width, height) in FIELD_SIZES {
+            let alpha = alpha_field(width, height, width * 7 + height);
+            assert_eq!(
+                blur_alpha_box::<1>(&alpha, width, height),
+                reference::blur(&alpha, width, height, 1)
+            );
+            assert_eq!(
+                blur_alpha_box::<2>(&alpha, width, height),
+                reference::blur(&alpha, width, height, 2)
+            );
+        }
+    }
+
+    /// The renderer uses the dilated field directly; this is why that is the outside stroke.
+    #[test]
+    fn outside_stroke_equals_the_dilated_alpha() {
+        for original in 0..=u8::MAX {
+            for dilated in original..=u8::MAX {
+                assert_eq!(reference::outside_stroke(original, dilated), dilated);
+            }
+        }
+    }
 
     #[test]
     fn tier_content_scale_matches_icon_editor() {
