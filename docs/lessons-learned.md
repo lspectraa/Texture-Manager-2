@@ -2,6 +2,13 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-12-27 — Weekly compatible bumps; four unmaintained advisories stay
+
+- Context: weekly maintenance on `release/0.5.1` (app version still 0.5.0), starting from `c3ce272`.
+- Mistake or surprise: `cargo update` moved 23 lockfile crates, including `plist` 1.10.5 → 1.11.0, `zip` 9.10.0 → 9.10.1, `tokio` 1.54.2 → 1.55.0, and `thiserror` / `thiserror-impl` 2.0.21 → 2.0.24, so the duplicate allowlist needed the new 2.0.24 pair. `cfg-expr` 0.20.11 still pins `target-lexicon = "=0.13.5"`. `cargo-platform` 0.3.5 still needs Rust 1.97. Fontsource 6.0.0 dropped WOFF and rebuilt the faces from source. The four OSV/RustSec unmaintained IDs are unchanged: `chrono` 0.4.46, `zbus_names` 4.3.5, `zvariant` 5.15.1, `zvariant_derive` 5.15.1, all with empty patched sets. `tauri-plugin-opener` 2.7.3 still depends on `zbus` ^5.9.
+- What to do next time: keep Tauri 2.13.1 / `tauri-build` 2.8.1 / dialog 2.9 / opener 2.7.3 while those are latest stable 2.x. Do not jump to Tauri 3 alphas, zbus 6, i18next 27, react-i18next 18, Fontsource 6, or `@types/node` 26. Keep `serde_with = "=3.24.0"`. After a `thiserror` bump, re-read `cargo tree -d` before editing `allowed-duplicate-crates.txt`. Do not add a `pull_request` or `push` workflow.
+- Files involved: `package.json`, `package-lock.json`, `src-tauri/Cargo.lock`, `src-tauri/.cargo/audit.toml`, `src-tauri/allowed-duplicate-crates.txt`, `docs/lessons-learned.md`
+
 ### 2026-12-13 — Audit fixes: image decoders trimmed, advisory ignores re-verified
 
 - Context: fixes for the 2026-12-12 nightly audit of `release/0.5.1` (findings T1–T6).
