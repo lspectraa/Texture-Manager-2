@@ -286,7 +286,9 @@ async function decodeImageToCanvasDataUrl(img: HTMLImageElement, hsv: HsvDelta):
   const data = ctx.getImageData(0, 0, size, size);
   const hueDelta = hsv.hueDeg / 360;
   const pixels = data.data;
-  for (let i = 0; i < pixels.length; i += 4) {
+  // Without a change every color comes back as it was (checked for all 2^24 colors).
+  const unchanged = hsv.hueDeg === 0 && hsv.satDelta === 0 && hsv.valDelta === 0;
+  for (let i = 0; !unchanged && i < pixels.length; i += 4) {
     const a = pixels[i + 3];
     if (a === 0) continue;
     const r = pixels[i] / 255;

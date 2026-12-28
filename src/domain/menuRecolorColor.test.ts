@@ -3,6 +3,7 @@ import {
   ALL_BANDS,
   CHROMATIC_BANDS,
   GOLD_CENTER_DEG,
+  applyColorRecipeToBytes,
   applyColorRecipeToRgba,
   hsvToRgb,
   identityRecipe,
@@ -24,6 +25,43 @@ function circularDist(a: number, b: number): number {
 }
 
 describe("menu recolor band apply", () => {
+  it("recolors bytes like single pixels, for every recipe that shares the memo", () => {
+    // Few levels per channel, so that colors repeat, and more colors than the memo has slots.
+    let seed = 7;
+    const next = (levels: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return Math.round(((seed >> 8) % levels) * (255 / (levels - 1)));
+    };
+    const pixels = Uint8ClampedArray.from({ length: 40_000 * 4 }, (_, index) =>
+      index % 4 === 3 ? next(3) : next(32),
+    );
+    const changed = withChromatic(45, 0.2, -0.1);
+    for (const [recipe, strength] of [
+      [withChromatic(120), 1],
+      [withChromatic(120), 0.35],
+      [changed, 1],
+      [identityRecipe(), 1],
+      [withChromatic(120), 0],
+    ] as const) {
+      const bytes = pixels.slice();
+      applyColorRecipeToBytes(bytes, recipe, strength);
+      let different = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        const [r, g, b, a] = pixels.subarray(index, index + 4);
+        const expected = applyColorRecipeToRgba(r, g, b, a, recipe, strength);
+        different += expected.some((value, channel) => value !== bytes[index + channel]) ? 1 : 0;
+      }
+      expect(different).toBe(0);
+    }
+    // The same object with other values is another recipe.
+    const before = pixels.slice(0, 4000);
+    const after = pixels.slice(0, 4000);
+    applyColorRecipeToBytes(before, changed, 1);
+    changed.bands.red.hueDeg = -90;
+    applyColorRecipeToBytes(after, changed, 1);
+    expect(after).not.toEqual(before);
+  });
+
   it("gray lock does not take a random hue", () => {
     const recipe = withChromatic(120, 1, 0);
     recipe.locks.neutral = true;

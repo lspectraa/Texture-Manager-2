@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const platform = process.env.TAURI_ENV_PLATFORM;
@@ -9,9 +9,19 @@ const isChromiumTarget =
   (!platform && (process.platform === "win32" || process.platform === "android"));
 const host = process.env.TAURI_DEV_HOST;
 
+/** Every WebView the app supports reads WOFF2, so the WOFF copies would never be loaded. */
+const dropWoffFallbacks = (): Plugin => ({
+  name: "drop-woff-fallbacks",
+  enforce: "pre",
+  transform: (code, id) =>
+    /@fontsource.*\.css$/.test(id)
+      ? code.replace(/,\s*url\([^)]*\.woff\)\s*format\(['"]woff['"]\)/g, "")
+      : null,
+});
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react()],
+  plugins: [react(), dropWoffFallbacks()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

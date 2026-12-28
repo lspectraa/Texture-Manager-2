@@ -1,6 +1,7 @@
 // Measures the production frontend (`dist/`) in headless Chromium with a mocked Tauri backend.
 // Usage: node scripts/perf/run-ui-bench.mjs --out <results.json> [--dist dist] [--runs 7]
 //        [--only substring,substring] [--shots <folder>] [--browser <chromium executable>]
+//        [--profile]  prints where the script time of each case goes (build with --minify false)
 // Every run uses a new browser context. Main-thread time comes from the Chromium
 // `Performance.getMetrics` counters, so it excludes the raster and GPU work of other threads.
 // See docs/processes/performance-benchmarks.md.
@@ -19,6 +20,7 @@ const { values: args } = parseArgs({
     only: { type: "string", default: "" },
     shots: { type: "string" },
     browser: { type: "string" },
+    profile: { type: "boolean", default: false },
   },
 });
 
@@ -98,11 +100,18 @@ async function settle(page) {
 
 /** Main-thread cost of `action`, up to the moment the page is idle again. */
 async function cost(session, action) {
+  if (args.profile) {
+    await session.cdp.send("Profiler.enable");
+    await session.cdp.send("Profiler.start");
+  }
   const before = await metrics(session.cdp);
   const started = performance.now();
   await action();
   const elapsedMs = performance.now() - started;
   await settle(session.page);
+  if (args.profile) {
+    printProfile((await session.cdp.send("Profiler.stop")).profile);
+  }
   const after = await metrics(session.cdp);
   return {
     elapsedMs,
@@ -115,6 +124,31 @@ async function cost(session, action) {
         before.RecalcStyleDuration) *
       1000,
   };
+}
+
+/** Functions with the most time of their own, and with the most time including their callees. */
+function printProfile({ nodes, samples, timeDeltas }) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const parents = new Map(nodes.flatMap((node) => (node.children ?? []).map((id) => [id, node.id])));
+  const own = new Map();
+  const total = new Map();
+  const add = (map, key, ms) => map.set(key, (map.get(key) ?? 0) + ms);
+  const nameOf = ({ callFrame: { functionName, url, lineNumber } }) =>
+    `${functionName || "(anonymous)"} ${url.split("/").pop()}:${lineNumber + 1}`;
+  samples.forEach((id, index) => {
+    const ms = timeDeltas[index] / 1000;
+    add(own, nameOf(byId.get(id)), ms);
+    const seen = new Set();
+    for (let at = id; at !== undefined; at = parents.get(at)) {
+      seen.add(nameOf(byId.get(at)));
+    }
+    seen.forEach((name) => add(total, name, ms));
+  });
+  for (const [title, map] of [["own", own], ["total", total]]) {
+    const top = [...map].sort((a, b) => b[1] - a[1]).slice(0, 25);
+    console.log(`  ${title} ms`);
+    top.forEach(([name, ms]) => console.log(`  ${ms.toFixed(1).padStart(8)}  ${name}`));
+  }
 }
 
 async function heapMb(session) {

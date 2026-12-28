@@ -317,24 +317,207 @@ export function applyColorRecipeToRgba(
   ];
 }
 
-/** In-place RGBA bytes. Used by the virtualized grid preview. */
+/** The numbers of a recipe, prepared once for many colors. */
+type PreparedRecipe = {
+  strength: number;
+  /** Per chromatic band: center and widths as a part of the hue circle, then the deltas. */
+  centers: Float64Array;
+  lows: Float64Array;
+  highs: Float64Array;
+  hueDegs: Float64Array;
+  satDeltas: Float64Array;
+  valDeltas: Float64Array;
+  neutral: BandDelta;
+  gold: BandDelta;
+};
+
+const NO_DELTA: BandDelta = { hueDeg: 0, satDelta: 0, valDelta: 0 };
+
+function prepareRecipe(recipe: ColorRecipe, strength: number): PreparedRecipe {
+  const perBand = (value: (id: BandId, delta: BandDelta, centerDeg: number) => number) =>
+    Float64Array.from(CHROMATIC_BANDS, ([id, centerDeg]) => value(id, recipe.bands[id], centerDeg));
+  return {
+    strength: clamp01(strength),
+    centers: perBand((_id, _delta, centerDeg) => centerDeg / 360),
+    lows: perBand((id, d) => clampBandRadiusSide(id, d.radiusLowDeg, d.radiusDeg) / 360),
+    highs: perBand((id, d) => clampBandRadiusSide(id, d.radiusHighDeg, d.radiusDeg) / 360),
+    hueDegs: perBand((_id, delta) => delta.hueDeg),
+    satDeltas: perBand((_id, delta) => delta.satDelta),
+    valDeltas: perBand((_id, delta) => delta.valDelta),
+    neutral: recipe.locks.neutral
+      ? { ...NO_DELTA, valDelta: recipe.bands.neutral.valDelta }
+      : recipe.bands.neutral,
+    gold: recipe.locks.gold ? NO_DELTA : recipe.bands.gold,
+  };
+}
+
+/**
+ * `applyColorRecipeToRgba` for one opaque 0xRRGGBB color, without an array per step: a slider
+ * drag computes hundreds of thousands of colors per frame. The arithmetic and its order are the
+ * same, so the results are identical (checked by a test).
+ */
+function recolorPacked(color: number, recipe: PreparedRecipe): number {
+  const { strength } = recipe;
+  if (strength <= 1e-6) {
+    return color;
+  }
+  const r = (color >> 16) / 255;
+  const g = ((color >> 8) & 255) / 255;
+  const b = (color & 255) / 255;
+
+  const v = Math.max(r, g, b);
+  const range = v - Math.min(r, g, b);
+  const s = v <= 1e-6 ? 0 : range / v;
+  let h = 0;
+  if (range > 1e-6) {
+    if (v === r) {
+      h = ((g - b) / range) % 6;
+    } else if (v === g) {
+      h = (b - r) / range + 2;
+    } else {
+      h = (r - g) / range + 4;
+    }
+  }
+  h /= 6;
+  if (h < 0) {
+    h += 1;
+  }
+
+  let hueDeg = 0;
+  let satDelta = 0;
+  let valDelta = 0;
+  if (s <= NEUTRAL_SAT_MAX) {
+    ({ hueDeg, satDelta, valDelta } = recipe.neutral);
+  } else {
+    const { centers, lows, highs, hueDegs, satDeltas, valDeltas } = recipe;
+    let sum = 0;
+    for (let band = 0; band < centers.length; band += 1) {
+      const weight = hueWeight(h, centers[band], lows[band], highs[band]);
+      if (weight > 0) {
+        hueDeg += weight * hueDegs[band];
+        satDelta += weight * satDeltas[band];
+        valDelta += weight * valDeltas[band];
+        sum += weight;
+      }
+    }
+    if (sum <= 1e-6) {
+      hueDeg = 0;
+      satDelta = 0;
+      valDelta = 0;
+    } else {
+      hueDeg /= sum;
+      satDelta /= sum;
+      valDelta /= sum;
+    }
+    const goldM =
+      s >= GOLD_SAT_MIN
+        ? hueWeight(h, GOLD_CENTER_DEG / 360, GOLD_RADIUS_DEG / 360, GOLD_RADIUS_DEG / 360)
+        : 0;
+    const keep = 1 - goldM;
+    const { gold } = recipe;
+    hueDeg = hueDeg * keep + gold.hueDeg * goldM;
+    satDelta = satDelta * keep + gold.satDelta * goldM;
+    valDelta = valDelta * keep + gold.valDelta * goldM;
+  }
+  hueDeg *= strength;
+  satDelta *= strength;
+  valDelta *= strength;
+  if (Math.abs(hueDeg) < 1e-6 && Math.abs(satDelta) < 1e-6 && Math.abs(valDelta) < 1e-6) {
+    return color;
+  }
+
+  const h6 = ((((h + hueDeg / 360) % 1) + 1) % 1) * 6;
+  const ns = clamp01(s + satDelta);
+  const sector = Math.floor(h6);
+  const f = h6 - sector;
+  const p = v * (1 - ns);
+  const q = v * (1 - f * ns);
+  const t = v * (1 - (1 - f) * ns);
+  let nr = v;
+  let ng = p;
+  let nb = q;
+  if (sector === 0) {
+    ng = t;
+    nb = p;
+  } else if (sector === 1) {
+    nr = q;
+    ng = v;
+    nb = p;
+  } else if (sector === 2) {
+    nr = p;
+    ng = v;
+    nb = t;
+  } else if (sector === 3) {
+    nr = p;
+    ng = q;
+    nb = v;
+  } else if (sector === 4) {
+    nr = t;
+    ng = p;
+    nb = v;
+  }
+  const amount = clamp01(Math.abs(valDelta));
+  const lighter = valDelta >= 0;
+  return (
+    (channelByte(nr, amount, lighter) << 16) |
+    (channelByte(ng, amount, lighter) << 8) |
+    channelByte(nb, amount, lighter)
+  );
+}
+
+function channelByte(value: number, amount: number, lighter: boolean): number {
+  const base = clamp01(value);
+  const moved = lighter ? base + (1 - base) * amount : base * (1 - amount);
+  return Math.round(clamp01(moved) * 255);
+}
+
+/** Colors remembered per recipe, 2^13. Previews are at most 72 x 72 pixels. */
+const COLOR_MEMO_BITS = 13;
+const COLOR_MEMO_SLOTS = 1 << COLOR_MEMO_BITS;
+/** 2^32 / golden ratio: spreads neighbouring colors over the slots. */
+const COLOR_MEMO_HASH = 0x9e3779b1;
+
+/** Result per color of the recipe that was used last. All tiles of a grid share the recipe. */
+const colorMemo = {
+  recipeKey: "",
+  recipe: null as PreparedRecipe | null,
+  /** 0xRRGGBB, or -1 for an empty slot. */
+  colors: new Int32Array(COLOR_MEMO_SLOTS).fill(-1),
+  results: new Int32Array(COLOR_MEMO_SLOTS),
+};
+
+/**
+ * In-place RGBA bytes. Used by the virtualized grid preview. The result depends on the color
+ * alone, so each color is computed once per recipe (as in `color.rs`).
+ */
 export function applyColorRecipeToBytes(
   bytes: Uint8ClampedArray,
   recipe: ColorRecipe,
   strength: number,
 ): void {
+  // By content: a caller may change the recipe object it passed before.
+  const recipeKey = `${strength}|${JSON.stringify(recipe)}`;
+  let prepared = colorMemo.recipe;
+  if (!prepared || colorMemo.recipeKey !== recipeKey) {
+    prepared = prepareRecipe(recipe, strength);
+    colorMemo.recipe = prepared;
+    colorMemo.recipeKey = recipeKey;
+    colorMemo.colors.fill(-1);
+  }
+  const { colors, results } = colorMemo;
   for (let index = 0; index + 3 < bytes.length; index += 4) {
-    const [r, g, b, a] = applyColorRecipeToRgba(
-      bytes[index],
-      bytes[index + 1],
-      bytes[index + 2],
-      bytes[index + 3],
-      recipe,
-      strength,
-    );
-    bytes[index] = r;
-    bytes[index + 1] = g;
-    bytes[index + 2] = b;
-    bytes[index + 3] = a;
+    if (bytes[index + 3] === 0) {
+      continue;
+    }
+    const color = (bytes[index] << 16) | (bytes[index + 1] << 8) | bytes[index + 2];
+    const slot = Math.imul(color, COLOR_MEMO_HASH) >>> (32 - COLOR_MEMO_BITS);
+    if (colors[slot] !== color) {
+      colors[slot] = color;
+      results[slot] = recolorPacked(color, prepared);
+    }
+    const result = results[slot];
+    bytes[index] = result >> 16;
+    bytes[index + 1] = (result >> 8) & 255;
+    bytes[index + 2] = result & 255;
   }
 }

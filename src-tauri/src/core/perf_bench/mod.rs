@@ -716,7 +716,7 @@ fn cases() -> Vec<Case> {
         Case {
             name: "preview_geode_targets",
             section: "preview",
-            workload: "Geode Buttons target grid for a custom sheet (64 frames, 40 groups)",
+            workload: "Geode Sprites target grid for a custom sheet (64 frames, 40 groups)",
             iterations: 5,
             run: |ctx, rec| {
                 for _ in 0..rec.iterations {
@@ -840,7 +840,7 @@ fn cases() -> Vec<Case> {
         Case {
             name: "apply_geode_buttons",
             section: "apply",
-            workload: "Geode Buttons: rebuild BlankSheet-uhd (64 frames)",
+            workload: "Geode Sprites: rebuild BlankSheet-uhd (64 frames)",
             iterations: 3,
             run: |ctx, rec| {
                 let input = ctx.fixtures.geode_loader();
