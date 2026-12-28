@@ -40,10 +40,11 @@ use crate::core::image_io::save_rgba_png_fast;
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::count_frames_in_plist;
 use crate::core::porter::{
-    flattened_bundle_output_dir, port_source_tier_from_stem, save_merged_sheet,
-    scale_plist_geometry, PortSourceGraphicsTier,
+    flattened_bundle_output_dir, port_source_tier_from_stem, scale_plist_geometry,
+    PortSourceGraphicsTier,
 };
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{split_sheet_candidate_memory, SplitMemoryResult};
 use crate::core::sprite_index::{
     apply_extracted_geometry_to_frame, extract_indexed_sprites_batch,
@@ -1427,7 +1428,7 @@ fn merge_and_save_sheet(
         },
     )?;
     issues.extend(merge_issues);
-    save_merged_sheet(
+    save_sheet(
         &pair_destination,
         output_stem,
         &split.plist_root,

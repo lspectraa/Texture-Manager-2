@@ -20,6 +20,7 @@ use crate::core::game_files::{
     discover_sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_output::write_plist_xml;
 
 /// Frames whose sizes round to the same multiple of this may swap names.
 const DEFAULT_SIZE_GROUP_PX: u32 = 30;
@@ -206,9 +207,7 @@ fn randomize_sheet(
 
     let out_dir = randomized_dir.join(&pair.relative_dir);
     fs::create_dir_all(&out_dir)?;
-    plist_root
-        .to_file_xml(out_dir.join(format!("{}.plist", pair.stem)))
-        .map_err(|err| AppError::IoError(format!("failed to write randomized plist: {err}")))?;
+    write_plist_xml(&out_dir.join(format!("{}.plist", pair.stem)), &plist_root)?;
     let mut issues = Vec::new();
     if let Err(err) = fs::copy(&pair.png_path, out_dir.join(format!("{}.png", pair.stem))) {
         issues.push(ReportIssue {

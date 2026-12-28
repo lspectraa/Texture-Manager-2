@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::thread;
 
 use image::{Pixel, Rgba, RgbaImage};
 use plist::{Dictionary, Value};
@@ -15,10 +14,10 @@ use crate::core::dir_entry;
 use crate::core::discovery::{has_extension, FirstMatchNameIndex};
 use crate::core::errors::AppError;
 use crate::core::image_alpha::{clear_orthogonally_isolated_pixels_in_place, occupied_bounds};
-use crate::core::image_io::save_rgba_png_fast;
 use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
+use crate::core::sheet_output::save_sheet;
 
 /// Transparent gutter between packed sprite rects so bilinear filtering does not sample
 /// neighboring frames. Uses a **shared** seam: each slot is `w + gap` × `h + gap` and the
@@ -170,28 +169,11 @@ where
     );
     denormalize_plist_if_format2(&mut plist_root);
 
-    fs::create_dir_all(destination_dir)?;
     let output_base_name = plist_file
         .file_stem()
         .and_then(|value| value.to_str())
         .ok_or(AppError::InvalidOperation("invalid plist file name"))?;
-    let output_png = destination_dir.join(format!("{output_base_name}.png"));
-    let output_plist = destination_dir.join(format!("{output_base_name}.plist"));
-
-    thread::scope(|s| {
-        let png_path = &output_png;
-        let plist_path = &output_plist;
-        let rgba = &atlas;
-        let png_handle = s.spawn(|| save_rgba_png_fast(png_path, rgba));
-        plist_root
-            .to_file_xml(plist_path)
-            .map_err(|err| AppError::IoError(err.to_string()))?;
-        match png_handle.join() {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(AppError::IoError("png write thread panicked".to_string())),
-        }
-    })?;
+    save_sheet(destination_dir, output_base_name, &plist_root, &atlas)?;
 
     Ok((placements.len(), issues))
 }
@@ -899,6 +881,8 @@ fn resolve_sprite_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::image_io::save_rgba_png_fast;
+    use std::thread;
     use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
     use image::imageops::overlay;
 

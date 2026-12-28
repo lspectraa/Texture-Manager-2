@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::thread;
 
 use image::imageops::{self, FilterType};
 use image::RgbaImage;
@@ -106,6 +105,43 @@ pub fn port_rename_identifier_force_low(value: &str) -> String {
     let mut out = value.replace("-uhd", "-hd");
     out = out.replace("-hd", "");
     out
+}
+
+/// A file to port, and the `-hd` file next to it that would be ported to the same output files.
+pub struct PortSource<T> {
+    pub item: T,
+    pub same_output: Option<T>,
+}
+
+/// With **Port to Low Graphics**, `X-uhd` and `X-hd` in one folder both become the medium and the
+/// low `X`. The `-uhd` file has the most detail, so its output is kept; the `-hd` file is only
+/// needed when the `-uhd` file cannot be ported. `name` returns the folder and stem of an item.
+pub fn pair_port_sources<T>(
+    items: Vec<T>,
+    low_port: bool,
+    name: impl Fn(&T) -> (PathBuf, String),
+) -> Vec<PortSource<T>> {
+    let names: Vec<(PathBuf, String)> = items.iter().map(name).collect();
+    let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    let mut same_output: Vec<Option<T>> = items.iter().map(|_| None).collect();
+    if low_port {
+        let positions: HashMap<&(PathBuf, String), usize> =
+            names.iter().enumerate().map(|(at, name)| (name, at)).collect();
+        for (at, (folder, stem)) in names.iter().enumerate() {
+            if port_source_tier_from_stem(stem) != PortSourceGraphicsTier::Uhd {
+                continue;
+            }
+            let medium = port_rename_identifier(stem, PortSourceGraphicsTier::Uhd);
+            if let Some(&medium_at) = positions.get(&(folder.clone(), medium)) {
+                same_output[at] = items[medium_at].take();
+            }
+        }
+    }
+    items
+        .into_iter()
+        .zip(same_output)
+        .filter_map(|(item, same_output)| Some(PortSource { item: item?, same_output }))
+        .collect()
 }
 
 /// How plist frame keys, sprite keys, and string values are rewritten for one merge/save pass.
@@ -385,33 +421,6 @@ fn parse_numbers_loose(value: &str) -> Result<Vec<f64>, AppError> {
     Ok(numbers)
 }
 
-/// Save merged atlas and updated plist (porter output).
-pub fn save_merged_sheet(
-    destination_dir: &std::path::Path,
-    stem: &str,
-    plist_root: &Value,
-    atlas: &RgbaImage,
-) -> Result<(), AppError> {
-    std::fs::create_dir_all(destination_dir)?;
-    let output_png = destination_dir.join(format!("{stem}.png"));
-    let output_plist = destination_dir.join(format!("{stem}.plist"));
-    // PNG and plist are independent files: encode and serialize concurrently.
-    thread::scope(|s| {
-        let png_path = &output_png;
-        let rgba = atlas;
-        let png_handle = s.spawn(|| crate::core::image_io::save_rgba_png_fast(png_path, rgba));
-        plist_root
-            .to_file_xml(&output_plist)
-            .map_err(|e| AppError::IoError(e.to_string()))?;
-        match png_handle.join() {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(AppError::IoError("png write thread panicked".to_string())),
-        }
-    })?;
-    Ok(())
-}
-
 fn porter_fnt_page_graphics_replacement(
     stem: &str,
     opts: &PorterOptions,
@@ -488,12 +497,14 @@ static FNT_KERNING: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Port one BMFont `.fnt` (ASCII) like classic `Porter.py`: scale glyph metrics and rewrite the
 /// `page` texture name; output basename follows `page file=` with `.png`→`.fnt`, not the input name.
+///
+/// Returns the path and text to write. The folder of the path exists.
 pub fn port_bitmap_fnt(
     fnt_path: &Path,
     input_root: &Path,
     porter_output_root: &Path,
     opts: &PorterOptions,
-) -> Result<(), AppError> {
+) -> Result<(PathBuf, String), AppError> {
     let source_stem = fnt_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -778,8 +789,7 @@ pub fn port_bitmap_fnt(
         }
     }
 
-    fs::write(&out_path, out).map_err(|e| AppError::IoError(e.to_string()))?;
-    Ok(())
+    Ok((out_path, out))
 }
 
 #[cfg(test)]
@@ -799,6 +809,36 @@ mod port_rename_tests {
             dimensions: None,
             sheet_concurrency: 1,
         }
+    }
+
+    #[test]
+    fn port_sources_pair_high_and_medium_files_of_one_folder() {
+        let files = [
+            ("a", "Sheet-hd"),
+            ("a", "Sheet-uhd"),
+            ("b", "Sheet-hd"),
+            ("b", "Other-uhd"),
+            ("a", "Alone-uhd"),
+        ];
+        let name = |file: &(&str, &str)| (PathBuf::from(file.0), file.1.to_string());
+        let paired = |low_port| -> Vec<_> {
+            super::pair_port_sources(files.to_vec(), low_port, name)
+                .into_iter()
+                .map(|source| (source.item, source.same_output))
+                .collect()
+        };
+        assert_eq!(
+            paired(true),
+            vec![
+                (("a", "Sheet-uhd"), Some(("a", "Sheet-hd"))),
+                (("b", "Sheet-hd"), None),
+                (("b", "Other-uhd"), None),
+                (("a", "Alone-uhd"), None),
+            ]
+        );
+        // Without the low port, `-uhd` becomes medium and `-hd` becomes low: different files.
+        assert!(paired(false).iter().all(|(_, same_output)| same_output.is_none()));
+        assert_eq!(paired(false).len(), files.len());
     }
 
     #[test]

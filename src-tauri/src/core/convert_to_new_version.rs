@@ -1,13 +1,13 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Instant;
 
 use image::{DynamicImage, RgbaImage};
 use plist::{Dictionary, Value};
+use rayon::prelude::*;
 
 use crate::core::contracts::{
     phase_defaults, ConvertToNewVersionOptions, MergerOptions, OperationPlan, SplitterOptions,
@@ -23,12 +23,15 @@ use crate::core::game_files::{
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::{
-    count_frames_in_plist, force_plist_frames_to_format3,
-    frame_matches_icon_plist_format, normalize_plist_frames_to_format3,
+    count_frames_in_plist, force_plist_frames_to_format3, frame_matches_icon_plist_format,
+    inspect_plists, normalize_plist_frames_to_format3,
 };
 use crate::core::porter::flattened_bundle_output_dir;
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{extract_frame_image, split_sheet_candidate_memory, SplitMemoryResult};
+use crate::core::work_windows::atlas_pixels;
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -59,96 +62,6 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), AppError> {
         return Err(AppError::Cancelled);
     }
     Ok(())
-}
-
-fn sheet_input_weight_bytes(pair: &SheetCandidate) -> u64 {
-    let plist_bytes = fs::metadata(&pair.plist_path).map(|m| m.len()).unwrap_or(0);
-    let png_bytes = fs::metadata(&pair.png_path).map(|m| m.len()).unwrap_or(0);
-    plist_bytes.saturating_add(png_bytes)
-}
-
-fn scope_run_weighted_job_queue<J, R>(
-    jobs: Vec<(u64, J)>,
-    concurrency: u32,
-    cancel: Arc<AtomicBool>,
-    work: Arc<dyn Fn(J) -> R + Send + Sync>,
-) -> Result<Vec<R>, AppError>
-where
-    J: Send + 'static,
-    R: Send + 'static,
-{
-    let mut sorted = jobs;
-    sorted.sort_by_key(|(w, _)| *w);
-    let worker_count = concurrency.max(1).min(64) as usize;
-    let large_worker_count = (worker_count + 1) / 2;
-    let small_worker_count = worker_count.saturating_sub(large_worker_count);
-    let queue: Arc<Mutex<VecDeque<(u64, J)>>> = Arc::new(Mutex::new(VecDeque::from(sorted)));
-    let results: Arc<Mutex<Vec<R>>> = Arc::new(Mutex::new(Vec::new()));
-    let results_for_workers = Arc::clone(&results);
-
-    thread::scope(|scope| -> Result<(), AppError> {
-        let mut handles = Vec::with_capacity(worker_count);
-        for _ in 0..large_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_back().or_else(|| q.pop_front()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-        for _ in 0..small_worker_count {
-            let cancel = Arc::clone(&cancel);
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results_for_workers);
-            let work = Arc::clone(&work);
-            handles.push(scope.spawn(move || -> Result<(), AppError> {
-                loop {
-                    check_cancel(cancel.as_ref())?;
-                    let job = {
-                        let mut q = queue.lock().unwrap();
-                        q.pop_front().or_else(|| q.pop_back()).map(|(_, j)| j)
-                    };
-                    let Some(job) = job else {
-                        break;
-                    };
-                    check_cancel(cancel.as_ref())?;
-                    let out = work(job);
-                    results.lock().unwrap().push(out);
-                }
-                Ok(())
-            }));
-        }
-
-        for handle in handles {
-            match handle.join() {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(e),
-                Err(_) => {
-                    return Err(AppError::IoError(
-                        "weighted job queue worker thread panicked".to_string(),
-                    ))
-                }
-            }
-        }
-        Ok(())
-    })?;
-
-    let taken = std::mem::take(&mut *results.lock().unwrap());
-    Ok(taken)
 }
 
 fn frames_dictionary<'a>(plist_root: &'a Value) -> Result<&'a Dictionary, AppError> {
@@ -1905,16 +1818,9 @@ fn save_merged_sheet(
     plist_root: &Value,
     atlas: &image::RgbaImage,
 ) -> Result<(), AppError> {
-    fs::create_dir_all(destination_dir)?;
-    let plist_path = destination_dir.join(format!("{stem}.plist"));
-    let png_path = destination_dir.join(format!("{stem}.png"));
     let mut output_plist = plist_root.clone();
     force_plist_frames_to_format3(&mut output_plist);
-    output_plist
-        .to_file_xml(&plist_path)
-        .map_err(|err| AppError::IoError(format!("failed to write plist: {err}")))?;
-    crate::core::image_io::save_rgba_png_fast(&png_path, atlas)?;
-    Ok(())
+    save_sheet(destination_dir, stem, &output_plist, atlas)
 }
 
 fn copy_unpaired_png_to_converted(
@@ -2267,11 +2173,13 @@ where
         .cloned()
         .collect();
     let plists_total = sheet_pairs.len() as u32;
-    let mut input_total_sprites = 0usize;
-    for pair in &sheet_pairs {
-        input_total_sprites =
-            input_total_sprites.saturating_add(count_frames_in_plist(&pair.plist_path)?);
-    }
+    let input_total_sprites: usize = inspect_plists(
+        sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
+        cancel.as_ref(),
+        count_frames_in_plist,
+    )?
+    .into_iter()
+    .sum();
     let total_units = input_total_sprites
         .saturating_mul(2)
         .saturating_add(sheet_pairs.len())
@@ -2323,42 +2231,31 @@ where
     });
     let mut sheets_written = 0usize;
 
-    let convert_sheet_jobs: Vec<(u64, SheetCandidate)> = sheet_pairs
-        .iter()
-        .map(|pair| (sheet_input_weight_bytes(pair), pair.clone()))
+    let convert_sheet_jobs: Vec<(u64, &SheetCandidate)> = sheet_pairs
+        .par_iter()
+        .map(|pair| (atlas_pixels(&pair.png_path), pair))
         .collect();
-    check_cancel(cancel.as_ref())?;
-    let cancel_for_convert = Arc::clone(&cancel);
-    let completed_for_pool = Arc::clone(&completed);
-    let plists_for_pool = Arc::clone(&plists_done_atomic);
-    let progress_for_pool = Arc::clone(on_progress);
-    let splitter_opts_for_convert = splitter_opts.clone();
-    let merger_opts_for_convert = merger_opts.clone();
-    let game_files_for_convert = game_files.clone();
-    let converted_dir_for_convert = converted_dir.clone();
-    let all_sheet_pairs_for_convert = all_sheet_pairs.clone();
-    let results: Vec<Result<ConvertSheetWorkOutcome, AppError>> = scope_run_weighted_job_queue(
+    let results = run_sheet_jobs(
         convert_sheet_jobs,
         options.sheet_concurrency,
-        Arc::clone(&cancel),
-        Arc::new(move |pair: SheetCandidate| {
-            check_cancel(cancel_for_convert.as_ref())?;
+        cancel.as_ref(),
+        |pair| {
             convert_process_one_sheet_candidate(
-                &pair,
-                all_sheet_pairs_for_convert.as_slice(),
-                &splitter_opts_for_convert,
-                &merger_opts_for_convert,
-                &game_files_for_convert,
-                converted_dir_for_convert.as_path(),
+                pair,
+                &all_sheet_pairs,
+                &splitter_opts,
+                &merger_opts,
+                game_files,
+                &converted_dir,
                 total_units,
-                &completed_for_pool,
-                &plists_for_pool,
+                &completed,
+                &plists_done_atomic,
                 plists_total,
                 legacy_icon_split,
-                &progress_for_pool,
-                cancel_for_convert.as_ref(),
+                on_progress,
+                cancel.as_ref(),
             )
-        }),
+        },
     )?;
 
     let mut relocated_gs04 = BTreeMap::new();

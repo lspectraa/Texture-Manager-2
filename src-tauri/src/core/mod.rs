@@ -41,6 +41,8 @@ pub mod report;
 pub mod safe_fs;
 pub mod settings;
 pub mod shared_file;
+pub mod sheet_jobs;
+pub mod sheet_output;
 pub mod splitter;
 pub mod texture_loader_applied;
 pub mod sprite_index;

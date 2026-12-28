@@ -13,6 +13,7 @@ use crate::core::image_io::save_rgba_png_fast;
 use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
+use crate::core::sheet_output::write_plist_xml;
 
 pub struct SplitExecutionResult {
     pub files_processed: usize,
@@ -155,9 +156,7 @@ where
 
     let plist_output_path = output_dir.join(format!("{}.plist", candidate.stem));
     denormalize_plist_if_format2(&mut plist_root);
-    plist_root
-        .to_file_xml(plist_output_path)
-        .map_err(|err| AppError::IoError(err.to_string()))?;
+    write_plist_xml(&plist_output_path, &plist_root)?;
 
     Ok(SplitExecutionResult {
         files_processed,
@@ -165,19 +164,25 @@ where
     })
 }
 
-/// Writes a sprite, creating its folder when it is missing. Nearly every sprite goes into a
-/// folder that exists already, so the folder is only touched after a failed write.
-pub(crate) fn write_sprite_png(path: &Path, sprite: &RgbaImage) -> Result<(), AppError> {
-    let Err(first_error) = save_rgba_png_fast(path, sprite) else {
+/// Writes a sprite, creating its folder when it is missing.
+fn write_sprite_png(path: &Path, sprite: &RgbaImage) -> Result<(), AppError> {
+    write_creating_folder(path, || save_rgba_png_fast(path, sprite))
+}
+
+/// Nearly every sprite goes into a folder that exists already, so the folder is only touched
+/// after a failed `write`. The second try never depends on whether the folder exists by then:
+/// another worker may have created it between the failed write and the check.
+fn write_creating_folder(
+    path: &Path,
+    write: impl Fn() -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    if write().is_ok() {
         return Ok(());
-    };
-    match path.parent() {
-        Some(parent) if !parent.is_dir() => {
-            fs::create_dir_all(parent)?;
-            save_rgba_png_fast(path, sprite)
-        }
-        _ => Err(first_error),
     }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    write()
 }
 
 fn build_sprite_output_path(
@@ -432,10 +437,31 @@ fn parse_numbers(value: &str) -> Result<Vec<f32>, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_frame_image, get_bool, get_string};
+    use super::{extract_frame_image, get_bool, get_string, write_creating_folder};
+    use crate::core::errors::AppError;
     use crate::core::plist::normalize_plist_frames_to_format3;
     use image::{Rgba, RgbaImage};
     use plist::{Dictionary, Value};
+
+    /// Regression: when another worker created the folder between the failed write and the
+    /// check for the folder, the sprite was reported as failed and missing from the output.
+    #[test]
+    fn a_sprite_is_saved_when_another_worker_creates_its_folder_first() {
+        let root = std::env::temp_dir().join(format!("tm2-split-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("geode.loader").join("a.png");
+        write_creating_folder(&path, || {
+            let written = std::fs::write(&path, b"png");
+            std::fs::create_dir_all(root.join("geode.loader")).expect("the other worker");
+            written.map_err(AppError::from)
+        })
+        .expect("saved");
+        assert_eq!(std::fs::read(&path).expect("file"), b"png");
+
+        let failed = write_creating_folder(&path, || Err(AppError::IoError("disk".into())));
+        assert!(matches!(failed, Err(AppError::IoError(message)) if message == "disk"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn extract_frame_image_reads_normalized_format2_rotated_frame() {

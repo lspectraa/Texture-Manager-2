@@ -1,6 +1,8 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use plist::{Dictionary, Value};
+use rayon::prelude::*;
 
 use crate::core::errors::AppError;
 
@@ -79,8 +81,34 @@ pub fn inspect_plist_frames(plist_path: &Path) -> Result<PlistFrames, AppError> 
     }
 }
 
+/// Runs `inspect` on every plist in parallel: one result per path, in order, or the first error
+/// in that order.
+pub fn inspect_plists<'a, T: Send>(
+    plist_paths: impl IntoIterator<Item = &'a Path>,
+    cancel: &AtomicBool,
+    inspect: impl Fn(&Path) -> Result<T, AppError> + Sync,
+) -> Result<Vec<T>, AppError> {
+    let paths: Vec<&Path> = plist_paths.into_iter().collect();
+    let results: Vec<Result<T, AppError>> = paths
+        .into_par_iter()
+        .map(|path| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Cancelled);
+            }
+            inspect(path)
+        })
+        .collect();
+    results.into_iter().collect()
+}
+
 /// Returns the number of entries in the plist's top-level `frames` dictionary.
 pub fn count_frames_in_plist(plist_path: &Path) -> Result<usize, AppError> {
+    Ok(frames_and_sprite_pixels(plist_path)?.0)
+}
+
+/// [`count_frames_in_plist`], and the pixels of all sprites together. Sprites without a readable
+/// size are left out.
+pub fn frames_and_sprite_pixels(plist_path: &Path) -> Result<(usize, u64), AppError> {
     let root = Value::from_file(plist_path)
         .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
     let dict = root
@@ -92,7 +120,19 @@ pub fn count_frames_in_plist(plist_path: &Path) -> Result<usize, AppError> {
         .ok_or_else(|| {
             AppError::ParseError("plist missing top-level `frames` dictionary".to_string())
         })?;
-    Ok(frames.len())
+    let pixels = frames
+        .values()
+        .filter_map(|frame| {
+            let frame = frame.as_dictionary()?;
+            // Format 3 names, then format 2.
+            let size = ["spriteSize", "sourceSize"]
+                .iter()
+                .find_map(|key| frame.get(key)?.as_string())?;
+            let size = parse_pair(size).ok()?;
+            Some(size.x.max(0.0) as u64 * size.y.max(0.0) as u64)
+        })
+        .sum();
+    Ok((frames.len(), pixels))
 }
 
 pub fn scale_pair_ceil(value: PointF32, divisor: f32) -> Result<PointF32, AppError> {
@@ -449,10 +489,52 @@ mod tests {
     use super::{
         denormalize_plist_frames_to_format2, detect_plist_sprite_format,
         force_plist_frames_to_format3, format_pair, frame_matches_icon_plist_format,
-        normalize_plist_frames_to_format3, parse_pair, scale_pair_floor,
+        frames_and_sprite_pixels, inspect_plists, normalize_plist_frames_to_format3, parse_pair,
+        scale_pair_floor,
         strip_incompatible_icon_plist_frames, PlistSpriteFormat, PointF32,
     };
+    use crate::core::errors::AppError;
     use plist::{Dictionary, Value};
+    use std::path::Path;
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn sprite_pixels_are_summed_for_both_formats() {
+        let frame = |key: &str, size: &str| {
+            let mut frame = Dictionary::new();
+            frame.insert(key.to_string(), Value::String(size.to_string()));
+            Value::Dictionary(frame)
+        };
+        let mut frames = Dictionary::new();
+        frames.insert("a.png".to_string(), frame("spriteSize", "{4,5}"));
+        frames.insert("b.png".to_string(), frame("sourceSize", "{10,10}"));
+        frames.insert("c.png".to_string(), frame("spriteSize", "broken"));
+        let mut root = Dictionary::new();
+        root.insert("frames".to_string(), Value::Dictionary(frames));
+        let path = std::env::temp_dir().join(format!("tm-frames-pixels-{}.plist", std::process::id()));
+        Value::Dictionary(root).to_file_xml(&path).expect("plist");
+        assert_eq!(frames_and_sprite_pixels(&path).expect("counted"), (3, 120));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn inspected_plists_keep_their_order_and_report_the_first_error() {
+        let names: Vec<String> = (0..200).map(|at| at.to_string()).collect();
+        let paths = || names.iter().map(Path::new);
+        let running = AtomicBool::new(false);
+        let name = |path: &Path| path.to_string_lossy().into_owned();
+        let all = inspect_plists(paths(), &running, |path| Ok(name(path))).expect("all");
+        assert_eq!(all, names);
+
+        let failed = inspect_plists(paths(), &running, |path| match name(path).parse::<u32>() {
+            Ok(at) if at >= 70 => Err(AppError::ParseError(at.to_string())),
+            _ => Ok(()),
+        });
+        assert!(matches!(failed, Err(AppError::ParseError(at)) if at == "70"));
+
+        let cancelled = inspect_plists(paths(), &AtomicBool::new(true), |_| Ok(()));
+        assert!(matches!(cancelled, Err(AppError::Cancelled)));
+    }
 
     #[test]
     fn parse_pair_accepts_standard_format() {
