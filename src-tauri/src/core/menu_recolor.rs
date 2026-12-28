@@ -657,78 +657,102 @@ fn discover_sources(input_dir: &Path) -> Result<DiscoveredSources, AppError> {
         paired_pngs.insert(sheet.png_path.clone());
     }
     let orphan_stems = orphan_plist_stems_by_dir(&listing, &sheets);
+    let sheet_sources: Vec<Result<Option<Vec<SpriteSource>>, AppError>> = sheets
+        .par_iter()
+        .enumerate()
+        .map(|(index, sheet)| sheet_sources(index, sheet))
+        .collect();
     let mut sources = Vec::new();
     let mut skipped = Vec::new();
-    let names_by_sheet: Vec<Result<Option<Vec<String>>, AppError>> = sheets
-        .par_iter()
-        .map(|sheet| {
-            if is_exempt_gamesheet_stem(&sheet.stem) {
-                return Ok(Some(Vec::new()));
-            }
-            frame_names_in_plist(&sheet.plist_path)
-        })
-        .collect();
-    for ((index, sheet), frame_names) in sheets.iter().enumerate().zip(names_by_sheet) {
-        let Some(frame_names) = frame_names? else {
-            skipped.push(ReportIssue {
+    for (sheet, found) in sheets.iter().zip(sheet_sources) {
+        match found? {
+            Some(found) => sources.extend(found),
+            None => skipped.push(ReportIssue {
                 level: ReportLevel::Warning,
                 message: "Skipped plist with no frames section.".to_string(),
                 file: Some(sheet.plist_path.display().to_string()),
-            });
-            continue;
-        };
-        for frame_name in frame_names {
-            let name = file_name_only(&frame_name);
-            let relative_path = sheet_frame_relative(sheet, &name);
-            let id = format!("sheet:{relative_path}");
-            let tags = tag_sprite(&sheet_relative_for_tags(sheet, &name), &name, Some(&sheet.stem));
-            sources.push(SpriteSource {
-                sprite: DiscoveredSprite {
-                    id,
-                    name,
-                    relative_path,
-                    tags,
-                    sheet_stem: Some(sheet.stem.clone()),
-                },
-                kind: SpriteKind::SheetFrame {
-                    candidate_index: index,
-                    frame_name,
-                },
-            });
+            }),
         }
     }
-    let loose = listing.unpaired_png_keys(&paired_pngs)?;
-    for png in loose {
-        let relative = loose_relative(input_dir, &png.png_path)?;
-        let name = format!("{}.png", png.stem);
-        let id = format!("png:{relative}");
-        let parent = png
-            .png_path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        let sheet_stem = orphan_stems.get(&parent).cloned();
-        if is_exempt_gamesheet_reference(sheet_stem.as_deref(), &relative, &name) {
-            continue;
-        }
-        let tags = tag_sprite(&relative, &name, sheet_stem.as_deref());
-        sources.push(SpriteSource {
-            sprite: DiscoveredSprite {
-                id,
-                name,
-                relative_path: relative,
-                tags,
-                sheet_stem,
-            },
-            kind: SpriteKind::LoosePng { path: png.png_path },
-        });
+    let loose_sources: Vec<Result<Option<SpriteSource>, AppError>> = listing
+        .unpaired_png_keys(&paired_pngs)?
+        .into_par_iter()
+        .with_min_len(LOOSE_PNGS_PER_JOB)
+        .map(|png| {
+            let folder = png.png_path.parent().unwrap_or(Path::new(""));
+            let sheet_stem = orphan_stems.get(folder).cloned();
+            loose_source(input_dir, png.png_path, &png.stem, sheet_stem)
+        })
+        .collect();
+    for source in loose_sources {
+        sources.extend(source?);
     }
-    sources.sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
+    sources.par_sort_by(|left, right| left.sprite.id.cmp(&right.sprite.id));
     Ok(DiscoveredSources {
         sources,
         sheets,
         skipped,
     })
+}
+
+/// Naming and tagging a loose PNG takes a few microseconds, so workers take many at a time.
+const LOOSE_PNGS_PER_JOB: usize = 64;
+
+/// The sprites of one sheet. `None` when its plist has no `frames` section.
+fn sheet_sources(
+    index: usize,
+    sheet: &SheetCandidate,
+) -> Result<Option<Vec<SpriteSource>>, AppError> {
+    if is_exempt_gamesheet_stem(&sheet.stem) {
+        return Ok(Some(Vec::new()));
+    }
+    let Some(frame_names) = frame_names_in_plist(&sheet.plist_path)? else {
+        return Ok(None);
+    };
+    let sources = frame_names.into_iter().map(|frame_name| {
+        let name = file_name_only(&frame_name);
+        let relative_path = sheet_frame_relative(sheet, &name);
+        let id = format!("sheet:{relative_path}");
+        let tags = tag_sprite(&sheet_relative_for_tags(sheet, &name), &name, Some(&sheet.stem));
+        SpriteSource {
+            sprite: DiscoveredSprite {
+                id,
+                name,
+                relative_path,
+                tags,
+                sheet_stem: Some(sheet.stem.clone()),
+            },
+            kind: SpriteKind::SheetFrame {
+                candidate_index: index,
+                frame_name,
+            },
+        }
+    });
+    Ok(Some(sources.collect()))
+}
+
+/// A PNG without a plist. `None` when it belongs to a sheet that is never recolored.
+fn loose_source(
+    input_dir: &Path,
+    path: PathBuf,
+    stem: &str,
+    sheet_stem: Option<String>,
+) -> Result<Option<SpriteSource>, AppError> {
+    let relative = loose_relative(input_dir, &path)?;
+    let name = format!("{stem}.png");
+    if is_exempt_gamesheet_reference(sheet_stem.as_deref(), &relative, &name) {
+        return Ok(None);
+    }
+    Ok(Some(SpriteSource {
+        sprite: DiscoveredSprite {
+            id: format!("png:{relative}"),
+            tags: tag_sprite(&relative, &name, sheet_stem.as_deref()),
+            name,
+            relative_path: relative,
+            sheet_stem,
+        },
+        kind: SpriteKind::LoosePng { path },
+    }))
 }
 
 /// Split-cache folders keep a plist without the atlas PNG. Attach that stem to loose frames.
@@ -2777,6 +2801,69 @@ mod perf12_tests {
         let loose = ids.iter().find(|id| id.contains("button_03")).expect("loose").clone();
         assert!(menu_recolor_thumbs(&input, &[ids[0].clone(), loose]).is_err());
         let _ = fs::remove_dir_all(&input);
+    }
+
+    /// Regression: the sheets were listed twice, in a random order when several sub-packs have a
+    /// sheet of the same name, so sprites were cut from the sheet of another sub-pack.
+    #[test]
+    fn sheets_of_the_same_name_keep_their_own_sprites() {
+        let _session = use_thumb_session();
+        let input = temp_dir("same_name_in");
+        let output = temp_dir("same_name_out");
+        for pack in 0..12u8 {
+            let colour = [250 - pack * 10, 20, 20, 255];
+            let folder = input.join(format!("Pack {pack:02}"));
+            write_sheet(&folder, "GJ_GameSheet03-hd", &[("GJ_button_01.png", colour)]);
+        }
+        let ids: Vec<String> = discover_menu_sprites(&input)
+            .expect("discover")
+            .into_iter()
+            .map(|sprite| sprite.id)
+            .collect();
+        let thumbs = menu_recolor_thumbs(&input, &ids).expect("thumbs");
+        let mut different: Vec<&str> = thumbs.iter().map(|thumb| thumb.data_url.as_str()).collect();
+        different.sort();
+        different.dedup();
+        assert_eq!(different.len(), 12);
+
+        let options = MenuRecolorOptions {
+            rule_set: MenuRecolorRuleSet::ExceptIcons,
+            recipe: ColorRecipe {
+                bands: BTreeMap::from([(
+                    BandId::Red,
+                    BandDelta {
+                        hue_deg: 120.0,
+                        sat_delta: 0.0,
+                        val_delta: 0.0,
+                        radius_deg: 0.0,
+                        radius_low_deg: 0.0,
+                        radius_high_deg: 0.0,
+                    },
+                )]),
+                ..Default::default()
+            },
+            overrides: BTreeMap::new(),
+            includes: BTreeMap::new(),
+            sheet_concurrency: 4,
+        };
+        run_menu_recolor(
+            &input,
+            &output,
+            &options,
+            Instant::now(),
+            |_| {},
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("recolor");
+        let mut last_green = u8::MAX;
+        for pack in 0..12 {
+            let path = output.join(format!("Pack {pack:02}/GJ_GameSheet03-hd/GJ_button_01.png"));
+            let green = image::open(&path).expect("sprite").to_rgba8().get_pixel(1, 1).0[1];
+            assert!(green < last_green, "{}", path.display());
+            last_green = green;
+        }
+        let _ = fs::remove_dir_all(&input);
+        let _ = fs::remove_dir_all(&output);
     }
 
     #[test]
