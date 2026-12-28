@@ -1,6 +1,7 @@
 pub mod color;
 pub mod contracts;
 pub mod convert_to_new_version;
+pub mod dir_entry;
 pub mod discovery;
 pub mod errors;
 pub mod executor;

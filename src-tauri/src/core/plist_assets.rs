@@ -1,5 +1,6 @@
 //! Resolve image files that belong next to a plist (gamesheets, particles, icons).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,27 +17,93 @@ fn is_nonempty_file(path: &Path) -> bool {
             .unwrap_or(false)
 }
 
+/// Listings of the folders asked about so far, each read from disk once.
+///
+/// Resolving the image of one plist looks up several candidate names in the same folder, and a
+/// folder scan resolves many plists per folder. Keep one index for the length of one scan: files
+/// created later are not seen.
+#[derive(Default)]
+pub struct SiblingIndex {
+    folders: HashMap<PathBuf, Option<FolderListing>>,
+}
+
+struct FolderListing {
+    /// Entries in directory order, which decides between names that differ only in case.
+    entries: Vec<(String, PathBuf)>,
+    by_lower_name: HashMap<String, Vec<usize>>,
+    /// Indices of `entries` that are files with content. Filled on first use.
+    nonempty_files: Option<Vec<usize>>,
+}
+
+impl FolderListing {
+    fn read(dir: &Path) -> Option<Self> {
+        let entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                (name, entry.path())
+            })
+            .collect();
+        let mut by_lower_name: HashMap<String, Vec<usize>> = HashMap::with_capacity(entries.len());
+        for (index, (name, _)) in entries.iter().enumerate() {
+            by_lower_name
+                .entry(name.to_ascii_lowercase())
+                .or_default()
+                .push(index);
+        }
+        Some(Self {
+            entries,
+            by_lower_name,
+            nonempty_files: None,
+        })
+    }
+
+    fn nonempty_files(&mut self) -> impl Iterator<Item = &(String, PathBuf)> {
+        let entries = &self.entries;
+        self.nonempty_files
+            .get_or_insert_with(|| {
+                (0..entries.len())
+                    .filter(|index| is_nonempty_file(&entries[*index].1))
+                    .collect()
+            })
+            .iter()
+            .map(|index| &entries[*index])
+    }
+}
+
+impl SiblingIndex {
+    fn folder(&mut self, dir: &Path) -> Option<&mut FolderListing> {
+        if !self.folders.contains_key(dir) {
+            self.folders
+                .insert(dir.to_path_buf(), FolderListing::read(dir));
+        }
+        self.folders.get_mut(dir)?.as_mut()
+    }
+
+    /// Find a file in `dir` by exact name, then by name without regard to ASCII case.
+    fn find_file(&mut self, dir: &Path, name: &str) -> Option<PathBuf> {
+        if name.is_empty() {
+            return None;
+        }
+        let exact = dir.join(name);
+        if is_nonempty_file(&exact) {
+            return Some(exact);
+        }
+        let folder = self.folder(dir)?;
+        folder
+            .by_lower_name
+            .get(&name.to_ascii_lowercase())?
+            .iter()
+            .map(|index| &folder.entries[*index].1)
+            .find(|path| is_nonempty_file(path))
+            .cloned()
+    }
+}
+
 /// Find a file in `dir` by exact name, then case-insensitive directory scan.
 pub fn find_file_in_dir_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
-    let exact = dir.join(name);
-    if is_nonempty_file(&exact) {
-        return Some(exact);
-    }
-    let name_lower = name.to_ascii_lowercase();
-    let entries = fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        if file_name.to_string_lossy().to_ascii_lowercase() == name_lower {
-            let path = entry.path();
-            if is_nonempty_file(&path) {
-                return Some(path);
-            }
-        }
-    }
-    None
+    SiblingIndex::default().find_file(dir, name)
 }
 
 fn push_texture_name(names: &mut Vec<String>, name: &str) {
@@ -113,15 +180,24 @@ pub fn resolve_image_beside_plist(
     plist_path: &Path,
     plist_root: Option<&Dictionary>,
 ) -> Option<PathBuf> {
+    resolve_image_beside_plist_in(&mut SiblingIndex::default(), plist_path, plist_root)
+}
+
+/// [`resolve_image_beside_plist`] for a scan over many plists that share `siblings`.
+pub fn resolve_image_beside_plist_in(
+    siblings: &mut SiblingIndex,
+    plist_path: &Path,
+    plist_root: Option<&Dictionary>,
+) -> Option<PathBuf> {
     let parent = plist_path.parent()?;
 
     // First: same basename as the plist with `.png` (icons-hd.plist → icons-hd.png).
-    if let Some(found) = resolve_stem_png_beside_plist(plist_path) {
+    if let Some(found) = resolve_stem_png_beside_plist(siblings, plist_path) {
         return Some(found);
     }
 
     // Geode icon packs usually store the sheet under `icons/{stem}.png`.
-    if let Some(found) = resolve_geode_icons_png_beside_plist(plist_path) {
+    if let Some(found) = resolve_geode_icons_png_beside_plist(siblings, plist_path) {
         return Some(found);
     }
 
@@ -143,7 +219,7 @@ pub fn resolve_image_beside_plist(
     }
 
     for name in candidates {
-        if let Some(found) = find_file_in_dir_case_insensitive(parent, &name) {
+        if let Some(found) = siblings.find_file(parent, &name) {
             return Some(found);
         }
         if let Ok(scoped) = join_under_parent(parent, &name) {
@@ -153,10 +229,10 @@ pub fn resolve_image_beside_plist(
         }
     }
 
-    find_image_by_stem_scan(parent, &plist_stem_candidates(plist_path)).or_else(|| {
+    find_image_by_stem_scan(siblings, parent, &plist_stem_candidates(plist_path)).or_else(|| {
         #[cfg(not(target_os = "android"))]
         {
-            find_single_image_fallback(parent, plist_path)
+            find_single_image_fallback(siblings, parent, plist_path)
         }
         #[cfg(target_os = "android")]
         {
@@ -290,20 +366,23 @@ fn is_image_filename(name: &str) -> bool {
 }
 
 /// `{plist_stem}.png` beside the plist (case-insensitive), including Android import stems.
-fn resolve_stem_png_beside_plist(plist_path: &Path) -> Option<PathBuf> {
+fn resolve_stem_png_beside_plist(
+    siblings: &mut SiblingIndex,
+    plist_path: &Path,
+) -> Option<PathBuf> {
     let parent = plist_path.parent()?;
     let stem_png = plist_path.with_extension("png");
     if is_nonempty_file(&stem_png) {
         return Some(stem_png);
     }
     if let Some(name) = stem_png.file_name().and_then(|value| value.to_str()) {
-        if let Some(found) = find_file_in_dir_case_insensitive(parent, name) {
+        if let Some(found) = siblings.find_file(parent, name) {
             return Some(found);
         }
     }
     for stem in plist_stem_candidates(plist_path) {
         let name = format!("{stem}.png");
-        if let Some(found) = find_file_in_dir_case_insensitive(parent, &name) {
+        if let Some(found) = siblings.find_file(parent, &name) {
             return Some(found);
         }
         let candidate = parent.join(&name);
@@ -315,7 +394,10 @@ fn resolve_stem_png_beside_plist(plist_path: &Path) -> Option<PathBuf> {
 }
 
 /// Geode layout: `{plist_parent}/icons/{stem}.png`.
-fn resolve_geode_icons_png_beside_plist(plist_path: &Path) -> Option<PathBuf> {
+fn resolve_geode_icons_png_beside_plist(
+    siblings: &mut SiblingIndex,
+    plist_path: &Path,
+) -> Option<PathBuf> {
     let parent = plist_path.parent()?;
     for stem in plist_stem_candidates(plist_path) {
         let relative = format!("icons/{stem}.png");
@@ -325,7 +407,7 @@ fn resolve_geode_icons_png_beside_plist(plist_path: &Path) -> Option<PathBuf> {
             }
         }
         let icons_dir = parent.join("icons");
-        if let Some(found) = find_file_in_dir_case_insensitive(&icons_dir, &format!("{stem}.png")) {
+        if let Some(found) = siblings.find_file(&icons_dir, &format!("{stem}.png")) {
             return Some(found);
         }
     }
@@ -359,20 +441,17 @@ fn push_candidate_as_stem(stems: &mut Vec<String>, stem: &str) {
     stems.push(stem.to_string());
 }
 
-fn find_image_by_stem_scan(parent: &Path, stems: &[String]) -> Option<PathBuf> {
+fn find_image_by_stem_scan(
+    siblings: &mut SiblingIndex,
+    parent: &Path,
+    stems: &[String],
+) -> Option<PathBuf> {
     if stems.is_empty() {
         return None;
     }
-    let entries: Vec<_> = fs::read_dir(parent)
-        .ok()?
-        .flatten()
-        .filter(|entry| is_nonempty_file(&entry.path()))
-        .collect();
+    let folder = siblings.folder(parent)?;
     for stem in stems {
-        for entry in &entries {
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
+        for (name, path) in folder.nonempty_files() {
             let (file_stem, ext) = name.rsplit_once('.')?;
             if !IMAGE_EXTENSIONS
                 .iter()
@@ -381,7 +460,7 @@ fn find_image_by_stem_scan(parent: &Path, stems: &[String]) -> Option<PathBuf> {
                 continue;
             }
             if file_stem.eq_ignore_ascii_case(stem) {
-                return Some(path);
+                return Some(path.clone());
             }
         }
     }
@@ -399,17 +478,19 @@ fn is_image_path(path: &Path) -> bool {
 }
 
 /// When a plist folder contains exactly one image sibling, treat it as the atlas.
-fn find_single_image_fallback(parent: &Path, plist_path: &Path) -> Option<PathBuf> {
-    let images: Vec<PathBuf> = fs::read_dir(parent)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| is_nonempty_file(path) && path != plist_path && is_image_path(path))
-        .collect();
-    if images.len() == 1 {
-        Some(images[0].clone())
-    } else {
-        None
+fn find_single_image_fallback(
+    siblings: &mut SiblingIndex,
+    parent: &Path,
+    plist_path: &Path,
+) -> Option<PathBuf> {
+    let mut images = siblings
+        .folder(parent)?
+        .nonempty_files()
+        .map(|(_, path)| path)
+        .filter(|path| *path != plist_path && is_image_path(path));
+    match (images.next(), images.next()) {
+        (Some(only), None) => Some(only.clone()),
+        _ => None,
     }
 }
 
@@ -453,7 +534,8 @@ mod tests {
         .expect("plist");
         fs::write(dir.join("icons-hd.png"), b"stem-png").expect("stem png");
 
-        let resolved = resolve_stem_png_beside_plist(&plist_path).expect("resolved");
+        let resolved = resolve_stem_png_beside_plist(&mut SiblingIndex::default(), &plist_path)
+            .expect("resolved");
         assert_eq!(resolved, dir.join("icons-hd.png"));
         let _ = fs::remove_dir_all(&dir);
     }
