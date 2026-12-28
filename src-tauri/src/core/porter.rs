@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::thread;
 
 use image::imageops::{self, FilterType};
@@ -453,6 +454,38 @@ fn fnt_port_linear_scale(
     })
 }
 
+// The five line kinds of a `.fnt` file.
+static FNT_INFO: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"info face=(?P<face>[\s\w."-]+) size=(?P<size>\w+) bold=(?P<bold>\w+) italic=(?P<italic>\w+) charset=(?P<charset>[\w"]+) unicode=(?P<unicode>\w+) stretchH=(?P<stretchH>\w+) smooth=(?P<smooth>\w+) aa=(?P<aa>\w+) padding=(?P<padding>[\w,-]+) spacing=(?P<spacing>[\w,-]+)"#,
+    )
+    .expect("valid pattern")
+});
+static FNT_COMMON: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"common lineHeight=(?P<lineHeight>\w+) base=(?P<base>\w+) scaleW=(?P<scaleW>\w+) scaleH=(?P<scaleH>\w+) pages=(?P<pages>\w+) packed=(?P<packed>\w+)",
+    )
+    .expect("valid pattern")
+});
+static FNT_PAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"page id=(?P<id>\w+) file=(?P<file>[\w".-]+)"#,
+    )
+    .expect("valid pattern")
+});
+static FNT_CHAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"char[ ]+id=(?P<id>\w+)[ ]+x=(?P<x>\w+)[ ]+y=(?P<y>\w+)[ ]+width=(?P<width>\w+)[ ]+height=(?P<height>\w+)[ ]+xoffset=(?P<xoffset>[\w-]+)[ ]+yoffset=(?P<yoffset>[\w-]+)[ ]+xadvance=(?P<xadvance>[\w-]+)[ ]+page=(?P<page>\w+)[ ]+chnl=(?P<chnl>\w+)",
+    )
+    .expect("valid pattern")
+});
+static FNT_KERNING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"[ ]*kerning first=(?P<first>\w+) second=(?P<second>\w+) amount=(?P<amount>[\w-]+)",
+    )
+    .expect("valid pattern")
+});
+
 /// Port one BMFont `.fnt` (ASCII) like classic `Porter.py`: scale glyph metrics and rewrite the
 /// `page` texture name; output basename follows `page file=` with `.png`→`.fnt`, not the input name.
 pub fn port_bitmap_fnt(
@@ -480,32 +513,13 @@ pub fn port_bitmap_fnt(
 
     let raw = fs::read_to_string(fnt_path).map_err(|e| AppError::IoError(e.to_string()))?;
 
-    let info_re = Regex::new(
-        r#"info face=(?P<face>[\s\w."-]+) size=(?P<size>\w+) bold=(?P<bold>\w+) italic=(?P<italic>\w+) charset=(?P<charset>[\w"]+) unicode=(?P<unicode>\w+) stretchH=(?P<stretchH>\w+) smooth=(?P<smooth>\w+) aa=(?P<aa>\w+) padding=(?P<padding>[\w,-]+) spacing=(?P<spacing>[\w,-]+)"#,
-    )
-    .map_err(|e| AppError::ParseError(e.to_string()))?;
-    let common_re = Regex::new(
-        r"common lineHeight=(?P<lineHeight>\w+) base=(?P<base>\w+) scaleW=(?P<scaleW>\w+) scaleH=(?P<scaleH>\w+) pages=(?P<pages>\w+) packed=(?P<packed>\w+)",
-    )
-    .map_err(|e| AppError::ParseError(e.to_string()))?;
-    let page_re = Regex::new(r#"page id=(?P<id>\w+) file=(?P<file>[\w".-]+)"#)
-        .map_err(|e| AppError::ParseError(e.to_string()))?;
-    let char_re = Regex::new(
-        r"char[ ]+id=(?P<id>\w+)[ ]+x=(?P<x>\w+)[ ]+y=(?P<y>\w+)[ ]+width=(?P<width>\w+)[ ]+height=(?P<height>\w+)[ ]+xoffset=(?P<xoffset>[\w-]+)[ ]+yoffset=(?P<yoffset>[\w-]+)[ ]+xadvance=(?P<xadvance>[\w-]+)[ ]+page=(?P<page>\w+)[ ]+chnl=(?P<chnl>\w+)",
-    )
-    .map_err(|e| AppError::ParseError(e.to_string()))?;
-    let kerning_re = Regex::new(
-        r"[ ]*kerning first=(?P<first>\w+) second=(?P<second>\w+) amount=(?P<amount>[\w-]+)",
-    )
-    .map_err(|e| AppError::ParseError(e.to_string()))?;
-
-    let info_caps = info_re
+    let info_caps = FNT_INFO
         .captures(&raw)
         .ok_or_else(|| AppError::ParseError("fnt: missing or invalid `info` line".to_string()))?;
-    let common_caps = common_re
+    let common_caps = FNT_COMMON
         .captures(&raw)
         .ok_or_else(|| AppError::ParseError("fnt: missing or invalid `common` line".to_string()))?;
-    let page_caps = page_re
+    let page_caps = FNT_PAGE
         .captures(&raw)
         .ok_or_else(|| AppError::ParseError("fnt: missing or invalid `page` line".to_string()))?;
 
@@ -599,7 +613,7 @@ pub fn port_bitmap_fnt(
             if !t.starts_with("char ") {
                 continue;
             }
-            let Some(caps) = char_re.captures(t) else {
+            let Some(caps) = FNT_CHAR.captures(t) else {
                 continue;
             };
             let id = caps["id"].to_string();
@@ -685,7 +699,7 @@ pub fn port_bitmap_fnt(
             if !t.starts_with("kerning ") {
                 continue;
             }
-            let Some(caps) = kerning_re.captures(t) else {
+            let Some(caps) = FNT_KERNING.captures(t) else {
                 continue;
             };
             let first = caps["first"].to_string();

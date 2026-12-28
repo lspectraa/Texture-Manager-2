@@ -3,13 +3,14 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use plist::{Dictionary, Value};
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::{RngExt, SeedableRng};
+use rayon::prelude::*;
 use regex::Regex;
 
 use crate::core::contracts::{OperationPlan, RandomizerOptions};
@@ -19,6 +20,9 @@ use crate::core::game_files::{
     discover_sheet_pairs_with_game_plist_fallback, sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
+
+/// Frames whose sizes round to the same multiple of this may swap names.
+const DEFAULT_SIZE_GROUP_PX: u32 = 30;
 
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
@@ -93,9 +97,12 @@ fn shuffle_with_seed<T>(items: &mut [T], seed: u64) {
     items.shuffle(&mut rng);
 }
 
+static TEXTURE_RECT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\{\{-?\d+,-?\d+\},\{(\d+),(\d+)\}\}").expect("valid pattern")
+});
+
 fn extract_texture_rect_size(texture_rect: &str) -> Option<(u32, u32)> {
-    let re = Regex::new(r"\{\{-?\d+,-?\d+\},\{(\d+),(\d+)\}\}").ok()?;
-    let captures = re.captures(texture_rect)?;
+    let captures = TEXTURE_RECT.captures(texture_rect)?;
     let width = captures.get(1)?.as_str().parse::<u32>().ok()?;
     let height = captures.get(2)?.as_str().parse::<u32>().ok()?;
     Some((width, height))
@@ -113,8 +120,7 @@ fn dictionary_rename_keys(frames: &mut Dictionary, mapping: &HashMap<String, Str
     if mapping.is_empty() {
         return;
     }
-    let original = frames.clone();
-    frames.clear();
+    let original = std::mem::take(frames);
     for (key, value) in original {
         let renamed = mapping.get(&key).cloned().unwrap_or(key);
         frames.insert(renamed, value);
@@ -142,6 +148,76 @@ fn is_icon_sheet(pair: &SheetCandidate) -> bool {
 
 fn is_randomizer_sheet(pair: &SheetCandidate) -> bool {
     !is_icon_sheet(pair)
+}
+
+/// Writes the sheet with its frame names shuffled inside groups of similar size. Returns the
+/// warnings and whether a sheet was written.
+fn randomize_sheet(
+    pair: &SheetCandidate,
+    size_diff: u32,
+    seed: u64,
+    randomized_dir: &Path,
+) -> Result<(Vec<ReportIssue>, bool), AppError> {
+    let skipped = |message: String| {
+        let issue = ReportIssue {
+            level: ReportLevel::Warning,
+            message,
+            file: Some(pair.plist_path.to_string_lossy().to_string()),
+        };
+        Ok((vec![issue], false))
+    };
+    let mut plist_root = match Value::from_file(&pair.plist_path) {
+        Ok(value) => value,
+        Err(err) => return skipped(format!("failed to parse plist for randomizer: {err}")),
+    };
+    let frames = match frames_dictionary_mut(&mut plist_root) {
+        Ok(dict) => dict,
+        Err(err) => return skipped(format!("plist has no usable frames dictionary: {err}")),
+    };
+
+    let is_death_effect = pair.stem.starts_with("PlayerExplosion");
+    let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+    for (frame_name, frame) in frames.iter() {
+        let bucket = if is_death_effect {
+            Some("deatheffect".to_string())
+        } else {
+            frame
+                .as_dictionary()
+                .and_then(|entry| entry.get("textureRect"))
+                .and_then(Value::as_string)
+                .and_then(|texture_rect| rounded_size_bucket(texture_rect, size_diff))
+        };
+        if let Some(bucket) = bucket {
+            groups.entry(bucket).or_default().push(frame_name.clone());
+        }
+    }
+
+    let mut rename_map: HashMap<String, String> = HashMap::new();
+    for old_names in groups.into_values() {
+        let mut new_names = old_names.clone();
+        shuffle_with_seed(&mut new_names, seed);
+        for (old_name, new_name) in old_names.into_iter().zip(new_names) {
+            if old_name != new_name {
+                rename_map.insert(old_name, new_name);
+            }
+        }
+    }
+    dictionary_rename_keys(frames, &rename_map);
+
+    let out_dir = randomized_dir.join(&pair.relative_dir);
+    fs::create_dir_all(&out_dir)?;
+    plist_root
+        .to_file_xml(out_dir.join(format!("{}.plist", pair.stem)))
+        .map_err(|err| AppError::IoError(format!("failed to write randomized plist: {err}")))?;
+    let mut issues = Vec::new();
+    if let Err(err) = fs::copy(&pair.png_path, out_dir.join(format!("{}.png", pair.stem))) {
+        issues.push(ReportIssue {
+            level: ReportLevel::Warning,
+            message: format!("failed to copy gamesheet png for randomized output: {err}"),
+            file: Some(pair.png_path.to_string_lossy().to_string()),
+        });
+    }
+    Ok((issues, true))
 }
 
 pub fn execute_randomizer<F>(
@@ -208,7 +284,6 @@ where
             });
         }
     }
-    let mut completed_units = 0usize;
     let estimated_units = sheet_pairs.len() + sprite_patterns.len();
     on_progress.lock().unwrap()(operation_progress(
         "starting".to_string(),
@@ -218,90 +293,35 @@ where
         0,
     ));
 
-    for pair in &sheet_pairs {
-        check_cancel(cancel.as_ref())?;
-        let mut plist_root = match Value::from_file(&pair.plist_path) {
-            Ok(value) => value,
-            Err(err) => {
-                issues.push(ReportIssue {
-                    level: ReportLevel::Warning,
-                    message: format!("failed to parse plist for randomizer: {err}"),
-                    file: Some(pair.plist_path.to_string_lossy().to_string()),
-                });
-                continue;
+    let written_units = Mutex::new(0usize);
+    let randomized: Vec<Result<Vec<ReportIssue>, AppError>> = sheet_pairs
+        .par_iter()
+        .with_max_len(1)
+        .map(|pair| {
+            check_cancel(cancel.as_ref())?;
+            let size_diff = size_overrides
+                .get(pair.stem.as_str())
+                .copied()
+                .unwrap_or(DEFAULT_SIZE_GROUP_PX);
+            let (issues, written) = randomize_sheet(pair, size_diff, seed_value, &randomized_dir)?;
+            if written {
+                let mut units = written_units.lock().unwrap();
+                *units += 1;
+                on_progress.lock().unwrap()(operation_progress(
+                    pair.stem.clone(),
+                    *units,
+                    estimated_units,
+                    0,
+                    0,
+                ));
             }
-        };
-        let frames = match frames_dictionary_mut(&mut plist_root) {
-            Ok(dict) => dict,
-            Err(err) => {
-                issues.push(ReportIssue {
-                    level: ReportLevel::Warning,
-                    message: format!("plist has no usable frames dictionary: {err}"),
-                    file: Some(pair.plist_path.to_string_lossy().to_string()),
-                });
-                continue;
-            }
-        };
-
-        let mut groups: HashMap<String, Vec<String>> = HashMap::new();
-        let frame_names: Vec<String> = frames.keys().cloned().collect();
-        for frame_name in frame_names {
-            let bucket = if pair.stem.starts_with("PlayerExplosion") {
-                Some("deatheffect".to_string())
-            } else {
-                let size_diff = size_overrides
-                    .get(pair.stem.as_str())
-                    .copied()
-                    .unwrap_or(30);
-                frames
-                    .get(&frame_name)
-                    .and_then(Value::as_dictionary)
-                    .and_then(|entry| entry.get("textureRect"))
-                    .and_then(Value::as_string)
-                    .and_then(|texture_rect| rounded_size_bucket(texture_rect, size_diff))
-            };
-            let Some(bucket) = bucket else {
-                continue;
-            };
-            groups.entry(bucket).or_default().push(frame_name);
-        }
-
-        let mut sheet_rename_map: HashMap<String, String> = HashMap::new();
-        for (_group_key, group_frames) in groups {
-            let old_names = group_frames.clone();
-            let mut new_names = old_names.clone();
-            shuffle_with_seed(&mut new_names, seed_value);
-            for (old_name, new_name) in old_names.into_iter().zip(new_names.into_iter()) {
-                if old_name != new_name {
-                    sheet_rename_map.insert(old_name, new_name);
-                }
-            }
-        }
-        dictionary_rename_keys(frames, &sheet_rename_map);
-
-        let out_dir = randomized_dir.join(&pair.relative_dir);
-        fs::create_dir_all(&out_dir)?;
-        let out_path = out_dir.join(format!("{}.plist", pair.stem));
-        let out_png_path = out_dir.join(format!("{}.png", pair.stem));
-        plist_root
-            .to_file_xml(&out_path)
-            .map_err(|err| AppError::IoError(format!("failed to write randomized plist: {err}")))?;
-        if let Err(err) = fs::copy(&pair.png_path, &out_png_path) {
-            issues.push(ReportIssue {
-                level: ReportLevel::Warning,
-                message: format!("failed to copy gamesheet png for randomized output: {err}"),
-                file: Some(pair.png_path.to_string_lossy().to_string()),
-            });
-        }
-        completed_units = completed_units.saturating_add(1);
-        on_progress.lock().unwrap()(operation_progress(
-            pair.stem.clone(),
-            completed_units,
-            estimated_units,
-            0,
-            0,
-        ));
+            Ok(issues)
+        })
+        .collect();
+    for sheet_issues in randomized {
+        issues.extend(sheet_issues?);
     }
+    let mut completed_units = written_units.into_inner().unwrap();
 
     let mut special_ground_prefixes: Vec<String> = Vec::new();
     for (pattern, mode) in sprite_patterns {
@@ -338,17 +358,20 @@ where
 
         let mut shuffled = found_textures.clone();
         shuffle_with_seed(&mut shuffled, seed_value);
-        for (source_name, destination_name) in found_textures.iter().zip(shuffled.iter()) {
-            let source_path = input_dir.join(source_name);
-            let destination_path = randomized_dir.join(destination_name);
-            if let Err(err) = fs::copy(&source_path, &destination_path) {
-                issues.push(ReportIssue {
+        let failed_copies: Vec<Option<ReportIssue>> = found_textures
+            .par_iter()
+            .zip(shuffled.par_iter())
+            .map(|(source_name, destination_name)| {
+                let source_path = input_dir.join(source_name);
+                let err = fs::copy(&source_path, randomized_dir.join(destination_name)).err()?;
+                Some(ReportIssue {
                     level: ReportLevel::Warning,
                     message: format!("failed to copy randomized sprite: {err}"),
                     file: Some(source_path.to_string_lossy().to_string()),
-                });
-            }
-        }
+                })
+            })
+            .collect();
+        issues.extend(failed_copies.into_iter().flatten());
         completed_units = completed_units.saturating_add(1);
         on_progress.lock().unwrap()(operation_progress(
             pattern.to_string(),
