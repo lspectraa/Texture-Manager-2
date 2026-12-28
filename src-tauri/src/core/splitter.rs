@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
@@ -77,6 +77,31 @@ fn plan_frames(
         }
     });
     Ok(plans)
+}
+
+/// A decoded sheet. Sprites are cut out when they are asked for, so a caller that needs a few of
+/// them, or one at a time, does not hold a copy of all sprites next to the atlas.
+pub struct OpenSheet {
+    atlas: RgbaImage,
+    frames: HashMap<String, FramePlan>,
+}
+
+impl OpenSheet {
+    pub fn open(candidate: &SheetCandidate) -> Result<Self, AppError> {
+        let (mut plist_root, atlas) = read_sheet(candidate)?;
+        let frames = plan_frames(&mut plist_root, &atlas, &mut Vec::new())?;
+        Ok(Self {
+            atlas,
+            frames: frames.into_iter().collect(),
+        })
+    }
+
+    /// The sprite as [`split_sheet_candidate_memory`] returns it. `None` when the sheet has no
+    /// such frame, or the frame cannot be read.
+    pub fn sprite(&self, frame_name: &str) -> Option<RgbaImage> {
+        let plan = self.frames.get(frame_name)?;
+        Some(extract_planned_frame(&self.atlas, plan))
+    }
 }
 
 pub fn split_sheet_candidate_memory<F>(
@@ -172,7 +197,7 @@ fn write_sprite_png(path: &Path, sprite: &RgbaImage) -> Result<(), AppError> {
 /// Nearly every sprite goes into a folder that exists already, so the folder is only touched
 /// after a failed `write`. The second try never depends on whether the folder exists by then:
 /// another worker may have created it between the failed write and the check.
-fn write_creating_folder(
+pub(crate) fn write_creating_folder(
     path: &Path,
     write: impl Fn() -> Result<(), AppError>,
 ) -> Result<(), AppError> {
