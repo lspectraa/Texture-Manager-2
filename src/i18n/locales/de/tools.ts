@@ -463,6 +463,15 @@ const tools = {
     libraryActionBrowseSprites: "Sprites ansehen",
     libraryActionExportZip: "Als Zip exportieren…",
     libraryActionDuplicate: "Duplizieren…",
+    libraryActionRestore: "Vorherige Version wiederherstellen…",
+    libraryRestoreTitle: "Vorherige Version wiederherstellen?",
+    libraryRestoreBeforeConvert:
+      "„{{name}}“ wird auf die Kopie zurückgesetzt, die vor dem Konvertieren am {{date}} gespeichert wurde. Spätere Änderungen am Pack gehen verloren.",
+    libraryRestoreBeforePort:
+      "„{{name}}“ wird auf die Kopie zurückgesetzt, die vor dem Portieren am {{date}} gespeichert wurde. Spätere Änderungen am Pack gehen verloren.",
+    libraryRestoreConfirm: "Wiederherstellen",
+    libraryRestoreWorking: "Pack wird wiederhergestellt…",
+    libraryRestoreSuccess: "{{name}} wiederhergestellt",
     libraryDuplicateTitle: "Dieses Pack duplizieren?",
     libraryDuplicateDescription:
       "Kopiert „{{name}}“ in ein neues Pack mit eigenem Ordner und eigener pack.json-ID. Das Original bleibt unverändert.",

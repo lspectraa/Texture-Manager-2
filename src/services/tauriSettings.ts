@@ -94,6 +94,7 @@ function normalizeSettingsView(raw: AppSettingsView): AppSettingsView {
       ),
     ),
     onboardingVersion,
+    backupBeforePackChanges: raw.backupBeforePackChanges !== false,
     availableAppBackgrounds: available,
     availableCustomAppBackgrounds: availableCustom,
     defaultSheetConcurrency: Math.min(
@@ -117,6 +118,8 @@ function applyBrowserSave(request: SaveAppSettingsRequest): AppSettingsView {
       request.appBackgroundOpacity ?? browserSettings.appBackgroundOpacity,
     onboardingVersion:
       request.onboardingVersion ?? browserSettings.onboardingVersion,
+    backupBeforePackChanges:
+      request.backupBeforePackChanges ?? browserSettings.backupBeforePackChanges,
   };
 
   if (request.clearGeometryDashDir) {

@@ -28,6 +28,8 @@ const MIN_APP_BACKGROUND_OPACITY: f32 = 0.1;
 const MAX_APP_BACKGROUND_OPACITY: f32 = 1.0;
 /// `0` = first-run onboarding incomplete; `1` = current onboarding flow completed.
 const DEFAULT_ONBOARDING_VERSION: u32 = 0;
+/// On by default: Convert and Port overwrite files in the user's pack.
+const DEFAULT_BACKUP_BEFORE_PACK_CHANGES: bool = true;
 const GAME_BG_PREFIX: &str = "game_bg_";
 const GAME_BG_UHD_SUFFIX: &str = "_001-uhd.png";
 pub const CUSTOM_BACKGROUNDS_DIR_NAME: &str = "custom-backgrounds";
@@ -110,6 +112,9 @@ pub struct AppSettings {
     /// Completed first-run onboarding revision. `0` means incomplete.
     #[serde(default = "default_onboarding_version")]
     pub onboarding_version: u32,
+    /// Save a copy of a library pack before Convert or Port changes it.
+    #[serde(default = "default_backup_before_pack_changes")]
+    pub backup_before_pack_changes: bool,
 }
 
 fn default_sheet_concurrency() -> u32 {
@@ -132,6 +137,10 @@ fn default_onboarding_version() -> u32 {
     DEFAULT_ONBOARDING_VERSION
 }
 
+fn default_backup_before_pack_changes() -> bool {
+    DEFAULT_BACKUP_BEFORE_PACK_CHANGES
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -142,6 +151,7 @@ impl Default for AppSettings {
             app_background: default_app_background(),
             app_background_opacity: default_app_background_opacity(),
             onboarding_version: default_onboarding_version(),
+            backup_before_pack_changes: default_backup_before_pack_changes(),
         }
     }
 }
@@ -204,6 +214,7 @@ pub struct AppSettingsView {
     pub app_background: String,
     pub app_background_opacity: f32,
     pub onboarding_version: u32,
+    pub backup_before_pack_changes: bool,
     pub available_app_backgrounds: Vec<AppBackgroundOption>,
     pub available_custom_app_backgrounds: Vec<AppBackgroundOption>,
     pub game_files_root: String,
@@ -232,6 +243,8 @@ pub struct SaveAppSettingsRequest {
     pub app_background_opacity: Option<f32>,
     #[serde(default)]
     pub onboarding_version: Option<u32>,
+    #[serde(default)]
+    pub backup_before_pack_changes: Option<bool>,
 }
 
 pub fn custom_backgrounds_dir(root: &Path) -> PathBuf {
@@ -520,6 +533,7 @@ pub fn settings_view(settings: &AppSettings, layout: &GameFilesLayout) -> AppSet
         app_background: settings.app_background.clone(),
         app_background_opacity: settings.app_background_opacity,
         onboarding_version: settings.onboarding_version,
+        backup_before_pack_changes: settings.backup_before_pack_changes,
         available_app_backgrounds,
         available_custom_app_backgrounds,
         game_files_root: layout.root.to_string_lossy().to_string(),
@@ -599,6 +613,10 @@ pub fn apply_save_request(
         next.onboarding_version = onboarding_version;
     }
 
+    if let Some(backup) = request.backup_before_pack_changes {
+        next.backup_before_pack_changes = backup;
+    }
+
     Ok(next.clamp())
 }
 
@@ -666,12 +684,33 @@ mod tests {
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: Some(1),
+                backup_before_pack_changes: None,
             },
         )
         .expect("apply save");
         assert_eq!(next.onboarding_version, 1);
         assert_eq!(next.theme, AppTheme::Light);
         assert_eq!(next.language, "en");
+    }
+
+    #[test]
+    fn pack_backup_is_on_until_the_user_turns_it_off() {
+        // Settings files from before this setting do not have the key.
+        let old: AppSettings =
+            serde_json::from_str(r#"{"theme":"light","onboardingVersion":1}"#).expect("settings");
+        assert!(old.backup_before_pack_changes);
+        assert!(AppSettings::default().backup_before_pack_changes);
+
+        let save = |current: &AppSettings, json: &str| {
+            let request = serde_json::from_str(json).expect("request");
+            apply_save_request(current, request).expect("apply save")
+        };
+        let off = save(&old, r#"{"backupBeforePackChanges":false}"#);
+        assert!(!off.backup_before_pack_changes);
+        // Saving something else keeps the choice, also through the file.
+        let text = serde_json::to_string(&save(&off, r#"{"theme":"dark"}"#)).expect("json");
+        let stored: AppSettings = serde_json::from_str(&text).expect("settings");
+        assert!(!stored.backup_before_pack_changes);
     }
 
     #[test]
@@ -715,6 +754,7 @@ mod tests {
                     app_background: None,
                     app_background_opacity: None,
                     onboarding_version: None,
+                    backup_before_pack_changes: None,
                 },
             )
             .expect("apply language");
@@ -736,6 +776,7 @@ mod tests {
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
         .expect_err("unsupported language");

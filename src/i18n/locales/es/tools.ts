@@ -475,6 +475,15 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionBrowseSprites: "Explorar sprites",
     libraryActionExportZip: "Exportar zip…",
     libraryActionDuplicate: "Duplicar…",
+    libraryActionRestore: "Restaurar versión anterior…",
+    libraryRestoreTitle: "¿Restaurar la versión anterior?",
+    libraryRestoreBeforeConvert:
+      "“{{name}}” vuelve a la copia guardada antes de Convertir el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
+    libraryRestoreBeforePort:
+      "“{{name}}” vuelve a la copia guardada antes de Port el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
+    libraryRestoreConfirm: "Restaurar",
+    libraryRestoreWorking: "Restaurando pack…",
+    libraryRestoreSuccess: "{{name}} restaurado",
     libraryDuplicateTitle: "¿Duplicar este pack?",
     libraryDuplicateDescription:
       "Copia “{{name}}” en un pack nuevo con su propia carpeta e id de pack.json. El original no cambia.",

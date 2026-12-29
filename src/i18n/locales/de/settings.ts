@@ -52,6 +52,13 @@ const settings = {
       "Erneuert die Liste der bereits erfassten Sheets. Der ganze Spielordner wird nicht durchsucht.",
     resetDefaults: "Standardwerte zurücksetzen",
   },
+  packBackups: {
+    title: "Pack-Backups",
+    subtitle: "Schützt Packs in deiner Bibliothek",
+    beforeChanges: "Vor Konvertieren oder Portieren sichern",
+    beforeChangesHint:
+      "Speichert zuerst eine Kopie des Packs. „Vorherige Version wiederherstellen“ in der Bibliothek holt sie zurück. Pro Pack bleiben die letzten 3 Kopien erhalten. Standardmäßig an.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Der Geometry-Dash-Ordner für Spieldateien und Geode",

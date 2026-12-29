@@ -461,6 +461,15 @@ const tools = {
     libraryActionBrowseSprites: "스프라이트 둘러보기",
     libraryActionExportZip: "zip으로 내보내기…",
     libraryActionDuplicate: "복제…",
+    libraryActionRestore: "이전 버전 복원…",
+    libraryRestoreTitle: "이전 버전을 복원할까요?",
+    libraryRestoreBeforeConvert:
+      "“{{name}}”을(를) {{date}} 변환 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
+    libraryRestoreBeforePort:
+      "“{{name}}”을(를) {{date}} 포팅 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
+    libraryRestoreConfirm: "복원",
+    libraryRestoreWorking: "팩을 복원하는 중…",
+    libraryRestoreSuccess: "{{name}} 복원됨",
     libraryDuplicateTitle: "이 팩을 복제할까요?",
     libraryDuplicateDescription:
       "“{{name}}”을(를) 자체 폴더와 pack.json id를 가진 새 팩으로 복사합니다. 원본은 그대로 유지됩니다.",

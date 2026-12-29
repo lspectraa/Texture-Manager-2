@@ -459,6 +459,15 @@ const tools = {
     libraryActionBrowseSprites: "Browse sprites",
     libraryActionExportZip: "Export zip…",
     libraryActionDuplicate: "Duplicate…",
+    libraryActionRestore: "Restore previous version…",
+    libraryRestoreTitle: "Restore the previous version?",
+    libraryRestoreBeforeConvert:
+      "“{{name}}” goes back to the copy saved before Convert on {{date}}. Changes made to the pack since then are lost.",
+    libraryRestoreBeforePort:
+      "“{{name}}” goes back to the copy saved before Port on {{date}}. Changes made to the pack since then are lost.",
+    libraryRestoreConfirm: "Restore",
+    libraryRestoreWorking: "Restoring pack…",
+    libraryRestoreSuccess: "Restored {{name}}",
     libraryDuplicateTitle: "Duplicate this pack?",
     libraryDuplicateDescription:
       "Copies “{{name}}” to a new pack with its own folder and pack.json id. The original stays as it is.",

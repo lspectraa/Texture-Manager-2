@@ -39,6 +39,8 @@ export type AppSettingsView = {
   appBackgroundOpacity: number;
   /** Completed first-run onboarding revision. `0` means incomplete. */
   onboardingVersion: number;
+  /** Save a copy of a library pack before Convert or Port changes it. On by default. */
+  backupBeforePackChanges: boolean;
   availableAppBackgrounds: AppBackgroundOption[];
   availableCustomAppBackgrounds: AppBackgroundOption[];
   gameFilesRoot: string;
@@ -54,6 +56,7 @@ export type SaveAppSettingsRequest = {
   appBackground?: AppBackgroundSetting;
   appBackgroundOpacity?: number;
   onboardingVersion?: number;
+  backupBeforePackChanges?: boolean;
 };
 
 export const DEFAULT_APP_SETTINGS_VIEW: AppSettingsView = {
@@ -68,6 +71,7 @@ export const DEFAULT_APP_SETTINGS_VIEW: AppSettingsView = {
   appBackground: APP_BACKGROUND_RANDOM,
   appBackgroundOpacity: DEFAULT_APP_BACKGROUND_OPACITY,
   onboardingVersion: 0,
+  backupBeforePackChanges: true,
   availableAppBackgrounds: [],
   availableCustomAppBackgrounds: [],
   gameFilesRoot: "",

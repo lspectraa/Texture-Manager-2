@@ -367,3 +367,63 @@ describe("Duplicate", () => {
     expect(statusText()).toBe("this pack contains a link");
   });
 });
+
+describe("Backup and restore", () => {
+  const changedPack: InstalledPack = {
+    ...demoPack,
+    previousVersion: {
+      createdMs: new Date(2026, 11, 29, 14, 5).getTime(),
+      operation: "porterSplitter",
+    },
+  };
+
+  it("offers Restore only for a pack that has a previous version", async () => {
+    await renderLibrary();
+    await selectPack();
+    expect(buttons("Restore previous version…")).toHaveLength(0);
+  });
+
+  it("asks first, then restores and refreshes the pack", async () => {
+    let packs = [changedPack];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.restore_previous_pack_version = () => {
+      packs = [demoPack];
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Restore previous version…");
+    const dialog = document.querySelector('[role="dialog"]')?.textContent ?? "";
+    expect(dialog).toContain("saved before Port on Dec 29, 2026");
+    expect(callsTo("restore_previous_pack_version")).toEqual([]);
+
+    await click("Restore");
+    expect(callsTo("restore_previous_pack_version")).toEqual([{ packDir: demoPack.path }]);
+    expect(statusText()).toBe("Restored Demo Pack");
+    expect(buttons("Restore previous version…")).toHaveLength(0);
+  });
+
+  it("keeps the pack when the dialog is canceled", async () => {
+    backend.commands.list_installed_packs = () => [changedPack];
+    await renderLibrary();
+    await selectPack();
+    await click("Restore previous version…");
+    await click("Cancel");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(callsTo("restore_previous_pack_version")).toEqual([]);
+  });
+
+  it("says why Port stopped, and offers Restore when the pack changed before the error", async () => {
+    let packs = [demoPack];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.run_pack_operation = () => {
+      packs = [changedPack];
+      throw "io error: porter reported 1 error(s)";
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Port…");
+    await click("Port pack");
+    expect(statusText()).toBe("porter reported 1 error(s)");
+    expect(buttons("Restore previous version…")).toHaveLength(1);
+  });
+});

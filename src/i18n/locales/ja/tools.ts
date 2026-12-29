@@ -461,6 +461,13 @@ const tools = {
     libraryActionBrowseSprites: "スプライトを見る",
     libraryActionExportZip: "zip を書き出す…",
     libraryActionDuplicate: "複製…",
+    libraryActionRestore: "以前のバージョンに戻す…",
+    libraryRestoreTitle: "以前のバージョンに戻しますか？",
+    libraryRestoreBeforeConvert: "「{{name}}」を {{date}} の変換前に保存したコピーに戻します。それ以降にパックへ加えた変更は失われます。",
+    libraryRestoreBeforePort: "「{{name}}」を {{date}} の移植前に保存したコピーに戻します。それ以降にパックへ加えた変更は失われます。",
+    libraryRestoreConfirm: "元に戻す",
+    libraryRestoreWorking: "パックを元に戻しています…",
+    libraryRestoreSuccess: "{{name}} を元に戻しました",
     libraryDuplicateTitle: "このパックを複製しますか？",
     libraryDuplicateDescription:
       "「{{name}}」を、専用のフォルダーと pack.json の id を持つ新しいパックにコピーします。元のパックは変わりません。",

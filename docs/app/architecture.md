@@ -264,6 +264,9 @@ Dedicated texture pack discovery, installation, and order manager:
 - **Sprite browser (`core/pack_browser.rs`)**: `browse_pack_sprites` lists the pack's sheets, their frame names, and the PNG files that belong to no sheet. `pack_sprite_thumbs` returns thumbnails for at most 160 sprites per call and looks every name up in that listing, so names from the UI are never used as paths. Sheets are decoded in memory (at most 4 at a time) and nothing is written. The grid asks only for the sprites on screen.
 - **Export zip (`core/pack_export.rs`)**: `export_installed_pack_zip` writes the pack to the one local file the user picked: first to a hidden `.partial` file beside it, then renamed. The pack's files are at the top of the zip, as Texture Loader expects. The zip comment is `Texture Manager 2 pack: {folder name}`; `discover_pack_install` reads it, accepts only a plain folder name, and then treats the whole zip as that one pack. Zips without the comment are discovered as before. A pack that contains links is refused.
 - **Duplicate (`core/pack_duplicate.rs`)**: `duplicate_installed_pack` copies the pack to a staging folder beside `packs/` (`core/pack_copy.rs`), gives the copy its own `name` and `id` in `pack.json` (other fields stay), and renames it into `packs/`. A number is added while the name, folder, or id is taken. The original is only read.
+- **Backup before Convert or Port (`core/pack_backup.rs`)**: `run_pack_operation` still writes the Convert or Port output to a temp folder. When the setting `backupBeforePackChanges` is on (**the default**), it then saves a complete copy of the pack and only after that writes the output into the pack. If the copy fails, the operation stops and the pack is unchanged; a pack that contains links is refused before the operation starts. When the setting is off, nothing is saved and Convert and Port behave as before. Split does not change the pack and never makes a backup, and neither does the install flow.
+  - Location: `{game-files}/pack-backups/{pack folder}/{time}/pack`, with `backup.json` beside it (written last). It is outside `packs/`, so backups are never listed as packs. The newest 3 per pack are kept, and deleting a pack in the library deletes its backups.
+  - Restore: `list_installed_packs` sets `previousVersion` on a pack that has a backup. `restore_previous_pack_version` copies the newest backup beside `packs/`, swaps it with the pack folder, and puts the pack back if that fails. The whole folder is replaced, so files added by Convert or Port are gone. The backup is then used up; restoring again goes one more version back. It works with the setting on or off.
 
 ---
 
@@ -310,7 +313,7 @@ flowchart LR
 - `geode_*`: `{GD}/geode/{resources,unzipped,config,mods}`.
 - `texture_loader_packs`: `{GD}/geode/config/geode.texture-loader/packs`.
 - `current_split`: `{root}/split-cache`.
-- `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`).
+- `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`, `backupBeforePackChanges`). `backupBeforePackChanges` is `true` when the key is missing, and **Reset defaults** turns it on again.
 - `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
 ### Tauri Capabilities and Permissions

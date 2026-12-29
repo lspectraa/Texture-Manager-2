@@ -167,6 +167,14 @@ export const duplicateInstalledPack = async (
   return invoke<InstalledPack>("duplicate_installed_pack", { packDir, name });
 };
 
+/** Replace an installed pack with the copy saved before its last Convert or Port. */
+export const restorePreviousPackVersion = async (packDir: string): Promise<void> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Restore pack requires the Tauri runtime.");
+  }
+  await invoke<void>("restore_previous_pack_version", { packDir });
+};
+
 export const PACK_LIBRARY_DRAG_MIME = "application/x-tm-pack-library";
 
 export const readTextureLoaderApplied =

@@ -78,6 +78,7 @@ const errors = {
     browseSpritesFailed: "Die Sprites in diesem Pack konnten nicht gelesen werden.",
     exportZipFailed: "Das Pack konnte nicht exportiert werden.",
     duplicateFailed: "Das Pack konnte nicht dupliziert werden.",
+    restoreFailed: "Die vorherige Version konnte nicht wiederhergestellt werden.",
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",

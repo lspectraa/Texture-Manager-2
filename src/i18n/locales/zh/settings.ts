@@ -52,6 +52,12 @@ const settings = {
       "只重建你已经编过索引的图集列表。不会扫描整个游戏文件夹。",
     resetDefaults: "恢复默认值",
   },
+  packBackups: {
+    title: "纹理包备份",
+    subtitle: "保护库中的纹理包",
+    beforeChanges: "转换或移植前备份",
+    beforeChangesHint: "先保存纹理包的副本。可在库中用“恢复上一版本”找回。每个纹理包保留最近 3 份副本。默认开启。",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "用于游戏文件和 Geode 的 Geometry Dash 文件夹",

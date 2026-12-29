@@ -3,6 +3,7 @@ import {
   Copy,
   FileArchive,
   FolderOpen,
+  History,
   Images,
   Layers,
   Scissors,
@@ -21,6 +22,7 @@ export type PackLibraryContextAction =
   | "split"
   | "exportZip"
   | "duplicate"
+  | "restore"
   | "applyToGame"
   | "delete";
 
@@ -75,6 +77,11 @@ const MENU_ITEMS: {
     action: "duplicate",
     icon: Copy,
     labelKey: "packInstaller.libraryActionDuplicate",
+  },
+  {
+    action: "restore",
+    icon: History,
+    labelKey: "packInstaller.libraryActionRestore",
   },
   {
     action: "applyToGame",
@@ -152,7 +159,8 @@ export function PackLibraryContextMenu({
       {MENU_ITEMS.filter(
         (item) =>
           !(hideOpenFolder && item.action === "openFolder") &&
-          !(hideConvert && item.action === "convert"),
+          !(hideConvert && item.action === "convert") &&
+          !(item.action === "restore" && !pack.previousVersion),
       ).map((item) => {
         const Icon = item.icon;
         return (

@@ -15,6 +15,7 @@ import {
   FileArchive,
   FolderOpen,
   FolderPlus,
+  History,
   Images,
   Library,
   LoaderCircle,
@@ -63,6 +64,7 @@ import {
   listInstalledPacks,
   readPackMetadata,
   readTextureLoaderApplied,
+  restorePreviousPackVersion,
   runPackOperation,
   updateInstalledPackMetadata,
   writeTextureLoaderApplied,
@@ -105,6 +107,7 @@ import {
 } from "./layout";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import { DuplicatePackDialog } from "./packLibrary/DuplicatePackDialog";
+import { RestorePackDialog } from "./packLibrary/RestorePackDialog";
 import { PackSpriteBrowser } from "./packLibrary/PackSpriteBrowser";
 import { OverlayPortal } from "../OverlayPortal";
 
@@ -368,6 +371,7 @@ export function TexturePackInstallerToolPanel({
   );
   const [libraryActionPanel, setLibraryActionPanel] = useState<LibraryActionPanel>(null);
   const [libraryDuplicatePack, setLibraryDuplicatePack] = useState<InstalledPack | null>(null);
+  const [libraryRestorePack, setLibraryRestorePack] = useState<InstalledPack | null>(null);
   /** Pack whose sprites are shown in place of the library list. */
   const [browsedPack, setBrowsedPack] = useState<InstalledPack | null>(null);
   const [libraryConvertVersion, setLibraryConvertVersion] = useState(() =>
@@ -1202,10 +1206,10 @@ export function TexturePackInstallerToolPanel({
         await refreshLibrary();
       } catch (err: unknown) {
         const message = redactAbsolutePathsInText(
-          err instanceof Error
-            ? err.message
-            : t("errors:packInstaller.operationFailed"),
+          invokeErrorMessage(err, t("errors:packInstaller.operationFailed")),
         );
+        // The pack can have changed before the error, and then it has a backup to restore.
+        await refreshLibrary();
         showCompletionOverlay("error", t("packInstaller.libraryOperationFailed"), message);
         setStatusTone("error");
         setStatusMessage(message);
@@ -1456,6 +1460,25 @@ export function TexturePackInstallerToolPanel({
     [refreshLibrary, runLibraryTask, selectLibraryPack, t],
   );
 
+  const restoreLibraryPack = useCallback(
+    async (pack: InstalledPack): Promise<void> => {
+      setLibraryRestorePack(null);
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryRestoreWorking"),
+          failed: t("errors:packInstaller.restoreFailed"),
+        },
+        async () => {
+          await restorePreviousPackVersion(pack.path);
+          await refreshLibrary();
+          return t("packInstaller.libraryRestoreSuccess", { name: libraryPackTitle(pack) });
+        },
+      );
+    },
+    [refreshLibrary, runLibraryTask, t],
+  );
+
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
       const pack = libraryContextMenu?.pack ?? bridgeRef.current.libraryPack;
@@ -1485,6 +1508,9 @@ export function TexturePackInstallerToolPanel({
           break;
         case "duplicate":
           setLibraryDuplicatePack(pack);
+          break;
+        case "restore":
+          setLibraryRestorePack(pack);
           break;
         case "delete":
           void selectLibraryPack(pack);
@@ -2801,6 +2827,17 @@ export function TexturePackInstallerToolPanel({
                   <Copy size={15} />
                   {t("packInstaller.libraryActionDuplicate")}
                 </button>
+                {bridge.libraryPack.previousVersion ? (
+                  <button
+                    type="button"
+                    className="tm-pack-secondary-btn"
+                    onClick={() => setLibraryRestorePack(bridge.libraryPack)}
+                    disabled={busy !== null}
+                  >
+                    <History size={15} />
+                    {t("packInstaller.libraryActionRestore")}
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -2955,6 +2992,15 @@ export function TexturePackInstallerToolPanel({
           packTitle={libraryPackTitle(libraryDuplicatePack)}
           onDuplicate={(name) => void duplicateLibraryPack(libraryDuplicatePack, name)}
           onCancel={() => setLibraryDuplicatePack(null)}
+        />
+      ) : null}
+
+      {libraryRestorePack?.previousVersion ? (
+        <RestorePackDialog
+          packTitle={libraryPackTitle(libraryRestorePack)}
+          version={libraryRestorePack.previousVersion}
+          onRestore={() => void restoreLibraryPack(libraryRestorePack)}
+          onCancel={() => setLibraryRestorePack(null)}
         />
       ) : null}
 

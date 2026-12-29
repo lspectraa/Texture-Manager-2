@@ -1,5 +1,6 @@
 //! Complete copies of a pack, built where the library does not see them.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,8 @@ pub fn copy_pack(from: &Path, to: &Path) -> Result<(), AppError> {
     })
 }
 
+const STAGING_PREFIX: &str = ".tm2-staging-";
+
 /// A new folder that is removed again unless it is moved to its final place.
 pub struct StagedFolder {
     path: PathBuf,
@@ -45,7 +48,7 @@ impl StagedFolder {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         let path = parent.join(format!(
-            ".tm2-staging-{nanos}-{}",
+            "{STAGING_PREFIX}{nanos}-{}",
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path)?;
@@ -62,6 +65,25 @@ impl StagedFolder {
             .parent()
             .ok_or(AppError::InvalidPath("the packs folder has no parent"))?;
         Self::new_in(parent)
+    }
+
+    pub fn is_staging_name(name: &OsStr) -> bool {
+        name.to_string_lossy().starts_with(STAGING_PREFIX)
+    }
+
+    /// Removes staging folders in `parent` that a crash left behind. Only for a parent where
+    /// they are always unfinished copies.
+    pub fn remove_leftovers(parent: &Path) {
+        for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+            if Self::is_staging_name(&entry.file_name()) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+
+    /// Leaves the folder where it is.
+    pub fn keep(self) {
+        std::mem::forget(self);
     }
 
     pub fn path(&self) -> &Path {

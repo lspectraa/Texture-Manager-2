@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  Archive,
   FolderOpen,
   Gauge,
   Globe,
@@ -45,6 +46,7 @@ import { TranslationQualityNotice } from "../TranslationQualityNotice";
 import { PickFolderFn } from "./types";
 import {
   FolderPathField,
+  GateToggle,
   PillSlider,
   ToolNumberField,
   ToolPage,
@@ -63,6 +65,7 @@ type SettingsToolPanelProps = {
   onThemeChange: (theme: AppTheme) => void;
   onLanguageChange: (language: AppLanguage) => void;
   onConcurrencyChange: (value: number) => void;
+  onBackupBeforePackChangesChange: (value: boolean) => void;
   onAppBackgroundChange: (value: AppBackgroundSetting) => void;
   onAppBackgroundOpacityChange: (value: number) => void;
   onAddCustomAppBackground: (sourcePath: string) => void;
@@ -154,6 +157,7 @@ export function SettingsToolPanel({
   onThemeChange,
   onLanguageChange,
   onConcurrencyChange,
+  onBackupBeforePackChangesChange,
   onAppBackgroundChange,
   onAppBackgroundOpacityChange,
   onAddCustomAppBackground,
@@ -460,6 +464,21 @@ export function SettingsToolPanel({
               max={64}
               onChange={onConcurrencyChange}
             />
+          </ToolSection>
+
+          <ToolSection
+            title={t("packBackups.title")}
+            subtitle={t("packBackups.subtitle")}
+            icon={Archive}
+            collapsible="closed"
+          >
+            <GateToggle
+              label={t("packBackups.beforeChanges")}
+              checked={settings.backupBeforePackChanges}
+              disabled={busy}
+              onChange={onBackupBeforePackChangesChange}
+            />
+            <p className="tm-tool-section-note">{t("packBackups.beforeChangesHint")}</p>
           </ToolSection>
 
           <ToolSection

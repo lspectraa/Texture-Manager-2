@@ -474,6 +474,15 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionBrowseSprites: "Просмотр спрайтов",
     libraryActionExportZip: "Экспорт в zip…",
     libraryActionDuplicate: "Дублировать…",
+    libraryActionRestore: "Вернуть прошлую версию…",
+    libraryRestoreTitle: "Вернуть прошлую версию?",
+    libraryRestoreBeforeConvert:
+      "«{{name}}» вернётся к копии, сохранённой перед конвертацией {{date}}. Все изменения пака после этого будут потеряны.",
+    libraryRestoreBeforePort:
+      "«{{name}}» вернётся к копии, сохранённой перед портированием {{date}}. Все изменения пака после этого будут потеряны.",
+    libraryRestoreConfirm: "Вернуть",
+    libraryRestoreWorking: "Восстановление пака…",
+    libraryRestoreSuccess: "{{name}} восстановлен",
     libraryDuplicateTitle: "Дублировать этот пак?",
     libraryDuplicateDescription:
       "Копирует «{{name}}» в новый пак со своей папкой и своим id в pack.json. Оригинал не меняется.",

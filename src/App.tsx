@@ -1164,6 +1164,13 @@ function App({ initialSettings }: AppProps) {
                 // Error surfaced via settingsError.
               });
             }}
+            onBackupBeforePackChangesChange={(value) => {
+              runSettingsAction(() =>
+                saveAppSettings({ backupBeforePackChanges: value }),
+              ).catch(() => {
+                // Error surfaced via settingsError.
+              });
+            }}
             onGeometryDashPathSelected={(path) => {
               runSettingsAction(() => setGeometryDashDir(path)).catch(() => {
                 // Error surfaced via settingsError.
@@ -1276,6 +1283,8 @@ function App({ initialSettings }: AppProps) {
                   language: "en",
                   appBackground: APP_BACKGROUND_RANDOM,
                   appBackgroundOpacity: DEFAULT_APP_BACKGROUND_OPACITY,
+                  backupBeforePackChanges:
+                    DEFAULT_APP_SETTINGS_VIEW.backupBeforePackChanges,
                 }),
               ).catch(() => {
                 // Error surfaced via settingsError.

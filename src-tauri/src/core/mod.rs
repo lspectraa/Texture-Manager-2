@@ -24,6 +24,7 @@ pub mod menu_recolor;
 pub mod merger;
 pub mod mobile_fs;
 pub mod operations;
+pub mod pack_backup;
 pub mod pack_browser;
 pub mod pack_copy;
 pub mod pack_duplicate;

@@ -52,6 +52,13 @@ const settings = {
       "Reconstruit la liste des sheets déjà indexées. Ne parcourt pas tout le dossier du jeu.",
     resetDefaults: "Rétablir les valeurs par défaut",
   },
+  packBackups: {
+    title: "Sauvegardes des packs",
+    subtitle: "Protège les packs de votre bibliothèque",
+    beforeChanges: "Sauvegarder avant la conversion ou le portage",
+    beforeChangesHint:
+      "Enregistre d’abord une copie du pack. « Restaurer la version précédente » dans la bibliothèque la récupère. Les 3 dernières copies de chaque pack sont conservées. Activé par défaut.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Le dossier Geometry Dash utilisé pour les fichiers du jeu et Geode",

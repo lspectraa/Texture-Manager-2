@@ -461,6 +461,15 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionBrowseSprites: "Xem sprite",
     libraryActionExportZip: "Xuất zip…",
     libraryActionDuplicate: "Nhân bản…",
+    libraryActionRestore: "Khôi phục bản trước…",
+    libraryRestoreTitle: "Khôi phục bản trước?",
+    libraryRestoreBeforeConvert:
+      "“{{name}}” trở về bản sao đã lưu trước khi Chuyển đổi lúc {{date}}. Các thay đổi trong pack từ đó đến nay sẽ mất.",
+    libraryRestoreBeforePort:
+      "“{{name}}” trở về bản sao đã lưu trước khi Port lúc {{date}}. Các thay đổi trong pack từ đó đến nay sẽ mất.",
+    libraryRestoreConfirm: "Khôi phục",
+    libraryRestoreWorking: "Đang khôi phục pack…",
+    libraryRestoreSuccess: "Đã khôi phục {{name}}",
     libraryDuplicateTitle: "Nhân bản pack này?",
     libraryDuplicateDescription:
       "Sao chép “{{name}}” thành pack mới có thư mục và id pack.json riêng. Pack gốc giữ nguyên.",

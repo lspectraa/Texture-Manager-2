@@ -49,6 +49,7 @@ use crate::core::mobile_fs::{
     import_user_path as import_user_path_core,
 };
 use crate::core::operations::build_operation_plan;
+use crate::core::pack_backup::restore_previous_pack_version as restore_previous_pack_version_core;
 use crate::core::pack_browser::{
     browse_pack_sprites as browse_pack_sprites_core,
     close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
@@ -276,6 +277,7 @@ async fn set_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -299,6 +301,7 @@ async fn clear_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -426,6 +429,7 @@ async fn redetect_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -1003,9 +1007,23 @@ async fn run_pack_operation(
         pack_install_progress_must_send,
     );
     run_blocking(move || {
-        let result = run_pack_operation_core(&pack_dir, kind, &options, &layout, on_progress);
+        let backup = load_settings().backup_before_pack_changes;
+        let result =
+            run_pack_operation_core(&pack_dir, kind, &options, backup, &layout, on_progress);
         flush_progress();
         result.map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_previous_pack_version(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+) -> Result<(), String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        restore_previous_pack_version_core(&pack_dir, &layout).map_err(|err| err.to_string())
     })
     .await
 }
@@ -1240,6 +1258,7 @@ pub fn run() {
             close_pack_browser,
             export_installed_pack_zip,
             duplicate_installed_pack,
+            restore_previous_pack_version,
             update_installed_pack_metadata,
             delete_installed_pack,
             run_pack_operation,

@@ -52,6 +52,12 @@ const settings = {
       "すでに登録したシートの一覧だけ作り直します。ゲームフォルダー全体は調べません。",
     resetDefaults: "既定値に戻す",
   },
+  packBackups: {
+    title: "パックのバックアップ",
+    subtitle: "ライブラリのパックを守る",
+    beforeChanges: "変換・移植の前にバックアップ",
+    beforeChangesHint: "先にパックのコピーを保存します。ライブラリの「以前のバージョンに戻す」で元に戻せます。各パックの最新 3 件のコピーを保持します。既定でオンです。",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "ゲームファイルと Geode に使う Geometry Dash フォルダー",

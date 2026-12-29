@@ -50,7 +50,7 @@ Open beta started at **v0.1.0** (Windows, with a first macOS build). The app now
 
 - **Randomizer** — Shuffle icons. Save the shuffle code to get the same mix later.
 - **Converter** *(desktop)* — Add missing sprites so a pack works on the newest game. Supports converting from **2.0**, **2.11**, and **2.2**.
-- **Texture Pack Installer** — Install packs from a folder or zip (plus Geode configs and `.geode` mods), create a new pack, and manage a **pack library**: edit `pack.json` / `pack.png`, browse the sprites in a pack, convert / port / split an installed pack, duplicate a pack or export it as a zip, and reorder **applied packs** in-game.
+- **Texture Pack Installer** — Install packs from a folder or zip (plus Geode configs and `.geode` mods), create a new pack, and manage a **pack library**: edit `pack.json` / `pack.png`, browse the sprites in a pack, convert / port / split an installed pack, duplicate a pack or export it as a zip, and reorder **applied packs** in-game. Convert and Port save a backup of the pack first (on by default, see Settings), and **Restore previous version** brings it back.
 
 ### App-wide
 

@@ -77,6 +77,7 @@ const errors = {
     browseSpritesFailed: "このパックのスプライトを読み込めませんでした。",
     exportZipFailed: "パックを書き出せませんでした。",
     duplicateFailed: "パックを複製できませんでした。",
+    restoreFailed: "以前のバージョンに戻せませんでした。",
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",

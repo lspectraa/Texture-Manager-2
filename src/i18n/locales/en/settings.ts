@@ -52,6 +52,13 @@ const settings = {
       "Rebuilds the lookup list for sheets you’ve already indexed. It does not scan the whole game folder.",
     resetDefaults: "Reset defaults",
   },
+  packBackups: {
+    title: "Pack backups",
+    subtitle: "Protect packs in your library",
+    beforeChanges: "Back up before Convert or Port",
+    beforeChangesHint:
+      "Saves a copy of the pack first. “Restore previous version” in the library brings it back. The last 3 copies of each pack are kept. On by default.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "The Geometry Dash folder used for game files and Geode",
