@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::core::errors::AppError;
 use crate::core::safe_fs::{
     decode_png_data_url, ensure_existing_user_file, ensure_readable_image_file,
-    parse_user_absolute_path, png_file_to_data_url,
+    ensure_sibling_file_name, join_under_parent, parse_user_absolute_path, png_file_to_data_url,
+    save_png_data_url,
 };
 
 // ---------------------------------------------------------------------------
@@ -212,7 +213,7 @@ pub struct ParticleOpenResult {
     pub config: ParticleConfig,
     /// PNG data URL for the resolved texture, or `None` when not found.
     pub texture_png_data_url: Option<String>,
-    /// Raw `textureFileName` value read from the plist.
+    /// `textureFileName` from the plist, reduced to a bare file name (see `warnings`).
     pub texture_file_name: String,
     pub texture_source: TextureSource,
     /// Non-fatal warnings (missing texture, failed embed decode, etc.).
@@ -230,6 +231,7 @@ pub struct ParticleSaveRequest {
     /// When `true`, gzip-compress the PNG and embed it as `textureImageData` in the plist.
     pub embed_texture: bool,
     /// When `true`, write a sibling `.png` file next to the plist using `config.texture_file_name`.
+    /// A name with another extension is changed to `.png`, in the saved plist too.
     pub write_sibling_png: bool,
 }
 
@@ -271,6 +273,44 @@ fn dict_get_bool(dict: &Dictionary, key: &str) -> Option<bool> {
 /// Search `dir` for a file whose name matches `name` (exact first, then case-insensitive).
 fn find_sibling_file(dir: &Path, name: &str) -> Option<PathBuf> {
     crate::core::plist_assets::find_file_in_dir_case_insensitive(dir, name)
+}
+
+/// Reduce a plist `textureFileName` to a bare file name that Save accepts.
+///
+/// Plists can carry an authoring path (`C:\art\spark.png`) or a crafted one (`../../x.png`).
+/// Returns the usable name (empty when there is none) and a warning when it differs from the plist.
+fn sanitize_texture_file_name(raw: &str) -> (String, Option<String>) {
+    let declared = raw.trim();
+    if declared.is_empty() || ensure_sibling_file_name(declared).is_ok() {
+        return (declared.to_string(), None);
+    }
+    let base = declared.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    if ensure_sibling_file_name(base).is_err() {
+        return (
+            String::new(),
+            Some(format!(
+                "texture name '{declared}' is not a usable file name and was ignored"
+            )),
+        );
+    }
+    (
+        base.to_string(),
+        Some(format!(
+            "texture name '{declared}' includes a folder path; '{base}' beside the plist is used instead"
+        )),
+    )
+}
+
+/// `name` with a `.png` extension: the sibling texture is always written as PNG data.
+fn png_texture_file_name(name: &str) -> String {
+    let path = Path::new(name);
+    let is_png = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
+    if is_png {
+        return name.to_string();
+    }
+    path.with_extension("png").to_string_lossy().into_owned()
 }
 
 /// Read any image file (PNG, TIFF, …) and return it as a `data:image/png;base64,…` URL.
@@ -336,6 +376,9 @@ fn get_texture_embed_bytes(dict: &Dictionary) -> Option<Vec<u8>> {
 
 /// Resolve a particle texture from disk sibling or embedded data.
 ///
+/// `texture_file_name` is the sanitized name. A nested name in the plist (`icons/spark.png`) is
+/// still read from its subfolder when there is no file with the bare name.
+///
 /// Returns `(data_url_option, source, warnings)`.
 fn resolve_particle_texture(
     plist_path: &Path,
@@ -348,7 +391,13 @@ fn resolve_particle_texture(
 
     // 1. Prefer a sibling file on disk (metadata name, then shared plist resolver).
     if !texture_file_name.is_empty() {
-        if let Some(sibling) = find_sibling_file(plist_dir, texture_file_name) {
+        let nested = || {
+            let declared = dict_get_string(plist_root, "textureFileName")?;
+            join_under_parent(plist_dir, declared.trim())
+                .ok()
+                .filter(|path| path.is_file())
+        };
+        if let Some(sibling) = find_sibling_file(plist_dir, texture_file_name).or_else(nested) {
             match image_file_to_png_data_url(&sibling) {
                 Ok(url) => return (Some(url), TextureSource::Sibling, warnings),
                 Err(e) => warnings.push(format!(
@@ -620,19 +669,23 @@ pub fn particle_editor_open(path: &str) -> Result<ParticleOpenResult, AppError> 
         }
     };
 
-    let config = parse_particle_config(dict);
-    let texture_file_name = config.texture_file_name.clone();
+    let mut config = parse_particle_config(dict);
+    let (texture_file_name, name_warning) = sanitize_texture_file_name(&config.texture_file_name);
+    config.texture_file_name = texture_file_name.clone();
     let embed_bytes = get_texture_embed_bytes(dict);
 
     let plist_dir = plist_path.parent().unwrap_or_else(|| Path::new(""));
 
-    let (texture_png_data_url, texture_source, warnings) = resolve_particle_texture(
+    let (texture_png_data_url, texture_source, mut warnings) = resolve_particle_texture(
         &plist_path,
         plist_dir,
         &texture_file_name,
         embed_bytes,
         dict,
     );
+    if let Some(warning) = name_warning {
+        warnings.insert(0, warning);
+    }
 
     Ok(ParticleOpenResult {
         config,
@@ -645,8 +698,24 @@ pub fn particle_editor_open(path: &str) -> Result<ParticleOpenResult, AppError> 
 
 /// Write (or overwrite) a Cocos2d particle plist, optionally embedding the texture and/or
 /// writing a sibling PNG file.
+///
+/// `textureFileName` comes from the opened plist, so it is checked here before anything is
+/// created or written, whatever the UI did with it.
 pub fn particle_editor_save(request: ParticleSaveRequest) -> Result<(), AppError> {
     let plist_path = parse_user_absolute_path(&request.path)?;
+
+    let mut config = request.config;
+    config.texture_file_name = config.texture_file_name.trim().to_string();
+    if !config.texture_file_name.is_empty() {
+        ensure_sibling_file_name(&config.texture_file_name)?;
+    }
+    let sibling_png_data_url = request
+        .texture_png_data_url
+        .as_deref()
+        .filter(|_| request.write_sibling_png && !config.texture_file_name.is_empty());
+    if sibling_png_data_url.is_some() {
+        config.texture_file_name = png_texture_file_name(&config.texture_file_name);
+    }
 
     // Ensure the parent directory exists.
     if let Some(parent) = plist_path.parent() {
@@ -655,7 +724,7 @@ pub fn particle_editor_save(request: ParticleSaveRequest) -> Result<(), AppError
         }
     }
 
-    let mut dict = config_to_plist_dict(&request.config);
+    let mut dict = config_to_plist_dict(&config);
 
     if request.embed_texture {
         if let Some(ref data_url) = request.texture_png_data_url {
@@ -669,16 +738,14 @@ pub fn particle_editor_save(request: ParticleSaveRequest) -> Result<(), AppError
     // When embed is false, textureImageData is simply absent from the output dict.
 
     // Optionally write the sibling PNG.
-    if request.write_sibling_png {
-        if let Some(ref data_url) = request.texture_png_data_url {
-            let fname = request.config.texture_file_name.trim();
-            if !fname.is_empty() {
-                let sibling = plist_path.with_file_name(fname);
-                let png_bytes = decode_png_data_url(data_url)?;
-                fs::write(&sibling, &png_bytes)
-                    .map_err(|e| AppError::IoError(format!("failed to write sibling PNG: {e}")))?;
+    if let Some(data_url) = sibling_png_data_url {
+        let sibling = plist_path.with_file_name(&config.texture_file_name);
+        save_png_data_url(&sibling, data_url).map_err(|err| match err {
+            AppError::IoError(message) => {
+                AppError::IoError(format!("failed to write sibling PNG: {message}"))
             }
-        }
+            other => other,
+        })?;
     }
 
     Value::Dictionary(dict)
@@ -713,6 +780,252 @@ pub fn particle_editor_load_texture(path: &str) -> Result<String, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder tree of its own: `pack/` holds the plist, `victim.png` sits outside it.
+    struct Sandbox {
+        root: PathBuf,
+        pack: PathBuf,
+        plist: PathBuf,
+        victim: PathBuf,
+    }
+
+    const VICTIM_BYTES: &[u8] = b"victim bytes that must survive";
+
+    impl Sandbox {
+        fn new(label: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "tm-particle-editor-{label}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let pack = root.join("pack");
+            fs::create_dir_all(&pack).expect("temp dir");
+            let victim = root.join("victim.png");
+            fs::write(&victim, VICTIM_BYTES).expect("victim");
+            Sandbox {
+                plist: pack.join("effect.plist"),
+                root,
+                pack,
+                victim,
+            }
+        }
+
+        fn write_plist(&self, texture_file_name: &str) {
+            let config = ParticleConfig {
+                texture_file_name: texture_file_name.to_string(),
+                ..ParticleConfig::default()
+            };
+            Value::Dictionary(config_to_plist_dict(&config))
+                .to_file_xml(&self.plist)
+                .expect("write plist");
+        }
+
+        fn open(&self) -> ParticleOpenResult {
+            particle_editor_open(&self.plist.to_string_lossy()).expect("open")
+        }
+
+        fn save(&self, texture_file_name: &str, write_sibling_png: bool) -> Result<(), AppError> {
+            save_to(&self.plist, texture_file_name, write_sibling_png)
+        }
+
+        fn saved_texture_name(&self) -> String {
+            let root = Value::from_file(&self.plist).expect("saved plist");
+            dict_get_string(root.as_dictionary().expect("dict"), "textureFileName")
+                .expect("textureFileName")
+        }
+
+        fn assert_victim_untouched(&self) {
+            assert_eq!(fs::read(&self.victim).expect("victim"), VICTIM_BYTES);
+        }
+    }
+
+    impl Drop for Sandbox {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn save_to(
+        plist: &Path,
+        texture_file_name: &str,
+        write_sibling_png: bool,
+    ) -> Result<(), AppError> {
+        particle_editor_save(ParticleSaveRequest {
+            path: plist.to_string_lossy().into_owned(),
+            config: ParticleConfig {
+                texture_file_name: texture_file_name.to_string(),
+                ..ParticleConfig::default()
+            },
+            texture_png_data_url: Some(sample_png_data_url()),
+            embed_texture: false,
+            write_sibling_png,
+        })
+    }
+
+    fn sample_image() -> image::RgbaImage {
+        image::RgbaImage::from_pixel(2, 3, image::Rgba([10, 200, 30, 255]))
+    }
+
+    fn sample_png_bytes() -> Vec<u8> {
+        let mut bytes = Vec::new();
+        sample_image()
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+            .expect("encode png");
+        bytes
+    }
+
+    fn sample_png_data_url() -> String {
+        format!(
+            "data:image/png;base64,{}",
+            BASE64_STANDARD.encode(sample_png_bytes())
+        )
+    }
+
+    #[test]
+    fn save_rejects_texture_names_outside_the_plist_folder() {
+        let sandbox = Sandbox::new("save-escape");
+        let absolute = sandbox.victim.to_string_lossy().into_owned();
+        for name in [
+            "../victim.png",
+            r"..\victim.png",
+            absolute.as_str(),
+            "icons/spark.png",
+            r"\\localhost\nonexistent\a.png",
+            "effect.png:stream",
+        ] {
+            // The name is refused whether or not this save would write the texture.
+            for write_sibling_png in [true, false] {
+                let err = sandbox
+                    .save(name, write_sibling_png)
+                    .expect_err("unsafe name must fail");
+                assert!(matches!(err, AppError::InvalidPath(_)), "{name}: {err}");
+            }
+        }
+        sandbox.assert_victim_untouched();
+        assert_eq!(fs::read_dir(&sandbox.pack).expect("pack").count(), 0);
+
+        // The check comes before the output folder is created.
+        let new_dir = sandbox.root.join("new");
+        assert!(save_to(&new_dir.join("effect.plist"), "../victim.png", true).is_err());
+        assert!(!new_dir.exists());
+    }
+
+    #[test]
+    fn save_writes_png_beside_the_plist() {
+        let sandbox = Sandbox::new("save-png");
+        sandbox.save(" spark.png ", true).expect("save");
+        assert_eq!(
+            fs::read(sandbox.pack.join("spark.png")).expect("sibling"),
+            sample_png_bytes()
+        );
+        assert_eq!(sandbox.saved_texture_name(), "spark.png");
+
+        let reopened = sandbox.open();
+        assert_eq!(reopened.texture_source, TextureSource::Sibling);
+        assert!(reopened.warnings.is_empty(), "{:?}", reopened.warnings);
+    }
+
+    #[test]
+    fn save_changes_other_extensions_to_png() {
+        for (name, expected) in [
+            ("spark.tiff", "spark.png"),
+            ("spark.v2.JPG", "spark.v2.png"),
+            ("spark", "spark.png"),
+            // Must not replace the plist that is being saved.
+            ("effect.plist", "effect.png"),
+        ] {
+            let sandbox = Sandbox::new("save-ext");
+            sandbox.save(name, true).expect("save");
+            assert_eq!(sandbox.saved_texture_name(), expected);
+            assert_eq!(
+                fs::read(sandbox.pack.join(expected)).expect("sibling"),
+                sample_png_bytes()
+            );
+            assert_eq!(fs::read_dir(&sandbox.pack).expect("pack").count(), 2);
+        }
+
+        // With no texture written, the plist keeps pointing at the file that exists.
+        let sandbox = Sandbox::new("save-ext-no-write");
+        sandbox.save("spark.tiff", false).expect("save");
+        assert_eq!(sandbox.saved_texture_name(), "spark.tiff");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_refuses_to_write_through_a_symlink() {
+        let sandbox = Sandbox::new("save-symlink");
+        std::os::unix::fs::symlink(&sandbox.victim, sandbox.pack.join("spark.png"))
+            .expect("symlink");
+        let err = sandbox.save("spark.png", true).expect_err("symlink");
+        assert!(matches!(err, AppError::InvalidPath(_)), "{err}");
+        sandbox.assert_victim_untouched();
+        assert!(!sandbox.plist.exists());
+    }
+
+    #[test]
+    fn open_reduces_the_texture_name_to_its_basename() {
+        for name in [
+            "../victim.png",
+            r"..\victim.png",
+            r"C:\art\victim.png",
+            r"\\localhost\nonexistent\victim.png",
+        ] {
+            let sandbox = Sandbox::new("open-basename");
+            sandbox.write_plist(name);
+            let opened = sandbox.open();
+            assert_eq!(opened.config.texture_file_name, "victim.png");
+            assert_eq!(opened.texture_file_name, "victim.png");
+            assert_eq!(opened.texture_source, TextureSource::None);
+            assert!(opened.warnings[0].contains(name), "{:?}", opened.warnings);
+
+            // Saving what Open returned stays inside the folder.
+            sandbox
+                .save(&opened.config.texture_file_name, true)
+                .expect("save");
+            assert!(sandbox.pack.join("victim.png").is_file());
+            sandbox.assert_victim_untouched();
+        }
+    }
+
+    #[test]
+    fn open_ignores_a_texture_name_without_a_usable_basename() {
+        for name in ["../..", "icons/", "C:spark.png"] {
+            let sandbox = Sandbox::new("open-unusable");
+            sandbox.write_plist(name);
+            let opened = sandbox.open();
+            assert_eq!(opened.config.texture_file_name, "");
+            assert_eq!(opened.warnings.len(), 1, "{:?}", opened.warnings);
+        }
+    }
+
+    #[test]
+    fn open_still_reads_a_nested_texture() {
+        let sandbox = Sandbox::new("open-nested");
+        fs::create_dir_all(sandbox.pack.join("icons")).expect("icons dir");
+        fs::write(sandbox.pack.join("icons/spark.png"), sample_png_bytes()).expect("nested png");
+        // The plist's own stem image is a later fallback and must not win over the named file.
+        image::RgbaImage::new(1, 1)
+            .save(sandbox.pack.join("effect.png"))
+            .expect("stem png");
+        sandbox.write_plist("icons/spark.png");
+
+        let opened = sandbox.open();
+        assert_eq!(opened.texture_source, TextureSource::Sibling);
+        assert_eq!(opened.texture_png_data_url, Some(sample_png_data_url()));
+        assert_eq!(opened.config.texture_file_name, "spark.png");
+        assert_eq!(opened.warnings.len(), 1, "{:?}", opened.warnings);
+    }
+
+    #[test]
+    fn open_matches_the_texture_without_regard_to_case() {
+        let sandbox = Sandbox::new("open-case");
+        fs::write(sandbox.pack.join("square2.png"), sample_png_bytes()).expect("png");
+        sandbox.write_plist("Square2.png");
+        let opened = sandbox.open();
+        assert_eq!(opened.texture_source, TextureSource::Sibling);
+        assert_eq!(opened.config.texture_file_name, "Square2.png");
+        assert!(opened.warnings.is_empty(), "{:?}", opened.warnings);
+    }
 
     const KNOBBELBOY_PLIST: &str = r"C:\Program Files (x86)\Steam\steamapps\common\Geometry Dash\geode\config\geode.texture-loader\packs\Knobbelboy Particles\dragEffect.plist";
 
