@@ -270,6 +270,89 @@
   color: var(--muted);
 }
 
+/* Sprite browser: Menu Recolor's virtual grid (its JS sizes) with read-only tiles. */
+[data-shell] .tm-pack-sprites .tm-pack-library-toolbar {
+  align-items: center;
+}
+[data-shell] .tm-pack-sprites-count {
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+[data-shell] .tm-pack-sprites-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+[data-shell] .tm-pack-sprites-grid {
+  height: clamp(340px, calc(100vh - 430px - var(--tm-titlebar-h, 0px)), 680px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  margin: 0 -2px;
+  scrollbar-width: thin;
+}
+[data-shell] .tm-pack-sprites-grid:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 2px;
+}
+[data-shell] .tm-pack-sprites-grid .tm-menu-recolor-grid-window {
+  padding: 2px;
+}
+[data-shell] .tm-pack-sprite-tile {
+  gap: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  cursor: default;
+}
+[data-shell] .tm-pack-sprite-tile .tm-menu-recolor-thumb {
+  width: 96px;
+  height: 96px;
+  border-radius: 8px;
+}
+[data-shell] .tm-pack-sprite-blank {
+  display: grid;
+  place-items: center;
+  color: var(--dim);
+}
+[data-shell] .tm-pack-sprite-name,
+[data-shell] .tm-pack-sprite-source {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-pack-sprite-name {
+  font-size: 12px;
+  color: var(--head);
+}
+[data-shell] .tm-pack-sprite-source {
+  font-size: 11px;
+  color: var(--dim);
+}
+[data-shell="mobile"] .tm-pack-sprites-filters {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell="mobile"] .tm-pack-sprites-grid {
+  height: 420px;
+  scrollbar-width: none;
+}
+[data-shell="mobile"] .tm-pack-sprites-grid .tm-menu-recolor-grid-window {
+  grid-auto-rows: 112px;
+}
+[data-shell="mobile"] .tm-pack-sprite-tile {
+  height: 112px;
+  padding: 8px 6px;
+}
+[data-shell="mobile"] .tm-pack-sprite-tile .tm-menu-recolor-thumb {
+  width: 48px;
+  height: 48px;
+}
+
 /* Pack details / Applied packs rail (PackInstallerMetadataSidebar, PackAppliedOrderPanel). */
 [data-shell] .tm-tool-rail .tm-pack-meta button.tm-tool-path-browse,
 [data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-clear-png,
@@ -378,6 +461,10 @@
   box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.1);
 }
 [data-shell][data-theme="light"] .tm-pack-pc .tm-pack-library-card {
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-shell][data-theme="light"] .tm-pack-sprite-tile {
   background: rgba(255, 255, 255, 0.6);
   box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }

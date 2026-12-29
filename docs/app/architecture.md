@@ -108,7 +108,7 @@ sequenceDiagram
 
 - Navigation catalog: `src/config/toolNavigation.ts` (`TOOL_NAV_SECTIONS`, `AppToolId`).
 - Surfaces: Desktop `path/PathHome.tsx` + `path/PathDock.tsx` (section slots and dock order in `src/config/pathHome.ts`), Mobile `mobile/MobileHome.tsx` + `mobile/MobileToolTop.tsx` + `mobile/MobileSheet.tsx` (no dock or drawer on Android).
-- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer), `icon-sheet` (an Icon Editor sheet, including File and export), and `sheet` (Menu Recolor, Geode Sprites, and Settings bottom sheets). Home is the document root. Nothing pushes `shell` or `grid`. `popstate` handlers never call `pushState`. Home and Escape use `history.back()` / `history.go` onto that root. `src/utils/mobileHistory.ts` suppresses the `popstate` from a programmatic back.
+- Mobile history states actually pushed as `history.state.tm`: `tool` (a tool is open), `drawer` (the report or pack-details sheet opened by `openMobileSideRail` — not a navigation drawer), `icon-sheet` (an Icon Editor sheet, including File and export), and `sheet` (Menu Recolor, Geode Sprites, and Settings bottom sheets, and the pack sprite browser; `src/hooks/useMobileBackLayer.ts`). Home is the document root. Nothing pushes `shell` or `grid`. `popstate` handlers never call `pushState`. Home and Escape use `history.back()` / `history.go` onto that root. `src/utils/mobileHistory.ts` suppresses the `popstate` from a programmatic back.
 
 ### Internationalization (i18n)
 
@@ -260,6 +260,8 @@ Dedicated texture pack discovery, installation, and order manager:
   - Reads and writes `{save_dir}/geode/mods/geode.texture-loader/saved.json` (`applied[].path`).
   - Save directories: Windows `%LOCALAPPDATA%/GeometryDash`, macOS `~/Library/Application Support/GeometryDash`, Linux `~/.local/share/GeometryDash`, Android `/storage/emulated/0/Android/media/com.geode.launcher/save`.
 - **Library CRUD**: `list_installed_packs`, `create_texture_pack`, `read_pack_metadata`, `update_installed_pack_metadata`, `delete_installed_pack`.
+- **Library pack access (`core/pack_tree.rs`)**: the library actions below resolve the pack with `resolve_unlinked_pack_dir` (a direct child of the packs folder that is not a link) and walk it with `PackTree`, which never follows links.
+- **Sprite browser (`core/pack_browser.rs`)**: `browse_pack_sprites` lists the pack's sheets, their frame names, and the PNG files that belong to no sheet. `pack_sprite_thumbs` returns thumbnails for at most 160 sprites per call and looks every name up in that listing, so names from the UI are never used as paths. Sheets are decoded in memory (at most 4 at a time) and nothing is written. The grid asks only for the sprites on screen.
 
 ---
 

@@ -24,7 +24,11 @@ pub mod menu_recolor;
 pub mod merger;
 pub mod mobile_fs;
 pub mod operations;
+pub mod pack_browser;
 pub mod pack_installer;
+#[cfg(test)]
+mod pack_test_support;
+pub mod pack_tree;
 pub mod particle_editor;
 pub mod particle_sprites;
 #[cfg(test)]

@@ -14,6 +14,7 @@ import {
   FileArchive,
   FolderOpen,
   FolderPlus,
+  Images,
   Library,
   LoaderCircle,
   MoreHorizontal,
@@ -95,6 +96,7 @@ import {
   ToolTextField,
 } from "./layout";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { PackSpriteBrowser } from "./packLibrary/PackSpriteBrowser";
 import { OverlayPortal } from "../OverlayPortal";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
@@ -356,6 +358,8 @@ export function TexturePackInstallerToolPanel({
     {},
   );
   const [libraryActionPanel, setLibraryActionPanel] = useState<LibraryActionPanel>(null);
+  /** Pack whose sprites are shown in place of the library list. */
+  const [browsedPack, setBrowsedPack] = useState<InstalledPack | null>(null);
   const [libraryConvertVersion, setLibraryConvertVersion] = useState(() =>
     CONVERT_VERSION_OPTIONS.includes("2.2")
       ? "2.2"
@@ -1327,6 +1331,17 @@ export function TexturePackInstallerToolPanel({
     }
   }, [libraryPacksPath, t]);
 
+  const openSpriteBrowser = useCallback(
+    (pack: InstalledPack): void => {
+      if (bridgeRef.current.libraryPack?.id !== pack.id) {
+        void selectLibraryPack(pack);
+      }
+      setLibraryActionPanel(null);
+      setBrowsedPack(pack);
+    },
+    [selectLibraryPack],
+  );
+
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
       const pack = libraryContextMenu?.pack ?? bridgeRef.current.libraryPack;
@@ -1334,6 +1349,9 @@ export function TexturePackInstallerToolPanel({
         return;
       }
       switch (action) {
+        case "browseSprites":
+          openSpriteBrowser(pack);
+          break;
         case "openFolder":
           void openLibraryPackFolder(pack);
           break;
@@ -1368,6 +1386,7 @@ export function TexturePackInstallerToolPanel({
       libraryContextMenu?.pack,
       openLibraryPackFolder,
       openLibrarySplitPanel,
+      openSpriteBrowser,
       selectLibraryPack,
     ],
   );
@@ -1602,6 +1621,7 @@ export function TexturePackInstallerToolPanel({
     setStatusMessage(null);
     setLibraryActionPanel(null);
     setLibraryContextMenu(null);
+    setBrowsedPack(null);
     switch (mode) {
       case "install": {
         if (!plan) {
@@ -2429,6 +2449,13 @@ export function TexturePackInstallerToolPanel({
             ) : null}
           </ToolActionBar>
         </>
+      ) : browsedPack ? (
+        <PackSpriteBrowser
+          key={browsedPack.path}
+          packDir={browsedPack.path}
+          packTitle={libraryPackTitle(browsedPack)}
+          onClose={() => setBrowsedPack(null)}
+        />
       ) : (
         <>
           <ToolSection
@@ -2590,6 +2617,15 @@ export function TexturePackInstallerToolPanel({
 
             {bridge.libraryPack && !mobileShell ? (
               <div className="tm-pack-library-selection-actions">
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  onClick={() => openSpriteBrowser(bridge.libraryPack!)}
+                  disabled={busy !== null}
+                >
+                  <Images size={15} />
+                  {t("packInstaller.libraryActionBrowseSprites")}
+                </button>
                 <button
                   type="button"
                   className="tm-pack-secondary-btn"

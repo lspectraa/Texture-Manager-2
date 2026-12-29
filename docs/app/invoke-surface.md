@@ -14,6 +14,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | --- | --- | --- |
 | `tauriSettings.ts` | Settings, GD dir, backgrounds, sprite index, `open_path_in_os` | [[architecture]] |
 | `tauriPackInstaller.ts` | Discover/install, library, applied order, pack ops | [[architecture]] |
+| `tauriPackSprites.ts` | Sprite browser of a library pack: `browse_pack_sprites`, `pack_sprite_thumbs`, `close_pack_browser`. Read-only | [[architecture]] |
 | `tauriIconEditor.ts` | Icon sheet edit | [[architecture]] |
 | `tauriIconGlow.ts` / `tauriGlowMaker.ts` | Glow previews | [[architecture]] |
 | `tauriGeodeButtons.ts` | Template index/preview + `get_game_files_layout` | [[architecture]] |
@@ -29,7 +30,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 
 ## Domain contracts
 
-`src/domain/operations.ts`, `settings.ts`, `packInstaller.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
+`src/domain/operations.ts`, `settings.ts`, `packInstaller.ts`, `packSprites.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
 
 ## Events
 

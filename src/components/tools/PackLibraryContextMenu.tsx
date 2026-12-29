@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import {
   FolderOpen,
+  Images,
   Layers,
   Scissors,
   Shuffle,
@@ -11,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import type { InstalledPack } from "../../domain/packInstaller";
 
 export type PackLibraryContextAction =
+  | "browseSprites"
   | "openFolder"
   | "convert"
   | "port"
@@ -35,6 +37,11 @@ const MENU_ITEMS: {
   labelKey: string;
   danger?: boolean;
 }[] = [
+  {
+    action: "browseSprites",
+    icon: Images,
+    labelKey: "packInstaller.libraryActionBrowseSprites",
+  },
   {
     action: "openFolder",
     icon: FolderOpen,

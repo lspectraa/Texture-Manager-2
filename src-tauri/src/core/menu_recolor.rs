@@ -31,7 +31,7 @@ use crate::core::sprite_index::try_index_sheet_pairs;
 use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
 const THUMB_MAX_EDGE: u32 = 72;
-const THUMB_BATCH_LIMIT: usize = 160;
+pub(crate) const THUMB_BATCH_LIMIT: usize = 160;
 
 /// Menu chrome gamesheets. High (`-uhd`) is preferred, then medium (`-hd`), then low.
 const MENU_SHEET_BASES: &[&str] = &[
@@ -101,7 +101,7 @@ pub struct MenuRecolorDefaultInput {
 
 /// Most decoded sheets the thumbnail session keeps (PERF-12). A 4096x4096 sheet is about
 /// 64 MB of RGBA; the least recently used sheet is dropped and decoded again when needed.
-const THUMB_DECODED_SHEETS_MAX: usize = 4;
+pub(crate) const THUMB_DECODED_SHEETS_MAX: usize = 4;
 
 struct ThumbSession {
     input_dir: PathBuf,
@@ -873,7 +873,7 @@ fn thumb_runs<'a>(sources: impl Iterator<Item = &'a SpriteSource>) -> Vec<ThumbR
 
 /// Decodes the `wanted` sheets that are not in `decoded` yet and marks all of them as just used.
 /// Returns the sheets that could not be read.
-fn open_sheets(
+pub(crate) fn open_sheets(
     wanted: &[usize],
     sheets: &[SheetCandidate],
     decoded: &mut BTreeMap<usize, OpenSheet>,
@@ -936,7 +936,7 @@ fn render_thumb(
     }))
 }
 
-fn open_loose_png(path: &Path) -> Result<RgbaImage, AppError> {
+pub(crate) fn open_loose_png(path: &Path) -> Result<RgbaImage, AppError> {
     image::open(path)
         .map(|image| image.into_rgba8())
         .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))
@@ -1288,7 +1288,7 @@ fn write_sprite(output_dir: &Path, sprite: &DiscoveredSprite, image: &RgbaImage)
 
 /// `Ok(None)` when the plist has no `frames` key (a particle plist). A non-dictionary
 /// `frames` value is still an error.
-fn frame_names_in_plist(path: &Path) -> Result<Option<Vec<String>>, AppError> {
+pub(crate) fn frame_names_in_plist(path: &Path) -> Result<Option<Vec<String>>, AppError> {
     let mut root = Value::from_file(path)
         .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
     normalize_plist_frames_to_format3(&mut root);
@@ -1658,7 +1658,7 @@ fn is_logo_name(flat: &str, sheet: &str) -> bool {
         || flat.contains("worldlogo")
 }
 
-fn downscale_thumb(image: RgbaImage) -> RgbaImage {
+pub(crate) fn downscale_thumb(image: RgbaImage) -> RgbaImage {
     let (w, h) = image.dimensions();
     let edge = w.max(h).max(1);
     if edge <= THUMB_MAX_EDGE {

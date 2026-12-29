@@ -84,6 +84,26 @@ impl FileListing {
         })
     }
 
+    /// A listing of regular files that another walk below `root` found. Files in tool-output
+    /// folders are left out, as in [`Self::walk`].
+    pub fn from_files(root: &Path, files: impl IntoIterator<Item = PathBuf>) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            files: files
+                .into_iter()
+                .filter(|path| {
+                    !path
+                        .parent()
+                        .is_some_and(|dir| path_is_under_reserved_output_subtree(root, dir))
+                })
+                .map(|path| ListedFile {
+                    path,
+                    is_file: true,
+                })
+                .collect(),
+        }
+    }
+
     pub fn paths(&self) -> impl Iterator<Item = &Path> {
         self.files.iter().map(|file| file.path.as_path())
     }

@@ -21,6 +21,7 @@ use crate::core::discovery::is_reserved_output_dir_name;
 use crate::core::errors::AppError;
 use crate::core::executor::{execute_operation_plan, execute_porter_splitter};
 use crate::core::game_files::{geometry_dash_required_error, GameFilesLayout};
+use crate::core::pack_tree::is_link;
 use crate::core::report::{OperationProgress, ReportLevel};
 use crate::core::safe_fs::{
     ensure_canonical_under_root, ensure_existing_user_file, ensure_user_absolute_path,
@@ -1238,6 +1239,27 @@ fn resolve_installed_pack_dir(
         ));
     }
 
+    Ok(dir)
+}
+
+/// The folder of an installed pack, for work that must not leave the packs folder: the pack
+/// folder itself may not be a link either.
+pub(crate) fn resolve_unlinked_pack_dir(
+    pack_dir: &str,
+    layout: &GameFilesLayout,
+) -> Result<PathBuf, AppError> {
+    if !layout.geometry_dash_found() {
+        return Err(geometry_dash_required_error());
+    }
+    let dir = resolve_installed_pack_dir(pack_dir, layout)?;
+    if is_link(&dir) {
+        return Err(AppError::InvalidOperation(
+            "this pack folder is a link to another folder, so it cannot be used here",
+        ));
+    }
+    // Android scoped-storage paths often fail canonicalize(); the checks above are enough there.
+    #[cfg(not(target_os = "android"))]
+    ensure_canonical_under_root(&dir, &layout.texture_loader_packs())?;
     Ok(dir)
 }
 

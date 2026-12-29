@@ -1,0 +1,248 @@
+/**
+ * @vitest-environment jsdom
+ */
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+import { act, useState, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_PACK_INSTALLER_BRIDGE,
+  type InstalledPack,
+  type PackInstallerBridge,
+} from "../../domain/packInstaller";
+import type { PackSpriteRef, PackSprites } from "../../domain/packSprites";
+import { initAppI18n } from "../../i18n";
+import { TexturePackInstallerToolPanel } from "./TexturePackInstallerToolPanel";
+
+type InvokeArgs = Record<string, unknown>;
+
+/** Backend commands of the current test. A command that is not listed resolves to `null`. */
+const backend = vi.hoisted(() => ({
+  commands: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  calls: [] as { command: string; args: Record<string, unknown> }[],
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (command: string, args: InvokeArgs = {}) => {
+    backend.calls.push({ command, args });
+    return backend.commands[command]?.(args) ?? null;
+  },
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async () => () => undefined,
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: async () => () => undefined,
+  }),
+}));
+
+vi.mock("../../services/tauriOperations", () => ({
+  isTauriRuntime: () => true,
+}));
+
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+const demoPack: InstalledPack = {
+  id: "tester.demo",
+  folderName: "Demo",
+  path: "/gd/packs/Demo",
+  metadata: {
+    textureldr: "1.5.0",
+    name: "Demo Pack",
+    id: "tester.demo",
+    version: "1.0.0",
+    author: "tester",
+  },
+};
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function Harness(): ReactElement {
+  const [bridge, setBridge] = useState<PackInstallerBridge>({
+    ...DEFAULT_PACK_INSTALLER_BRIDGE,
+    mode: "library",
+  });
+  return (
+    <TexturePackInstallerToolPanel
+      geometryDashFound
+      bridge={bridge}
+      onBridgeChange={setBridge}
+    />
+  );
+}
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function callsTo(command: string): InvokeArgs[] {
+  return backend.calls.filter((call) => call.command === command).map((call) => call.args);
+}
+
+function buttons(label: string): HTMLButtonElement[] {
+  return [...document.querySelectorAll("button")].filter((button) =>
+    button.textContent?.includes(label),
+  );
+}
+
+async function click(label: string): Promise<void> {
+  const button = buttons(label).pop();
+  if (!button) {
+    throw new Error(`missing button: ${label}`);
+  }
+  await act(async () => {
+    button.click();
+  });
+  await flush();
+}
+
+async function type(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await flush();
+}
+
+async function renderLibrary(): Promise<void> {
+  await act(async () => {
+    root?.render(<Harness />);
+  });
+  await flush();
+}
+
+/** Select the pack card, which shows the row of pack actions. */
+async function selectPack(title = "Demo Pack"): Promise<void> {
+  const card = [...document.querySelectorAll<HTMLElement>(".tm-pack-library-card-main")].find(
+    (node) => node.textContent?.includes(title),
+  );
+  if (!card) {
+    throw new Error(`missing pack: ${title}`);
+  }
+  await act(async () => {
+    card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  await flush();
+}
+
+beforeEach(async () => {
+  await initAppI18n("en");
+  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
+  backend.calls = [];
+  backend.commands = {
+    list_installed_packs: () => [demoPack],
+    read_pack_metadata: () => ({ metadata: demoPack.metadata, packPngPath: null }),
+    read_texture_loader_applied: () => ({
+      savedJsonPath: "/gd/saved.json",
+      modSaveDir: "/gd",
+      supported: true,
+      entries: [],
+    }),
+  };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  root = null;
+  container?.remove();
+  container = null;
+  vi.unstubAllGlobals();
+});
+
+describe("Browse sprites", () => {
+  const sprites: PackSprites = {
+    sheets: [
+      {
+        path: "GJ_GameSheet03-uhd.plist",
+        name: "GJ_GameSheet03-uhd",
+        folder: "",
+        spriteNames: ["GJ_playBtn_001.png", "edit_eBtn_001.png"],
+      },
+    ],
+    images: ["GJ_gradientBG-uhd.png"],
+    unreadable: ["broken.plist"],
+  };
+
+  function tileNames(): (string | null)[] {
+    return [...document.querySelectorAll(".tm-pack-sprite-name")].map((node) => node.textContent);
+  }
+
+  beforeEach(() => {
+    backend.commands.browse_pack_sprites = () => sprites;
+    backend.commands.pack_sprite_thumbs = ({ sprites: asked }) =>
+      (asked as PackSpriteRef[]).map(({ name }) =>
+        name === "edit_eBtn_001.png" ? null : `data:image/png;base64,${name}`,
+      );
+  });
+
+  it("shows the pack's sprites and loads the thumbs on screen once", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+
+    expect(callsTo("browse_pack_sprites")).toEqual([{ packDir: demoPack.path }]);
+    expect(tileNames()).toEqual([
+      "GJ_playBtn_001.png",
+      "edit_eBtn_001.png",
+      "GJ_gradientBG-uhd.png",
+    ]);
+    expect(document.querySelectorAll("img.tm-menu-recolor-thumb")).toHaveLength(2);
+    expect(document.body.textContent).toContain("Sheets that could not be read: 1");
+
+    await flush();
+    // The sprite without a thumb is not asked for again.
+    expect(callsTo("pack_sprite_thumbs")).toHaveLength(1);
+  });
+
+  it("searches by sprite name and says when nothing matches", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+    const search = document.querySelector<HTMLInputElement>('input[placeholder="Sprite name"]')!;
+
+    await type(search, "playbtn");
+    expect(tileNames()).toEqual(["GJ_playBtn_001.png"]);
+    expect(document.body.textContent).toContain("Sprites: 1 of 3");
+
+    await type(search, "nothing like this");
+    expect(tileNames()).toEqual([]);
+    expect(document.body.textContent).toContain("No sprites match.");
+  });
+
+  it("returns to the library and frees the pack", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+    expect(document.querySelector(".tm-pack-library-card")).toBeNull();
+
+    await click("Back to library");
+    expect(document.querySelector(".tm-pack-library-card")).not.toBeNull();
+    expect(callsTo("close_pack_browser")).toHaveLength(1);
+  });
+
+  it("shows why a pack cannot be read", async () => {
+    backend.commands.browse_pack_sprites = () => {
+      throw "invalid path: pack folder is a link";
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("pack folder is a link");
+  });
+});

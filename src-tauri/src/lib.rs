@@ -49,6 +49,11 @@ use crate::core::mobile_fs::{
     import_user_path as import_user_path_core,
 };
 use crate::core::operations::build_operation_plan;
+use crate::core::pack_browser::{
+    browse_pack_sprites as browse_pack_sprites_core,
+    close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
+    PackSpriteRef, PackSprites,
+};
 use crate::core::pack_installer::{
     cleanup_pack_install_temp as cleanup_pack_install_temp_core,
     create_texture_pack as create_texture_pack_core,
@@ -862,6 +867,38 @@ async fn pack_png_data_url_from_dir(pack_dir: String) -> Result<Option<String>, 
 }
 
 #[tauri::command]
+async fn browse_pack_sprites(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+) -> Result<PackSprites, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string()))
+        .await
+}
+
+#[tauri::command]
+async fn pack_sprite_thumbs(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    sprites: Vec<PackSpriteRef>,
+) -> Result<Vec<Option<String>>, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        pack_sprite_thumbs_core(&pack_dir, &sprites, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn close_pack_browser() -> Result<(), String> {
+    run_blocking(|| {
+        close_pack_browser_core();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn update_installed_pack_metadata(
     game_files: tauri::State<'_, GameFilesState>,
     pack_dir: String,
@@ -1166,6 +1203,9 @@ pub fn run() {
             cleanup_pack_install_temp,
             list_installed_packs,
             pack_png_data_url_from_dir,
+            browse_pack_sprites,
+            pack_sprite_thumbs,
+            close_pack_browser,
             update_installed_pack_metadata,
             delete_installed_pack,
             run_pack_operation,
