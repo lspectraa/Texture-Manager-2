@@ -1404,7 +1404,7 @@ export function TexturePackInstallerToolPanel({
           title: t("packInstaller.libraryExportDialogTitle"),
           defaultName: `${pack.folderName}.zip`,
           extensions: ["zip"],
-          filterName: "Zip",
+          filterName: t("packInstaller.zipFilter"),
         });
       } catch (err: unknown) {
         setStatusTone("error");
