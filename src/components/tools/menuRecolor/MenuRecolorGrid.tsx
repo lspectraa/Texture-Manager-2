@@ -7,22 +7,10 @@ import {
 import { isMobileShell } from "../../../utils/platform";
 import type { DiscoveredSprite, SpriteOverride } from "../../../domain/menuRecolor";
 import { effectiveRecolor } from "../../../domain/menuRecolor";
+import { useSpriteGridWindow } from "../../../hooks/useSpriteGridWindow";
 import { ToolCheckboxField } from "../layout";
 
 const PREVIEW_BOX = 112;
-const GRID_GAP = 8;
-/** PC cells (Sprite grid A) vs Android cells (mock `.spr-grid`: 3 columns, ~96px). */
-const GRID_DIMS = isMobileShell()
-  ? { cellWidth: 92, rowHeight: 112, viewHeight: 420 }
-  : { cellWidth: 128, rowHeight: 168, viewHeight: 520 };
-const CELL_WIDTH = GRID_DIMS.cellWidth;
-const ROW_HEIGHT = GRID_DIMS.rowHeight;
-const ROW_STRIDE = ROW_HEIGHT + GRID_GAP;
-const VIEW_HEIGHT = GRID_DIMS.viewHeight;
-/** Extra rows above/below the viewport to prefetch thumbs. */
-const OVERSCAN_ROWS = 3;
-/** Rows that can be at least partly visible, whatever the scroll position inside a row. */
-const VIEW_ROWS = Math.ceil(VIEW_HEIGHT / ROW_STRIDE) + 1;
 /** Decoded previews that are kept (about 20 KB each). Others are decoded again when needed. */
 const MAX_DECODED_PREVIEWS = 600;
 
@@ -53,10 +41,8 @@ export function MenuRecolorGrid({
   includeLabel,
   badgeLabel,
 }: MenuRecolorGridProps) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  /** First visible row. Scrolling inside a row does not need a render. */
-  const [firstRow, setFirstRow] = useState(0);
-  const [width, setWidth] = useState(640);
+  const { scrollerRef, onScroll, startIndex, endIndex, spacerStyle, windowStyle } =
+    useSpriteGridWindow(sprites.length);
   const sourcesRef = useRef(new Map<string, ImageData>());
   const decodeInFlight = useRef(new Set<string>());
   const [, setSourceVersion] = useState(0);
@@ -72,25 +58,6 @@ export function MenuRecolorGrid({
     [],
   );
 
-  useEffect(() => {
-    const node = scrollerRef.current;
-    if (!node) {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
-      setWidth(node.clientWidth);
-    });
-    observer.observe(node);
-    setWidth(node.clientWidth);
-    return () => observer.disconnect();
-  }, []);
-
-  const columns = Math.max(1, Math.floor((width + GRID_GAP) / (CELL_WIDTH + GRID_GAP)));
-  const rowCount = Math.ceil(sprites.length / columns);
-  const startRow = Math.max(0, firstRow - OVERSCAN_ROWS);
-  const endRow = Math.min(rowCount, firstRow + VIEW_ROWS + OVERSCAN_ROWS);
-  const startIndex = startRow * columns;
-  const endIndex = Math.min(sprites.length, endRow * columns);
   const visible = sprites.slice(startIndex, endIndex);
 
   const visibleKey = visible.map((sprite) => sprite.id).join("\n");
@@ -157,27 +124,11 @@ export function MenuRecolorGrid({
 
   // The same text on every tile without an override, so it is translated once.
   const defaultBadge = badgeLabel(undefined);
-  const topPad = startRow * ROW_STRIDE;
-  const height = Math.max(ROW_STRIDE, rowCount * ROW_STRIDE);
 
   return (
-    <div
-      ref={scrollerRef}
-      className="tm-menu-recolor-grid"
-      onScroll={(event) =>
-        setFirstRow(Math.max(0, Math.floor(event.currentTarget.scrollTop / ROW_STRIDE)))
-      }
-    >
-      <div className="tm-menu-recolor-grid-spacer" style={{ height }}>
-        <div
-          className="tm-menu-recolor-grid-window"
-          style={{
-            transform: `translateY(${topPad}px)`,
-            gridTemplateColumns: isMobileShell()
-              ? `repeat(${columns}, minmax(0, 1fr))`
-              : `repeat(${columns}, ${CELL_WIDTH}px)`,
-          }}
-        >
+    <div ref={scrollerRef} className="tm-menu-recolor-grid" onScroll={onScroll}>
+      <div className="tm-menu-recolor-grid-spacer" style={spacerStyle}>
+        <div className="tm-menu-recolor-grid-window" style={windowStyle}>
           {visible.map((sprite) => (
             <MenuRecolorTile
               key={sprite.id}

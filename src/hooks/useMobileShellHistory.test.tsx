@@ -3,10 +3,11 @@
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { act, type ReactElement } from "react";
+import { act, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetMobileHistoryForTests } from "../utils/mobileHistory";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mobileHistoryDepth, resetMobileHistoryForTests } from "../utils/mobileHistory";
+import { useMobileBackLayer } from "./useMobileBackLayer";
 import { useMobileShellHistory } from "./useMobileShellHistory";
 
 let root: Root | null = null;
@@ -20,6 +21,23 @@ function historyToken(): string | null {
 async function flushHistory(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * jsdom calls capture listeners on `window` first. Browsers (and Android WebView) call
+ * them in the order they were added, which puts the shell before any open layer.
+ */
+function callListenersInBrowserOrder(): void {
+  for (const method of ["addEventListener", "removeEventListener"] as const) {
+    const original = window[method].bind(window) as typeof window.addEventListener;
+    vi.spyOn(window, method).mockImplementation(((
+      type: string,
+      listener: EventListener,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      original(type, listener, type === "popstate" ? false : options);
+    }) as typeof window.addEventListener);
+  }
 }
 
 async function rewindHistory(): Promise<void> {
@@ -46,8 +64,18 @@ async function goBack(): Promise<void> {
   });
 }
 
+function LayerView({ onClose }: { onClose: () => void }): ReactElement {
+  const close = useMobileBackLayer(true, onClose);
+  return (
+    <button type="button" data-layer onClick={close}>
+      Close view
+    </button>
+  );
+}
+
 function ShellHarness(): ReactElement {
   const nav = useMobileShellHistory(true);
+  const [layer, setLayer] = useState(false);
   return (
     <div>
       <button type="button" onClick={() => nav.navigate("splitter")}>
@@ -59,6 +87,10 @@ function ShellHarness(): ReactElement {
       <button type="button" onClick={() => nav.openMobileSideRail()}>
         Report
       </button>
+      <button type="button" onClick={() => setLayer(true)}>
+        Open view
+      </button>
+      {layer ? <LayerView onClose={() => setLayer(false)} /> : null}
       <div data-tool={nav.selectedTool} />
       <div data-report={nav.mobileSideOpen ? "open" : "closed"} />
     </div>
@@ -107,9 +139,16 @@ afterEach(async () => {
   root = null;
   container?.remove();
   container = null;
+  vi.restoreAllMocks();
 });
 
-describe("mobile shell history", () => {
+describe.each(["jsdom", "browser"])("mobile shell history, %s listener order", (order) => {
+  beforeEach(() => {
+    if (order === "browser") {
+      callListenersInBrowserOrder();
+    }
+  });
+
   it("closes the report sheet without pushing another entry", async () => {
     await renderHarness();
     await click("Open tool");
@@ -161,5 +200,32 @@ describe("mobile shell history", () => {
     });
     expect(tool()).toBe("home");
     expect(historyToken()).toBeNull();
+  });
+
+  it("closes a view inside the tool with Back or its button, and keeps the tool open", async () => {
+    const layerOpen = (): boolean => document.querySelector("[data-layer]") !== null;
+    await renderHarness();
+    await click("Open tool");
+    await click("Open view");
+    expect(historyToken()).toBe("sheet");
+
+    await click("Report");
+    await goBack();
+    expect(report()).toBe("closed");
+    expect(layerOpen()).toBe(true);
+    await goBack();
+    expect(layerOpen()).toBe(false);
+    expect(tool()).toBe("splitter");
+    expect(historyToken()).toBe("tool");
+
+    await click("Open view");
+    await click("Close view");
+    expect(layerOpen()).toBe(false);
+    expect(tool()).toBe("splitter");
+    expect(historyToken()).toBe("tool");
+    await goBack();
+    expect(tool()).toBe("home");
+    expect(historyToken()).toBeNull();
+    expect(mobileHistoryDepth()).toBe(0);
   });
 });

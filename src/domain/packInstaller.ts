@@ -147,6 +147,14 @@ export type PackInstallProgress = {
   total: number;
 };
 
+/** The backup that "Restore previous version" brings back. */
+export type PreviousPackVersion = {
+  /** Milliseconds since 1970. */
+  createdMs: number;
+  /** What changed the pack after the backup. */
+  operation: PackOperationKind;
+};
+
 export type InstalledPack = {
   id: string;
   folderName: string;
@@ -154,6 +162,7 @@ export type InstalledPack = {
   metadata?: PackMetadata;
   packPngPath?: string;
   fileCount?: number;
+  previousVersion?: PreviousPackVersion;
 };
 
 export type PackOperationKind =

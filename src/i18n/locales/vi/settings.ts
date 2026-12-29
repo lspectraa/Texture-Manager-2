@@ -54,6 +54,13 @@ const settings: AppLocaleResources["settings"] = {
       "Xây lại danh sách tra cứu cho các sheet đã lập chỉ mục. Không quét toàn bộ thư mục game.",
     resetDefaults: "Đặt lại mặc định",
   },
+  packBackups: {
+    title: "Sao lưu pack",
+    subtitle: "Bảo vệ pack trong thư viện",
+    beforeChanges: "Sao lưu trước khi Chuyển đổi hoặc Port",
+    beforeChangesHint:
+      "Lưu một bản sao của pack trước. “Khôi phục bản trước” trong thư viện sẽ đưa nó trở lại. Giữ 3 bản sao gần nhất của mỗi pack. Mặc định bật.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Thư mục Geometry Dash dùng cho tệp game và Geode",

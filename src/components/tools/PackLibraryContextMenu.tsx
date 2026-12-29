@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import {
+  Copy,
+  FileArchive,
   FolderOpen,
+  History,
+  Images,
   Layers,
   Scissors,
   Shuffle,
@@ -11,10 +15,14 @@ import { useTranslation } from "react-i18next";
 import type { InstalledPack } from "../../domain/packInstaller";
 
 export type PackLibraryContextAction =
+  | "browseSprites"
   | "openFolder"
   | "convert"
   | "port"
   | "split"
+  | "exportZip"
+  | "duplicate"
+  | "restore"
   | "applyToGame"
   | "delete";
 
@@ -36,6 +44,11 @@ const MENU_ITEMS: {
   danger?: boolean;
 }[] = [
   {
+    action: "browseSprites",
+    icon: Images,
+    labelKey: "packInstaller.libraryActionBrowseSprites",
+  },
+  {
     action: "openFolder",
     icon: FolderOpen,
     labelKey: "packInstaller.libraryActionOpenFolder",
@@ -54,6 +67,21 @@ const MENU_ITEMS: {
     action: "split",
     icon: Scissors,
     labelKey: "packInstaller.libraryActionSplit",
+  },
+  {
+    action: "exportZip",
+    icon: FileArchive,
+    labelKey: "packInstaller.libraryActionExportZip",
+  },
+  {
+    action: "duplicate",
+    icon: Copy,
+    labelKey: "packInstaller.libraryActionDuplicate",
+  },
+  {
+    action: "restore",
+    icon: History,
+    labelKey: "packInstaller.libraryActionRestore",
   },
   {
     action: "applyToGame",
@@ -131,7 +159,8 @@ export function PackLibraryContextMenu({
       {MENU_ITEMS.filter(
         (item) =>
           !(hideOpenFolder && item.action === "openFolder") &&
-          !(hideConvert && item.action === "convert"),
+          !(hideConvert && item.action === "convert") &&
+          !(item.action === "restore" && !pack.previousVersion),
       ).map((item) => {
         const Icon = item.icon;
         return (

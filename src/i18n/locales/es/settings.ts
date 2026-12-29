@@ -55,6 +55,13 @@ const settings: AppLocaleResources["settings"] = {
       "Reconstruye la lista de hojas que ya indexaste. No recorre toda la carpeta del juego.",
     resetDefaults: "Restablecer valores predeterminados",
   },
+  packBackups: {
+    title: "Copias de seguridad de packs",
+    subtitle: "Protege los packs de tu biblioteca",
+    beforeChanges: "Copia de seguridad antes de Convertir o Port",
+    beforeChangesHint:
+      "Guarda antes una copia del pack. “Restaurar versión anterior” en la biblioteca la recupera. Se conservan las 3 últimas copias de cada pack. Activado por defecto.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "La carpeta de Geometry Dash usada para archivos del juego y Geode",

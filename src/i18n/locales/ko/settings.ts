@@ -54,6 +54,13 @@ const settings = {
       "sprite-index.json에 이미 있는 시트만 다시 빌드합니다(Resources 전체 검색 없음).",
     resetDefaults: "기본값으로 초기화",
   },
+  packBackups: {
+    title: "팩 백업",
+    subtitle: "라이브러리의 팩 보호",
+    beforeChanges: "변환 또는 포팅 전에 백업",
+    beforeChangesHint:
+      "먼저 팩의 복사본을 저장합니다. 라이브러리의 “이전 버전 복원”으로 되돌릴 수 있습니다. 팩마다 최근 복사본 3개를 보관합니다. 기본값은 켜짐입니다.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "기본 Resources와 Geode 경로에 사용되는 Steam 설치",

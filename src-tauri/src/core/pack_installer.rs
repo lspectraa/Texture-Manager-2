@@ -21,6 +21,12 @@ use crate::core::discovery::is_reserved_output_dir_name;
 use crate::core::errors::AppError;
 use crate::core::executor::{execute_operation_plan, execute_porter_splitter};
 use crate::core::game_files::{geometry_dash_required_error, GameFilesLayout};
+use crate::core::pack_backup::{
+    back_up_pack, delete_pack_backups, ensure_pack_can_be_backed_up, previous_pack_version,
+    PreviousPackVersion,
+};
+use crate::core::pack_export::exported_pack_folder;
+use crate::core::pack_tree::{is_link, PackTree};
 use crate::core::report::{OperationProgress, ReportLevel};
 use crate::core::safe_fs::{
     ensure_canonical_under_root, ensure_existing_user_file, ensure_user_absolute_path,
@@ -287,6 +293,9 @@ pub struct InstalledPackSummary {
     pub pack_png_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_count: Option<usize>,
+    /// Set when "Restore previous version" is possible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<PreviousPackVersion>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -350,12 +359,22 @@ pub fn discover_pack_install(
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
 
     let mut temp_guard = None;
+    // A zip from "Export zip…" is one pack, also when its subfolders look like packs.
+    let mut exported_pack = None;
     let (work_root, temp_dir) = if is_zip {
         ensure_existing_user_file(&source)?;
         let temp = create_pack_install_temp_dir(layout)?;
         let guard = PackInstallTempGuard::new(temp.clone(), pack_install_temp_root(layout));
-        extract_zip_to_dir(&source, &temp)?;
-        let discovered = resolve_discovery_root(&temp);
+        let discovered = if let Some(folder) = exported_pack_folder(&source) {
+            let pack_dir = temp.join(folder);
+            fs::create_dir(&pack_dir)?;
+            extract_zip_to_dir(&source, &pack_dir)?;
+            exported_pack = Some(pack_dir.clone());
+            pack_dir
+        } else {
+            extract_zip_to_dir(&source, &temp)?;
+            resolve_discovery_root(&temp)
+        };
         temp_guard = Some(guard);
         (discovered, Some(temp))
     } else {
@@ -368,7 +387,10 @@ pub fn discover_pack_install(
         (discovered, None)
     };
 
-    let units = discover_units(&work_root, layout)?;
+    let units = match exported_pack {
+        Some(pack_dir) => vec![build_pack_unit(&pack_dir, layout)?],
+        None => discover_units(&work_root, layout)?,
+    };
     if let Some(guard) = temp_guard.as_mut() {
         guard.disarm();
     }
@@ -522,6 +544,7 @@ where
                         &destination,
                         layout,
                         options,
+                        || Ok(()),
                         move |op| {
                             emit_mapped_operation_progress(&progress, &unit_id, &phase_label, &op);
                         },
@@ -558,9 +581,15 @@ where
                     let progress = Arc::clone(&on_progress);
                     let unit_id = unit.id.clone();
                     let phase_label = phase.clone();
-                    match port_installed_pack(&destination, layout, options, move |op| {
-                        emit_mapped_operation_progress(&progress, &unit_id, &phase_label, &op);
-                    }) {
+                    match port_installed_pack(
+                        &destination,
+                        layout,
+                        options,
+                        || Ok(()),
+                        move |op| {
+                            emit_mapped_operation_progress(&progress, &unit_id, &phase_label, &op);
+                        },
+                    ) {
                         Ok(info) => {
                             if !info.trim().is_empty() {
                                 issues.push(PackInstallIssue {
@@ -647,16 +676,19 @@ fn emit_mapped_operation_progress<F>(
 }
 
 /// Copy pack is already at `pack_dest`; convert sheets against live GD and overlay updates.
+/// `before_overlay` runs when there is something to write into the pack, and can stop it.
 fn convert_installed_pack_to_latest<F>(
     pack_dest: &Path,
     layout: &GameFilesLayout,
     options: &InstallPackOptions,
+    before_overlay: impl FnOnce() -> Result<(), AppError>,
     on_op_progress: F,
 ) -> Result<String, AppError>
 where
     F: FnMut(OperationProgress) + Send + 'static,
 {
     let temp = create_pack_install_temp_dir(layout)?;
+    let _temp_guard = PackInstallTempGuard::new(temp.clone(), pack_install_temp_root(layout));
     let convert_options = ConvertToNewVersionOptions {
         game_version: options.game_version.trim().to_string(),
         sheet_concurrency: options.sheet_concurrency.clamp(1, 64),
@@ -683,10 +715,11 @@ where
 
     let converted_dir = temp.join("ConvertedToLatestVersion");
     if converted_dir.is_dir() {
+        if !PackTree::read(&converted_dir)?.files.is_empty() {
+            before_overlay()?;
+        }
         overlay_directory_files(&converted_dir, pack_dest)?;
     }
-
-    let _ = remove_dir_all_under_root(&temp, &pack_install_temp_root(layout));
 
     let errors = report
         .issues
@@ -703,16 +736,19 @@ where
 }
 
 /// Port an already-installed pack and overlay `{temp}/Ported` into the pack folder.
+/// `before_overlay` as in [`convert_installed_pack_to_latest`].
 fn port_installed_pack<F>(
     pack_dest: &Path,
     layout: &GameFilesLayout,
     options: &InstallPackOptions,
+    before_overlay: impl FnOnce() -> Result<(), AppError>,
     on_op_progress: F,
 ) -> Result<String, AppError>
 where
     F: FnMut(OperationProgress) + Send + 'static,
 {
     let temp = create_pack_install_temp_dir(layout)?;
+    let _temp_guard = PackInstallTempGuard::new(temp.clone(), pack_install_temp_root(layout));
     let porter_options = PorterOptions {
         low_port: options.low_port,
         dimensions: None,
@@ -740,10 +776,11 @@ where
 
     let ported_dir = temp.join("Ported");
     if ported_dir.is_dir() {
+        if !PackTree::read(&ported_dir)?.files.is_empty() {
+            before_overlay()?;
+        }
         overlay_directory_files(&ported_dir, pack_dest)?;
     }
-
-    let _ = remove_dir_all_under_root(&temp, &pack_install_temp_root(layout));
 
     let errors = report
         .issues
@@ -910,7 +947,13 @@ pub fn list_installed_packs(
     let summaries: Vec<Result<Option<InstalledPackSummary>, AppError>> =
         list_child_dirs(&packs_dir)
             .par_iter()
-            .map(|child| installed_pack_summary(child))
+            .map(|child| {
+                let summary = installed_pack_summary(child)?;
+                Ok(summary.map(|summary| InstalledPackSummary {
+                    previous_version: previous_pack_version(child, layout),
+                    ..summary
+                }))
+            })
             .collect();
     let mut packs = Vec::with_capacity(summaries.len());
     for summary in summaries {
@@ -934,7 +977,7 @@ pub fn list_installed_packs(
 }
 
 /// `None` for folders that are not packs (reserved or unusable names).
-fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
+pub(crate) fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
     let Some(folder_name) = child
         .file_name()
         .and_then(|n| n.to_str())
@@ -961,6 +1004,7 @@ fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, 
         metadata,
         pack_png_path: meta_result.pack_png_path,
         file_count: Some(count_tree_files(child)),
+        previous_version: None,
     }))
 }
 
@@ -1031,7 +1075,7 @@ pub fn delete_installed_pack(pack_dir: &str, layout: &GameFilesLayout) -> Result
     // Android scoped-storage paths often fail canonicalize(); lexical checks above are enough.
     #[cfg(target_os = "android")]
     {
-        return fs::remove_dir_all(&dir).map_err(|err| {
+        fs::remove_dir_all(&dir).map_err(|err| {
             if err.kind() == ErrorKind::PermissionDenied {
                 AppError::IoError(
                     "Permission denied deleting pack. Grant All files access for Texture Manager, then try again.".to_string(),
@@ -1042,12 +1086,12 @@ pub fn delete_installed_pack(pack_dir: &str, layout: &GameFilesLayout) -> Result
                     shorten_path_for_display(&dir)
                 ))
             }
-        });
+        })?;
     }
     #[cfg(not(target_os = "android"))]
-    {
-        remove_dir_all_under_root(&dir, &packs_root)
-    }
+    remove_dir_all_under_root(&dir, &packs_root)?;
+    delete_pack_backups(&dir, layout);
+    Ok(())
 }
 
 /// Load `pack.png` from an installed pack directory as a PNG data URL.
@@ -1063,10 +1107,14 @@ pub fn pack_png_data_url_from_dir(pack_dir: &str) -> Result<Option<String>, AppE
 }
 
 /// Run Convert / Port / Split / Merge against an installed pack directory.
+///
+/// With `backup`, Convert and Port save a complete copy of the pack before they change it, and
+/// leave the pack as it is when that fails.
 pub fn run_pack_operation<F>(
     pack_dir: &str,
     kind: PackOperationKind,
     options: &RunPackOperationOptions,
+    backup: bool,
     layout: &GameFilesLayout,
     on_progress: F,
 ) -> Result<RunPackOperationResult, AppError>
@@ -1092,6 +1140,10 @@ where
         .to_string();
     let unit_id = format!("library:{folder_name}");
     let sheet_concurrency = options.sheet_concurrency.clamp(1, 64);
+    let backup = backup && kind != PackOperationKind::Splitter;
+    if backup {
+        ensure_pack_can_be_backed_up(&dir, layout)?;
+    }
     let phase_label = operation_progress_label(kind, &folder_name);
     let on_progress = Arc::new(Mutex::new(on_progress));
 
@@ -1102,6 +1154,15 @@ where
     let progress_phase = phase_label.clone();
     let map_progress = move |op: OperationProgress| {
         emit_mapped_operation_progress(&progress, &progress_unit_id, &progress_phase, &op);
+    };
+
+    let before_overlay = || {
+        if !backup {
+            return Ok(());
+        }
+        let label = format!("Backing up {folder_name}");
+        emit_pack_progress(&on_progress, &unit_id, &label, 0, 1);
+        back_up_pack(&dir, kind, layout)
     };
 
     let message = match kind {
@@ -1119,7 +1180,13 @@ where
                 low_port: false,
                 sheet_concurrency,
             };
-            convert_installed_pack_to_latest(&dir, layout, &install_options, map_progress)?
+            convert_installed_pack_to_latest(
+                &dir,
+                layout,
+                &install_options,
+                before_overlay,
+                map_progress,
+            )?
         }
         PackOperationKind::PorterSplitter => {
             let install_options = InstallPackOptions {
@@ -1129,7 +1196,13 @@ where
                 low_port: options.low_port,
                 sheet_concurrency,
             };
-            port_installed_pack(&dir, layout, &install_options, map_progress)?
+            port_installed_pack(
+                &dir,
+                layout,
+                &install_options,
+                before_overlay,
+                map_progress,
+            )?
         }
         PackOperationKind::Splitter => {
             let output = options.output_dir.trim();
@@ -1238,6 +1311,27 @@ fn resolve_installed_pack_dir(
         ));
     }
 
+    Ok(dir)
+}
+
+/// The folder of an installed pack, for work that must not leave the packs folder: the pack
+/// folder itself may not be a link either.
+pub(crate) fn resolve_unlinked_pack_dir(
+    pack_dir: &str,
+    layout: &GameFilesLayout,
+) -> Result<PathBuf, AppError> {
+    if !layout.geometry_dash_found() {
+        return Err(geometry_dash_required_error());
+    }
+    let dir = resolve_installed_pack_dir(pack_dir, layout)?;
+    if is_link(&dir) {
+        return Err(AppError::InvalidOperation(
+            "this pack folder is a link to another folder, so it cannot be used here",
+        ));
+    }
+    // Android scoped-storage paths often fail canonicalize(); the checks above are enough there.
+    #[cfg(not(target_os = "android"))]
+    ensure_canonical_under_root(&dir, &layout.texture_loader_packs())?;
     Ok(dir)
 }
 
@@ -3522,6 +3616,7 @@ mod tests {
             &outside.to_string_lossy(),
             PackOperationKind::Splitter,
             &RunPackOperationOptions::default(),
+            true,
             &layout,
             |_| {},
         )

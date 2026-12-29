@@ -58,6 +58,13 @@ const settings: AppLocaleResources["settings"] = {
       "Обновляет только листы из sprite-index.json (без полного сканирования Resources).",
     resetDefaults: "Сбросить настройки",
   },
+  packBackups: {
+    title: "Резервные копии паков",
+    subtitle: "Защита паков в библиотеке",
+    beforeChanges: "Резервная копия перед конвертацией и портированием",
+    beforeChangesHint:
+      "Сначала сохраняет копию пака. «Вернуть прошлую версию» в библиотеке восстанавливает её. Хранятся 3 последние копии каждого пака. Включено по умолчанию.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle:

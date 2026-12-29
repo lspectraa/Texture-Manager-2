@@ -11,9 +11,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileArchive,
   FolderOpen,
   FolderPlus,
+  History,
+  Images,
   Library,
   LoaderCircle,
   MoreHorizontal,
@@ -53,12 +56,15 @@ import {
   createTexturePack,
   deleteInstalledPack,
   discoverPackInstall,
+  duplicateInstalledPack,
+  exportInstalledPackZip,
   getPackPngDataUrl,
   getPackPngDataUrlFromDir,
   installPackPlan,
   listInstalledPacks,
   readPackMetadata,
   readTextureLoaderApplied,
+  restorePreviousPackVersion,
   runPackOperation,
   updateInstalledPackMetadata,
   writeTextureLoaderApplied,
@@ -66,7 +72,12 @@ import {
 import { getGameFilesLayout } from "../../services/tauriGeodeButtons";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
-import { pickUserFile, pickUserFolder } from "../../services/tauriPicker";
+import {
+  finalizeUserSave,
+  pickUserFile,
+  pickUserFolder,
+  pickUserSaveFile,
+} from "../../services/tauriPicker";
 import { openPathInOs } from "../../services/tauriSettings";
 import {
   basenameForDisplay,
@@ -95,6 +106,9 @@ import {
   ToolTextField,
 } from "./layout";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { DuplicatePackDialog } from "./packLibrary/DuplicatePackDialog";
+import { RestorePackDialog } from "./packLibrary/RestorePackDialog";
+import { PackSpriteBrowser } from "./packLibrary/PackSpriteBrowser";
 import { OverlayPortal } from "../OverlayPortal";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
@@ -356,6 +370,10 @@ export function TexturePackInstallerToolPanel({
     {},
   );
   const [libraryActionPanel, setLibraryActionPanel] = useState<LibraryActionPanel>(null);
+  const [libraryDuplicatePack, setLibraryDuplicatePack] = useState<InstalledPack | null>(null);
+  const [libraryRestorePack, setLibraryRestorePack] = useState<InstalledPack | null>(null);
+  /** Pack whose sprites are shown in place of the library list. */
+  const [browsedPack, setBrowsedPack] = useState<InstalledPack | null>(null);
   const [libraryConvertVersion, setLibraryConvertVersion] = useState(() =>
     CONVERT_VERSION_OPTIONS.includes("2.2")
       ? "2.2"
@@ -1188,10 +1206,10 @@ export function TexturePackInstallerToolPanel({
         await refreshLibrary();
       } catch (err: unknown) {
         const message = redactAbsolutePathsInText(
-          err instanceof Error
-            ? err.message
-            : t("errors:packInstaller.operationFailed"),
+          invokeErrorMessage(err, t("errors:packInstaller.operationFailed")),
         );
+        // The pack can have changed before the error, and then it has a backup to restore.
+        await refreshLibrary();
         showCompletionOverlay("error", t("packInstaller.libraryOperationFailed"), message);
         setStatusTone("error");
         setStatusMessage(message);
@@ -1327,6 +1345,140 @@ export function TexturePackInstallerToolPanel({
     }
   }, [libraryPacksPath, t]);
 
+  const openSpriteBrowser = useCallback(
+    (pack: InstalledPack): void => {
+      if (bridgeRef.current.libraryPack?.id !== pack.id) {
+        void selectLibraryPack(pack);
+      }
+      setLibraryActionPanel(null);
+      setBrowsedPack(pack);
+    },
+    [selectLibraryPack],
+  );
+
+  /** Run one library action behind the progress overlay. `task` returns the success message. */
+  const runLibraryTask = useCallback(
+    async (
+      pack: InstalledPack,
+      labels: { working: string; failed: string },
+      task: () => Promise<string>,
+    ): Promise<void> => {
+      setBusy("library");
+      setStatusMessage(null);
+      setLibraryActionPanel(null);
+      clearOverlayTimer();
+      setOverlay({
+        state: "working",
+        title: labels.working,
+        detail: libraryPackTitle(pack),
+        completed: 0,
+        total: 0,
+      });
+      try {
+        const message = await task();
+        showCompletionOverlay("success", message);
+        setStatusTone("success");
+        setStatusMessage(message);
+      } catch (err: unknown) {
+        const reason = redactAbsolutePathsInText(invokeErrorMessage(err, ""));
+        showCompletionOverlay("error", labels.failed, reason);
+        setStatusTone("error");
+        setStatusMessage(reason || labels.failed);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [clearOverlayTimer, showCompletionOverlay],
+  );
+
+  const exportLibraryPack = useCallback(
+    async (pack: InstalledPack): Promise<void> => {
+      if (!isTauriRuntime()) {
+        setStatusTone("error");
+        setStatusMessage(t("errors:packInstaller.runtimeUnavailable"));
+        return;
+      }
+      let picked: Awaited<ReturnType<typeof pickUserSaveFile>>;
+      try {
+        picked = await pickUserSaveFile({
+          title: t("packInstaller.libraryExportDialogTitle"),
+          defaultName: `${pack.folderName}.zip`,
+          extensions: ["zip"],
+          filterName: t("packInstaller.zipFilter"),
+        });
+      } catch (err: unknown) {
+        setStatusTone("error");
+        setStatusMessage(
+          redactAbsolutePathsInText(
+            invokeErrorMessage(err, t("errors:packInstaller.exportZipFailed")),
+          ),
+        );
+        return;
+      }
+      if (!picked) {
+        return;
+      }
+      const { path, needsCommit } = picked;
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryExportWorking"),
+          failed: t("errors:packInstaller.exportZipFailed"),
+        },
+        async () => {
+          const zipPath = await exportInstalledPackZip(pack.path, path);
+          if (needsCommit) {
+            await finalizeUserSave(zipPath);
+          }
+          return t("packInstaller.libraryExportSuccess", {
+            name: libraryPackTitle(pack),
+            file: basenameForDisplay(zipPath),
+          });
+        },
+      );
+    },
+    [runLibraryTask, t],
+  );
+
+  const duplicateLibraryPack = useCallback(
+    async (pack: InstalledPack, name: string): Promise<void> => {
+      setLibraryDuplicatePack(null);
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryDuplicateWorking"),
+          failed: t("errors:packInstaller.duplicateFailed"),
+        },
+        async () => {
+          const copy = await duplicateInstalledPack(pack.path, name);
+          await refreshLibrary();
+          await selectLibraryPack(copy);
+          return t("packInstaller.libraryDuplicateSuccess", { name: libraryPackTitle(copy) });
+        },
+      );
+    },
+    [refreshLibrary, runLibraryTask, selectLibraryPack, t],
+  );
+
+  const restoreLibraryPack = useCallback(
+    async (pack: InstalledPack): Promise<void> => {
+      setLibraryRestorePack(null);
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryRestoreWorking"),
+          failed: t("errors:packInstaller.restoreFailed"),
+        },
+        async () => {
+          await restorePreviousPackVersion(pack.path);
+          await refreshLibrary();
+          return t("packInstaller.libraryRestoreSuccess", { name: libraryPackTitle(pack) });
+        },
+      );
+    },
+    [refreshLibrary, runLibraryTask, t],
+  );
+
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
       const pack = libraryContextMenu?.pack ?? bridgeRef.current.libraryPack;
@@ -1334,6 +1486,9 @@ export function TexturePackInstallerToolPanel({
         return;
       }
       switch (action) {
+        case "browseSprites":
+          openSpriteBrowser(pack);
+          break;
         case "openFolder":
           void openLibraryPackFolder(pack);
           break;
@@ -1347,6 +1502,15 @@ export function TexturePackInstallerToolPanel({
           break;
         case "split":
           openLibrarySplitPanel(pack);
+          break;
+        case "exportZip":
+          void exportLibraryPack(pack);
+          break;
+        case "duplicate":
+          setLibraryDuplicatePack(pack);
+          break;
+        case "restore":
+          setLibraryRestorePack(pack);
           break;
         case "delete":
           void selectLibraryPack(pack);
@@ -1365,9 +1529,11 @@ export function TexturePackInstallerToolPanel({
     },
     [
       addPackToApplied,
+      exportLibraryPack,
       libraryContextMenu?.pack,
       openLibraryPackFolder,
       openLibrarySplitPanel,
+      openSpriteBrowser,
       selectLibraryPack,
     ],
   );
@@ -1602,6 +1768,7 @@ export function TexturePackInstallerToolPanel({
     setStatusMessage(null);
     setLibraryActionPanel(null);
     setLibraryContextMenu(null);
+    setBrowsedPack(null);
     switch (mode) {
       case "install": {
         if (!plan) {
@@ -2429,6 +2596,13 @@ export function TexturePackInstallerToolPanel({
             ) : null}
           </ToolActionBar>
         </>
+      ) : browsedPack ? (
+        <PackSpriteBrowser
+          key={browsedPack.path}
+          packDir={browsedPack.path}
+          packTitle={libraryPackTitle(browsedPack)}
+          onClose={() => setBrowsedPack(null)}
+        />
       ) : (
         <>
           <ToolSection
@@ -2593,6 +2767,15 @@ export function TexturePackInstallerToolPanel({
                 <button
                   type="button"
                   className="tm-pack-secondary-btn"
+                  onClick={() => openSpriteBrowser(bridge.libraryPack!)}
+                  disabled={busy !== null}
+                >
+                  <Images size={15} />
+                  {t("packInstaller.libraryActionBrowseSprites")}
+                </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
                   onClick={() => void openLibraryPackFolder(bridge.libraryPack!)}
                   disabled={busy !== null}
                 >
@@ -2626,6 +2809,35 @@ export function TexturePackInstallerToolPanel({
                   <Scissors size={15} />
                   {t("packInstaller.libraryActionSplit")}
                 </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  onClick={() => void exportLibraryPack(bridge.libraryPack!)}
+                  disabled={busy !== null}
+                >
+                  <FileArchive size={15} />
+                  {t("packInstaller.libraryActionExportZip")}
+                </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  onClick={() => setLibraryDuplicatePack(bridge.libraryPack)}
+                  disabled={busy !== null}
+                >
+                  <Copy size={15} />
+                  {t("packInstaller.libraryActionDuplicate")}
+                </button>
+                {bridge.libraryPack.previousVersion ? (
+                  <button
+                    type="button"
+                    className="tm-pack-secondary-btn"
+                    onClick={() => setLibraryRestorePack(bridge.libraryPack)}
+                    disabled={busy !== null}
+                  >
+                    <History size={15} />
+                    {t("packInstaller.libraryActionRestore")}
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -2773,6 +2985,23 @@ export function TexturePackInstallerToolPanel({
             onClose={() => setLibraryContextMenu(null)}
           />
         </OverlayPortal>
+      ) : null}
+
+      {libraryDuplicatePack ? (
+        <DuplicatePackDialog
+          packTitle={libraryPackTitle(libraryDuplicatePack)}
+          onDuplicate={(name) => void duplicateLibraryPack(libraryDuplicatePack, name)}
+          onCancel={() => setLibraryDuplicatePack(null)}
+        />
+      ) : null}
+
+      {libraryRestorePack?.previousVersion ? (
+        <RestorePackDialog
+          packTitle={libraryPackTitle(libraryRestorePack)}
+          version={libraryRestorePack.previousVersion}
+          onRestore={() => void restoreLibraryPack(libraryRestorePack)}
+          onCancel={() => setLibraryRestorePack(null)}
+        />
       ) : null}
 
       {libraryDeleteConfirm ? (

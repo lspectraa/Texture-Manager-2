@@ -49,6 +49,14 @@ use crate::core::mobile_fs::{
     import_user_path as import_user_path_core,
 };
 use crate::core::operations::build_operation_plan;
+use crate::core::pack_backup::restore_previous_pack_version as restore_previous_pack_version_core;
+use crate::core::pack_browser::{
+    browse_pack_sprites as browse_pack_sprites_core,
+    close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
+    PackSpriteRef, PackSprites,
+};
+use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
+use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
 use crate::core::pack_installer::{
     cleanup_pack_install_temp as cleanup_pack_install_temp_core,
     create_texture_pack as create_texture_pack_core,
@@ -269,6 +277,7 @@ async fn set_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -292,6 +301,7 @@ async fn clear_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -419,6 +429,7 @@ async fn redetect_geometry_dash_dir(
                 app_background: None,
                 app_background_opacity: None,
                 onboarding_version: None,
+                backup_before_pack_changes: None,
             },
         )
     })
@@ -862,6 +873,68 @@ async fn pack_png_data_url_from_dir(pack_dir: String) -> Result<Option<String>, 
 }
 
 #[tauri::command]
+async fn browse_pack_sprites(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+) -> Result<PackSprites, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string()))
+        .await
+}
+
+#[tauri::command]
+async fn pack_sprite_thumbs(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    sprites: Vec<PackSpriteRef>,
+) -> Result<Vec<Option<String>>, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        pack_sprite_thumbs_core(&pack_dir, &sprites, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn close_pack_browser() -> Result<(), String> {
+    run_blocking(|| {
+        close_pack_browser_core();
+        Ok(())
+    })
+    .await
+}
+
+/// Returns the path of the zip, which can differ from `zip_path` by an added `.zip`.
+#[tauri::command]
+async fn export_installed_pack_zip(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    zip_path: String,
+) -> Result<String, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        export_installed_pack_zip_core(&pack_dir, &zip_path, &layout)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
+    })
+    .await
+}
+
+/// Returns the new pack. Its name can differ from `name` by an added number.
+#[tauri::command]
+async fn duplicate_installed_pack(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    name: String,
+) -> Result<InstalledPackSummary, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        duplicate_installed_pack_core(&pack_dir, &name, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn update_installed_pack_metadata(
     game_files: tauri::State<'_, GameFilesState>,
     pack_dir: String,
@@ -934,9 +1007,23 @@ async fn run_pack_operation(
         pack_install_progress_must_send,
     );
     run_blocking(move || {
-        let result = run_pack_operation_core(&pack_dir, kind, &options, &layout, on_progress);
+        let backup = load_settings().backup_before_pack_changes;
+        let result =
+            run_pack_operation_core(&pack_dir, kind, &options, backup, &layout, on_progress);
         flush_progress();
         result.map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_previous_pack_version(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+) -> Result<(), String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        restore_previous_pack_version_core(&pack_dir, &layout).map_err(|err| err.to_string())
     })
     .await
 }
@@ -1166,6 +1253,12 @@ pub fn run() {
             cleanup_pack_install_temp,
             list_installed_packs,
             pack_png_data_url_from_dir,
+            browse_pack_sprites,
+            pack_sprite_thumbs,
+            close_pack_browser,
+            export_installed_pack_zip,
+            duplicate_installed_pack,
+            restore_previous_pack_version,
             update_installed_pack_metadata,
             delete_installed_pack,
             run_pack_operation,

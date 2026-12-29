@@ -19,6 +19,8 @@ let suppressCount = 0;
 let discarding = false;
 let replaceToolAfterSuppress = false;
 let nextId = 1;
+/** The `popstate` already counted, so the shell and an open layer don't both count it. */
+let countedPop: Event | null = null;
 /** Armed by an effect cleanup so a synchronous Strict Mode remount replaces that entry. */
 let pendingStrictId: number | null = null;
 
@@ -28,6 +30,7 @@ export function resetMobileHistoryForTests(): void {
   discarding = false;
   replaceToolAfterSuppress = false;
   nextId = 1;
+  countedPop = null;
   pendingStrictId = null;
 }
 
@@ -136,15 +139,25 @@ export function collapseMobileHistoryToTool(): void {
   window.history.go(-extra);
 }
 
-/** User Back landed on the previous entry. Do not push a replacement. */
-export function noteMobileHistoryPop(): void {
+/**
+ * User Back landed on the previous entry. Do not push a replacement.
+ *
+ * Browsers call `popstate` listeners on `window` in the order they were added, even
+ * capture ones, so the shell can run before the layer that owns the popped entry.
+ */
+export function noteMobileHistoryPop(event: PopStateEvent): void {
+  if (countedPop === event) {
+    return;
+  }
+  countedPop = event;
   depth = Math.max(0, depth - 1);
 }
 
-export function consumeSuppressNextMobilePopState(): boolean {
+export function consumeSuppressNextMobilePopState(event: PopStateEvent): boolean {
   if (suppressCount <= 0) {
     return false;
   }
+  countedPop = event;
   suppressCount -= 1;
   if (suppressCount === 0) {
     discarding = false;

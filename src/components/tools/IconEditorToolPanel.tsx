@@ -1439,7 +1439,7 @@ export function IconEditorToolPanel() {
         return;
       }
       event.stopImmediatePropagation();
-      noteMobileHistoryPop();
+      noteMobileHistoryPop(event);
     };
     window.addEventListener("popstate", onPopState, true);
     return () => window.removeEventListener("popstate", onPopState, true);

@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -9,17 +8,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useMobileBackLayer } from "../../hooks/useMobileBackLayer";
 import { useTouchSwipeDownDismiss } from "../../hooks/useTouchSwipeDownDismiss";
-import {
-  armStrictHistoryRemount,
-  claimStrictHistoryRemount,
-  isDiscardingMobileHistory,
-  noteMobileHistoryPop,
-  popMobileHistory,
-  popMobileHistoryIfTop,
-  pushMobileHistory,
-  strictHistoryRemountPending,
-} from "../../utils/mobileHistory";
 
 export type MobileSheetSize = "default" | "half";
 
@@ -77,19 +67,7 @@ export function MobileSheet({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const historyRef = useRef(history);
-  historyRef.current = history;
-  const historyIdRef = useRef<number | null>(null);
-
-  const requestClose = useCallback((): void => {
-    if (historyRef.current && historyIdRef.current !== null) {
-      historyIdRef.current = null;
-      popMobileHistory();
-    }
-    onCloseRef.current();
-  }, []);
+  const requestClose = useMobileBackLayer(history && open, onClose);
 
   const { surfaceRef, swiping, style: swipeStyle } = useTouchSwipeDownDismiss({
     enabled: open && entered && swipeToDismiss,
@@ -129,49 +107,6 @@ export function MobileSheet({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, requestClose]);
-
-  useEffect(() => {
-    if (!history || !open) {
-      return undefined;
-    }
-    const claimed = claimStrictHistoryRemount("sheet");
-    const id = claimed ?? pushMobileHistory("sheet");
-    historyIdRef.current = id;
-
-    const onPopState = (event: PopStateEvent): void => {
-      if (historyIdRef.current === null) {
-        return;
-      }
-      const landed = window.history.state as { id?: number } | null;
-      // A layer pushed above this sheet (the report drawer) was popped.
-      if (!isDiscardingMobileHistory() && landed?.id === historyIdRef.current) {
-        return;
-      }
-      historyIdRef.current = null;
-      if (isDiscardingMobileHistory()) {
-        return;
-      }
-      event.stopImmediatePropagation();
-      noteMobileHistoryPop();
-      onCloseRef.current();
-    };
-    window.addEventListener("popstate", onPopState, true);
-    return () => {
-      window.removeEventListener("popstate", onPopState, true);
-      const pushedId = historyIdRef.current;
-      historyIdRef.current = null;
-      if (pushedId === null || isDiscardingMobileHistory()) {
-        return;
-      }
-      armStrictHistoryRemount(pushedId);
-      queueMicrotask(() => {
-        if (!strictHistoryRemountPending(pushedId) || isDiscardingMobileHistory()) {
-          return;
-        }
-        popMobileHistoryIfTop(pushedId);
-      });
-    };
-  }, [history, open]);
 
   // Unmount after the slide-out; the timeout covers reduced motion / missed events.
   useEffect(() => {

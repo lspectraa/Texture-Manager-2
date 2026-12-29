@@ -145,6 +145,36 @@ export const deleteInstalledPack = async (packDir: string): Promise<void> => {
   await invoke<void>("delete_installed_pack", { packDir });
 };
 
+/** Write an installed pack to a local zip. Returns the path of the zip. */
+export const exportInstalledPackZip = async (
+  packDir: string,
+  zipPath: string,
+): Promise<string> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Export pack requires the Tauri runtime.");
+  }
+  return invoke<string>("export_installed_pack_zip", { packDir, zipPath });
+};
+
+/** Copy an installed pack to a new pack. A number is added to `name` when it is taken. */
+export const duplicateInstalledPack = async (
+  packDir: string,
+  name: string,
+): Promise<InstalledPack> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Duplicate pack requires the Tauri runtime.");
+  }
+  return invoke<InstalledPack>("duplicate_installed_pack", { packDir, name });
+};
+
+/** Replace an installed pack with the copy saved before its last Convert or Port. */
+export const restorePreviousPackVersion = async (packDir: string): Promise<void> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Restore pack requires the Tauri runtime.");
+  }
+  await invoke<void>("restore_previous_pack_version", { packDir });
+};
+
 export const PACK_LIBRARY_DRAG_MIME = "application/x-tm-pack-library";
 
 export const readTextureLoaderApplied =

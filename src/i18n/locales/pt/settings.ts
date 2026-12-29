@@ -54,6 +54,13 @@ const settings = {
       "Reconstrói apenas as folhas já listadas em sprite-index.json (não varre todo o Resources).",
     resetDefaults: "Restaurar padrões",
   },
+  packBackups: {
+    title: "Backups de packs",
+    subtitle: "Proteja os packs da sua biblioteca",
+    beforeChanges: "Backup antes de Converter ou Port",
+    beforeChangesHint:
+      "Salva antes uma cópia do pack. “Restaurar versão anterior” na biblioteca a traz de volta. As 3 últimas cópias de cada pack são mantidas. Ativado por padrão.",
+  },
   geometryDash: {
     title: "Geometry Dash",
     subtitle: "Instalação do Steam usada para os Resources originais e caminhos do Geode",
