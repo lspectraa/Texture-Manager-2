@@ -26,6 +26,9 @@ use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_
 /// The pack's own image. The library already shows it, and it is not a game sprite.
 const PACK_IMAGE_NAME: &str = "pack.png";
 
+/// Some packing tools add the entries of the folder listing as empty frames.
+const FOLDER_ENTRY_NAMES: [&str; 2] = [".", ".."];
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PackSpriteSheet {
@@ -132,7 +135,8 @@ fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError
     for (sheet, names) in candidates.into_iter().zip(frame_names) {
         let path = relative_name(&pack_dir, &sheet.plist_path);
         match names {
-            Ok(Some(sprite_names)) => {
+            Ok(Some(mut sprite_names)) => {
+                sprite_names.retain(|name| !FOLDER_ENTRY_NAMES.contains(&name.as_str()));
                 sheet_images.insert(sheet.png_path.clone());
                 sheet_by_path.insert(path.clone(), sheets.len());
                 sprites.sheets.push(PackSpriteSheet {
@@ -272,6 +276,15 @@ mod tests {
             .expect("image");
         fs::write(pack.join("pack.png"), b"library image").expect("pack image");
         pack
+    }
+
+    #[test]
+    fn folder_entries_in_a_sheet_are_not_sprites() {
+        let library = TestLibrary::new("browse-dots");
+        let pack = library.add_pack("Demo", "tester.demo");
+        write_sheet(&pack, "GJ_GameSheet03-uhd", &[".", "..", ".dot_001.png", "a_001.png"]);
+        let (sprites, _) = open_pack(pack).expect("open");
+        assert_eq!(sprites.sheets[0].sprite_names, [".dot_001.png", "a_001.png"]);
     }
 
     #[test]
