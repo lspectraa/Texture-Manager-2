@@ -156,11 +156,11 @@ flowchart LR
 
 ### Icon Editor
 - **Files**: `src/components/tools/IconEditorToolPanel.tsx`, `src/services/tauriIconEditor.ts`, `src-tauri/src/core/icon_editor.rs`.
-- **Capabilities**: Sheet inspector, frame add/import/rotate, frame extraction, stem renaming, swap renames, in-memory history undo/redo (`iconEditorHistory.ts`), and real-time glow generation via `generate_icon_glow_cmd`. Rotate remerges the atlas in memory and writes the PNG once.
+- **Capabilities**: Sheet inspector, frame add/import/rotate, frame extraction, stem renaming, swap renames, in-memory history undo/redo (`iconEditorHistory.ts`), and real-time glow generation via `generate_icon_glow_cmd`. Rotate remerges the atlas in memory and writes the PNG once. Texture names in a plist are untrusted: an atlas is only looked up inside the plist's folder (subfolders such as `icons/` included), and every atlas write or rename first checks the resolved path with `ensure_canonical_under_root`.
 
 ### Particle Editor
 - **Files**: `src/components/tools/ParticleEditorToolPanel.tsx`, `src/services/tauriParticleEditor.ts`, `src-tauri/src/core/particle_editor.rs`.
-- **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust. A preview decodes only the requested frame rectangle from the gamesheet PNG (interlaced and non-PNG images still decode the whole file).
+- **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust. A preview decodes only the requested frame rectangle from the gamesheet PNG (interlaced and non-PNG images still decode the whole file). `textureFileName` must be a bare file name (`ensure_sibling_file_name` in `safe_fs.rs`): Open reduces it to its basename with a warning, and Save rejects anything else before writing. The sibling texture is always a PNG, so Save changes another extension to `.png` in the plist too.
 
 ### Geode Sprites (`geodeButtons`, Hybrid)
 - **Files**: `src/components/tools/GeodeButtonsToolPanel.tsx`, `src/services/tauriGeodeButtons.ts`, `src-tauri/src/core/geode_buttons.rs`.

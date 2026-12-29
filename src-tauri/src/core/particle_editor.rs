@@ -793,10 +793,8 @@ mod tests {
 
     impl Sandbox {
         fn new(label: &str) -> Self {
-            let root = std::env::temp_dir().join(format!(
-                "tm-particle-editor-{label}-{}",
-                std::process::id()
-            ));
+            let root = std::env::temp_dir()
+                .join(format!("tm-particle-editor-{label}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             let pack = root.join("pack");
             fs::create_dir_all(&pack).expect("temp dir");

@@ -448,7 +448,10 @@ mod tests {
             );
         }
         for name in ["spark.png", "Square2.PNG", "my spark..v2.tiff", "星.png"] {
-            assert!(ensure_sibling_file_name(name).is_ok(), "`{name}` is a safe name");
+            assert!(
+                ensure_sibling_file_name(name).is_ok(),
+                "`{name}` is a safe name"
+            );
         }
     }
 
