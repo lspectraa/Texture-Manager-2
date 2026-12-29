@@ -5,8 +5,8 @@
 
 import { act, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resetMobileHistoryForTests } from "../utils/mobileHistory";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mobileHistoryDepth, resetMobileHistoryForTests } from "../utils/mobileHistory";
 import { useMobileBackLayer } from "./useMobileBackLayer";
 import { useMobileShellHistory } from "./useMobileShellHistory";
 
@@ -21,6 +21,23 @@ function historyToken(): string | null {
 async function flushHistory(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * jsdom calls capture listeners on `window` first. Browsers (and Android WebView) call
+ * them in the order they were added, which puts the shell before any open layer.
+ */
+function callListenersInBrowserOrder(): void {
+  for (const method of ["addEventListener", "removeEventListener"] as const) {
+    const original = window[method].bind(window) as typeof window.addEventListener;
+    vi.spyOn(window, method).mockImplementation(((
+      type: string,
+      listener: EventListener,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
+      original(type, listener, type === "popstate" ? false : options);
+    }) as typeof window.addEventListener);
+  }
 }
 
 async function rewindHistory(): Promise<void> {
@@ -122,9 +139,16 @@ afterEach(async () => {
   root = null;
   container?.remove();
   container = null;
+  vi.restoreAllMocks();
 });
 
-describe("mobile shell history", () => {
+describe.each(["jsdom", "browser"])("mobile shell history, %s listener order", (order) => {
+  beforeEach(() => {
+    if (order === "browser") {
+      callListenersInBrowserOrder();
+    }
+  });
+
   it("closes the report sheet without pushing another entry", async () => {
     await renderHarness();
     await click("Open tool");
@@ -201,5 +225,7 @@ describe("mobile shell history", () => {
     expect(historyToken()).toBe("tool");
     await goBack();
     expect(tool()).toBe("home");
+    expect(historyToken()).toBeNull();
+    expect(mobileHistoryDepth()).toBe(0);
   });
 });

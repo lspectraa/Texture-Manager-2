@@ -42,7 +42,7 @@ export function useMobileBackLayer(active: boolean, onBack: () => void): () => v
         return;
       }
       event.stopImmediatePropagation();
-      noteMobileHistoryPop();
+      noteMobileHistoryPop(event);
       onBackRef.current();
     };
     window.addEventListener("popstate", onPopState, true);

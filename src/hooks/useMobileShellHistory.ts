@@ -80,13 +80,17 @@ export function useMobileShellHistory(mobileShell: boolean, onHome?: () => void)
     if (!mobileShell) {
       return;
     }
-    const onPopState = (): void => {
-      if (consumeSuppressNextMobilePopState()) {
+    const onPopState = (event: PopStateEvent): void => {
+      if (consumeSuppressNextMobilePopState(event)) {
         return;
       }
-      noteMobileHistoryPop();
+      noteMobileHistoryPop(event);
       if (mobileSideOpenRef.current) {
         setMobileSideOpen(false);
+        return;
+      }
+      // Still above Home: a sheet or view inside the tool was popped and closes itself.
+      if (mobileHistoryDepth() > 0) {
         return;
       }
       if (selectedToolRef.current !== "home") {
