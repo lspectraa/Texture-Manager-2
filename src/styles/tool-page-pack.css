@@ -353,6 +353,16 @@
   height: 48px;
 }
 
+/* Confirm step of Duplicate and Restore (the delete confirmation's dialog). */
+[data-shell] .tm-pack-library-dialog .tm-fld {
+  margin-top: 14px;
+}
+[data-shell] .tm-pack-library-dialog-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Pack details / Applied packs rail (PackInstallerMetadataSidebar, PackAppliedOrderPanel). */
 [data-shell] .tm-tool-rail .tm-pack-meta button.tm-tool-path-browse,
 [data-shell] .tm-tool-rail .tm-pack-meta button.tm-pack-meta-clear-png,

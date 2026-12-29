@@ -79,6 +79,7 @@ const errors: AppLocaleResources["errors"] = {
     deleteFailed: "Không xóa được pack.",
     browseSpritesFailed: "Không đọc được sprite trong pack này.",
     exportZipFailed: "Không xuất được pack.",
+    duplicateFailed: "Không nhân bản được pack.",
     splitOutputRequired: "Chọn thư mục đầu ra trước khi tách pack.",
     metadataInvalid: "pack.json thiếu trường bắt buộc (textureldr, name, id, version, author).",
     metadataNoPackJson: "Pack này không có tệp pack.json.",

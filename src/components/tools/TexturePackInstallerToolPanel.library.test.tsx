@@ -302,3 +302,68 @@ describe("Export zip", () => {
     expect(statusText()).toBe("No space left on device");
   });
 });
+
+describe("Duplicate", () => {
+  const copy: InstalledPack = {
+    ...demoPack,
+    id: "library:Demo Pack copy 2",
+    folderName: "Demo Pack copy 2",
+    path: "/gd/packs/Demo Pack copy 2",
+    metadata: { ...demoPack.metadata!, name: "Demo Pack copy 2", id: "tester.demo-copy-2" },
+  };
+
+  function nameInput(): HTMLInputElement {
+    const input = document.querySelector<HTMLInputElement>('[role="dialog"] input');
+    if (!input) {
+      throw new Error("missing name field");
+    }
+    return input;
+  }
+
+  it("suggests a name, then lists and selects the copy", async () => {
+    let packs = [demoPack];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.duplicate_installed_pack = () => {
+      packs = [demoPack, copy];
+      return copy;
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Duplicate…");
+    expect(nameInput().value).toBe("Demo Pack copy");
+    expect(callsTo("duplicate_installed_pack")).toEqual([]);
+
+    await click("Duplicate");
+    expect(callsTo("duplicate_installed_pack")).toEqual([
+      { packDir: demoPack.path, name: "Demo Pack copy" },
+    ]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain(
+      "Demo Pack copy 2",
+    );
+    expect(statusText()).toBe("Created Demo Pack copy 2");
+  });
+
+  it("needs a usable name and does nothing on Cancel", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Duplicate…");
+    await type(nameInput(), " // ");
+    expect(buttons("Duplicate").pop()?.disabled).toBe(true);
+
+    await click("Cancel");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(callsTo("duplicate_installed_pack")).toEqual([]);
+  });
+
+  it("shows the reason when the copy fails", async () => {
+    backend.commands.duplicate_installed_pack = () => {
+      throw "io error: this pack contains a link";
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Duplicate…");
+    await click("Duplicate");
+    expect(statusText()).toBe("this pack contains a link");
+  });
+});

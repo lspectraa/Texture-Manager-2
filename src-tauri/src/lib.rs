@@ -54,6 +54,7 @@ use crate::core::pack_browser::{
     close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
     PackSpriteRef, PackSprites,
 };
+use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
 use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
 use crate::core::pack_installer::{
     cleanup_pack_install_temp as cleanup_pack_install_temp_core,
@@ -915,6 +916,20 @@ async fn export_installed_pack_zip(
     .await
 }
 
+/// Returns the new pack. Its name can differ from `name` by an added number.
+#[tauri::command]
+async fn duplicate_installed_pack(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    name: String,
+) -> Result<InstalledPackSummary, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        duplicate_installed_pack_core(&pack_dir, &name, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn update_installed_pack_metadata(
     game_files: tauri::State<'_, GameFilesState>,
@@ -1224,6 +1239,7 @@ pub fn run() {
             pack_sprite_thumbs,
             close_pack_browser,
             export_installed_pack_zip,
+            duplicate_installed_pack,
             update_installed_pack_metadata,
             delete_installed_pack,
             run_pack_operation,

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import {
+  Copy,
   FileArchive,
   FolderOpen,
   Images,
@@ -19,6 +20,7 @@ export type PackLibraryContextAction =
   | "port"
   | "split"
   | "exportZip"
+  | "duplicate"
   | "applyToGame"
   | "delete";
 
@@ -68,6 +70,11 @@ const MENU_ITEMS: {
     action: "exportZip",
     icon: FileArchive,
     labelKey: "packInstaller.libraryActionExportZip",
+  },
+  {
+    action: "duplicate",
+    icon: Copy,
+    labelKey: "packInstaller.libraryActionDuplicate",
   },
   {
     action: "applyToGame",

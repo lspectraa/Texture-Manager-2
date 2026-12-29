@@ -156,6 +156,17 @@ export const exportInstalledPackZip = async (
   return invoke<string>("export_installed_pack_zip", { packDir, zipPath });
 };
 
+/** Copy an installed pack to a new pack. A number is added to `name` when it is taken. */
+export const duplicateInstalledPack = async (
+  packDir: string,
+  name: string,
+): Promise<InstalledPack> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Duplicate pack requires the Tauri runtime.");
+  }
+  return invoke<InstalledPack>("duplicate_installed_pack", { packDir, name });
+};
+
 export const PACK_LIBRARY_DRAG_MIME = "application/x-tm-pack-library";
 
 export const readTextureLoaderApplied =

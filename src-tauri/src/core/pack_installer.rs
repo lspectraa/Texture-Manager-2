@@ -949,7 +949,7 @@ pub fn list_installed_packs(
 }
 
 /// `None` for folders that are not packs (reserved or unusable names).
-fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
+pub(crate) fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
     let Some(folder_name) = child
         .file_name()
         .and_then(|n| n.to_str())

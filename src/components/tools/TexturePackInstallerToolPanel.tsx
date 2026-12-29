@@ -11,6 +11,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   FileArchive,
   FolderOpen,
   FolderPlus,
@@ -54,6 +55,7 @@ import {
   createTexturePack,
   deleteInstalledPack,
   discoverPackInstall,
+  duplicateInstalledPack,
   exportInstalledPackZip,
   getPackPngDataUrl,
   getPackPngDataUrlFromDir,
@@ -102,6 +104,7 @@ import {
   ToolTextField,
 } from "./layout";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
+import { DuplicatePackDialog } from "./packLibrary/DuplicatePackDialog";
 import { PackSpriteBrowser } from "./packLibrary/PackSpriteBrowser";
 import { OverlayPortal } from "../OverlayPortal";
 
@@ -364,6 +367,7 @@ export function TexturePackInstallerToolPanel({
     {},
   );
   const [libraryActionPanel, setLibraryActionPanel] = useState<LibraryActionPanel>(null);
+  const [libraryDuplicatePack, setLibraryDuplicatePack] = useState<InstalledPack | null>(null);
   /** Pack whose sprites are shown in place of the library list. */
   const [browsedPack, setBrowsedPack] = useState<InstalledPack | null>(null);
   const [libraryConvertVersion, setLibraryConvertVersion] = useState(() =>
@@ -1432,6 +1436,26 @@ export function TexturePackInstallerToolPanel({
     [runLibraryTask, t],
   );
 
+  const duplicateLibraryPack = useCallback(
+    async (pack: InstalledPack, name: string): Promise<void> => {
+      setLibraryDuplicatePack(null);
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryDuplicateWorking"),
+          failed: t("errors:packInstaller.duplicateFailed"),
+        },
+        async () => {
+          const copy = await duplicateInstalledPack(pack.path, name);
+          await refreshLibrary();
+          await selectLibraryPack(copy);
+          return t("packInstaller.libraryDuplicateSuccess", { name: libraryPackTitle(copy) });
+        },
+      );
+    },
+    [refreshLibrary, runLibraryTask, selectLibraryPack, t],
+  );
+
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
       const pack = libraryContextMenu?.pack ?? bridgeRef.current.libraryPack;
@@ -1458,6 +1482,9 @@ export function TexturePackInstallerToolPanel({
           break;
         case "exportZip":
           void exportLibraryPack(pack);
+          break;
+        case "duplicate":
+          setLibraryDuplicatePack(pack);
           break;
         case "delete":
           void selectLibraryPack(pack);
@@ -2765,6 +2792,15 @@ export function TexturePackInstallerToolPanel({
                   <FileArchive size={15} />
                   {t("packInstaller.libraryActionExportZip")}
                 </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  onClick={() => setLibraryDuplicatePack(bridge.libraryPack)}
+                  disabled={busy !== null}
+                >
+                  <Copy size={15} />
+                  {t("packInstaller.libraryActionDuplicate")}
+                </button>
               </div>
             ) : null}
 
@@ -2912,6 +2948,14 @@ export function TexturePackInstallerToolPanel({
             onClose={() => setLibraryContextMenu(null)}
           />
         </OverlayPortal>
+      ) : null}
+
+      {libraryDuplicatePack ? (
+        <DuplicatePackDialog
+          packTitle={libraryPackTitle(libraryDuplicatePack)}
+          onDuplicate={(name) => void duplicateLibraryPack(libraryDuplicatePack, name)}
+          onCancel={() => setLibraryDuplicatePack(null)}
+        />
       ) : null}
 
       {libraryDeleteConfirm ? (
