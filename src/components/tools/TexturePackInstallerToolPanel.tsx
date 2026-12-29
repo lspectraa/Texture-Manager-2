@@ -54,6 +54,7 @@ import {
   createTexturePack,
   deleteInstalledPack,
   discoverPackInstall,
+  exportInstalledPackZip,
   getPackPngDataUrl,
   getPackPngDataUrlFromDir,
   installPackPlan,
@@ -67,7 +68,12 @@ import {
 import { getGameFilesLayout } from "../../services/tauriGeodeButtons";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
-import { pickUserFile, pickUserFolder } from "../../services/tauriPicker";
+import {
+  finalizeUserSave,
+  pickUserFile,
+  pickUserFolder,
+  pickUserSaveFile,
+} from "../../services/tauriPicker";
 import { openPathInOs } from "../../services/tauriSettings";
 import {
   basenameForDisplay,
@@ -1342,6 +1348,90 @@ export function TexturePackInstallerToolPanel({
     [selectLibraryPack],
   );
 
+  /** Run one library action behind the progress overlay. `task` returns the success message. */
+  const runLibraryTask = useCallback(
+    async (
+      pack: InstalledPack,
+      labels: { working: string; failed: string },
+      task: () => Promise<string>,
+    ): Promise<void> => {
+      setBusy("library");
+      setStatusMessage(null);
+      setLibraryActionPanel(null);
+      clearOverlayTimer();
+      setOverlay({
+        state: "working",
+        title: labels.working,
+        detail: libraryPackTitle(pack),
+        completed: 0,
+        total: 0,
+      });
+      try {
+        const message = await task();
+        showCompletionOverlay("success", message);
+        setStatusTone("success");
+        setStatusMessage(message);
+      } catch (err: unknown) {
+        const reason = redactAbsolutePathsInText(invokeErrorMessage(err, ""));
+        showCompletionOverlay("error", labels.failed, reason);
+        setStatusTone("error");
+        setStatusMessage(reason || labels.failed);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [clearOverlayTimer, showCompletionOverlay],
+  );
+
+  const exportLibraryPack = useCallback(
+    async (pack: InstalledPack): Promise<void> => {
+      if (!isTauriRuntime()) {
+        setStatusTone("error");
+        setStatusMessage(t("errors:packInstaller.runtimeUnavailable"));
+        return;
+      }
+      let picked: Awaited<ReturnType<typeof pickUserSaveFile>>;
+      try {
+        picked = await pickUserSaveFile({
+          title: t("packInstaller.libraryExportDialogTitle"),
+          defaultName: `${pack.folderName}.zip`,
+          extensions: ["zip"],
+          filterName: "Zip",
+        });
+      } catch (err: unknown) {
+        setStatusTone("error");
+        setStatusMessage(
+          redactAbsolutePathsInText(
+            invokeErrorMessage(err, t("errors:packInstaller.exportZipFailed")),
+          ),
+        );
+        return;
+      }
+      if (!picked) {
+        return;
+      }
+      const { path, needsCommit } = picked;
+      await runLibraryTask(
+        pack,
+        {
+          working: t("packInstaller.libraryExportWorking"),
+          failed: t("errors:packInstaller.exportZipFailed"),
+        },
+        async () => {
+          const zipPath = await exportInstalledPackZip(pack.path, path);
+          if (needsCommit) {
+            await finalizeUserSave(zipPath);
+          }
+          return t("packInstaller.libraryExportSuccess", {
+            name: libraryPackTitle(pack),
+            file: basenameForDisplay(zipPath),
+          });
+        },
+      );
+    },
+    [runLibraryTask, t],
+  );
+
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
       const pack = libraryContextMenu?.pack ?? bridgeRef.current.libraryPack;
@@ -1366,6 +1456,9 @@ export function TexturePackInstallerToolPanel({
         case "split":
           openLibrarySplitPanel(pack);
           break;
+        case "exportZip":
+          void exportLibraryPack(pack);
+          break;
         case "delete":
           void selectLibraryPack(pack);
           setLibraryDeleteError(null);
@@ -1383,6 +1476,7 @@ export function TexturePackInstallerToolPanel({
     },
     [
       addPackToApplied,
+      exportLibraryPack,
       libraryContextMenu?.pack,
       openLibraryPackFolder,
       openLibrarySplitPanel,
@@ -2661,6 +2755,15 @@ export function TexturePackInstallerToolPanel({
                 >
                   <Scissors size={15} />
                   {t("packInstaller.libraryActionSplit")}
+                </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  onClick={() => void exportLibraryPack(bridge.libraryPack!)}
+                  disabled={busy !== null}
+                >
+                  <FileArchive size={15} />
+                  {t("packInstaller.libraryActionExportZip")}
                 </button>
               </div>
             ) : null}

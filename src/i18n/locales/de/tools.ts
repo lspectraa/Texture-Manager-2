@@ -461,6 +461,10 @@ const tools = {
     libraryContextMenu: "Pack actions",
     libraryMoreActionsAria: "Weitere Pack-Aktionen",
     libraryActionBrowseSprites: "Sprites ansehen",
+    libraryActionExportZip: "Als Zip exportieren…",
+    libraryExportDialogTitle: "Pack als Zip exportieren",
+    libraryExportWorking: "Pack wird exportiert…",
+    libraryExportSuccess: "{{name}} nach {{file}} exportiert",
     spritesDescription:
       "Sheets und Sprites in diesem Pack. Beim Ansehen werden keine Dateien geändert.",
     spritesBack: "Zurück zur Bibliothek",

@@ -21,6 +21,7 @@ use crate::core::discovery::is_reserved_output_dir_name;
 use crate::core::errors::AppError;
 use crate::core::executor::{execute_operation_plan, execute_porter_splitter};
 use crate::core::game_files::{geometry_dash_required_error, GameFilesLayout};
+use crate::core::pack_export::exported_pack_folder;
 use crate::core::pack_tree::is_link;
 use crate::core::report::{OperationProgress, ReportLevel};
 use crate::core::safe_fs::{
@@ -351,12 +352,22 @@ pub fn discover_pack_install(
             .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
 
     let mut temp_guard = None;
+    // A zip from "Export zip…" is one pack, also when its subfolders look like packs.
+    let mut exported_pack = None;
     let (work_root, temp_dir) = if is_zip {
         ensure_existing_user_file(&source)?;
         let temp = create_pack_install_temp_dir(layout)?;
         let guard = PackInstallTempGuard::new(temp.clone(), pack_install_temp_root(layout));
-        extract_zip_to_dir(&source, &temp)?;
-        let discovered = resolve_discovery_root(&temp);
+        let discovered = if let Some(folder) = exported_pack_folder(&source) {
+            let pack_dir = temp.join(folder);
+            fs::create_dir(&pack_dir)?;
+            extract_zip_to_dir(&source, &pack_dir)?;
+            exported_pack = Some(pack_dir.clone());
+            pack_dir
+        } else {
+            extract_zip_to_dir(&source, &temp)?;
+            resolve_discovery_root(&temp)
+        };
         temp_guard = Some(guard);
         (discovered, Some(temp))
     } else {
@@ -369,7 +380,10 @@ pub fn discover_pack_install(
         (discovered, None)
     };
 
-    let units = discover_units(&work_root, layout)?;
+    let units = match exported_pack {
+        Some(pack_dir) => vec![build_pack_unit(&pack_dir, layout)?],
+        None => discover_units(&work_root, layout)?,
+    };
     if let Some(guard) = temp_guard.as_mut() {
         guard.disarm();
     }

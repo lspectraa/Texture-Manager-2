@@ -4,9 +4,10 @@
 //! link in a pack can point anywhere on the disk, so it is reported and never opened.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::core::errors::AppError;
+use crate::core::safe_fs::shorten_path_for_display;
 
 /// One regular file of a pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,30 @@ impl PackTree {
         tree.links.sort();
         Ok(tree)
     }
+
+    /// Everything in the pack, for work that needs a complete copy. A link would be missing from
+    /// the copy, so a pack that contains one is refused.
+    pub fn read_complete(root: &Path) -> Result<Self, AppError> {
+        let tree = Self::read(root)?;
+        match tree.links.first() {
+            None => Ok(tree),
+            Some(link) => Err(AppError::IoError(format!(
+                "this pack contains a link (`{}`). Links can point outside the pack, so it cannot be copied. Replace the link with the real file and try again",
+                shorten_path_for_display(link)
+            ))),
+        }
+    }
+}
+
+/// A relative path with `/` separators on every platform.
+pub fn slash_path(path: &Path) -> String {
+    path.components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => Some(name.to_string_lossy()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// True when `path` itself is a link. A path that cannot be read counts as one.
@@ -110,6 +135,8 @@ mod tests {
             tree.links,
             ["linked-folder", "linked.png", "loop"].map(PathBuf::from)
         );
+        let err = PackTree::read_complete(&root).expect_err("links are refused");
+        assert!(err.to_string().contains("linked-folder"), "{err}");
         assert!(is_link(&root.join("linked.png")));
         assert!(!is_link(&outside.join("secret.png")));
         assert!(is_link(&root.join("missing.png")));

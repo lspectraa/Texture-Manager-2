@@ -75,6 +75,7 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "이 팩의 스프라이트를 읽을 수 없습니다.",
+    exportZipFailed: "팩을 내보낼 수 없습니다.",
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",

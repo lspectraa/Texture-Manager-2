@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import {
+  FileArchive,
   FolderOpen,
   Images,
   Layers,
@@ -17,6 +18,7 @@ export type PackLibraryContextAction =
   | "convert"
   | "port"
   | "split"
+  | "exportZip"
   | "applyToGame"
   | "delete";
 
@@ -61,6 +63,11 @@ const MENU_ITEMS: {
     action: "split",
     icon: Scissors,
     labelKey: "packInstaller.libraryActionSplit",
+  },
+  {
+    action: "exportZip",
+    icon: FileArchive,
+    labelKey: "packInstaller.libraryActionExportZip",
   },
   {
     action: "applyToGame",

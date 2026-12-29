@@ -145,6 +145,17 @@ export const deleteInstalledPack = async (packDir: string): Promise<void> => {
   await invoke<void>("delete_installed_pack", { packDir });
 };
 
+/** Write an installed pack to a local zip. Returns the path of the zip. */
+export const exportInstalledPackZip = async (
+  packDir: string,
+  zipPath: string,
+): Promise<string> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Export pack requires the Tauri runtime.");
+  }
+  return invoke<string>("export_installed_pack_zip", { packDir, zipPath });
+};
+
 export const PACK_LIBRARY_DRAG_MIME = "application/x-tm-pack-library";
 
 export const readTextureLoaderApplied =

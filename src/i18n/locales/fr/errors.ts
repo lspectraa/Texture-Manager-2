@@ -80,6 +80,7 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "Impossible de lire les sprites de ce pack.",
+    exportZipFailed: "Impossible d’exporter le pack.",
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",

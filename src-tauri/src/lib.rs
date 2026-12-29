@@ -54,6 +54,7 @@ use crate::core::pack_browser::{
     close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
     PackSpriteRef, PackSprites,
 };
+use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
 use crate::core::pack_installer::{
     cleanup_pack_install_temp as cleanup_pack_install_temp_core,
     create_texture_pack as create_texture_pack_core,
@@ -898,6 +899,22 @@ async fn close_pack_browser() -> Result<(), String> {
     .await
 }
 
+/// Returns the path of the zip, which can differ from `zip_path` by an added `.zip`.
+#[tauri::command]
+async fn export_installed_pack_zip(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    zip_path: String,
+) -> Result<String, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        export_installed_pack_zip_core(&pack_dir, &zip_path, &layout)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn update_installed_pack_metadata(
     game_files: tauri::State<'_, GameFilesState>,
@@ -1206,6 +1223,7 @@ pub fn run() {
             browse_pack_sprites,
             pack_sprite_thumbs,
             close_pack_browser,
+            export_installed_pack_zip,
             update_installed_pack_metadata,
             delete_installed_pack,
             run_pack_operation,

@@ -34,13 +34,25 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: async () => () => undefined,
 }));
 
+/** What the save dialog returns. `null` is Cancel. */
+const saveDialog = vi.hoisted(() => ({ answer: null as string | null, options: [] as unknown[] }));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: async () => null,
+  save: async (options: unknown) => {
+    saveDialog.options.push(options);
+    return saveDialog.answer;
+  },
+}));
+
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
     onDragDropEvent: async () => () => undefined,
   }),
 }));
 
-vi.mock("../../services/tauriOperations", () => ({
+vi.mock("../../utils/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/platform")>()),
   isTauriRuntime: () => true,
 }));
 
@@ -122,6 +134,10 @@ async function renderLibrary(): Promise<void> {
   await flush();
 }
 
+function statusText(): string | null {
+  return document.querySelector(".tm-pack-status")?.textContent ?? null;
+}
+
 /** Select the pack card, which shows the row of pack actions. */
 async function selectPack(title = "Demo Pack"): Promise<void> {
   const card = [...document.querySelectorAll<HTMLElement>(".tm-pack-library-card-main")].find(
@@ -140,6 +156,8 @@ beforeEach(async () => {
   await initAppI18n("en");
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   backend.calls = [];
+  saveDialog.answer = null;
+  saveDialog.options = [];
   backend.commands = {
     list_installed_packs: () => [demoPack],
     read_pack_metadata: () => ({ metadata: demoPack.metadata, packPngPath: null }),
@@ -244,5 +262,43 @@ describe("Browse sprites", () => {
     await selectPack();
     await click("Browse sprites");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("pack folder is a link");
+  });
+});
+
+describe("Export zip", () => {
+  it("writes the zip to the picked file and says where", async () => {
+    saveDialog.answer = "/home/user/exports/Demo.zip";
+    backend.commands.export_installed_pack_zip = ({ zipPath }) => zipPath;
+    await renderLibrary();
+    await selectPack();
+    await click("Export zip…");
+
+    expect(saveDialog.options).toEqual([expect.objectContaining({ defaultPath: "Demo.zip" })]);
+    expect(callsTo("export_installed_pack_zip")).toEqual([
+      { packDir: demoPack.path, zipPath: "/home/user/exports/Demo.zip" },
+    ]);
+    expect(statusText()).toBe("Exported Demo Pack to Demo.zip");
+  });
+
+  it("does nothing when the save dialog is canceled", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Export zip…");
+
+    expect(saveDialog.options).toHaveLength(1);
+    expect(callsTo("export_installed_pack_zip")).toEqual([]);
+    expect(statusText()).toBeNull();
+    expect(document.querySelector(".tm-progress-overlay")).toBeNull();
+  });
+
+  it("shows the reason when the export fails", async () => {
+    saveDialog.answer = "/home/user/exports/Demo.zip";
+    backend.commands.export_installed_pack_zip = () => {
+      throw "io error: No space left on device";
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Export zip…");
+    expect(statusText()).toBe("No space left on device");
   });
 });

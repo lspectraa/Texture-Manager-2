@@ -262,6 +262,7 @@ Dedicated texture pack discovery, installation, and order manager:
 - **Library CRUD**: `list_installed_packs`, `create_texture_pack`, `read_pack_metadata`, `update_installed_pack_metadata`, `delete_installed_pack`.
 - **Library pack access (`core/pack_tree.rs`)**: the library actions below resolve the pack with `resolve_unlinked_pack_dir` (a direct child of the packs folder that is not a link) and walk it with `PackTree`, which never follows links.
 - **Sprite browser (`core/pack_browser.rs`)**: `browse_pack_sprites` lists the pack's sheets, their frame names, and the PNG files that belong to no sheet. `pack_sprite_thumbs` returns thumbnails for at most 160 sprites per call and looks every name up in that listing, so names from the UI are never used as paths. Sheets are decoded in memory (at most 4 at a time) and nothing is written. The grid asks only for the sprites on screen.
+- **Export zip (`core/pack_export.rs`)**: `export_installed_pack_zip` writes the pack to the one local file the user picked: first to a hidden `.partial` file beside it, then renamed. The pack's files are at the top of the zip, as Texture Loader expects. The zip comment is `Texture Manager 2 pack: {folder name}`; `discover_pack_install` reads it, accepts only a plain folder name, and then treats the whole zip as that one pack. Zips without the comment are discovered as before. A pack that contains links is refused.
 
 ---
 

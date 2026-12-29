@@ -3,7 +3,7 @@
 //! Read-only: sheets are decoded in memory and nothing is written, in the pack or elsewhere.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use image::RgbaImage;
@@ -19,7 +19,7 @@ use crate::core::menu_recolor::{
     THUMB_DECODED_SHEETS_MAX,
 };
 use crate::core::pack_installer::resolve_unlinked_pack_dir;
-use crate::core::pack_tree::{is_link, PackTree};
+use crate::core::pack_tree::{is_link, slash_path, PackTree};
 use crate::core::splitter::OpenSheet;
 use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
@@ -237,15 +237,6 @@ fn relative_name(root: &Path, path: &Path) -> String {
     slash_path(path.strip_prefix(root).unwrap_or(path))
 }
 
-fn slash_path(path: &Path) -> String {
-    path.components()
-        .filter_map(|component| match component {
-            Component::Normal(name) => Some(name.to_string_lossy()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
 
 #[cfg(test)]
 mod tests {

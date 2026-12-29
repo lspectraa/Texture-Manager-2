@@ -89,6 +89,7 @@ const errors: AppLocaleResources["errors"] = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "Не удалось прочитать спрайты этого пака.",
+    exportZipFailed: "Не удалось экспортировать пак.",
     splitOutputRequired: "Choose an output folder before splitting the pack.",
     metadataInvalid: "pack.json is missing required fields (textureldr, name, id, version, author).",
     metadataNoPackJson: "This pack has no pack.json file.",

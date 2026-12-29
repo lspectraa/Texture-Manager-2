@@ -119,7 +119,7 @@ pub fn allocate_output_dir(tool_id: &str) -> Result<PathBuf, AppError> {
 
 /// Write buffer for the zip file (PERF-11). Without it every zip header and compressed chunk
 /// is its own write system call; 1 MiB keeps the number of writes low on slow storage.
-const ZIP_WRITE_BUFFER_BYTES: usize = 1 << 20;
+pub(crate) const ZIP_WRITE_BUFFER_BYTES: usize = 1 << 20;
 
 /// Cap parallel deflate jobs. Each job holds one uncompressed file.
 const ZIP_EXPORT_MAX_THREADS: usize = 8;
@@ -128,7 +128,7 @@ const ZIP_EXPORT_MAX_IN_FLIGHT_BYTES: u64 = 32 * 1024 * 1024;
 /// Small files that may be read and not yet written to the zip, per compression thread.
 const ZIP_EXPORT_FILES_PER_THREAD: usize = 8;
 
-enum ZipWalkEntry {
+pub(crate) enum ZipWalkEntry {
     Directory(String),
     File { name: String, path: PathBuf, len: u64 },
 }
@@ -282,7 +282,7 @@ impl Drop for StopOnDrop<'_, '_> {
 /// [`ZIP_EXPORT_MAX_IN_FLIGHT_BYTES`] are waiting behind it.
 /// Prepared entries store sizes in the local header, so the zip container bytes
 /// differ from the old single-threaded writer. Extracted bytes do not.
-fn write_zip_entries<W: Write + Seek>(
+pub(crate) fn write_zip_entries<W: Write + Seek>(
     zip: &mut ZipWriter<W>,
     entries: &[ZipWalkEntry],
 ) -> Result<(), AppError> {

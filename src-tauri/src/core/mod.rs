@@ -25,6 +25,7 @@ pub mod merger;
 pub mod mobile_fs;
 pub mod operations;
 pub mod pack_browser;
+pub mod pack_export;
 pub mod pack_installer;
 #[cfg(test)]
 mod pack_test_support;
