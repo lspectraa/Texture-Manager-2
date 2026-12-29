@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value};
 
-use crate::core::safe_fs::{join_under_parent, shorten_path_for_display};
+use crate::core::safe_fs::{ensure_sibling_file_name, join_under_parent, shorten_path_for_display};
 
 pub(crate) const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "bmp", "webp"];
 
@@ -82,10 +82,11 @@ impl SiblingIndex {
     }
 
     /// Find a file in `dir` by exact name, then by name without regard to ASCII case.
+    ///
+    /// `name` can come from an untrusted plist. Anything but a bare file name is refused before
+    /// the filesystem is touched: on Windows, probing a UNC name already contacts that host.
     fn find_file(&mut self, dir: &Path, name: &str) -> Option<PathBuf> {
-        if name.is_empty() {
-            return None;
-        }
+        ensure_sibling_file_name(name).ok()?;
         let exact = dir.join(name);
         if is_nonempty_file(&exact) {
             return Some(exact);
@@ -102,6 +103,7 @@ impl SiblingIndex {
 }
 
 /// Find a file in `dir` by exact name, then case-insensitive directory scan.
+/// Returns `None` for a `name` that is not a bare file name.
 pub fn find_file_in_dir_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
     SiblingIndex::default().find_file(dir, name)
 }
@@ -509,6 +511,90 @@ pub fn resolve_png_beside_plist(
 mod tests {
     use super::*;
     use std::fs;
+
+    /// `root/pack/sheet.plist` naming `texture_name`, with an image at `root/outside.png`.
+    fn pack_with_outside_image(label: &str, texture_name: &str) -> (PathBuf, PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("tm-plist-assets-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let pack = root.join("pack");
+        fs::create_dir_all(&pack).expect("temp dir");
+        fs::write(root.join("outside.png"), b"outside-png").expect("outside png");
+
+        let mut metadata = Dictionary::new();
+        for key in ["realTextureFileName", "textureFileName"] {
+            metadata.insert(key.to_string(), Value::String(texture_name.to_string()));
+        }
+        let mut dict = Dictionary::new();
+        dict.insert(
+            "textureFileName".to_string(),
+            Value::String(texture_name.to_string()),
+        );
+        dict.insert("metadata".to_string(), Value::Dictionary(metadata));
+        let plist_path = pack.join("sheet.plist");
+        Value::Dictionary(dict)
+            .to_file_xml(&plist_path)
+            .expect("plist");
+        (root, plist_path)
+    }
+
+    #[test]
+    fn find_file_refuses_names_that_leave_the_folder() {
+        let (root, plist_path) = pack_with_outside_image("find-escape", "unused.png");
+        let pack = plist_path.parent().expect("pack");
+        fs::write(pack.join("Inside.png"), b"inside-png").expect("inside png");
+        let absolute = root.join("outside.png");
+        assert!(pack.join("../outside.png").is_file() && absolute.is_file());
+
+        for name in [
+            "",
+            "../outside.png",
+            r"..\outside.png",
+            &absolute.to_string_lossy(),
+            r"\\localhost\nonexistent\a.png",
+        ] {
+            assert_eq!(
+                find_file_in_dir_case_insensitive(pack, name),
+                None,
+                "{name}"
+            );
+        }
+        assert_eq!(
+            find_file_in_dir_case_insensitive(pack, "inside.PNG"),
+            Some(pack.join("Inside.png"))
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_ignores_an_image_outside_the_plist_folder() {
+        let absolute = std::env::temp_dir()
+            .join(format!(
+                "tm-plist-assets-resolve-escape-{}",
+                std::process::id()
+            ))
+            .join("outside.png");
+        for name in ["../outside.png", &absolute.to_string_lossy()] {
+            let (root, plist_path) = pack_with_outside_image("resolve-escape", name);
+            assert!(absolute.is_file());
+            assert_eq!(
+                resolve_image_beside_plist(&plist_path, None),
+                None,
+                "{name}"
+            );
+            let _ = fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn resolve_keeps_nested_metadata_names() {
+        let (root, plist_path) = pack_with_outside_image("resolve-nested", "icons/atlas.png");
+        let nested = plist_path.with_file_name("icons").join("atlas.png");
+        fs::create_dir_all(nested.parent().expect("icons")).expect("icons dir");
+        fs::write(&nested, b"nested-png").expect("nested png");
+        assert_eq!(resolve_image_beside_plist(&plist_path, None), Some(nested));
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn resolve_stem_png_is_first_before_metadata_texture_name() {

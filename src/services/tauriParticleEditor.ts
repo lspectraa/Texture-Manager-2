@@ -13,7 +13,7 @@ export type ParticleOpenResult = {
   config: ParticleConfig;
   /** PNG data URL, or `null` when no texture could be resolved. */
   texturePngDataUrl: string | null;
-  /** Raw `textureFileName` value from the plist. */
+  /** `textureFileName` from the plist, reduced to a bare file name (see `warnings`). */
   textureFileName: string;
   textureSource: TextureSource;
   /** Non-fatal diagnostic messages (missing texture, failed embed decode, etc.). */
@@ -28,7 +28,10 @@ export type ParticleSaveRequest = {
   texturePngDataUrl?: string;
   /** When `true`, gzip-embed the texture as `textureImageData` in the plist. */
   embedTexture: boolean;
-  /** When `true`, write a sibling PNG next to the plist using `config.textureFileName`. */
+  /**
+   * When `true`, write a sibling PNG next to the plist using `config.textureFileName`.
+   * The name must not contain a folder path. Another extension is changed to `.png`.
+   */
   writeSiblingPng: boolean;
 };
 

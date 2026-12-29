@@ -46,6 +46,19 @@ pub fn is_safe_path_segment(name: &str) -> bool {
     }
 }
 
+/// Accept only a bare file name that names an entry of the folder it is joined to.
+///
+/// For names read from untrusted files. `/`, `\` and `:` are rejected on every platform, so UNC
+/// paths, drive prefixes and NTFS stream names never reach the filesystem.
+pub fn ensure_sibling_file_name(name: &str) -> Result<(), AppError> {
+    if name.contains(['/', '\\', ':']) || !is_safe_path_segment(name) {
+        return Err(AppError::InvalidPath(
+            "file name must not contain a folder path, drive or '..'",
+        ));
+    }
+    Ok(())
+}
+
 /// Reject absolute paths and any non-Normal component (`..`, `.`, prefixes, roots).
 pub fn ensure_safe_relative_path(value: &str) -> Result<(), AppError> {
     let trimmed = value.trim();
@@ -407,6 +420,39 @@ mod tests {
         #[cfg(windows)]
         assert!(ensure_safe_relative_path(r"..\secret.png").is_err());
         assert!(ensure_safe_relative_path("ok.png").is_ok());
+    }
+
+    #[test]
+    fn sibling_file_name_rejects_paths_on_every_platform() {
+        for name in [
+            "",
+            ".",
+            "..",
+            "../victim.png",
+            r"..\victim.png",
+            "icons/atlas.png",
+            r"icons\atlas.png",
+            "/tmp/victim.png",
+            r"C:\victim.png",
+            "C:victim.png",
+            "spark.png:stream",
+            r"\\localhost\nonexistent\a.png",
+            "//localhost/nonexistent/a.png",
+        ] {
+            assert!(
+                matches!(
+                    ensure_sibling_file_name(name),
+                    Err(AppError::InvalidPath(_))
+                ),
+                "`{name}` must be rejected"
+            );
+        }
+        for name in ["spark.png", "Square2.PNG", "my spark..v2.tiff", "星.png"] {
+            assert!(
+                ensure_sibling_file_name(name).is_ok(),
+                "`{name}` is a safe name"
+            );
+        }
     }
 
     #[test]

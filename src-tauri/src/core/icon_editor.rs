@@ -19,8 +19,8 @@ use crate::core::plist::{
     normalize_plist_frames_to_format3,
 };
 use crate::core::safe_fs::{
-    ensure_existing_user_file, ensure_readable_image_file, ensure_user_absolute_path,
-    is_safe_path_segment, png_file_to_data_url, save_png_data_url,
+    ensure_canonical_under_root, ensure_existing_user_file, ensure_readable_image_file,
+    ensure_user_absolute_path, is_safe_path_segment, png_file_to_data_url, save_png_data_url,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -211,7 +211,7 @@ pub fn icon_editor_save_plist(
     let root_dict = plist_root
         .as_dictionary()
         .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
+    let atlas_path = resolve_atlas_path_to_modify(plist_path, root_dict)?;
     let atlas_rgba = image::open(&atlas_path)
         .map_err(|err| AppError::ParseError(format!("failed to open atlas png: {err}")))?
         .into_rgba8();
@@ -816,7 +816,7 @@ fn resolve_sheet_paths_for_stem(
     let root_dict = plist_root
         .as_dictionary()
         .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
+    let atlas_path = resolve_atlas_path_to_modify(plist_path, root_dict)?;
     let parent_dir = plist_path
         .parent()
         .ok_or(AppError::InvalidPath("plist path has no parent directory"))?;
@@ -840,7 +840,7 @@ fn move_sheet_files_to_stem(
     let root_dict = plist_root
         .as_dictionary()
         .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-    let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
+    let atlas_path = resolve_atlas_path_to_modify(plist_path, root_dict)?;
 
     if plist_path != new_plist_path.as_path() {
         if new_plist_path.exists() {
@@ -876,7 +876,7 @@ fn finalize_sheet_stem_in_plist(
         let root_dict = plist_root
             .as_dictionary()
             .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-        resolve_atlas_path(plist_path, root_dict)?
+        resolve_atlas_path_to_modify(plist_path, root_dict)?
     };
 
     let old_sprite_stem = strip_graphics_tier_suffix(old_stem);
@@ -984,6 +984,10 @@ pub fn icon_editor_swap_rename_sheet(
             .map(|duration| duration.as_nanos())
             .unwrap_or(0)
     );
+
+    // Fail before the first move if either atlas cannot be moved, not halfway through the swap.
+    resolve_sheet_paths_for_stem(plist_path, &temp_stem)?;
+    resolve_sheet_paths_for_stem(&other_plist_path, &old_stem)?;
 
     let (temp_plist_path, _) = move_sheet_files_to_stem(plist_path, &temp_stem)?;
     move_sheet_files_to_stem(&other_plist_path, &old_stem)?;
@@ -1212,6 +1216,7 @@ pub fn icon_editor_copy_sheet(
             &merger_options,
             &mut on_sprite_loaded,
         )?;
+        ensure_atlas_in_plist_folder(&copied_plist_path, &copied_atlas_path)?;
         save_rgba_png_fast(&copied_atlas_path, &merged_atlas)?;
     }
     write_plist_atomically(&copied_plist_path, &plist_root)?;
@@ -1343,18 +1348,47 @@ fn resolve_atlas_path(plist_path: &Path, root_dict: &Dictionary) -> Result<PathB
     )))
 }
 
+/// Refuse an atlas that is really outside the plist's folder, for example through a symlink.
+///
+/// The name lookup already stays in the folder. This is the second check, before a write or move.
+/// An atlas that does not exist yet passes; a dangling symlink does not.
+fn ensure_atlas_in_plist_folder(plist_path: &Path, atlas_path: &Path) -> Result<(), AppError> {
+    if atlas_path.symlink_metadata().is_err() {
+        return Ok(());
+    }
+    let parent_dir = plist_path
+        .parent()
+        .ok_or(AppError::InvalidPath("plist path has no parent directory"))?;
+    ensure_canonical_under_root(atlas_path, parent_dir).map(|_| ())
+}
+
+/// [`resolve_atlas_path`] for callers that overwrite or move the atlas.
+fn resolve_atlas_path_to_modify(
+    plist_path: &Path,
+    root_dict: &Dictionary,
+) -> Result<PathBuf, AppError> {
+    let atlas_path = resolve_atlas_path(plist_path, root_dict)?;
+    ensure_atlas_in_plist_folder(plist_path, &atlas_path)?;
+    Ok(atlas_path)
+}
+
+/// Where to write the merged atlas: the existing one, or `{plist stem}.png` when there is none.
 fn resolve_atlas_path_for_write(
     plist_path: &Path,
     root_dict: &Dictionary,
 ) -> Result<PathBuf, AppError> {
-    if let Ok(path) = resolve_atlas_path(plist_path, root_dict) {
-        return Ok(path);
-    }
-    let stem = plist_path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .ok_or(AppError::InvalidPath("plist file name is invalid"))?;
-    Ok(plist_path.with_file_name(format!("{stem}.png")))
+    let atlas_path = match resolve_atlas_path(plist_path, root_dict) {
+        Ok(path) => path,
+        Err(_) => {
+            let stem = plist_path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .ok_or(AppError::InvalidPath("plist file name is invalid"))?;
+            plist_path.with_file_name(format!("{stem}.png"))
+        }
+    };
+    ensure_atlas_in_plist_folder(plist_path, &atlas_path)?;
+    Ok(atlas_path)
 }
 
 fn write_plist_atomically(path: &Path, value: &Value) -> Result<(), AppError> {
@@ -2089,7 +2123,8 @@ fn strip_graphics_tier_suffix(stem: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        icon_editor_create_sheet, icon_editor_save_plist, icon_editor_sheet_info,
+        icon_editor_create_sheet, icon_editor_rename_sheet, icon_editor_rotate_frame,
+        icon_editor_save_plist, icon_editor_sheet_info, icon_editor_swap_rename_sheet,
         IconEditorFrameTextureUpdate, IconEditorPoint, IconEditorSize,
     };
     use crate::core::errors::AppError;
@@ -2162,6 +2197,168 @@ mod tests {
         )
         .expect("plist");
         plist_path
+    }
+
+    /// `root/pack/<stem>.plist` whose metadata names `texture_name`. No atlas is written.
+    fn write_sheet_naming(
+        root: &std::path::Path,
+        stem: &str,
+        texture_name: &str,
+    ) -> std::path::PathBuf {
+        let pack = root.join("pack");
+        fs::create_dir_all(&pack).expect("pack dir");
+        let plist_path = pack.join(format!("{stem}.plist"));
+        fs::write(
+            &plist_path,
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>frames</key><dict>
+    <key>{stem}_001.png</key><dict>
+      <key>aliases</key><array/>
+      <key>spriteOffset</key><string>{{0,0}}</string>
+      <key>spriteSize</key><string>{{12,12}}</string>
+      <key>spriteSourceSize</key><string>{{12,12}}</string>
+      <key>textureRect</key><string>{{{{0,0}},{{12,12}}}}</string>
+      <key>textureRotated</key><false/>
+    </dict>
+  </dict>
+  <key>metadata</key><dict>
+    <key>format</key><integer>3</integer>
+    <key>realTextureFileName</key><string>{texture_name}</string>
+    <key>textureFileName</key><string>{texture_name}</string>
+  </dict>
+</dict></plist>"#
+            ),
+        )
+        .expect("plist");
+        plist_path
+    }
+
+    fn write_atlas(path: &std::path::Path) -> Vec<u8> {
+        fs::create_dir_all(path.parent().expect("parent")).expect("atlas dir");
+        RgbaImage::from_pixel(32, 32, Rgba([40, 180, 255, 255]))
+            .save(path)
+            .expect("atlas png");
+        fs::read(path).expect("atlas bytes")
+    }
+
+    fn fresh_root(label: &str) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("tm-icon-editor-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp dir");
+        root
+    }
+
+    fn file_names(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .expect("read dir")
+            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn save_and_rename_leave_an_atlas_outside_the_folder_alone() {
+        let root = fresh_root("outside-atlas");
+        let outside = root.join("outside.png");
+        let outside_bytes = write_atlas(&outside);
+        for name in ["../outside.png", &outside.to_string_lossy()] {
+            let plist_path = write_sheet_naming(&root, "player_01", name);
+            let plist_bytes = fs::read(&plist_path).expect("plist bytes");
+
+            assert!(icon_editor_sheet_info(&plist_path).is_err());
+            assert!(icon_editor_save_plist(&plist_path, &[], &[], &[]).is_err());
+            assert!(icon_editor_rename_sheet(&plist_path, "player_02").is_err());
+
+            assert_eq!(fs::read(&outside).expect("outside"), outside_bytes);
+            assert_eq!(fs::read(&plist_path).expect("plist"), plist_bytes);
+            assert_eq!(file_names(&root), ["outside.png", "pack"]);
+            assert_eq!(file_names(&root.join("pack")), ["player_01.plist"]);
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn swap_rename_fails_before_moving_when_the_other_atlas_is_outside() {
+        let root = fresh_root("swap-outside");
+        let outside_bytes = write_atlas(&root.join("outside.png"));
+        let plist_path = write_sheet_naming(&root, "player_01", "player_01.png");
+        write_atlas(&root.join("pack/player_01.png"));
+        write_sheet_naming(&root, "player_02", "../outside.png");
+        // A second loose image, so the only-image-in-the-folder fallback does not apply.
+        write_atlas(&root.join("pack/other.png"));
+        let before = file_names(&root.join("pack"));
+
+        assert!(icon_editor_swap_rename_sheet(&plist_path, "player_02").is_err());
+
+        assert_eq!(file_names(&root.join("pack")), before);
+        assert_eq!(
+            fs::read(root.join("outside.png")).expect("outside"),
+            outside_bytes
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn save_and_rename_keep_working_for_a_nested_atlas() {
+        let root = fresh_root("nested-atlas");
+        let plist_path = write_sheet_naming(&root, "player_01", "icons/atlas.png");
+        let atlas_path = root.join("pack/icons/atlas.png");
+        let original = write_atlas(&atlas_path);
+
+        icon_editor_save_plist(&plist_path, &[], &[], &[]).expect("save");
+        assert_ne!(fs::read(&atlas_path).expect("atlas"), original);
+
+        let renamed = icon_editor_rename_sheet(&plist_path, "player_02").expect("rename");
+        assert_eq!(file_names(&root.join("pack")), ["icons", "player_02.plist"]);
+        assert_eq!(file_names(&root.join("pack/icons")), ["player_02.png"]);
+        let info = icon_editor_sheet_info(std::path::Path::new(&renamed.plist_path)).expect("info");
+        assert_eq!(info.atlas_path, renamed.atlas_path);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writes_refuse_an_atlas_symlinked_outside_the_folder() {
+        use std::os::unix::fs::symlink;
+
+        let root = fresh_root("symlink-atlas");
+        let outside = root.join("outside.png");
+        let outside_bytes = write_atlas(&outside);
+        let plist_path = write_sheet_naming(&root, "player_01", "player_01.png");
+        let link = root.join("pack/player_01.png");
+        symlink(&outside, &link).expect("symlink");
+        let plist_bytes = fs::read(&plist_path).expect("plist bytes");
+
+        // Reading is fine; every write or move is refused.
+        icon_editor_sheet_info(&plist_path).expect("sheet info");
+        for result in [
+            icon_editor_save_plist(&plist_path, &[], &[], &[]),
+            icon_editor_rename_sheet(&plist_path, "player_02").map(|_| ()),
+            icon_editor_rotate_frame(&plist_path, "player_01_001.png", "clockwise"),
+        ] {
+            let err = result.expect_err("symlinked atlas");
+            assert!(matches!(err, AppError::InvalidPath(_)), "{err}");
+        }
+        assert_eq!(fs::read(&outside).expect("outside"), outside_bytes);
+        assert_eq!(fs::read(&plist_path).expect("plist"), plist_bytes);
+        assert_eq!(
+            file_names(&root.join("pack")),
+            ["player_01.plist", "player_01.png"]
+        );
+
+        // A dangling link must not be used to create a file outside the folder.
+        fs::remove_file(&link).expect("unlink");
+        let missing = root.join("missing.png");
+        symlink(&missing, &link).expect("dangling symlink");
+        let plist_root = Value::from_file(&plist_path).expect("plist");
+        let root_dict = plist_root.as_dictionary().expect("dict");
+        assert!(super::resolve_atlas_path_for_write(&plist_path, root_dict).is_err());
+        assert!(!missing.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
