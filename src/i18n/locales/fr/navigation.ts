@@ -102,6 +102,10 @@ const navigation = {
       label: "Randomiseur",
       description: "Mélangez les icônes. Gardez le code pour réutiliser le même mélange.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Ajoutez des effets de calque façon Photoshop à toutes les icônes d’un pack.",
+    },
     convertToNewVersion: {
       label: "Convertisseur",
       shortLabel: "Convertisseur",

@@ -34,6 +34,9 @@ const errors: AppLocaleResources["errors"] = {
       "Для конвертера необходимо указать предыдущую версию игры.",
     randomizerPathsRequired:
       "Для рандомизации необходимо указать входную и выходную папки.",
+    massFxPathsRequired: "Для Mass FX необходимо указать входную и выходную папки.",
+    massFxNoEffect:
+      "Перед запуском Mass FX включите хотя бы один эффект или измените параметры наложения.",
     geodeButtonsPathsRequired:
       "Для инструмента «Спрайты Geode» необходимо указать входную и выходную папки.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

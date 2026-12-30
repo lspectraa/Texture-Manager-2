@@ -22,6 +22,8 @@ const errors = {
     convertPathsRequired: "转换器需要同时指定输入和输出目录。",
     convertVersionRequired: "转换器需要指定此前的游戏版本。",
     randomizerPathsRequired: "随机器需要同时指定输入和输出目录。",
+    massFxPathsRequired: "Mass FX 需要同时指定输入和输出目录。",
+    massFxNoEffect: "运行 Mass FX 之前，请至少开启一个效果或更改混合选项。",
     geodeButtonsPathsRequired: "Geode 精灵图需要同时指定输入和输出目录。",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "没有构建任何操作请求。",

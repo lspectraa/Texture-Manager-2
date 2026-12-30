@@ -4,6 +4,7 @@ import {
   GitBranch,
   Image,
   Layers,
+  Layers2,
   Maximize2,
   PackageOpen,
   RefreshCw,
@@ -22,6 +23,7 @@ export type AppToolId =
   | "merger"
   | "porter"
   | "randomizer"
+  | "massFx"
   | "glowMaker"
   | "convertToNewVersion"
   | "geodeButtons"
@@ -142,6 +144,12 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         label: "tools.randomizer.label",
         description: "tools.randomizer.description",
         icon: Shuffle,
+      },
+      {
+        id: "massFx",
+        label: "tools.massFx.label",
+        description: "tools.massFx.description",
+        icon: Layers2,
       },
       {
         id: "convertToNewVersion",

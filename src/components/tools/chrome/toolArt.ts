@@ -87,6 +87,17 @@ export const TOOL_EMBLEM_MARKUP: Record<ToolEmblemId, string> = {
 <path d="M132 70 C 170 70, 170 110, 170 110" stroke="currentColor" stroke-width="1.1"/>
 <path d="M164 100 L170 110 L154 108" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>
 </svg>`,
+  massFx: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+<rect x="70" y="70" width="116" height="116" rx="18" stroke="currentColor" stroke-width=".8" stroke-dasharray="3 5" opacity=".45"/>
+<rect x="54" y="54" width="116" height="116" rx="18" stroke="currentColor" stroke-width="1.2"/>
+<rect x="66" y="66" width="92" height="92" rx="11" stroke="currentColor" stroke-width=".8" opacity=".7"/>
+<path d="M78 112 V90 A12 12 0 0 1 90 78 H112" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+<path d="M146 112 V134 A12 12 0 0 1 134 146 H112" stroke="currentColor" stroke-width=".8" stroke-linecap="round" opacity=".5"/>
+<circle cx="112" cy="112" r="40" stroke="currentColor" stroke-width=".6" opacity=".3"/>
+<text x="112" y="121" text-anchor="middle" font-size="26" font-family="IBM Plex Mono,monospace" fill="currentColor">fx</text>
+<path d="M196 40 V60 M186 50 H206" stroke="currentColor" stroke-width="1" opacity=".7"/>
+<circle cx="40" cy="196" r="2" fill="currentColor" opacity=".7"/>
+</svg>`,
   convertToNewVersion: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
 <rect x="36" y="80" width="72" height="80" rx="6" stroke="currentColor" stroke-width="1.1"/>
 <text x="72" y="126" text-anchor="middle" font-size="22" font-family="IBM Plex Mono,monospace" fill="currentColor">2.1</text>

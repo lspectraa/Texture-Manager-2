@@ -22,6 +22,8 @@ const errors = {
     convertPathsRequired: "변환기에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
     convertVersionRequired: "변환기에는 이전 게임 버전이 필요합니다.",
     randomizerPathsRequired: "랜덤라이저에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
+    massFxPathsRequired: "Mass FX에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
+    massFxNoEffect: "Mass FX를 실행하기 전에 효과를 하나 이상 켜거나 혼합 옵션을 변경하세요.",
     geodeButtonsPathsRequired:
       "Geode 스프라이트에는 입력 디렉터리와 출력 디렉터리가 모두 필요합니다.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

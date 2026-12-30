@@ -35,6 +35,9 @@ const errors: AppLocaleResources["errors"] = {
       "El Conversor requiere una versión anterior del juego.",
     randomizerPathsRequired:
       "El Aleatorizador requiere los directorios de entrada y salida.",
+    massFxPathsRequired: "Mass FX requiere los directorios de entrada y salida.",
+    massFxNoEffect:
+      "Activa al menos un efecto, o cambia las opciones de fusión, antes de ejecutar Mass FX.",
     geodeButtonsPathsRequired:
       "La herramienta Sprites de Geode requiere los directorios de entrada y salida.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

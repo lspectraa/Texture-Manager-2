@@ -102,6 +102,11 @@ const navigation = {
       label: "Randomizador",
       description: "Misture ícones. Guarde o código para reutilizar a mesma mistura.",
     },
+    massFx: {
+      label: "Mass FX",
+      description:
+        "Adicione efeitos de camada no estilo do Photoshop a todos os ícones de um pacote.",
+    },
     convertToNewVersion: {
       label: "Conversor de versão",
       shortLabel: "Conversor de versão",

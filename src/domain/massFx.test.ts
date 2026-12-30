@@ -1,0 +1,451 @@
+import { describe, expect, it } from "vitest";
+import en from "../i18n/locales/en";
+import {
+  MASS_FX_BLEND_MODES,
+  MASS_FX_CONTOUR_PRESETS,
+  MASS_FX_EFFECT_ORDER,
+  MASS_FX_HISTORY_LIMIT,
+  MASS_FX_PATTERNS,
+  MASS_FX_STORAGE_KEY,
+  addMassFxEffect,
+  canAddMassFxEffect,
+  countMassFxEffects,
+  defaultMassFxEffect,
+  defaultMassFxOptions,
+  initialMassFxHistory,
+  loadStoredMassFxOptions,
+  massFxContourPoints,
+  massFxEffectRows,
+  massFxGradientCss,
+  massFxHexToRgb,
+  massFxHistoryReducer,
+  massFxRgbToHex,
+  massFxStyleDoesSomething,
+  maxMassFxInstances,
+  moveMassFxEffect,
+  removeMassFxEffect,
+  sanitizeMassFxOptions,
+  storeMassFxOptions,
+  updateMassFxEffect,
+  type MassFxEffectKind,
+  type MassFxHistory,
+  type MassFxOptions,
+  type MassFxStyle,
+} from "./massFx";
+
+function styleWith(...kinds: MassFxEffectKind[]): MassFxStyle {
+  return kinds.reduce(
+    (style, kind) => addMassFxEffect(style, kind).style,
+    defaultMassFxOptions().style,
+  );
+}
+
+function withStroke(size: number): MassFxOptions {
+  const options = defaultMassFxOptions();
+  return {
+    ...options,
+    style: { ...options.style, effects: [{ ...defaultMassFxEffect("stroke"), size }] },
+  };
+}
+
+describe("Mass FX defaults", () => {
+  it("lists the ten effects in the order of the Layer Style dialog", () => {
+    expect(MASS_FX_EFFECT_ORDER).toEqual([
+      "bevelEmboss",
+      "stroke",
+      "innerShadow",
+      "innerGlow",
+      "satin",
+      "colorOverlay",
+      "gradientOverlay",
+      "patternOverlay",
+      "outerGlow",
+      "dropShadow",
+    ]);
+  });
+
+  it("allows ten of the effects Photoshop lets you add again, and one of the others", () => {
+    const multiple = MASS_FX_EFFECT_ORDER.filter((kind) => maxMassFxInstances(kind) > 1);
+    expect(multiple).toEqual([
+      "stroke",
+      "innerShadow",
+      "colorOverlay",
+      "gradientOverlay",
+      "dropShadow",
+    ]);
+    for (const kind of multiple) {
+      expect(maxMassFxInstances(kind)).toBe(10);
+    }
+    expect(maxMassFxInstances("bevelEmboss")).toBe(1);
+    expect(maxMassFxInstances("outerGlow")).toBe(1);
+  });
+
+  it("starts with no effects, the default blending and Photoshop's global light", () => {
+    const options = defaultMassFxOptions();
+    expect(options.style.effects).toEqual([]);
+    expect(options.style.blending).toMatchObject({
+      blendMode: "normal",
+      opacity: 100,
+      fillOpacity: 100,
+      channels: { r: true, g: true, b: true },
+      blendInteriorEffectsAsGroup: false,
+      transparencyShapesLayer: true,
+    });
+    expect(options.style.globalLight).toEqual({ angle: 90, altitude: 30 });
+    expect(options).toMatchObject({ scaleWithQuality: true, pixelArt: "auto", skipGlowFrames: true });
+    expect(massFxStyleDoesSomething(options.style)).toBe(false);
+  });
+
+  it("gives every effect Photoshop's defaults", () => {
+    expect(defaultMassFxEffect("dropShadow")).toMatchObject({
+      enabled: true,
+      blendMode: "multiply",
+      color: [0, 0, 0],
+      opacity: 35,
+      useGlobalLight: true,
+      distance: 3,
+      spread: 0,
+      size: 7,
+      layerKnocksOut: true,
+    });
+    expect(defaultMassFxEffect("outerGlow")).toMatchObject({
+      blendMode: "screen",
+      opacity: 35,
+      technique: "softer",
+      size: 7,
+      range: 50,
+    });
+    expect(defaultMassFxEffect("bevelEmboss")).toMatchObject({
+      style: "innerBevel",
+      technique: "smooth",
+      depth: 100,
+      direction: "up",
+      size: 7,
+      soften: 0,
+      highlightMode: "screen",
+      highlightOpacity: 50,
+      shadowMode: "multiply",
+      shadowOpacity: 50,
+    });
+    expect(defaultMassFxEffect("stroke")).toMatchObject({
+      size: 3,
+      position: "outside",
+      blendMode: "normal",
+      opacity: 100,
+      fillType: "color",
+    });
+    expect(defaultMassFxEffect("satin")).toMatchObject({
+      blendMode: "multiply",
+      opacity: 50,
+      angle: 19,
+      distance: 11,
+      size: 14,
+      invert: true,
+    });
+  });
+
+  it("hands out copies, so that editing one row never changes the defaults", () => {
+    const first = defaultMassFxEffect("stroke");
+    first.color[0] = 99;
+    first.gradient.gradient.colorStops.pop();
+    expect(defaultMassFxEffect("stroke").color[0]).not.toBe(99);
+    expect(defaultMassFxEffect("stroke").gradient.gradient.colorStops).toHaveLength(2);
+  });
+
+  it("has a name in the app for every effect, blend mode, contour and pattern of the engine", () => {
+    const texts = en.tools.massFx;
+    expect(Object.keys(texts.effects).sort()).toEqual([...MASS_FX_EFFECT_ORDER].sort());
+    expect(Object.keys(texts.blendModes).sort()).toEqual([...MASS_FX_BLEND_MODES].sort());
+    expect(MASS_FX_BLEND_MODES).toHaveLength(27);
+    expect(Object.keys(texts.contours).sort()).toEqual([...MASS_FX_CONTOUR_PRESETS, "custom"].sort());
+    expect(Object.keys(texts.patterns).sort()).toEqual([...MASS_FX_PATTERNS].sort());
+  });
+
+  it("draws a preset contour from the engine's points and a custom one from its own", () => {
+    expect(massFxContourPoints({ preset: "linear", points: [] })).toEqual([
+      { x: 0, y: 0, corner: true },
+      { x: 255, y: 255, corner: true },
+    ]);
+    const own = [
+      { x: 0, y: 255, corner: true },
+      { x: 255, y: 0, corner: true },
+    ];
+    expect(massFxContourPoints({ preset: "custom", points: own })).toEqual(own);
+    // A custom contour with too few points falls back to the straight line.
+    expect(massFxContourPoints({ preset: "custom", points: own.slice(0, 1) })).toHaveLength(2);
+  });
+});
+
+describe("Mass FX effect list", () => {
+  it("adds a row below the other rows of its kind", () => {
+    const style = styleWith("dropShadow", "stroke", "dropShadow");
+    expect(style.effects.map((effect) => effect.type)).toEqual([
+      "dropShadow",
+      "dropShadow",
+      "stroke",
+    ]);
+    const added = addMassFxEffect(style, "stroke");
+    expect(added.index).toBe(3);
+    expect(added.style.effects[3]).toEqual(defaultMassFxEffect("stroke"));
+  });
+
+  it("refuses a second row of a single-use effect and an eleventh of the others", () => {
+    const glow = styleWith("outerGlow");
+    expect(canAddMassFxEffect(glow, "outerGlow")).toBe(false);
+    expect(addMassFxEffect(glow, "outerGlow")).toEqual({ style: glow, index: 0 });
+
+    const strokes = styleWith(...Array<MassFxEffectKind>(10).fill("stroke"));
+    expect(countMassFxEffects(strokes, "stroke")).toBe(10);
+    expect(canAddMassFxEffect(strokes, "stroke")).toBe(false);
+    expect(addMassFxEffect(strokes, "stroke").style).toBe(strokes);
+  });
+
+  it("lists the rows by kind in dialog order, whatever order they were added in", () => {
+    const style = styleWith("dropShadow", "bevelEmboss", "stroke", "stroke", "innerGlow");
+    const rows = massFxEffectRows(style);
+    expect(rows.map((row) => row.effect.type)).toEqual([
+      "bevelEmboss",
+      "stroke",
+      "stroke",
+      "innerGlow",
+      "dropShadow",
+    ]);
+    expect(rows.map((row) => [row.instance, row.instances])).toEqual([
+      [1, 1],
+      [1, 2],
+      [2, 2],
+      [1, 1],
+      [1, 1],
+    ]);
+    for (const row of rows) {
+      expect(style.effects[row.index]).toBe(row.effect);
+    }
+  });
+
+  it("moves a row past the next row of its own kind only", () => {
+    let style = styleWith("stroke", "dropShadow", "stroke");
+    style = updateMassFxEffect(style, 0, { size: 1 });
+    style = updateMassFxEffect(style, 1, { size: 2 });
+    // effects: stroke(1), stroke(2), dropShadow
+    const down = moveMassFxEffect(style, 0, 1);
+    expect(down.index).toBe(1);
+    expect(down.style.effects.map((effect) => ("size" in effect ? effect.size : null))).toEqual([
+      2, 1, 7,
+    ]);
+    // The last stroke has no stroke below it: the drop shadow is not in its way, and it stays.
+    expect(moveMassFxEffect(style, 1, 1)).toEqual({ style, index: 1 });
+    expect(moveMassFxEffect(style, 0, -1)).toEqual({ style, index: 0 });
+    expect(moveMassFxEffect(style, 9, 1)).toEqual({ style, index: 9 });
+  });
+
+  it("changes one row and never its kind", () => {
+    const style = styleWith("stroke", "dropShadow");
+    const next = updateMassFxEffect(style, 0, {
+      size: 12,
+      type: "dropShadow",
+    } as Partial<(typeof style.effects)[number]>);
+    expect(next.effects[0]).toMatchObject({ type: "stroke", size: 12 });
+    expect(next.effects[1]).toBe(style.effects[1]);
+    expect(updateMassFxEffect(style, 5, { enabled: false })).toBe(style);
+  });
+
+  it("removes one row", () => {
+    const style = styleWith("stroke", "dropShadow");
+    expect(removeMassFxEffect(style, 0).effects.map((effect) => effect.type)).toEqual([
+      "dropShadow",
+    ]);
+    expect(removeMassFxEffect(style, 7)).toBe(style);
+  });
+
+  it("knows when a run would change the icons", () => {
+    const options = defaultMassFxOptions();
+    expect(massFxStyleDoesSomething(options.style)).toBe(false);
+    const off = updateMassFxEffect(styleWith("stroke"), 0, { enabled: false });
+    expect(massFxStyleDoesSomething(off)).toBe(false);
+    expect(massFxStyleDoesSomething(styleWith("stroke"))).toBe(true);
+    expect(
+      massFxStyleDoesSomething({
+        ...options.style,
+        blending: { ...options.style.blending, opacity: 50 },
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("a stored Mass FX style", () => {
+  it("comes back as it was saved", () => {
+    const options = withStroke(9);
+    options.style.effects.push({
+      ...defaultMassFxEffect("bevelEmboss"),
+      glossContour: {
+        preset: "custom",
+        points: [
+          { x: 0, y: 0, corner: false },
+          { x: 100, y: 200, corner: true },
+          { x: 255, y: 255, corner: false },
+        ],
+      },
+    });
+    options.pixelArt = "on";
+    options.scaleWithQuality = false;
+    expect(sanitizeMassFxOptions(JSON.parse(JSON.stringify(options)))).toEqual(options);
+  });
+
+  it("fills in what an older or damaged style does not hold", () => {
+    const options = sanitizeMassFxOptions({
+      pixelArt: "sometimes",
+      scaleWithQuality: "yes",
+      style: {
+        blending: { opacity: 40, blendMode: 7 },
+        effects: [
+          { type: "stroke", size: 5, color: [1, 2] },
+          { type: "lensFlare", size: 5 },
+          "stroke",
+          { type: "outerGlow" },
+          { type: "outerGlow", size: 99 },
+        ],
+      },
+    });
+    expect(options.pixelArt).toBe("auto");
+    expect(options.scaleWithQuality).toBe(true);
+    expect(options.style.blending).toMatchObject({ opacity: 40, blendMode: "normal" });
+    expect(options.style.effects.map((effect) => effect.type)).toEqual(["stroke", "outerGlow"]);
+    expect(options.style.effects[0]).toEqual({ ...defaultMassFxEffect("stroke"), size: 5 });
+    expect(options.style.effects[1]).toEqual(defaultMassFxEffect("outerGlow"));
+  });
+
+  it("is the default style when nothing usable is stored", () => {
+    expect(sanitizeMassFxOptions(null)).toEqual(defaultMassFxOptions());
+    expect(sanitizeMassFxOptions("style")).toEqual(defaultMassFxOptions());
+    expect(sanitizeMassFxOptions([])).toEqual(defaultMassFxOptions());
+  });
+
+  it("is kept between sessions under its own key", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    };
+    expect(loadStoredMassFxOptions(storage)).toEqual(defaultMassFxOptions());
+    storeMassFxOptions(storage, withStroke(4));
+    expect([...saved.keys()]).toEqual([MASS_FX_STORAGE_KEY]);
+    expect(loadStoredMassFxOptions(storage)).toEqual(withStroke(4));
+
+    saved.set(MASS_FX_STORAGE_KEY, "{not json");
+    expect(loadStoredMassFxOptions(storage)).toEqual(defaultMassFxOptions());
+    expect(loadStoredMassFxOptions(null)).toEqual(defaultMassFxOptions());
+  });
+
+  it("survives a storage that refuses to save", () => {
+    const full = {
+      setItem: () => {
+        throw new Error("quota");
+      },
+    };
+    expect(() => storeMassFxOptions(full, withStroke(4))).not.toThrow();
+    expect(() => storeMassFxOptions(null, withStroke(4))).not.toThrow();
+  });
+});
+
+describe("Mass FX undo and redo", () => {
+  const strokeSize = (history: MassFxHistory): number | null => {
+    const effect = history.present.style.effects[0];
+    return effect && effect.type === "stroke" ? effect.size : null;
+  };
+
+  it("undoes and redoes a change", () => {
+    let history = initialMassFxHistory();
+    history = massFxHistoryReducer(history, { type: "set", options: withStroke(3) });
+    history = massFxHistoryReducer(history, { type: "set", options: withStroke(8) });
+    expect(strokeSize(history)).toBe(8);
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(strokeSize(history)).toBe(3);
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(history.present).toEqual(defaultMassFxOptions());
+    expect(massFxHistoryReducer(history, { type: "undo" })).toBe(history);
+    history = massFxHistoryReducer(history, { type: "redo" });
+    history = massFxHistoryReducer(history, { type: "redo" });
+    expect(strokeSize(history)).toBe(8);
+    expect(massFxHistoryReducer(history, { type: "redo" })).toBe(history);
+  });
+
+  it("makes one step of a slider that is dragged, and a new step once it is let go", () => {
+    let history = initialMassFxHistory(withStroke(3));
+    for (const size of [4, 5, 6]) {
+      history = massFxHistoryReducer(history, {
+        type: "set",
+        options: withStroke(size),
+        key: "effect:0:size",
+      });
+    }
+    expect(history.past).toHaveLength(1);
+    history = massFxHistoryReducer(history, { type: "settle" });
+    history = massFxHistoryReducer(history, {
+      type: "set",
+      options: withStroke(9),
+      key: "effect:0:size",
+    });
+    expect(history.past).toHaveLength(2);
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(strokeSize(history)).toBe(6);
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(strokeSize(history)).toBe(3);
+  });
+
+  it("drops the redo steps when something new is changed", () => {
+    let history = initialMassFxHistory();
+    history = massFxHistoryReducer(history, { type: "set", options: withStroke(3) });
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(history.future).toHaveLength(1);
+    history = massFxHistoryReducer(history, { type: "set", options: withStroke(5) });
+    expect(history.future).toEqual([]);
+  });
+
+  it("ignores a change that changes nothing", () => {
+    const history = initialMassFxHistory(withStroke(3));
+    expect(massFxHistoryReducer(history, { type: "set", options: withStroke(3) })).toBe(history);
+    expect(massFxHistoryReducer(history, { type: "settle" })).toBe(history);
+  });
+
+  it("can undo a reset", () => {
+    let history = initialMassFxHistory(withStroke(3));
+    history = massFxHistoryReducer(history, { type: "reset" });
+    expect(history.present).toEqual(defaultMassFxOptions());
+    history = massFxHistoryReducer(history, { type: "undo" });
+    expect(strokeSize(history)).toBe(3);
+  });
+
+  it("keeps the last hundred steps", () => {
+    let history = initialMassFxHistory();
+    for (let size = 1; size <= MASS_FX_HISTORY_LIMIT + 20; size += 1) {
+      history = massFxHistoryReducer(history, { type: "set", options: withStroke(size) });
+    }
+    expect(history.past).toHaveLength(MASS_FX_HISTORY_LIMIT);
+  });
+});
+
+describe("Mass FX colours", () => {
+  it("writes and reads hex colours", () => {
+    expect(massFxRgbToHex([255, 0, 128])).toBe("#ff0080");
+    expect(massFxRgbToHex([300, -4, 15.6])).toBe("#ff0010");
+    expect(massFxHexToRgb("#FF0080")).toEqual([255, 0, 128]);
+    expect(massFxHexToRgb("0a0b0c")).toEqual([10, 11, 12]);
+    expect(massFxHexToRgb("#fff")).toBeNull();
+    expect(massFxHexToRgb("red")).toBeNull();
+  });
+
+  it("shows a gradient's stops in order", () => {
+    const gradient = defaultMassFxEffect("gradientOverlay").fill.gradient;
+    expect(massFxGradientCss(gradient)).toBe("linear-gradient(90deg, #000000 0%, #ffffff 100%)");
+    expect(
+      massFxGradientCss({
+        ...gradient,
+        colorStops: [
+          { location: 80, midpoint: 50, color: [0, 0, 255] },
+          { location: 10, midpoint: 50, color: [255, 0, 0] },
+        ],
+      }),
+    ).toBe("linear-gradient(90deg, #ff0000 10%, #0000ff 80%)");
+    expect(massFxGradientCss({ ...gradient, colorStops: [] })).toBe("transparent");
+  });
+});

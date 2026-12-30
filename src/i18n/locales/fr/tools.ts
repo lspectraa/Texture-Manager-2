@@ -1,3 +1,5 @@
+import massFx from "./toolsMassFx";
+
 const tools = {
   common: {
     color: "Couleur",
@@ -727,6 +729,7 @@ const tools = {
     discoverFailed: "Could not read sprites from the input folder.",
     noSelection: "Select a sprite to edit its override.",
   },
+  massFx,
 } as const;
 
 export default tools;

@@ -142,6 +142,10 @@ const navigation = {
       label: "Randomizer",
       description: "Mix up icons. Save the code to reuse the same mix.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Add Photoshop-style layer effects to every icon in a pack.",
+    },
     convertToNewVersion: {
       label: "Converter",
       shortLabel: "Converter",

@@ -25,6 +25,9 @@ const errors: AppLocaleResources["errors"] = {
       "Bộ chuyển đổi cần cả thư mục đầu vào và đầu ra.",
     convertVersionRequired: "Bộ chuyển đổi cần phiên bản game trước đó.",
     randomizerPathsRequired: "Xáo trộn cần cả thư mục đầu vào và đầu ra.",
+    massFxPathsRequired: "Mass FX cần cả thư mục đầu vào và đầu ra.",
+    massFxNoEffect:
+      "Hãy bật ít nhất một hiệu ứng, hoặc đổi tùy chọn hòa trộn, trước khi chạy Mass FX.",
     geodeButtonsPathsRequired: "Sprite Geode cần cả thư mục đầu vào và đầu ra.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "Chưa tạo yêu cầu thao tác.",

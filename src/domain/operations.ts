@@ -1,3 +1,4 @@
+import type { MassFxOptions } from "./massFx";
 import type { MenuRecolorOptions } from "./menuRecolor";
 
 export type OperationKind =
@@ -9,7 +10,8 @@ export type OperationKind =
   | "glowMaker"
   | "geodeButtons"
   | "upscaler"
-  | "menuRecolor";
+  | "menuRecolor"
+  | "massFx";
 
 // ADR-002: Waifu2x for gamesheets, Real-ESRGAN for icons. See docs/adrs/002-upscaler-engine-split.md
 export type UpscalerModel = "realesrganAnime" | "waifu2x";
@@ -129,7 +131,8 @@ export type OperationOptions =
     }
   | ({ type: "geodeButtons" } & GeodeButtonsOptions)
   | ({ type: "upscaler" } & UpscalerOptions)
-  | ({ type: "menuRecolor" } & MenuRecolorOptions);
+  | ({ type: "menuRecolor" } & MenuRecolorOptions)
+  | ({ type: "massFx" } & MassFxOptions);
 
 export interface OperationRequest {
   kind: OperationKind;

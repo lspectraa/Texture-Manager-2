@@ -102,6 +102,10 @@ const navigation = {
       label: "ランダマイザー",
       description: "アイコンを混ぜます。コードを保存すると同じ組み合わせを再利用できます。",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "パック内のすべてのアイコンに Photoshop 風のレイヤー効果を追加します。",
+    },
     convertToNewVersion: {
       label: "コンバーター",
       shortLabel: "コンバーター",

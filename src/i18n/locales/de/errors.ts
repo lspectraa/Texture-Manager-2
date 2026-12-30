@@ -23,6 +23,9 @@ const errors = {
       "Konverter benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
     convertVersionRequired: "Konverter benötigt eine frühere Spielversion.",
     randomizerPathsRequired: "Randomizer benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
+    massFxPathsRequired: "Mass FX benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
+    massFxNoEffect:
+      "Schalte mindestens einen Effekt ein oder ändere die Fülloptionen, bevor du Mass FX ausführst.",
     geodeButtonsPathsRequired:
       "„Geode-Sprites“ benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

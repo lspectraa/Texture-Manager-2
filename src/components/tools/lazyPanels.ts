@@ -13,6 +13,9 @@ export const GlowMakerToolPanel = lazyPanel(() =>
 export const IconEditorToolPanel = lazyPanel(() =>
   import("./IconEditorToolPanel").then((module) => module.IconEditorToolPanel),
 );
+export const MassFxToolPanel = lazyPanel(() =>
+  import("./MassFxToolPanel").then((module) => module.MassFxToolPanel),
+);
 export const MenuRecolorToolPanel = lazyPanel(() =>
   import("./MenuRecolorToolPanel").then((module) => module.MenuRecolorToolPanel),
 );
@@ -38,6 +41,7 @@ const LAZY_PANELS = [
   ParticleEditorToolPanel,
   GeodeButtonsToolPanel,
   GlowMakerToolPanel,
+  MassFxToolPanel,
 ];
 
 /** Wait after the first screen before the panels are read, so they do not compete with it. */

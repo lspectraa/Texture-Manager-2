@@ -102,6 +102,10 @@ const navigation = {
       label: "随机器",
       description: "打乱图标。保存代码即可再次得到同样的组合。",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "为资源包中的每个图标添加 Photoshop 风格的图层效果。",
+    },
     convertToNewVersion: {
       label: "转换器",
       shortLabel: "转换器",

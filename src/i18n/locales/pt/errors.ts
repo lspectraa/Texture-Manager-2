@@ -23,6 +23,9 @@ const errors = {
       "O Conversor de versão exige os diretórios de entrada e de saída.",
     convertVersionRequired: "O Conversor de versão exige uma versão anterior do jogo.",
     randomizerPathsRequired: "O Randomizador exige os diretórios de entrada e de saída.",
+    massFxPathsRequired: "O Mass FX exige os diretórios de entrada e de saída.",
+    massFxNoEffect:
+      "Ative pelo menos um efeito, ou altere as opções de mesclagem, antes de executar o Mass FX.",
     geodeButtonsPathsRequired:
       "A ferramenta Sprites Geode exige os diretórios de entrada e de saída.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
