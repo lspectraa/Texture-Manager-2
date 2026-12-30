@@ -108,7 +108,9 @@ import {
   type GlowGenNamedLayer,
   type GlowGenSettings,
 } from "../../utils/iconEditorGeneratedGlow";
+import { generateSecondarySprite } from "../../utils/iconEditorGeneratedSecondary";
 import { IconEditorGeneratedGlowControls } from "./IconEditorGeneratedGlowControls";
+import { IconEditorGeneratedSecondaryControls } from "./IconEditorGeneratedSecondaryControls";
 import { MobileSheet } from "../mobile/MobileSheet";
 
 type IconLayerRole = "primary" | "secondary" | "extra" | "glow" | "capsule";
@@ -1237,6 +1239,8 @@ export function IconEditorToolPanel() {
   const [generatedGlowFrames, setGeneratedGlowFrames] = useState<GeneratedGlowFrame[]>([]);
   const [glowGenByKey, setGlowGenByKey] = useState<Record<string, GlowGenSettings>>({});
   const [committedGlowSignature, setCommittedGlowSignature] = useState("");
+  /** Component (`glowGenKeyForComponent`) where Generate secondary found nothing to fill. */
+  const [unfillableSecondaryKey, setUnfillableSecondaryKey] = useState<string | null>(null);
   const pendingTextureEditsRef = useRef(pendingTextureEdits);
   pendingTextureEditsRef.current = pendingTextureEdits;
   const [trimByFrameName, setTrimByFrameName] = useState<Record<string, TrimInsets>>({});
@@ -2658,6 +2662,58 @@ export function IconEditorToolPanel() {
   });
   isGeneratingGlowRef.current = isGeneratingGlow;
 
+  /** Sprites of the part picked in the part tabs, or of the whole icon when it has no parts. */
+  const activeComponentRoleMap: Partial<Record<IconLayerRole, string>> = isRobotIcon
+    ? robotPartRoleMap[selectedRobotPartId]
+    : isSpiderIcon
+      ? spiderPartRoleMap[selectedSpiderPartId]
+      : roleMap;
+  const activeComponentHasExtra =
+    !(isRobotIcon && selectedRobotPartId !== "01") && !(isSpiderIcon && selectedSpiderPartId !== "01");
+
+  /** One-shot edit, so undo, save, save copy and PNG export treat it like an imported sprite. */
+  const generateSecondary = () => {
+    const primaryName = activeComponentRoleMap.primary ?? "";
+    const primaryCanvas = glowSourceCanvases[primaryName];
+    if (!primaryCanvas) {
+      return;
+    }
+    const extraName = activeComponentHasExtra ? roleMap.extra : "";
+    const extraCanvas = glowSourceCanvases[extraName];
+    const generated = generateSecondarySprite(
+      { canvas: primaryCanvas, offset: getEffectiveOffset(primaryName) },
+      extraCanvas ? { canvas: extraCanvas, offset: getEffectiveOffset(extraName) } : null,
+    );
+    if (!generated) {
+      setUnfillableSecondaryKey(activeGlowGenKey);
+      return;
+    }
+    setUnfillableSecondaryKey(null);
+    // Not `roleMap.secondary`: without a real secondary that falls back to an unrelated frame.
+    const stem =
+      parseIconFrameStem(primaryName) ?? (iconStem || stripGraphicsTierSuffix(renameValue.trim()));
+    const canonicalName = buildIconFrameNameForRole(stem, "secondary");
+    const frameName =
+      resolveFrameNameFromPlist(Array.from(frameMap.values()), canonicalName) ?? canonicalName;
+    const spriteSize = { width: generated.canvas.width, height: generated.canvas.height };
+    const nextPending: Record<string, PendingFrameTextureEdit> = {
+      ...pendingTextureEditsRef.current,
+      [frameName]: {
+        sourceCanvas: generated.canvas,
+        spriteSize,
+        spriteSourceSize: spriteSize,
+        spriteOffset: generated.offset,
+        textureRotated: frameMap.get(frameName)?.textureRotated ?? false,
+        isNewFrame: !sheetInfo?.frames.some((frame) => frame.name === frameName),
+      },
+    };
+    const nextOffsets = { ...offsetEditsRef.current };
+    delete nextOffsets[frameName];
+    commitEditSnapshot(buildEditSnapshot(nextOffsets, roleMapExtraRef.current, nextPending));
+    setRoleMap((previous) => ({ ...previous, secondary: frameName }));
+    setInspectorFrameOverride(null);
+  };
+
   const robotInspectorFrameName =
     isRobotIcon && selectedRobotPartId === "01" && inspectorRole === "extra"
       ? roleMap.extra
@@ -2774,6 +2830,7 @@ export function IconEditorToolPanel() {
     setGlowGenByKey({});
     setGeneratedGlowFrames([]);
     setCommittedGlowSignature("");
+    setUnfillableSecondaryKey(null);
   }, [sheetInfo?.plistPath]);
 
   useEffect(() => {
@@ -4982,6 +5039,14 @@ export function IconEditorToolPanel() {
                     onCompositeChange={(compositeLayers) =>
                       updateGlowGenSettings(activeGlowGenKey, { compositeLayers })
                     }
+                  />
+                ) : null}
+                {inspectorRole === "secondary" ? (
+                  <IconEditorGeneratedSecondaryControls
+                    hasPrimary={Boolean(activeComponentRoleMap.primary)}
+                    nothingToFill={unfillableSecondaryKey === activeGlowGenKey}
+                    disabled={isBusy}
+                    onGenerate={generateSecondary}
                   />
                 ) : null}
                 {!effectiveInspectorFrameName && !(inspectorRole === "glow" && activeGlowGen.enabled) ? (

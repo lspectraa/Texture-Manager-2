@@ -5752,6 +5752,13 @@ label.checkbox.tm-icon-editor-hide-border.tm-icon-editor-viewport-hud-hide-borde
   color: var(--tm-text-muted);
 }
 
+.tm-icon-editor-generate-secondary-btn {
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.82rem;
+}
+
 .tm-icon-editor-generated-glow-enable {
   align-items: center;
   gap: 8px;
@@ -14007,6 +14014,10 @@ body.tm-pack-library-dragging .tm-pack-applied-available-item {
 }
 
 [data-shell="mobile"] .tm-mobile-sheet-root.tm-icon-editor-sheet .tm-icon-editor-remove-extra-btn {
+  min-height: var(--tm-mobile-control-min-height);
+}
+
+[data-shell="mobile"] .tm-icon-editor-sheet .tm-icon-editor-generate-secondary-btn {
   min-height: var(--tm-mobile-control-min-height);
 }
 

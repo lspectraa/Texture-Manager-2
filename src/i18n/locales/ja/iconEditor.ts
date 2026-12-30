@@ -136,6 +136,13 @@ const iconEditor = {
     needsPrimary: "先にこのパーツのプライマリを設定してください。",
     offsetLockedHint: "オフセットはグロウメーカーがパーツから設定します。編集できません。",
   },
+  generatedSecondary: {
+    title: "生成セカンダリ",
+    generate: "セカンダリを生成",
+    hint: "このパーツの透明な部分をカラー 2 で塗り、隙間が見えないように周囲の絵の下へ 1 ピクセル広げます。現在のセカンダリスプライトを置き換えます。",
+    needsPrimary: "先にこのパーツのプライマリを設定してください。",
+    nothingToFill: "このパーツには、閉じたアウトラインの内側に透明な部分がないため、カラー 2 が見える場所がありません。",
+  },
   dialogs: {
     selectPlistSheet: "plist シートを選択",
     selectReplacementTexture: "{{role}} の置き換えテクスチャを選択",
