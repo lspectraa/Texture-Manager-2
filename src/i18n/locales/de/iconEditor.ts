@@ -70,6 +70,7 @@ const iconEditor = {
     framesTab: "Frames",
     inspectorTab: "Inspektor",
     colorsTab: "Farben",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Icon color tint options",
     colorsTargetsAria: "Tint layer",
     colorsPaletteAria: "Color palette",
@@ -142,6 +143,26 @@ const iconEditor = {
     hint: "Füllt die durchsichtigen Stellen dieser Komponente mit Farbe 2, einen Pixel weit unter die Zeichnung, damit keine Lücken sichtbar sind. Ersetzt das aktuelle Sekundär-Sprite.",
     needsPrimary: "Lege zuerst ein Primär-Sprite für diese Komponente fest.",
     nothingToFill: "Diese Komponente hat keine durchsichtige Fläche innerhalb einer geschlossenen Kontur. Farbe 2 wäre nirgends zu sehen.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra und Kapsel",
+    fitTitle: "Qualität und Pixel-Art",
+    showPreview: "Vorschau anzeigen",
+    apply: "Auf Icon anwenden",
+    applying: "Wird angewendet…",
+    applyHint:
+      "Fügt diese Effekte dem Icon als einen Schritt hinzu, den du rückgängig machen kannst. Andere Icons bleiben unverändert.",
+    generatedGlow:
+      "Der generierte Glow erhält keine Effekte. Er wird nach dem Anwenden neu um das Icon gezeichnet.",
+    notices: {
+      noIcon: "Öffne ein Icon-Sheet, um Icon FX zu verwenden.",
+      noEffect: "Schalte einen Effekt ein, um ihn auf diesem Icon zu sehen.",
+      noSprites: "Dieses Icon hat keine Sprites der eingeschalteten Arten.",
+      previewing: "Das ist nur eine Vorschau. Wende sie an, um die Effekte zu behalten.",
+      previewOff: "Die Vorschau ist aus. Du kannst die Effekte trotzdem anwenden.",
+      applied: "Effekte angewendet. Speichere das Icon, um sie zu behalten.",
+      iconChanged: "Das Icon wurde geändert, bevor die Effekte fertig waren. Wende sie erneut an.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Plist-Sheet auswählen",

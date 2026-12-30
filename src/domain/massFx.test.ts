@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../i18n/locales/en";
 import {
+  ICON_FX_STORAGE_KEY,
   MASS_FX_BLEND_MODES,
   MASS_FX_CONTOUR_PRESETS,
   MASS_FX_EFFECT_ORDER,
@@ -404,6 +405,19 @@ describe("a stored Mass FX style", () => {
     saved.set(MASS_FX_STORAGE_KEY, "{not json");
     expect(loadStoredMassFxOptions(storage)).toEqual(defaultMassFxOptions());
     expect(loadStoredMassFxOptions(null)).toEqual(defaultMassFxOptions());
+  });
+
+  it("is kept apart from the Icon FX style", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    };
+    storeMassFxOptions(storage, withStroke(4));
+    expect(loadStoredMassFxOptions(storage, ICON_FX_STORAGE_KEY)).toEqual(defaultMassFxOptions());
+    storeMassFxOptions(storage, withStroke(9), ICON_FX_STORAGE_KEY);
+    expect(loadStoredMassFxOptions(storage)).toEqual(withStroke(4));
+    expect(loadStoredMassFxOptions(storage, ICON_FX_STORAGE_KEY)).toEqual(withStroke(9));
   });
 
   it("reads a style saved before the sprite types with the new defaults and keeps the rest", () => {

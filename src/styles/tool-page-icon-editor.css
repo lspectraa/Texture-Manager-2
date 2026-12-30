@@ -122,7 +122,7 @@
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button.tm-icon-editor-viewport-hud-save--unsaved:not(:disabled) {
   background: var(--acc-fill);
-  color: var(--acc-ink, #04131a);
+  color: #0a1a16;
   box-shadow: 0 0 18px color-mix(in srgb, var(--acc-fill) 35%, transparent);
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-zoom-row {
@@ -311,6 +311,11 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-tabs {
   flex: 0 1 auto;
 }
+/* Three tabs fit the panel at its default width. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-tabs .tm-tab {
+  padding: 0 8px;
+  font-size: 13px;
+}
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-side-panel-toggle {
   width: 30px;
   height: 30px;
@@ -324,10 +329,10 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
   color: var(--paper);
   box-shadow: inset 0 0 0 1px var(--rim-strong);
 }
-/* Colors tab hides the inspector body; the inspector tab never renders the colors. */
-[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-part-tabs,
-[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-plist-role-tabs,
-[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-colors-tab .tm-icon-editor-plist-scroll {
+/* The Colors and Icon FX tabs hide the inspector body; the inspector tab renders neither. */
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-inspector-hidden .tm-icon-editor-part-tabs,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-inspector-hidden .tm-icon-editor-plist-role-tabs,
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-plist-overlay.is-inspector-hidden .tm-icon-editor-plist-scroll {
   display: none;
 }
 
@@ -578,4 +583,93 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
     inset 0 0 0 1.5px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 70%, #fff),
     0 0 16px color-mix(in srgb, var(--acc-fill, var(--sky-fill)) 28%, transparent);
+}
+
+/* ---------- Icon FX: the Mass FX controls in the side panel and in the Android sheet --------- */
+[data-shell] .tm-icon-fx {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+[data-shell] .tm-icon-fx-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-icon-fx-sec > h4 {
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--head);
+}
+/* The list stands above the selected effect however wide the window is. */
+[data-shell] .tm-icon-fx .tm-fx-layout,
+[data-shell] .tm-icon-fx .tm-fx-contour {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell] .tm-icon-fx .tm-fx-rows {
+  display: flex;
+}
+[data-shell] .tm-icon-fx .tm-fx-sprites.is-compact {
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: var(--sp-2) var(--sp-3);
+}
+[data-shell] .tm-icon-fx-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+}
+[data-shell] .tm-icon-fx-notice {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hint);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-icon-fx-notice.is-error {
+  color: var(--head);
+  font-weight: 600;
+}
+[data-shell] .tm-icon-fx-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+}
+[data-shell] .tm-icon-fx-actions-row .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell] .tm-icon-fx-apply {
+  gap: 6px;
+}
+/* The preview shows on the stage behind the sheet, in the colors it has. A tap still closes. */
+[data-shell="mobile"] .tm-icon-editor-sheet-fx .tm-m-sheet-back {
+  background: none;
+}
+[data-shell="mobile"] .tm-icon-fx-apply {
+  flex: 1 1 auto;
+  min-height: var(--tap);
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px;
+}
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx .tm-icon-fx-actions {
+  flex: 0 0 auto;
+  padding: var(--sp-3) 2px 2px;
+  border-top: 1px solid var(--hair-soft);
 }
