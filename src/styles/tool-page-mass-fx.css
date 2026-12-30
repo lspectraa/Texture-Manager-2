@@ -414,6 +414,8 @@
 }
 [data-shell="desktop"] .tm-fx-preview-sec {
   padding-bottom: var(--sp-3);
+  /* In a short window the icons keep a usable height and the panel scrolls to its buttons. */
+  overflow-y: auto;
 }
 [data-shell] .tm-fx-preview {
   /* The three backgrounds an icon can be judged on. */
