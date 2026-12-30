@@ -2,6 +2,17 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "Sprites con efectos",
+  spriteTypesDescription:
+    "Elige qué capas de cada icono reciben los efectos. Las demás se quedan como están.",
+  spriteTypeHints: {
+    primary: "La capa principal, teñida con el primer color del jugador.",
+    secondary: "La capa teñida con el segundo color del jugador.",
+    extra: "Detalles que el juego no tiñe y la cápsula de un ovni.",
+    glow: "El contorno detrás del icono. La vista previa lo muestra mientras esto está activado.",
+  },
+  spriteTypesNone:
+    "Todos los tipos de sprite están desactivados, así que no se aplica ningún efecto.",
   styleTitle: "Estilo de capa",
   styleDescription:
     "Activa los efectos que se aplicarán a cada icono. Se combinan igual que en Photoshop.",
@@ -42,9 +53,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   scaleWithQuality: "Escalar los tamaños según la calidad de la hoja",
   scaleWithQualityHint:
     "Los valores en píxeles son para hojas UHD. Las HD usan la mitad y las de baja calidad un cuarto, así las tres se ven igual en el juego.",
-  skipGlowFrames: "Dejar los fotogramas de brillo como están",
-  skipGlowFramesHint:
-    "Los fotogramas de brillo son el contorno que el juego dibuja detrás del icono. Aplicarles el estilo suele quedar mal.",
   pixelArt: "Pixel art",
   pixelArtHint:
     "Auto detecta los iconos dibujados con píxeles cuadrados grandes y mantiene los efectos en esa cuadrícula con bordes duros. Sí fuerza los bordes duros; No siempre suaviza.",
@@ -79,15 +87,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "No se encontraron hojas de iconos en esta carpeta.",
     appOnly: "La vista previa necesita la app de escritorio o de Android.",
     failed: "Vista previa no disponible",
-    summary: "{{shown}} de {{total}} hojas · {{quality}}",
+    summary: "Primer icono de cada tipo · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "Baja",
     },
     pixelArtNote: "Pixel art, bloques de {{block}} px.",
-    moreIcons: "Más iconos",
-    moreIconsHint: "Mostrar los siguientes iconos del pack",
     reload: "Recargar",
     reloadHint: "Volver a leer el pack del disco",
   },

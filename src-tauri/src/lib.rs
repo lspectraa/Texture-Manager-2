@@ -10,7 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
-use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview, MAX_PREVIEW_ICONS};
+use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview};
 use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
@@ -1155,8 +1155,6 @@ async fn glow_maker_preview_cmd(
 async fn mass_fx_preview_cmd(
     input_dir: String,
     options: MassFxOptions,
-    offset: Option<usize>,
-    limit: Option<usize>,
     refresh: Option<bool>,
     game_files: tauri::State<'_, GameFilesState>,
 ) -> Result<MassFxPreview, String> {
@@ -1170,8 +1168,6 @@ async fn mass_fx_preview_cmd(
         mass_fx_preview(
             &input,
             &options,
-            offset.unwrap_or(0),
-            limit.unwrap_or(MAX_PREVIEW_ICONS),
             refresh.unwrap_or(false),
             &layout,
         )

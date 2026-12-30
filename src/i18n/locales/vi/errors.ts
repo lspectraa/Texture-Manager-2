@@ -28,6 +28,7 @@ const errors: AppLocaleResources["errors"] = {
     massFxPathsRequired: "Mass FX cần cả thư mục đầu vào và đầu ra.",
     massFxNoEffect:
       "Hãy bật ít nhất một hiệu ứng, hoặc đổi tùy chọn hòa trộn, trước khi chạy Mass FX.",
+    massFxNoSpriteType: "Hãy bật ít nhất một loại sprite trước khi chạy Mass FX.",
     geodeButtonsPathsRequired: "Sprite Geode cần cả thư mục đầu vào và đầu ra.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "Chưa tạo yêu cầu thao tác.",

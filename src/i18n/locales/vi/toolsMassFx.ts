@@ -2,6 +2,15 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "Sprite có hiệu ứng",
+  spriteTypesDescription: "Chọn lớp nào của mỗi icon nhận hiệu ứng. Các lớp khác được giữ nguyên.",
+  spriteTypeHints: {
+    primary: "Lớp chính, được tô bằng màu thứ nhất của người chơi.",
+    secondary: "Lớp được tô bằng màu thứ hai của người chơi.",
+    extra: "Các chi tiết game không tô màu và viên nang của UFO.",
+    glow: "Đường viền phía sau icon. Bản xem trước hiện nó khi mục này được bật.",
+  },
+  spriteTypesNone: "Mọi loại sprite đều đang tắt nên không có hiệu ứng nào được áp dụng.",
   styleTitle: "Kiểu lớp",
   styleDescription:
     "Bật các hiệu ứng sẽ áp dụng cho mọi icon. Chúng được kết hợp giống như trong Photoshop.",
@@ -41,9 +50,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   scaleWithQuality: "Co giãn kích thước theo chất lượng sheet",
   scaleWithQualityHint:
     "Giá trị pixel dành cho sheet UHD. Sheet HD dùng một nửa và sheet thấp dùng một phần tư, nên cả ba trông giống nhau trong game.",
-  skipGlowFrames: "Giữ nguyên các khung glow",
-  skipGlowFramesHint:
-    "Khung glow là đường viền game vẽ phía sau icon. Áp kiểu cho chúng thường trông không ổn.",
   pixelArt: "Pixel art",
   pixelArtHint:
     "Tự động tìm các icon vẽ bằng điểm ảnh vuông lớn và giữ hiệu ứng theo lưới đó với cạnh sắc. Bật luôn dùng cạnh sắc; Tắt luôn làm mượt.",
@@ -78,15 +84,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "Không tìm thấy sheet icon nào trong thư mục này.",
     appOnly: "Xem trước cần ứng dụng máy tính hoặc Android.",
     failed: "Không có xem trước",
-    summary: "{{shown}} trên {{total}} sheet · {{quality}}",
+    summary: "Icon đầu tiên của mỗi loại · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "Thấp",
     },
     pixelArtNote: "Pixel art, khối {{block}} px.",
-    moreIcons: "Icon khác",
-    moreIconsHint: "Hiện các icon tiếp theo của gói",
     reload: "Tải lại",
     reloadHint: "Đọc lại gói từ đĩa",
   },

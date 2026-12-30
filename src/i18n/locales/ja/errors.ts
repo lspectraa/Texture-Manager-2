@@ -24,6 +24,7 @@ const errors = {
     randomizerPathsRequired: "ランダマイザーには入力と出力の両方のディレクトリが必要です。",
     massFxPathsRequired: "Mass FX には入力と出力の両方のディレクトリが必要です。",
     massFxNoEffect: "Mass FX を実行する前に、効果を 1 つ以上オンにするか、レイヤー効果の設定を変更してください。",
+    massFxNoSpriteType: "Mass FX を実行する前に、スプライトの種類を 1 つ以上オンにしてください。",
     geodeButtonsPathsRequired:
       "Geode スプライトには入力と出力の両方のディレクトリが必要です。",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

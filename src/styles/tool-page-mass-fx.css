@@ -4,6 +4,25 @@
    (sections, fields, sliders, checkboxes, buttons) lives in tool-components.css.
    ============================================================================= */
 
+/* ---------- Sprites section: which layers of an icon get the style ----------- */
+[data-shell] .tm-fx-sprites {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--sp-3) var(--sp-4);
+  align-items: start;
+  min-width: 0;
+}
+/* No labelled field stands beside these checkboxes, so there is nothing to line up with. */
+[data-shell] .tm-fx-sprites .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell] .tm-fx-sprites-none {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hint);
+}
+
 /* ---------- Style section: toolbar, list and editor -------------------------- */
 [data-shell] .tm-fx-style {
   display: flex;

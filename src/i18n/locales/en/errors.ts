@@ -29,6 +29,7 @@ const errors = {
     massFxPathsRequired: "Mass FX requires both input and output directories.",
     massFxNoEffect:
       "Switch on at least one effect, or change the blending options, before running Mass FX.",
+    massFxNoSpriteType: "Switch on at least one sprite type before running Mass FX.",
     geodeButtonsPathsRequired:
       "Geode Sprites requires both input and output directories.",
     menuRecolorPathsRequired:

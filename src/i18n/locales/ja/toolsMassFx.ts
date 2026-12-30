@@ -2,6 +2,15 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "効果を付けるスプライト",
+  spriteTypesDescription: "各アイコンのどのレイヤーに効果を付けるかを選びます。それ以外はそのまま残ります。",
+  spriteTypeHints: {
+    primary: "プレイヤーの 1 つ目の色で着色されるメインのレイヤーです。",
+    secondary: "プレイヤーの 2 つ目の色で着色されるレイヤーです。",
+    extra: "ゲームが着色しない細部と、UFO のカプセルです。",
+    glow: "アイコンの後ろの輪郭です。オンの間はプレビューにも表示されます。",
+  },
+  spriteTypesNone: "すべてのスプライトの種類がオフのため、効果は適用されません。",
   styleTitle: "レイヤースタイル",
   styleDescription: "各アイコンに適用する効果をオンにします。Photoshop と同じ方法で合成されます。",
   blendingOptions: "レイヤー効果",
@@ -39,8 +48,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   packOptionsDescription: "スタイルをパックに合わせる方法です。",
   scaleWithQuality: "シートの画質に合わせてサイズを拡大・縮小",
   scaleWithQualityHint: "ピクセル値は UHD シート用です。HD シートは半分、低画質シートは 4 分の 1 を使うため、ゲーム内では 3 つとも同じに見えます。",
-  skipGlowFrames: "グローのフレームはそのままにする",
-  skipGlowFramesHint: "グローのフレームは、ゲームがアイコンの後ろに描く輪郭です。これにもスタイルを適用すると、たいてい不自然になります。",
   pixelArt: "ピクセルアート",
   pixelArtHint:
     "「自動」は大きな正方形のピクセルで描かれたアイコンを見つけ、効果をそのグリッドに合わせて輪郭をくっきり保ちます。「オン」は常にくっきり、「オフ」は常に滑らかにします。",
@@ -75,15 +82,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "このフォルダーにアイコンシートが見つかりません。",
     appOnly: "プレビューにはデスクトップ版または Android 版アプリが必要です。",
     failed: "プレビューを利用できません",
-    summary: "{{total}} シート中 {{shown}} · {{quality}}",
+    summary: "各種類の最初のアイコン · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "低",
     },
     pixelArtNote: "ピクセルアート、{{block}} px ブロック。",
-    moreIcons: "ほかのアイコン",
-    moreIconsHint: "パックの次のアイコンを表示",
     reload: "再読み込み",
     reloadHint: "パックをディスクから読み込み直す",
   },

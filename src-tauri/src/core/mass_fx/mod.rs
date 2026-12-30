@@ -10,6 +10,7 @@ pub mod pixel_art;
 pub mod preview;
 pub mod raster;
 pub mod render;
+pub mod sprite_types;
 pub mod style;
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use super::memory::{
 };
 use super::pixel_art::style_sheet_sprites;
 use super::render::{style_is_identity, style_padding, RenderOptions};
+use super::sprite_types::SpriteType;
 use super::style::MassFxOptions;
 use super::MASS_FX_OUTPUT_DIR;
 use crate::core::contracts::{phase_defaults, MergerOptions, OperationPlan, SplitterOptions};
@@ -118,9 +119,9 @@ fn sheets_at_once(usual: u32, heaviest: u64) -> u32 {
     fitting.clamp(1, u64::from(usual.max(1))) as u32
 }
 
-/// True for a frame a run leaves as it is.
+/// True for a frame a run leaves as it is: one of a sprite type that is switched off.
 pub fn skips_frame(options: &MassFxOptions, frame_name: &str) -> bool {
-    options.skip_glow_frames && frame_name.to_ascii_lowercase().contains("_glow_")
+    !options.sprite_types.includes(SpriteType::of(frame_name))
 }
 
 fn progress_total_as_u32(total: usize) -> u32 {
@@ -289,6 +290,11 @@ where
             "mass fx has no effect switched on",
         ));
     }
+    if options.sprite_types.is_empty() {
+        return Err(AppError::InvalidOperation(
+            "mass fx has no sprite type switched on",
+        ));
+    }
     let icons_dir = icons_dir_of(Path::new(&plan.input_dir))?;
     let styled_dir = styled_dir_of(Path::new(&plan.output_dir));
     fs::create_dir_all(&styled_dir)?;
@@ -380,7 +386,7 @@ where
             level: ReportLevel::Info,
             message: format!(
                 "Mass FX styled {frames_styled} frames in {sheets_written} sheets; \
-                 {frames_skipped} glow frames left as they were; \
+                 {frames_skipped} frames of other sprite types left as they were; \
                  {pixel_art_sheets} sheets drawn as pixel art."
             ),
             file: None,

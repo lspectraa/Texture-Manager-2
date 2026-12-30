@@ -279,6 +279,22 @@ pub fn style_sheet_sprites(
     mode: PixelArtMode,
     skip: impl Fn(&str) -> bool + Sync,
 ) -> Result<(PixelArt, usize), StyleTooLarge> {
+    style_shown_sprites(sprites, plist_root, style, pixel_scale, mode, skip, |_| {
+        true
+    })
+}
+
+/// Like [`style_sheet_sprites`], but only the frames for which `shown` is true are drawn. They
+/// come out as they do when the whole sheet is drawn, and a sheet that is over a limit still is.
+pub fn style_shown_sprites(
+    sprites: &mut BTreeMap<String, RgbaImage>,
+    plist_root: &mut Value,
+    style: &MassFxStyle,
+    pixel_scale: f32,
+    mode: PixelArtMode,
+    skip: impl Fn(&str) -> bool + Sync,
+    shown: impl Fn(&str) -> bool + Sync,
+) -> Result<(PixelArt, usize), StyleTooLarge> {
     use rayon::prelude::*;
 
     // Before the sheet's grid is looked for, which one loose pixel would hide, and at full size:
@@ -307,7 +323,7 @@ pub fn style_sheet_sprites(
 
     let grown: Vec<(&String, Padding)> = sprites
         .par_iter_mut()
-        .filter(|(name, _)| !skip(name.as_str()))
+        .filter(|(name, _)| !skip(name.as_str()) && shown(name.as_str()))
         .map(|(name, sprite)| {
             let styled = render_sprite(sprite, style, pixel_scale, pixel_art);
             *sprite = styled.image;

@@ -2,6 +2,16 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "Sprites mit Effekten",
+  spriteTypesDescription:
+    "Wähle, welche Ebenen jedes Icons die Effekte bekommen. Die anderen bleiben unverändert.",
+  spriteTypeHints: {
+    primary: "Die Hauptebene, eingefärbt in der ersten Farbe des Spielers.",
+    secondary: "Die Ebene in der zweiten Farbe des Spielers.",
+    extra: "Details, die das Spiel nicht einfärbt, und die Kapsel eines UFOs.",
+    glow: "Der Umriss hinter dem Icon. Die Vorschau zeigt ihn, solange dies eingeschaltet ist.",
+  },
+  spriteTypesNone: "Alle Sprite-Arten sind ausgeschaltet, daher werden keine Effekte angewendet.",
   styleTitle: "Ebenenstil",
   styleDescription:
     "Schalte die Effekte ein, die auf jedes Icon angewendet werden. Sie werden wie in Photoshop kombiniert.",
@@ -42,9 +52,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   scaleWithQuality: "Größen an die Qualität des Sheets anpassen",
   scaleWithQualityHint:
     "Pixelwerte gelten für UHD-Sheets. HD-Sheets nutzen die Hälfte, Low-Sheets ein Viertel, damit alle drei im Spiel gleich aussehen.",
-  skipGlowFrames: "Glow-Frames unverändert lassen",
-  skipGlowFramesHint:
-    "Glow-Frames sind der Umriss, den das Spiel hinter einem Icon zeichnet. Sie mitzugestalten sieht meist falsch aus.",
   pixelArt: "Pixel-Art",
   pixelArtHint:
     "„Auto“ erkennt Icons aus großen quadratischen Pixeln und hält die Effekte mit harten Kanten auf diesem Raster. „Ein“ erzwingt harte Kanten, „Aus“ blendet immer weich.",
@@ -79,15 +86,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "In diesem Ordner wurden keine Icon-Sheets gefunden.",
     appOnly: "Die Vorschau benötigt die Desktop- oder Android-App.",
     failed: "Vorschau nicht verfügbar",
-    summary: "{{shown}} von {{total}} Sheets · {{quality}}",
+    summary: "Erstes Icon jeder Art · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "Low",
     },
     pixelArtNote: "Pixel-Art, Blöcke von {{block}} px.",
-    moreIcons: "Weitere Icons",
-    moreIconsHint: "Die nächsten Icons des Packs zeigen",
     reload: "Neu laden",
     reloadHint: "Das Pack erneut von der Festplatte lesen",
   },

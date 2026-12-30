@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::sprite_types::StyledSpriteTypes;
+
 /// Photoshop allows up to ten instances of the effects that carry a "+" in its dialog.
 pub const MAX_EFFECT_INSTANCES: usize = 10;
 /// Largest Size, in pixels, of a shadow, glow, bevel or stroke.
@@ -961,8 +963,8 @@ pub struct MassFxOptions {
     /// them and low sheets a quarter, so every quality of an icon looks the same.
     pub scale_with_quality: bool,
     pub pixel_art: PixelArtMode,
-    /// Leave the `_glow_` outline frames as they are.
-    pub skip_glow_frames: bool,
+    /// The sprites that get the style. The others stay as they are.
+    pub sprite_types: StyledSpriteTypes,
 }
 
 impl Default for MassFxOptions {
@@ -971,7 +973,7 @@ impl Default for MassFxOptions {
             style: MassFxStyle::default(),
             scale_with_quality: true,
             pixel_art: PixelArtMode::Auto,
-            skip_glow_frames: true,
+            sprite_types: StyledSpriteTypes::default(),
         }
     }
 }

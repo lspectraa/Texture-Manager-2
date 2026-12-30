@@ -748,7 +748,12 @@
   "options": {
     "pixelArt": "auto",
     "scaleWithQuality": true,
-    "skipGlowFrames": true,
+    "spriteTypes": {
+      "extra": false,
+      "glow": false,
+      "primary": true,
+      "secondary": false
+    },
     "style": {
       "blending": {
         "blendInteriorEffectsAsGroup": false,

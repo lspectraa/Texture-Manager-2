@@ -2,6 +2,15 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "효과를 적용할 스프라이트",
+  spriteTypesDescription: "각 아이콘의 어떤 레이어에 효과를 적용할지 선택합니다. 나머지는 그대로 유지됩니다.",
+  spriteTypeHints: {
+    primary: "플레이어의 첫 번째 색으로 칠해지는 주 레이어입니다.",
+    secondary: "플레이어의 두 번째 색으로 칠해지는 레이어입니다.",
+    extra: "게임이 색을 입히지 않는 세부 요소와 UFO의 캡슐입니다.",
+    glow: "아이콘 뒤의 윤곽선입니다. 켜져 있는 동안 미리보기에 표시됩니다.",
+  },
+  spriteTypesNone: "모든 스프라이트 종류가 꺼져 있어 효과가 적용되지 않습니다.",
   styleTitle: "레이어 스타일",
   styleDescription: "모든 아이콘에 적용할 효과를 켜세요. Photoshop과 같은 방식으로 합성됩니다.",
   blendingOptions: "혼합 옵션",
@@ -39,8 +48,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   packOptionsDescription: "스타일을 팩에 맞추는 방법입니다.",
   scaleWithQuality: "시트 품질에 맞춰 크기 조절",
   scaleWithQualityHint: "픽셀 값은 UHD 시트 기준입니다. HD 시트는 절반, 저화질 시트는 4분의 1을 사용하므로 게임에서 세 가지가 똑같이 보입니다.",
-  skipGlowFrames: "글로우 프레임은 그대로 두기",
-  skipGlowFramesHint: "글로우 프레임은 게임이 아이콘 뒤에 그리는 윤곽선입니다. 여기에도 스타일을 입히면 보통 어색해 보입니다.",
   pixelArt: "픽셀 아트",
   pixelArtHint:
     "자동은 큰 정사각 픽셀로 그린 아이콘을 찾아 효과를 그 격자에 맞추고 가장자리를 선명하게 유지합니다. 켬은 항상 선명하게, 끔은 항상 부드럽게 처리합니다.",
@@ -75,15 +82,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "이 폴더에서 아이콘 시트를 찾지 못했습니다.",
     appOnly: "미리보기는 데스크톱 또는 Android 앱에서만 사용할 수 있습니다.",
     failed: "미리보기를 사용할 수 없음",
-    summary: "시트 {{total}}개 중 {{shown}}개 · {{quality}}",
+    summary: "종류별 첫 번째 아이콘 · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "저화질",
     },
     pixelArtNote: "픽셀 아트, {{block}} px 블록.",
-    moreIcons: "아이콘 더 보기",
-    moreIconsHint: "팩의 다음 아이콘 표시",
     reload: "다시 불러오기",
     reloadHint: "디스크에서 팩을 다시 읽기",
   },
