@@ -88,20 +88,24 @@ function decodePng(file: Buffer): SecondaryPixels {
 
 const numbers = (text = ""): number[] => (text.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 
-/** Every sprite of a sheet, trimmed the way the Icon Editor trims it. Null if the app rejects it. */
-function readSprites(plistPath: string): Map<string, SecondarySourceLayer> | null {
+/**
+ * Every sprite of a sheet, trimmed the way the Icon Editor trims it. Frames with an unreadable
+ * offset or source size are left out, as the app does (`frame_matches_icon_plist_format`).
+ */
+function readSprites(plistPath: string): Map<string, SecondarySourceLayer> {
   const xml = fs.readFileSync(plistPath, "utf8");
   const atlas = decodePng(fs.readFileSync(plistPath.replace(/\.plist$/, ".png")));
   const sprites = new Map<string, SecondarySourceLayer>();
   for (const [, name, body] of xml.matchAll(/<key>([^<]+\.png)<\/key>\s*<dict>([\s\S]*?)<\/dict>/g)) {
-    const field = (key: string) =>
-      numbers(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)<`).exec(body)?.[1]);
+    const field = (key: string, absent = "") =>
+      numbers(new RegExp(`<key>${key}</key>\\s*<string>([^<]*)<`).exec(body)?.[1] ?? absent);
     const [left, top] = field("textureRect");
     const [width, height] = field("spriteSize");
-    const [offsetX, offsetY] = field("spriteOffset");
-    if (offsetX === undefined || offsetY === undefined) {
-      return null;
+    const offset = field("spriteOffset", "{0,0}");
+    if (offset.length !== 2 || field("spriteSourceSize", "{0,0}").length !== 2) {
+      continue;
     }
+    const [offsetX, offsetY] = offset;
     const rotated = /<key>textureRotated<\/key>\s*<true/.test(body);
     const alphaRows: number[] = [];
     const alphaColumns: number[] = [];
@@ -152,12 +156,14 @@ function readSprites(plistPath: string): Map<string, SecondarySourceLayer> | nul
  * Compares the generated sprite with the icon, using plist offsets and a flood fill of its own.
  * `outside` counts filled pixels that are not enclosed by the icon or touch the outside.
  * `gaps` counts unfilled pixels inside the outline: holes, and solid artwork that is not dark.
+ * `seams` counts solid pixels beside a filled hole that could hide the fill but do not.
+ * `fringes` counts filled outline pixels that touch the outside, diagonals included.
  */
 function measure(
   primary: SecondarySourceLayer,
   extra: SecondarySourceLayer | null,
   generated: SecondarySourceLayer | null,
-): { filled: number; outside: number; gaps: number } {
+): { filled: number; outside: number; gaps: number; seams: number; fringes: number } {
   const margin = 2 + (extra ? Math.max(extra.pixels.width, extra.pixels.height) : 0);
   const width = primary.pixels.width + margin * 2;
   const height = primary.pixels.height + margin * 2;
@@ -201,9 +207,27 @@ function measure(
       }
     }
   }
-  const result = { filled: 0, outside: 0, gaps: 0 };
+  const around = (index: number): number[] => [
+    ...sides(index),
+    ...[index - width - 1, index - width + 1, index + width - 1, index + width + 1].filter(
+      (next) => next >= 0 && next < alpha.length,
+    ),
+  ];
+  const isFilled = (index: number): boolean => white[index * 4 + 3] > 0;
+  const result = { filled: 0, outside: 0, gaps: 0, seams: 0, fringes: 0 };
   for (let index = 0; index < alpha.length; index += 1) {
-    if (white[index * 4 + 3]) {
+    if (isSolid(index)) {
+      const near = around(index);
+      if (isFilled(index)) {
+        result.fringes += light[index] <= 40 && near.some((next) => reached[next]) ? 1 : 0;
+      } else if (
+        near.every((next) => isSolid(next) || isFilled(next)) &&
+        near.some((next) => isSeeThrough(next))
+      ) {
+        result.seams += 1;
+      }
+    }
+    if (isFilled(index)) {
       result.filled += 1;
       if (reached[index] || sides(index).some((next) => reached[next])) {
         result.outside += 1;
@@ -220,23 +244,23 @@ function measure(
 }
 
 describe.skipIf(packs.length === 0)("generated secondary on real icons", () => {
-  it.each(packs)("stays inside and leaves no gaps: $name", ({ sheets }) => {
+  it.each(packs)("stays inside and leaves no gaps or seams: $name", ({ sheets }) => {
     const step = Math.max(1, Math.ceil(sheets.length / SHEETS_PER_PACK));
     const failures: string[] = [];
     let icons = 0;
     let filled = 0;
     for (const sheet of sheets.filter((_, index) => index % step === 0)) {
       const sprites = readSprites(sheet);
-      for (const [name, primary] of sprites ?? []) {
+      for (const [name, primary] of sprites) {
         const stem = /^(.+_\d+)_001\.png$/.exec(name)?.[1];
         if (!stem) {
           continue;
         }
-        const extra = sprites?.get(`${stem}_extra_001.png`) ?? null;
+        const extra = sprites.get(`${stem}_extra_001.png`) ?? null;
         const result = measure(primary, extra, generateSecondaryLayer(primary, extra));
         icons += 1;
         filled += result.filled;
-        if (result.outside > 0 || result.gaps > 0) {
+        if (result.outside + result.gaps + result.seams + result.fringes > 0) {
           failures.push(`${path.relative(PACKS_DIR, sheet)} ${name} ${JSON.stringify(result)}`);
         }
       }

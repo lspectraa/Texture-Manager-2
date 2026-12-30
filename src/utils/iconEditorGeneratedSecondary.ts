@@ -4,7 +4,9 @@
  * Icon format: sprites stack as glow, secondary, primary, extra. The primary carries the color 1
  * artwork and leaves transparent holes where color 2 shows. The outline is in the primary or, in
  * many packs, in the extra sprite on top. The secondary sits behind both, so the generated one is
- * flat white (tinted by the game) and covers everything inside the outline.
+ * flat white (tinted by the game) and covers everything inside the outline, plus one pixel hidden
+ * under the outline. Without that pixel the background shows between fill and outline as a thin
+ * line whenever the icon is drawn scaled or turned.
  */
 
 /** Same shape as `ImageData`, so the fill can be tested without a canvas. */
@@ -143,6 +145,35 @@ export function classifySecondaryRegions(icon: SecondaryPixels): Uint8Array {
 }
 
 /**
+ * True for an outline pixel next to the interior with no outside pixel around it, not even
+ * diagonally. Scaling blends neighboring pixels, so fill any closer to the outside would show as
+ * a colored fringe around the icon. Outlines one pixel wide therefore get no overlap.
+ */
+function isUnderOutline(
+  regions: Uint8Array,
+  width: number,
+  height: number,
+  index: number,
+): boolean {
+  const x = index % width;
+  const y = (index - x) / width;
+  const onSpriteEdge = x === 0 || x === width - 1 || y === 0 || y === height - 1;
+  if (regions[index] !== SECONDARY_REGION.outline || onSpriteEdge) {
+    return false;
+  }
+  let touchesInterior = false;
+  for (const row of [index - width, index, index + width]) {
+    for (let next = row - 1; next <= row + 1; next += 1) {
+      if (regions[next] === SECONDARY_REGION.outside) {
+        return false;
+      }
+      touchesInterior ||= regions[next] === SECONDARY_REGION.interior;
+    }
+  }
+  return touchesInterior;
+}
+
+/**
  * The icon as it looks in front of the secondary: `extra` over `primary`.
  * The result stays on the primary's pixel grid, so the generated sprite does too.
  */
@@ -196,29 +227,29 @@ export function composeSecondarySource(
 }
 
 /**
- * White wherever the icon is inside its outline, transparent everywhere else, with the offset
- * that lines it up with the primary. Returns null when the outline encloses nothing.
+ * White wherever the icon is inside its outline and one pixel under the outline, transparent
+ * everywhere else, with the offset that lines it up with the primary. Returns null when the
+ * outline encloses nothing.
  */
 export function generateSecondaryLayer(
   primary: SecondarySourceLayer,
   extra: SecondarySourceLayer | null,
 ): SecondarySourceLayer | null {
   const source = composeSecondarySource(primary, extra);
+  const { width, height } = source.pixels;
   const regions = classifySecondaryRegions(source.pixels);
   const data = new Uint8ClampedArray(regions.length * 4);
   let filled = false;
   for (let index = 0; index < regions.length; index += 1) {
-    if (regions[index] === SECONDARY_REGION.interior) {
+    if (
+      regions[index] === SECONDARY_REGION.interior ||
+      isUnderOutline(regions, width, height, index)
+    ) {
       data.fill(255, index * 4, index * 4 + 4);
       filled = true;
     }
   }
-  return filled
-    ? {
-        pixels: { width: source.pixels.width, height: source.pixels.height, data },
-        offset: source.offset,
-      }
-    : null;
+  return filled ? { pixels: { width, height, data }, offset: source.offset } : null;
 }
 
 /** A trimmed sprite as the Icon Editor holds it. */

@@ -143,23 +143,23 @@ describe("generated secondary fill", () => {
     ]);
   });
 
-  it("stays off line work joined to the outline and goes behind separate details", () => {
+  it("goes one pixel under line work joined to the outline and fully behind separate details", () => {
     expect(
       fill([
-        "#########",
-        "#...#...#",
-        "#...#...#",
-        "#...#.#.#",
-        "#...#...#",
-        "#########",
+        "#############",
+        "#..#####....#",
+        "#..#####....#",
+        "#..#####..#.#",
+        "#..#####....#",
+        "#############",
       ]),
     ).toEqual([
-      ".........",
-      ".ooo.ooo.",
-      ".ooo.ooo.",
-      ".ooo.ooo.",
-      ".ooo.ooo.",
-      ".........",
+      ".............",
+      ".ooo...ooooo.",
+      ".ooo...ooooo.",
+      ".ooo...ooooo.",
+      ".ooo...ooooo.",
+      ".............",
     ]);
   });
 
@@ -180,6 +180,141 @@ describe("generated secondary fill", () => {
     expect(fill(["....", "...."])).toBeNull();
     expect(fill(["####", "#..#", "#..#", "#..#"])).toBeNull();
     expect(generateSecondaryLayer(layer(["."]), null)).toBeNull();
+  });
+});
+
+describe("generated secondary under the outline", () => {
+  const THICK = [
+    "#########",
+    "#########",
+    "#########",
+    "###...###",
+    "###.W.###",
+    "###...###",
+    "#########",
+    "#########",
+    "#########",
+  ];
+  const TWO_WIDE = ["######", "######", "##..##", "##..##", "######", "######"];
+  const THIN = ["####", "#..#", "#..#", "####"];
+
+  /**
+   * Smooth scaling at its worst: samples halfway between four pixels, over an empty border.
+   * `seam` is how much background shows through where no outside pixel is involved, `fringe` how
+   * much color 2 shows where one is.
+   */
+  function scaled(rows: readonly string[]): { seam: number; fringe: number } {
+    const wide = ".".repeat(rows[0].length + 2);
+    const icon = sprite([wide, ...rows.map((row) => `.${row}.`), wide]);
+    const white = generateSecondaryLayer({ pixels: icon, offset: { x: 0, y: 0 } }, null)!.pixels;
+    const result = { seam: 0, fringe: 0 };
+    for (let y = 0; y < icon.height - 1; y += 1) {
+      for (let x = 0; x < icon.width - 1; x += 1) {
+        const corner = y * icon.width + x;
+        const four = [corner, corner + 1, corner + icon.width, corner + icon.width + 1];
+        const cover = ({ data }: SecondaryPixels) =>
+          four.reduce((sum, index) => sum + data[index * 4 + 3], 0) / (4 * 255);
+        const behind = 1 - cover(icon);
+        const outside = four.some((index) => !icon.data[index * 4 + 3] && !white.data[index * 4 + 3]);
+        const kind = outside ? "fringe" : "seam";
+        const share = outside ? cover(white) : 1 - cover(white);
+        result[kind] = Math.max(result[kind], behind * share);
+      }
+    }
+    return result;
+  }
+
+  it("covers exactly one pixel of the outline, around the whole fill", () => {
+    expect(fill(THICK)).toEqual([
+      ".........",
+      ".........",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      ".........",
+      ".........",
+    ]);
+  });
+
+  it("never reaches the outer edge of the outline", () => {
+    expect(fill(TWO_WIDE)).toEqual([
+      "......",
+      ".oooo.",
+      ".oooo.",
+      ".oooo.",
+      ".oooo.",
+      "......",
+    ]);
+    expect(fill(THIN)).toEqual(["....", ".oo.", ".oo.", "...."]);
+  });
+
+  it("keeps clear of outline pixels that touch the outside only diagonally", () => {
+    expect(
+      fill([
+        ".######",
+        "#######",
+        "##...##",
+        "##...##",
+        "#######",
+        "#######",
+      ]),
+    ).toEqual([
+      ".......",
+      "..oooo.",
+      ".ooooo.",
+      ".ooooo.",
+      ".ooooo.",
+      ".......",
+    ]);
+  });
+
+  it("stays away from a soft outer edge and goes under a soft inner one", () => {
+    expect(
+      fill([
+        "sssssssss",
+        "s#######s",
+        "s#######s",
+        "s##sss##s",
+        "s##s.s##s",
+        "s##sss##s",
+        "s#######s",
+        "s#######s",
+        "sssssssss",
+      ]),
+    ).toEqual([
+      ".........",
+      ".........",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      "..ooooo..",
+      ".........",
+      ".........",
+    ]);
+  });
+
+  it("goes under outlines that are stored not quite opaque", () => {
+    expect(fill(TWO_WIDE.map((row) => row.replace(/#/g, "k")))).toEqual(fill(TWO_WIDE));
+  });
+
+  it("leaves no seam and no colored fringe when the icon is scaled", () => {
+    expect(scaled(THICK)).toEqual({ seam: 0, fringe: 0 });
+    expect(scaled(TWO_WIDE)).toEqual({ seam: 0, fringe: 0 });
+    // One pixel is too thin to hide an overlap: a faint seam is better than color outside.
+    const thin = scaled(THIN);
+    expect(thin.fringe).toBe(0);
+    expect(thin.seam).toBeGreaterThan(0);
+  });
+
+  it("does not touch the sprites it reads", () => {
+    const primary = layer(THICK);
+    const extra = layer(["##", "##"]);
+    const before = [primary, extra].map(({ pixels }) => [...pixels.data]);
+    generateSecondaryLayer(primary, extra);
+    expect([primary, extra].map(({ pixels }) => [...pixels.data])).toEqual(before);
   });
 });
 
