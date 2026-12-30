@@ -24,6 +24,7 @@ const errors = {
     randomizerPathsRequired: "随机器需要同时指定输入和输出目录。",
     massFxPathsRequired: "Mass FX 需要同时指定输入和输出目录。",
     massFxNoEffect: "运行 Mass FX 之前，请至少开启一个效果或更改混合选项。",
+    massFxNoSpriteType: "运行 Mass FX 之前，请至少开启一种精灵图类型。",
     geodeButtonsPathsRequired: "Geode 精灵图需要同时指定输入和输出目录。",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",
     operationRequestMissing: "没有构建任何操作请求。",

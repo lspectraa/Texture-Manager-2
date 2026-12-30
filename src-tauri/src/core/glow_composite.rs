@@ -28,6 +28,22 @@ const COMPOSITE_LAYER_ORDER: [LayerSpec; 3] = [
     },
 ];
 
+/// Every layer of an icon, back to front, the way the Icon Editor stacks them. `capsule` is the
+/// dome of a UFO.
+const ICON_LAYER_ORDER: [LayerSpec; 5] = [
+    LayerSpec {
+        role: "glow",
+        suffix: "_glow_001",
+    },
+    LayerSpec {
+        role: "capsule",
+        suffix: "_3_001",
+    },
+    COMPOSITE_LAYER_ORDER[0],
+    COMPOSITE_LAYER_ORDER[1],
+    COMPOSITE_LAYER_ORDER[2],
+];
+
 fn strip_png_extension(name: &str) -> &str {
     name.strip_suffix(".png")
         .or_else(|| name.strip_suffix(".PNG"))
@@ -159,6 +175,36 @@ pub fn composite_icon_layers_for_glow(
     plist_root: &Value,
     primary_frame_key: &str,
 ) -> Result<Option<(RgbaImage, f32, f32)>, AppError> {
+    composite_layers(
+        sprites,
+        plist_root,
+        primary_frame_key,
+        &COMPOSITE_LAYER_ORDER,
+    )
+}
+
+/// The whole icon: the layers of [`composite_icon_layers_for_glow`] on top of a UFO's capsule
+/// and, when `with_glow` is set, of the glow outline.
+pub fn composite_whole_icon(
+    sprites: &BTreeMap<String, RgbaImage>,
+    plist_root: &Value,
+    primary_frame_key: &str,
+    with_glow: bool,
+) -> Result<Option<(RgbaImage, f32, f32)>, AppError> {
+    let order = if with_glow {
+        &ICON_LAYER_ORDER[..]
+    } else {
+        &ICON_LAYER_ORDER[1..]
+    };
+    composite_layers(sprites, plist_root, primary_frame_key, order)
+}
+
+fn composite_layers(
+    sprites: &BTreeMap<String, RgbaImage>,
+    plist_root: &Value,
+    primary_frame_key: &str,
+    order: &[LayerSpec],
+) -> Result<Option<(RgbaImage, f32, f32)>, AppError> {
     let stem = match icon_stem_from_frame_name(primary_frame_key) {
         Some(stem) => stem,
         None => return Ok(None),
@@ -175,7 +221,7 @@ pub fn composite_icon_layers_for_glow(
     let primary_offset = frame_sprite_offset(frames, primary_key);
 
     let mut layers: Vec<CompositeLayer> = Vec::new();
-    for spec in COMPOSITE_LAYER_ORDER {
+    for spec in order {
         let canonical = format!("{stem}{}", spec.suffix);
         let Some(frame_key) = find_sprite_key(sprites, &canonical) else {
             if spec.role == "primary" {

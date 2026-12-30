@@ -18,9 +18,10 @@ use image::{Rgba, RgbaImage};
 
 use super::batch::styled_dir_of;
 use super::memory::{StyleTooLarge, STYLE_TOO_LARGE_MESSAGE};
-use super::pixel_art::{render_sprite, style_sheet_sprites, PixelArt};
+use super::pixel_art::{render_sprite, style_sheet_sprites, style_shown_sprites, PixelArt};
 use super::render::{draw_padded, style_extent, Padding, RenderOptions, Styled};
 use super::preview::mass_fx_preview;
+use super::sprite_types::{SpriteType, StyledSpriteTypes};
 use super::style::{
     BevelEmbossEffect, BevelStyle, BlendMode, ColorOverlayEffect, Effect, EffectKind, GlowEffect,
     GradientOverlayEffect, MassFxOptions, MassFxStyle, PatternOverlayEffect, PixelArtMode,
@@ -34,6 +35,7 @@ use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::GameFilesLayout;
+use crate::core::glow_composite::composite_whole_icon;
 use crate::core::image_alpha::{clear_orthogonally_isolated_pixels, occupied_bounds};
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::operations::build_operation_plan;
@@ -291,16 +293,29 @@ fn a_run_writes_styled_sheets_to_its_own_folder_and_leaves_the_pack_alone() {
         sprites.keys().map(String::as_str).collect::<Vec<_>>(),
         ["player_01_001.png", "player_01_2_001.png", "player_01_glow_001.png"]
     );
-    // The glow outline is left as it was; the other frames are what the engine draws.
-    assert_eq!(trimmed(&sprites["player_01_glow_001.png"]), trimmed(&pack.glow));
-    for (name, source) in [
-        ("player_01_001.png", &pack.primary),
-        ("player_01_2_001.png", &pack.secondary),
-    ] {
-        let expected = render_sprite(source, &options.style, 1.0, PixelArt::SMOOTH).image;
-        assert_same_picture(name, &trimmed(&sprites[name]), &trimmed(&expected));
-        assert!(sprites[name].width() > source.width(), "{name} did not grow");
-    }
+    // By default the primary frame is what the engine draws, and the others are left as they were.
+    let name = "player_01_001.png";
+    let expected = render_sprite(&pack.primary, &options.style, 1.0, PixelArt::SMOOTH).image;
+    assert_same_picture(name, &trimmed(&sprites[name]), &trimmed(&expected));
+    assert!(
+        sprites[name].width() > pack.primary.width(),
+        "{name} did not grow"
+    );
+    assert_eq!(
+        trimmed(&sprites["player_01_2_001.png"]),
+        trimmed(&pack.secondary)
+    );
+    assert_eq!(
+        trimmed(&sprites["player_01_glow_001.png"]),
+        trimmed(&pack.glow)
+    );
+    let summary = &report.issues.last().expect("summary").message;
+    assert!(
+        summary.starts_with(
+            "Mass FX styled 3 frames in 3 sheets; 3 frames of other sprite types left as they were;"
+        ),
+        "{summary}"
+    );
 }
 
 fn sprite_offset(plist_root: &plist::Value, frame: &str) -> (f32, f32) {
@@ -368,17 +383,320 @@ fn an_hd_sheet_uses_half_the_pixel_values_unless_told_not_to() {
     assert_eq!(unscaled, 34);
 }
 
+/// The sprite types that are on in each of the sixteen ways to set the four toggles.
+fn every_choice_of_sprite_types() -> impl Iterator<Item = StyledSpriteTypes> {
+    (0..16u8).map(|bits| StyledSpriteTypes {
+        primary: bits & 1 != 0,
+        secondary: bits & 2 != 0,
+        extra: bits & 4 != 0,
+        glow: bits & 8 != 0,
+    })
+}
+
+const ALL_SPRITE_TYPES: StyledSpriteTypes = StyledSpriteTypes {
+    primary: true,
+    secondary: true,
+    extra: true,
+    glow: true,
+};
+
+/// A UFO, the icon with the most layers. Every layer has a colour and a size of its own.
+fn ufo_layers() -> [(&'static str, RgbaImage); 5] {
+    [
+        ("bird_01_001.png", soft_disc(40, [240, 240, 240])),
+        (
+            "bird_01_2_001.png",
+            RgbaImage::from_pixel(50, 12, Rgba([90, 200, 255, 255])),
+        ),
+        (
+            "bird_01_3_001.png",
+            RgbaImage::from_pixel(12, 54, Rgba([200, 255, 200, 255])),
+        ),
+        ("bird_01_extra_001.png", soft_disc(16, [30, 30, 30])),
+        ("bird_01_glow_001.png", soft_disc(60, [255, 255, 0])),
+    ]
+}
+
 #[test]
-fn glow_frames_are_styled_when_the_option_is_off() {
-    let pack = synthetic_pack("glow");
-    let output = pack.scratch.path().join("out");
-    let options = MassFxOptions {
-        skip_glow_frames: false,
-        ..options_with(vec![stroke(4, [255, 0, 0])])
+fn each_toggle_styles_its_own_sprites_in_a_run_and_in_the_preview() {
+    let scratch = Scratch::new("toggles");
+    let layout = layout_without_geometry_dash(scratch.path());
+    let pack = scratch.path().join("pack");
+    let layers = ufo_layers();
+    write_icon_sheet(&pack.join("icons"), "bird_01-uhd", &layers);
+    let plist_root = plist_of(&layers.each_ref().map(|(name, _)| *name));
+    let mut pictures = Vec::new();
+    for (index, sprite_types) in every_choice_of_sprite_types().enumerate() {
+        let options = MassFxOptions {
+            sprite_types,
+            // Auto looks at the frames that are styled, and some of these have no soft edge.
+            pixel_art: PixelArtMode::Off,
+            ..options_with(vec![stroke(4, [255, 0, 0])])
+        };
+        let is_on = |name: &str| match name {
+            "bird_01_001.png" => sprite_types.primary,
+            "bird_01_2_001.png" => sprite_types.secondary,
+            // The capsule has no toggle of its own.
+            "bird_01_extra_001.png" | "bird_01_3_001.png" => sprite_types.extra,
+            "bird_01_glow_001.png" => sprite_types.glow,
+            other => panic!("unexpected frame {other}"),
+        };
+        let expected: BTreeMap<String, RgbaImage> = layers
+            .iter()
+            .map(|(name, source)| {
+                let picture = if is_on(name) {
+                    render_sprite(source, &options.style, 1.0, PixelArt::SMOOTH).image
+                } else {
+                    source.clone()
+                };
+                (name.to_string(), picture)
+            })
+            .collect();
+
+        // The sheets are read from disk once. After that only the toggles change, and the
+        // preview has to follow them all the same.
+        let preview = mass_fx_preview(&pack, &options, index == 0, &layout).expect("preview");
+        let whole =
+            composite_whole_icon(&expected, &plist_root, "bird_01_001.png", sprite_types.glow)
+                .expect("layers")
+                .expect("a stack");
+        let after = trimmed(&decode_data_url(&preview.icons[0].after));
+        assert_same_picture(
+            &format!("preview, {sprite_types:?}"),
+            &after,
+            &trimmed(&whole.0),
+        );
+        let sources: BTreeMap<String, RgbaImage> = layers
+            .iter()
+            .map(|(name, sprite)| (name.to_string(), sprite.clone()))
+            .collect();
+        let whole =
+            composite_whole_icon(&sources, &plist_root, "bird_01_001.png", sprite_types.glow)
+                .expect("layers")
+                .expect("a stack");
+        let before = trimmed(&decode_data_url(&preview.icons[0].before));
+        assert_same_picture(
+            &format!("before, {sprite_types:?}"),
+            &before,
+            &trimmed(&whole.0),
+        );
+        pictures.push(after);
+
+        let output = scratch.path().join(format!("out-{index}"));
+        let report = run(scratch.path(), &pack, &output, options);
+        if index == 0 {
+            // Nothing is on: the preview shows the icon as it is, and a run says why it stops.
+            assert!(before == pictures[0], "the preview changed the icon");
+            assert!(
+                matches!(report, Err(AppError::InvalidOperation(message)) if message.contains("no sprite type")),
+                "{report:?}"
+            );
+            assert!(
+                !output.join("icons").exists(),
+                "a refused run wrote something"
+            );
+            continue;
+        }
+        report.expect("run");
+        let (_, written) = read_sheet(&styled_dir_of(&output), "bird_01-uhd");
+        assert_eq!(
+            written.len(),
+            layers.len(),
+            "a layer is missing with {sprite_types:?}"
+        );
+        for (name, picture) in &expected {
+            let label = format!("{name} with {sprite_types:?}");
+            assert_same_picture(&label, &trimmed(&written[name]), &trimmed(picture));
+        }
+    }
+    // No toggle is without effect on the preview, whatever the others are.
+    for (index, picture) in pictures.iter().enumerate() {
+        assert!(
+            !pictures[..index].contains(picture),
+            "choice {index} looks like an earlier one"
+        );
+    }
+}
+
+#[test]
+fn the_preview_shows_the_first_uhd_icon_of_every_type() {
+    let scratch = Scratch::new("first-icons");
+    let layout = layout_without_geometry_dash(scratch.path());
+    let icons = scratch.path().join("pack").join("icons");
+    let sheet = |folder: &Path, stem: &str| {
+        let icon = stem.trim_end_matches("-uhd").trim_end_matches("-hd");
+        // A robot is drawn from numbered parts; the first one is its head.
+        let icon = if icon.starts_with("robot") {
+            format!("{icon}_01")
+        } else {
+            icon.to_string()
+        };
+        write_icon_sheet(
+            folder,
+            stem,
+            &[(&format!("{icon}_001.png"), soft_disc(24, [9, 90, 200]))],
+        );
     };
-    run(pack.scratch.path(), &pack.pack, &output, options).expect("run");
-    let (_, sprites) = read_sheet(&styled_dir_of(&output), "player_01-uhd");
-    assert!(trimmed(&sprites["player_01_glow_001.png"]).width() > pack.glow.width());
+    for stem in [
+        // All types of the game, with more than one icon and in more than one quality.
+        "player_01-uhd",
+        "player_01-hd",
+        "player_01",
+        "player_02-uhd",
+        "player_10-uhd",
+        "ship_01-uhd",
+        "ship_02-uhd",
+        "player_ball_01-uhd",
+        "bird_01-uhd",
+        "robot_01-uhd",
+        "swing_01-uhd",
+        "jetpack_01-uhd",
+        // The game's icons are counted from 01; it also has a 00 that nobody can pick.
+        "player_00-uhd",
+        "player_ball_00-uhd",
+        // No first icon: the lowest number there is, which is not the first name.
+        "dart_100-uhd",
+        "dart_12-uhd",
+        // The first icon is only there in HD: a UHD icon goes before it.
+        "spider_01-hd",
+        "spider_03-uhd",
+        // Not icons of the game.
+        "GJ_GameSheet02-uhd",
+        "dart_remaster-consistent_glow",
+        "player_x-uhd",
+    ] {
+        sheet(&icons, stem);
+    }
+    // A backup in a folder of its own does not go before the pack's own icons.
+    sheet(&icons.join("backup"), "dart_01-uhd");
+    let options = options_with(vec![stroke(4, [255, 0, 0])]);
+    let shown = || -> Vec<(String, &'static str)> {
+        mass_fx_preview(&scratch.path().join("pack"), &options, true, &layout)
+            .expect("preview")
+            .icons
+            .into_iter()
+            .map(|icon| (icon.sheet, icon.quality))
+            .collect()
+    };
+    let uhd = |stem: &str| (stem.to_string(), "uhd");
+    assert_eq!(
+        shown(),
+        [
+            uhd("player_01-uhd"),
+            uhd("ship_01-uhd"),
+            uhd("player_ball_01-uhd"),
+            uhd("bird_01-uhd"),
+            uhd("dart_12-uhd"),
+            uhd("robot_01-uhd"),
+            uhd("spider_03-uhd"),
+            uhd("swing_01-uhd"),
+            uhd("jetpack_01-uhd"),
+        ]
+    );
+
+    // The first sheet of a type cannot be read, and the next one takes its place.
+    fs::write(icons.join("ship_01-uhd.png"), b"not a picture").expect("broken sheet");
+    assert_eq!(shown()[1], uhd("ship_02-uhd"));
+
+    // The preview limits nothing else: a run still styles every sheet it can read.
+    fs::remove_file(icons.join("ship_01-uhd.png")).expect("remove");
+    fs::remove_file(icons.join("ship_01-uhd.plist")).expect("remove");
+    let output = scratch.path().join("out");
+    let report = run(
+        scratch.path(),
+        &scratch.path().join("pack"),
+        &output,
+        options.clone(),
+    )
+    .expect("run");
+    assert_eq!(
+        (report.files_seen, report.files_processed),
+        (21, 21),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_pack_without_uhd_sheets_or_known_names_still_has_a_preview() {
+    let scratch = Scratch::new("fallback");
+    let layout = layout_without_geometry_dash(scratch.path());
+    let options = options_with(vec![stroke(4, [255, 0, 0])]);
+    let shown = |label: &str, stems: &[&str]| -> Vec<(String, &'static str)> {
+        let pack = scratch.path().join(label);
+        for stem in stems {
+            let frame = [("some_icon_01_001.png", soft_disc(24, [9, 90, 200]))];
+            write_icon_sheet(&pack.join("icons"), stem, &frame);
+        }
+        mass_fx_preview(&pack, &options, true, &layout)
+            .expect("preview")
+            .icons
+            .into_iter()
+            .map(|icon| (icon.sheet, icon.quality))
+            .collect()
+    };
+    let named = |stem: &str, quality| (stem.to_string(), quality);
+    // Each type falls back on its own: HD where there is no UHD, low where there is neither.
+    assert_eq!(
+        shown(
+            "mixed",
+            &[
+                "player_01-uhd",
+                "ship_02-hd",
+                "ship_02",
+                "ship_04-hd",
+                "swing_01"
+            ]
+        ),
+        [
+            named("player_01-uhd", "uhd"),
+            named("ship_02-hd", "hd"),
+            named("swing_01", "low")
+        ]
+    );
+    // The 00 icon is shown when it is the only one.
+    assert_eq!(
+        shown("zero", &["player_00-uhd"]),
+        [named("player_00-uhd", "uhd")]
+    );
+    // No sheet is named like an icon of the game: the first one of the best quality.
+    assert_eq!(
+        shown("custom", &["my_icons-hd", "zebra-uhd", "other-uhd"]),
+        [named("other-uhd", "uhd")]
+    );
+    fs::create_dir_all(scratch.path().join("empty").join("icons")).expect("folder");
+    assert!(shown("empty", &[]).is_empty());
+}
+
+#[test]
+fn the_preview_draws_only_the_part_it_shows_and_a_run_draws_all() {
+    let frame = |name: &str| (name.to_string(), soft_disc(24, [9, 90, 200]));
+    let names = [
+        "robot_01_01_001.png",
+        "robot_01_01_2_001.png",
+        "robot_01_02_001.png",
+    ];
+    let source: BTreeMap<String, RgbaImage> = names.into_iter().map(frame).collect();
+    let style = options_with(vec![stroke(4, [255, 0, 0])]).style;
+    let mut all = source.clone();
+    let mut shown = source.clone();
+    let (mut all_plist, mut shown_plist) = (plist_of(&names), plist_of(&names));
+    let mode = PixelArtMode::Auto;
+    let every = style_sheet_sprites(&mut all, &mut all_plist, &style, 1.0, mode, |_| false);
+    let some = style_shown_sprites(
+        &mut shown,
+        &mut shown_plist,
+        &style,
+        1.0,
+        mode,
+        |_| false,
+        |name| name.starts_with("robot_01_01"),
+    );
+    assert_eq!((every.expect("all").1, some.expect("some").1), (3, 2));
+    for name in &names[..2] {
+        assert_eq!(shown[*name], all[*name], "{name}");
+    }
+    assert_eq!(shown[names[2]], source[names[2]]);
+    assert_ne!(all[names[2]], source[names[2]]);
 }
 
 #[test]
@@ -483,10 +801,9 @@ fn the_preview_shows_what_a_run_writes() {
     let pack = synthetic_pack("preview");
     let layout = layout_without_geometry_dash(pack.scratch.path());
     let options = options_with(vec![stroke(4, [255, 0, 0]), shadow(6, 5)]);
-    let preview = mass_fx_preview(&pack.pack, &options, 0, 12, true, &layout).expect("preview");
-    // The best quality the pack has, one icon per sheet, by name.
-    assert_eq!(preview.quality, "uhd");
-    assert_eq!(preview.sheet_count, 2);
+    let preview = mass_fx_preview(&pack.pack, &options, true, &layout).expect("preview");
+    // One icon of every type the pack has, in the best quality.
+    assert!(preview.icons.iter().all(|icon| icon.quality == "uhd"));
     let names: Vec<(&str, &str)> = preview
         .icons
         .iter()
@@ -513,13 +830,6 @@ fn the_preview_shows_what_a_run_writes() {
     let (bx, by, bw, bh) = occupied_bounds(&before).expect("before");
     let middle = after.get_pixel(bx + bw / 2, by + bh / 2);
     assert_eq!(middle.0, [255, 180, 40, 255]);
-
-    // The next page starts where it is asked to, and wraps around.
-    let next = mass_fx_preview(&pack.pack, &options, 1, 1, false, &layout).expect("page");
-    assert_eq!(next.offset, 1);
-    assert_eq!(next.icons[0].sheet, "ship_02-uhd");
-    let wrapped = mass_fx_preview(&pack.pack, &options, 5, 1, false, &layout).expect("wrap");
-    assert_eq!(wrapped.offset, 1);
 }
 
 #[test]
@@ -539,8 +849,7 @@ fn the_preview_follows_a_change_of_the_game_files_without_a_reload() {
     .expect("pack sheet");
     let options = options_with(vec![stroke(4, [255, 0, 0])]);
     let sheets = |layout: &GameFilesLayout, refresh: bool| -> Vec<String> {
-        let preview = mass_fx_preview(&pack, &options, 0, 12, refresh, layout).expect("preview");
-        assert_eq!(preview.sheet_count, preview.icons.len());
+        let preview = mass_fx_preview(&pack, &options, refresh, layout).expect("preview");
         preview.icons.into_iter().map(|icon| icon.sheet).collect()
     };
 
@@ -667,7 +976,7 @@ fn a_request_from_the_app_is_read_as_it_is_sent() {
             "type": "massFx",
             "scaleWithQuality": false,
             "pixelArt": "on",
-            "skipGlowFrames": false,
+            "spriteTypes": { "primary": false, "extra": true },
             "style": {
                 "blending": { "blendMode": "normal", "opacity": 80, "fillOpacity": 50,
                               "channels": { "r": true, "g": false, "b": true },
@@ -686,7 +995,15 @@ fn a_request_from_the_app_is_read_as_it_is_sent() {
     let Some(OperationOptions::MassFx(options)) = request.options else {
         panic!("not mass fx options");
     };
-    assert!(!options.scale_with_quality && !options.skip_glow_frames);
+    assert!(!options.scale_with_quality);
+    // A toggle that is left out keeps its default.
+    let expected = StyledSpriteTypes {
+        primary: false,
+        secondary: false,
+        extra: true,
+        glow: false,
+    };
+    assert_eq!(options.sprite_types, expected);
     assert_eq!(options.pixel_art, PixelArtMode::On);
     assert_eq!(options.style.blending.fill_opacity, 50);
     assert!(!options.style.blending.channels.g);
@@ -710,6 +1027,21 @@ fn a_request_from_the_app_is_read_as_it_is_sent() {
         panic!("not a bevel");
     };
     assert_eq!(bevel.style, BevelStyle::PillowEmboss);
+}
+
+#[test]
+fn options_from_before_the_toggles_are_read_with_the_new_defaults() {
+    for skip_glow_frames in [true, false] {
+        let old = serde_json::json!({
+            "scaleWithQuality": false,
+            "skipGlowFrames": skip_glow_frames,
+            "style": { "effects": [{ "type": "stroke", "size": 5 }] }
+        });
+        let options: MassFxOptions = serde_json::from_value(old).expect("old options");
+        assert_eq!(options.sprite_types, StyledSpriteTypes::default());
+        assert!(!options.scale_with_quality);
+        assert_eq!(options.style.effects.len(), 1);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -906,17 +1238,9 @@ const THUMBNAIL_SIDE: u32 = 88;
 
 /// The frame of a sheet that shows the icon: the first that is not a glow or a detail layer.
 fn main_frame(sprites: &BTreeMap<String, RgbaImage>) -> Option<String> {
-    let is_layer = |name: &&String| {
-        let lower = name.to_ascii_lowercase();
-        let base = lower.strip_suffix(".png").unwrap_or(&lower);
-        base.contains("_glow_")
-            || base.ends_with("_2_001")
-            || base.ends_with("_3_001")
-            || base.ends_with("_extra_001")
-    };
     sprites
         .keys()
-        .find(|name| !is_layer(name))
+        .find(|name| SpriteType::of(name) == SpriteType::Primary)
         .or_else(|| sprites.keys().next())
         .cloned()
 }
@@ -977,7 +1301,7 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
     let layout = layout_without_geometry_dash(scratch.path());
     let styles = single_effect_styles();
     let mut lines = vec![
-        "| Pack | Sheets | Frames styled | Glow frames kept | Pixel-art sheets | Whole pack, combined style | Single effects on a sample |".to_string(),
+        "| Pack | Sheets | Frames styled | Other frames kept | Pixel-art sheets | Whole pack, combined style | Single effects on a sample |".to_string(),
         "|---|---|---|---|---|---|---|".to_string(),
     ];
     let mut failures: Vec<String> = Vec::new();
@@ -1067,14 +1391,14 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
                 failures.push(format!("{pack_name}/{stem}: the frames of the styled sheet differ"));
             }
             for (name, sprite) in &before {
-                if !name.to_ascii_lowercase().contains("_glow_") {
+                if options.sprite_types.includes(SpriteType::of(name)) {
                     continue;
                 }
                 // Packing clears stray single pixels, as every tool that packs a sheet does.
                 let kept = trimmed(&clear_orthogonally_isolated_pixels(sprite));
                 if let Some(difference) = picture_difference(&trimmed(&after[name]), &kept) {
                     failures.push(format!(
-                        "{pack_name}/{stem}/{name}: the glow frame changed: {difference}"
+                        "{pack_name}/{stem}/{name}: the frame changed: {difference}"
                     ));
                 }
             }
@@ -1110,7 +1434,6 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
         // Pictures for the eye: the original and every effect, then the combination.
         if let Some(dir) = &report_dir {
             let mut rows: Vec<Vec<RgbaImage>> = Vec::new();
-            let shown = 6usize;
             let columns: Vec<MassFxStyle> = styles
                 .iter()
                 .map(|(_, style)| style.clone())
@@ -1122,7 +1445,7 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
                     style: style.clone(),
                     ..MassFxOptions::default()
                 };
-                let preview = mass_fx_preview(&pack, &options, 0, shown, false, &layout)
+                let preview = mass_fx_preview(&pack, &options, false, &layout)
                     .expect("preview of a real pack");
                 if !originals_done {
                     rows = preview
@@ -1170,7 +1493,7 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
             "| {pack_name} | {} | {} | {} | {} | {:.1} s, {} of {} sheets written | {} effects x {} sheets, {} frames checked |",
             stems.len(),
             number_before(" frames in"),
-            number_before(" glow frames"),
+            number_before(" frames of other"),
             number_before(" sheets drawn"),
             elapsed.as_secs_f32(),
             report.files_processed,
@@ -1346,25 +1669,34 @@ fn neither_a_run_nor_the_preview_shows_a_loose_pixel() {
     let clean = roomy_icon();
     let frames = |sprite: &RgbaImage| {
         [
-            ("player_01_001.png", sprite.clone()),
-            ("player_01_2_001.png", sprite.clone()),
+            ("bird_01_001.png", sprite.clone()),
+            ("bird_01_2_001.png", sprite.clone()),
+            ("bird_01_3_001.png", sprite.clone()),
+            ("bird_01_extra_001.png", sprite.clone()),
+            ("bird_01_glow_001.png", sprite.clone()),
         ]
     };
-    let options = options_with(vec![stroke(3, [255, 0, 0]), shadow(9, 4)]);
+    let options = MassFxOptions {
+        sprite_types: ALL_SPRITE_TYPES,
+        ..options_with(vec![stroke(3, [255, 0, 0]), shadow(9, 4)])
+    };
     let layout = layout_without_geometry_dash(scratch.path());
-    let results: Vec<_> = [("clean", clean.clone()), ("dirty", with_loose_pixels(&clean))]
-        .into_iter()
-        .map(|(label, sprite)| {
-            let pack = scratch.path().join(label);
-            let output = scratch.path().join(format!("{label}-out"));
-            write_icon_sheet(&pack.join("icons"), "player_01-uhd", &frames(&sprite));
-            run(scratch.path(), &pack, &output, options.clone()).expect("run");
-            let styled = styled_dir_of(&output);
-            let written = tree_bytes(&styled);
-            let preview = mass_fx_preview(&pack, &options, 0, 1, true, &layout).expect("preview");
-            (written, trimmed(&decode_data_url(&preview.icons[0].after)))
-        })
-        .collect();
+    let results: Vec<_> = [
+        ("clean", clean.clone()),
+        ("dirty", with_loose_pixels(&clean)),
+    ]
+    .into_iter()
+    .map(|(label, sprite)| {
+        let pack = scratch.path().join(label);
+        let output = scratch.path().join(format!("{label}-out"));
+        write_icon_sheet(&pack.join("icons"), "bird_01-uhd", &frames(&sprite));
+        run(scratch.path(), &pack, &output, options.clone()).expect("run");
+        let styled = styled_dir_of(&output);
+        let written = tree_bytes(&styled);
+        let preview = mass_fx_preview(&pack, &options, true, &layout).expect("preview");
+        (written, trimmed(&decode_data_url(&preview.icons[0].after)))
+    })
+    .collect();
     assert!(!results[0].0.is_empty());
     assert_eq!(results[1].0, results[0].0, "the run wrote something else");
     assert_eq!(results[1].1, results[0].1, "the preview shows something else");
@@ -1481,7 +1813,7 @@ fn the_preview_keeps_the_icon_in_place_under_a_far_shadow() {
     for angle in [90, 0, -135] {
         let mut options = options_with(vec![shadow(60, 4)]);
         options.style.global_light.angle = angle;
-        let preview = mass_fx_preview(&pack.pack, &options, 0, 12, true, &layout).expect("preview");
+        let preview = mass_fx_preview(&pack.pack, &options, true, &layout).expect("preview");
         // A stack of two layers, and an icon of one frame.
         for (icon, color) in preview.icons.iter().zip([[240, 240, 240], [255, 180, 40]]) {
             let (before, after) = (decode_data_url(&icon.before), decode_data_url(&icon.after));
@@ -1546,7 +1878,7 @@ fn a_style_no_sheet_has_room_for_fails_the_run_and_the_preview() {
     let outcome = run(pack.scratch.path(), &pack.pack, &output, options.clone());
     assert_eq!(outcome.expect_err("refused"), expected);
     let layout = layout_without_geometry_dash(pack.scratch.path());
-    let preview = mass_fx_preview(&pack.pack, &options, 0, 12, true, &layout);
+    let preview = mass_fx_preview(&pack.pack, &options, true, &layout);
     assert_eq!(preview.expect_err("refused"), expected);
 }
 

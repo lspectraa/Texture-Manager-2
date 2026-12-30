@@ -6,6 +6,7 @@ import {
   MASS_FX_EFFECT_ORDER,
   MASS_FX_HISTORY_LIMIT,
   MASS_FX_PATTERNS,
+  MASS_FX_SPRITE_TYPES,
   MASS_FX_STORAGE_KEY,
   addMassFxContourPoint,
   addMassFxEffect,
@@ -13,6 +14,7 @@ import {
   countMassFxEffects,
   defaultMassFxEffect,
   defaultMassFxOptions,
+  hasMassFxSpriteType,
   initialMassFxHistory,
   loadStoredMassFxOptions,
   massFxContourPoints,
@@ -93,8 +95,24 @@ describe("Mass FX defaults", () => {
       transparencyShapesLayer: true,
     });
     expect(options.style.globalLight).toEqual({ angle: 90, altitude: 30 });
-    expect(options).toMatchObject({ scaleWithQuality: true, pixelArt: "auto", skipGlowFrames: true });
+    expect(options).toMatchObject({ scaleWithQuality: true, pixelArt: "auto" });
     expect(massFxStyleDoesSomething(options.style)).toBe(false);
+  });
+
+  it("styles the primary sprites only until another type is switched on", () => {
+    const options = defaultMassFxOptions();
+    expect(options.spriteTypes).toEqual({
+      primary: true,
+      secondary: false,
+      extra: false,
+      glow: false,
+    });
+    expect(Object.keys(options.spriteTypes).sort()).toEqual([...MASS_FX_SPRITE_TYPES].sort());
+    expect(hasMassFxSpriteType(options)).toBe(true);
+    options.spriteTypes.primary = false;
+    expect(hasMassFxSpriteType(options)).toBe(false);
+    options.spriteTypes.glow = true;
+    expect(hasMassFxSpriteType(options)).toBe(true);
   });
 
   it("gives every effect Photoshop's defaults", () => {
@@ -386,6 +404,42 @@ describe("a stored Mass FX style", () => {
     saved.set(MASS_FX_STORAGE_KEY, "{not json");
     expect(loadStoredMassFxOptions(storage)).toEqual(defaultMassFxOptions());
     expect(loadStoredMassFxOptions(null)).toEqual(defaultMassFxOptions());
+  });
+
+  it("reads a style saved before the sprite types with the new defaults and keeps the rest", () => {
+    for (const skipGlowFrames of [true, false]) {
+      const { spriteTypes: _spriteTypes, ...rest } = withStroke(4);
+      const old = JSON.stringify({ ...rest, scaleWithQuality: false, skipGlowFrames });
+      const loaded = loadStoredMassFxOptions({ getItem: () => old });
+      expect(loaded).toEqual({ ...withStroke(4), scaleWithQuality: false });
+      expect(loaded.spriteTypes).toEqual(defaultMassFxOptions().spriteTypes);
+      // The old option is not carried along into what is saved next.
+      expect(loaded).not.toHaveProperty("skipGlowFrames");
+    }
+  });
+
+  it("keeps the chosen sprite types between sessions, and repairs damaged ones", () => {
+    const saved = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+    };
+    const spriteTypes = { primary: false, secondary: true, extra: true, glow: true };
+    storeMassFxOptions(storage, { ...withStroke(4), spriteTypes });
+    expect(loadStoredMassFxOptions(storage).spriteTypes).toEqual(spriteTypes);
+
+    const allOff = { primary: false, secondary: false, extra: false, glow: false };
+    storeMassFxOptions(storage, { ...withStroke(4), spriteTypes: allOff });
+    expect(loadStoredMassFxOptions(storage).spriteTypes).toEqual(allOff);
+
+    const defaults = defaultMassFxOptions().spriteTypes;
+    for (const damaged of [null, "all", [true], 1]) {
+      expect(sanitizeMassFxOptions({ spriteTypes: damaged }).spriteTypes).toEqual(defaults);
+    }
+    expect(
+      sanitizeMassFxOptions({ spriteTypes: { primary: "no", secondary: true, capsule: true } })
+        .spriteTypes,
+    ).toEqual({ ...defaults, secondary: true });
   });
 
   it("survives a storage that refuses to save", () => {

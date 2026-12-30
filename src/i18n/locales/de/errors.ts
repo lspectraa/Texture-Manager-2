@@ -26,6 +26,7 @@ const errors = {
     massFxPathsRequired: "Mass FX benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
     massFxNoEffect:
       "Schalte mindestens einen Effekt ein oder ändere die Fülloptionen, bevor du Mass FX ausführst.",
+    massFxNoSpriteType: "Schalte mindestens eine Sprite-Art ein, bevor du Mass FX ausführst.",
     geodeButtonsPathsRequired:
       "„Geode-Sprites“ benötigt ein Eingabe- und ein Ausgabeverzeichnis.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

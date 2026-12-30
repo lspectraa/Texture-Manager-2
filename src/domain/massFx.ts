@@ -288,11 +288,19 @@ export interface MassFxStyle {
 
 export type MassFxPixelArtMode = "auto" | "on" | "off";
 
+/**
+ * The kinds of sprite an icon is drawn from. The engine reads the kind from the frame's name;
+ * a UFO's capsule counts as `extra`.
+ */
+export const MASS_FX_SPRITE_TYPES = ["primary", "secondary", "extra", "glow"] as const;
+export type MassFxSpriteType = (typeof MASS_FX_SPRITE_TYPES)[number];
+
 export interface MassFxOptions {
   style: MassFxStyle;
   scaleWithQuality: boolean;
   pixelArt: MassFxPixelArtMode;
-  skipGlowFrames: boolean;
+  /** The sprites that get the style. The others stay as they are. */
+  spriteTypes: Record<MassFxSpriteType, boolean>;
 }
 
 type MassFxDefaults = {
@@ -405,6 +413,11 @@ export function massFxStyleDoesSomething(style: MassFxStyle): boolean {
     hasEnabledMassFxEffect(style) ||
     JSON.stringify(style.blending) !== JSON.stringify(DEFAULTS.options.style.blending)
   );
+}
+
+/** True when at least one kind of sprite gets the style. */
+export function hasMassFxSpriteType(options: MassFxOptions): boolean {
+  return MASS_FX_SPRITE_TYPES.some((type) => options.spriteTypes[type]);
 }
 
 export type MassFxEffectRow = {

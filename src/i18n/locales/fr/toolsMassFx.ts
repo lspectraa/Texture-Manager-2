@@ -2,6 +2,16 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "Sprites avec effets",
+  spriteTypesDescription:
+    "Choisissez les calques de chaque icône qui reçoivent les effets. Les autres restent tels quels.",
+  spriteTypeHints: {
+    primary: "Le calque principal, teinté avec la première couleur du joueur.",
+    secondary: "Le calque teinté avec la deuxième couleur du joueur.",
+    extra: "Les détails que le jeu ne teinte pas, et la capsule d’un OVNI.",
+    glow: "Le contour derrière l’icône. L’aperçu l’affiche tant que cette option est activée.",
+  },
+  spriteTypesNone: "Tous les types de sprites sont désactivés : aucun effet n’est appliqué.",
   styleTitle: "Style de calque",
   styleDescription:
     "Activez les effets à appliquer à chaque icône. Ils sont combinés comme dans Photoshop.",
@@ -42,9 +52,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   scaleWithQuality: "Adapter les tailles à la qualité de la feuille",
   scaleWithQualityHint:
     "Les valeurs en pixels valent pour les feuilles UHD. Les HD en utilisent la moitié et les basses un quart, pour un rendu identique en jeu.",
-  skipGlowFrames: "Laisser les images de lueur telles quelles",
-  skipGlowFramesHint:
-    "Les images de lueur sont le contour que le jeu dessine derrière une icône. Les styliser aussi donne souvent un mauvais résultat.",
   pixelArt: "Pixel art",
   pixelArtHint:
     "Auto repère les icônes dessinées en gros pixels carrés et garde les effets sur cette grille avec des bords nets. Activé force les bords nets ; Désactivé lisse toujours.",
@@ -79,15 +86,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "Aucune feuille d’icônes trouvée dans ce dossier.",
     appOnly: "L’aperçu nécessite l’application de bureau ou Android.",
     failed: "Aperçu indisponible",
-    summary: "{{shown}} feuilles sur {{total}} · {{quality}}",
+    summary: "Première icône de chaque type · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "Basse",
     },
     pixelArtNote: "Pixel art, blocs de {{block}} px.",
-    moreIcons: "Plus d’icônes",
-    moreIconsHint: "Afficher les icônes suivantes du pack",
     reload: "Recharger",
     reloadHint: "Relire le pack depuis le disque",
   },

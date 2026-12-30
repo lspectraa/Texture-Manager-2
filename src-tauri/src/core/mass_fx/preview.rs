@@ -1,4 +1,4 @@
-//! The Mass FX preview: a few icons of the pack, before and after the style.
+//! The Mass FX preview: the first icon of every type in the pack, before and after the style.
 //!
 //! It runs the code of the batch on the sheets it shows, so what it shows is what a run writes.
 
@@ -12,22 +12,33 @@ use serde::Serialize;
 
 use super::batch::{icons_dir_of, pixel_scale_for_stem, skips_frame};
 use super::memory::StyleTooLarge;
-use super::pixel_art::style_sheet_sprites;
+use super::pixel_art::style_shown_sprites;
+use super::sprite_types::SpriteType;
 use super::style::MassFxOptions;
 use crate::core::contracts::phase_defaults;
 use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::game_files::{discover_sheet_pairs_with_game_plist_fallback_in, GameFilesLayout};
 use crate::core::glow_composite::{
-    composite_icon_layers_for_glow, icon_stem_from_frame_name, sprite_offset_for_frame,
-    trimmed_sprite_anchor,
+    composite_whole_icon, icon_stem_from_frame_name, sprite_offset_for_frame, trimmed_sprite_anchor,
 };
 use crate::core::image_io::rgba_png_data_url;
 use crate::core::porter::{port_source_tier_from_stem, PortSourceGraphicsTier};
 use crate::core::splitter::split_sheet_candidate_memory;
 
-/// Most icons one preview shows.
-pub const MAX_PREVIEW_ICONS: usize = 12;
+/// The icon types of the game by the name their sheets start with, in the order of the game's
+/// icon kit: cube, ship, ball, UFO, wave, robot, spider, swing and jetpack.
+const ICON_TYPES: [&str; 9] = [
+    "player",
+    "ship",
+    "player_ball",
+    "bird",
+    "dart",
+    "robot",
+    "spider",
+    "swing",
+    "jetpack",
+];
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -44,23 +55,22 @@ pub struct MassFxPreviewIcon {
     /// The sheet was drawn as pixel art, with blocks this many pixels wide.
     pub pixel_art: bool,
     pub block: u32,
+    /// The quality of the sheet: `uhd`, `hd` or `low`.
+    pub quality: &'static str,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MassFxPreview {
+    /// One icon of every type the pack has, in the order of the game's icon kit.
     pub icons: Vec<MassFxPreviewIcon>,
-    /// How many sheets of the previewed quality the pack has.
-    pub sheet_count: usize,
-    /// Index of the first sheet shown, for the next request to move on from.
-    pub offset: usize,
-    /// The quality previewed: `uhd`, `hd` or `low`.
-    pub quality: &'static str,
 }
 
 /// One decoded sheet of the preview.
 struct Sample {
     stem: String,
+    /// The frame that stands for the icon.
+    frame: String,
     plist_root: Value,
     sprites: BTreeMap<String, RgbaImage>,
 }
@@ -102,14 +112,10 @@ impl GameFilesKey {
 }
 
 /// The sheets the last preview decoded: a slider that is dragged asks for the same icons again
-/// and again.
+/// and again. They are kept as they are in the pack, so no option of a run makes them out of date.
 struct Cache {
     icons_dir: PathBuf,
     game_files: GameFilesKey,
-    offset: usize,
-    limit: usize,
-    sheet_count: usize,
-    quality: &'static str,
     samples: Arc<Vec<Sample>>,
 }
 
@@ -123,53 +129,98 @@ fn quality_name(tier: PortSourceGraphicsTier) -> &'static str {
     }
 }
 
-/// The sheets of the best quality the pack has, by name.
-fn best_quality_sheets(mut pairs: Vec<SheetCandidate>) -> (Vec<SheetCandidate>, &'static str) {
-    let rank = |tier: PortSourceGraphicsTier| match tier {
-        PortSourceGraphicsTier::Uhd => 0,
+/// The icon type and the number a sheet's name stands for: `player_ball_07-uhd` is number 7 of the
+/// third type. `None` for a sheet that is not named like an icon of the game.
+fn icon_of_stem(stem: &str) -> Option<(usize, u32)> {
+    let lower = stem.to_ascii_lowercase();
+    let base = lower
+        .strip_suffix("-uhd")
+        .or_else(|| lower.strip_suffix("-hd"))
+        .unwrap_or(&lower);
+    let (name, number) = base.rsplit_once('_')?;
+    if !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let icon_type = ICON_TYPES.iter().position(|known| *known == name)?;
+    Some((icon_type, number.parse().ok()?))
+}
+
+/// The sheets each picture of the preview can be made from, the wanted one first.
+///
+/// There is one list per icon type the pack has. The best quality comes first, then the sheets
+/// that lie directly in `icons`, then the lowest number, counted from 01: the game also has a
+/// `player_00` and a `player_ball_00`, which no player can pick and which go last. A pack with no
+/// sheet named like an icon of the game has a single list of all its sheets, in the same order
+/// but by name.
+fn preview_candidates(pairs: Vec<SheetCandidate>) -> Vec<Vec<SheetCandidate>> {
+    let quality_rank = |pair: &SheetCandidate| match port_source_tier_from_stem(&pair.stem) {
+        PortSourceGraphicsTier::Uhd => 0u8,
         PortSourceGraphicsTier::Hd => 1,
         PortSourceGraphicsTier::Low => 2,
     };
-    let best = pairs
-        .iter()
-        .map(|pair| port_source_tier_from_stem(&pair.stem))
-        .min_by_key(|tier| rank(*tier))
-        .unwrap_or(PortSourceGraphicsTier::Uhd);
-    pairs.retain(|pair| rank(port_source_tier_from_stem(&pair.stem)) == rank(best));
-    pairs.sort_by(|a, b| a.stem.cmp(&b.stem));
-    (pairs, quality_name(best))
+    let sorted = |mut sheets: Vec<(u32, SheetCandidate)>| -> Vec<SheetCandidate> {
+        sheets.sort_by_cached_key(|(number, pair)| {
+            let depth = pair.relative_dir.components().count();
+            let folder = pair.relative_dir.clone();
+            let is_zero = *number == 0;
+            (
+                quality_rank(pair),
+                depth,
+                is_zero,
+                *number,
+                folder,
+                pair.stem.clone(),
+            )
+        });
+        sheets.into_iter().map(|(_, pair)| pair).collect()
+    };
+    let mut by_type: Vec<Vec<(u32, SheetCandidate)>> = vec![Vec::new(); ICON_TYPES.len()];
+    let mut others = Vec::new();
+    for pair in pairs {
+        match icon_of_stem(&pair.stem) {
+            Some((icon_type, number)) => by_type[icon_type].push((number, pair)),
+            None => others.push((1, pair)),
+        }
+    }
+    by_type.retain(|sheets| !sheets.is_empty());
+    if by_type.is_empty() && !others.is_empty() {
+        by_type.push(others);
+    }
+    by_type.into_iter().map(sorted).collect()
 }
 
-fn is_layer_frame(lower: &str) -> bool {
-    let base = lower.strip_suffix(".png").unwrap_or(lower);
-    base.contains("_glow_")
-        || base.ends_with("_2_001")
-        || base.ends_with("_3_001")
-        || base.ends_with("_extra_001")
-}
-
-/// The frame of a sheet the preview shows: an icon's primary frame when it has one.
-fn shown_frame(sprites: &BTreeMap<String, RgbaImage>, options: &MassFxOptions) -> Option<String> {
-    let styled = |name: &&String| !skips_frame(options, name);
+/// The frame that stands for a sheet: an icon's primary frame when it has one.
+fn main_frame(sprites: &BTreeMap<String, RgbaImage>) -> Option<String> {
+    let primary = |name: &&String| SpriteType::of(name) == SpriteType::Primary;
     sprites
         .keys()
-        .filter(styled)
-        .find(|name| {
-            !is_layer_frame(&name.to_ascii_lowercase()) && icon_stem_from_frame_name(name).is_some()
-        })
-        .or_else(|| sprites.keys().find(styled))
+        .filter(primary)
+        .find(|name| icon_stem_from_frame_name(name).is_some())
+        .or_else(|| sprites.keys().find(primary))
+        .or_else(|| sprites.keys().next())
         .cloned()
 }
 
-/// The icon of `frame` as the game shows it: its layers stacked, or the frame alone. The second
-/// and third values are a point of the picture that stays put when the frames grow.
+/// True for the frames the picture of `frame` can be made from: itself and its icon's layers.
+fn is_shown(frame: &str, name: &str) -> bool {
+    name == frame
+        || icon_stem_from_frame_name(frame).is_some_and(|icon| {
+            icon_stem_from_frame_name(name).is_some_and(|other| other.eq_ignore_ascii_case(&icon))
+        })
+}
+
+/// The icon of `frame` as the game shows it: its layers stacked, or the frame alone. The glow
+/// outline, which the game only draws for players who switch it on, is part of it when
+/// `with_glow` is set. The second and third values are a point of the picture that stays put when
+/// the frames grow.
 fn icon_picture(
     sprites: &BTreeMap<String, RgbaImage>,
     plist_root: &Value,
     frame: &str,
+    with_glow: bool,
 ) -> Option<(RgbaImage, f32, f32)> {
     // The anchor is the icon's origin in the game, which padding a frame does not move.
-    if let Ok(Some(stacked)) = composite_icon_layers_for_glow(sprites, plist_root, frame) {
+    if let Ok(Some(stacked)) = composite_whole_icon(sprites, plist_root, frame, with_glow) {
         return Some(stacked);
     }
     let picture = sprites.get(frame)?.clone();
@@ -207,118 +258,96 @@ fn load_samples(
     icons_dir: &Path,
     layout: &GameFilesLayout,
     game_files: GameFilesKey,
-    offset: usize,
-    limit: usize,
 ) -> Result<Cache, AppError> {
     let pairs =
         discover_sheet_pairs_with_game_plist_fallback_in(icons_dir, layout, Path::new("icons"))?;
-    let (pairs, quality) = best_quality_sheets(pairs);
-    let sheet_count = pairs.len();
-    let offset = if sheet_count == 0 { 0 } else { offset % sheet_count };
     let splitter = phase_defaults().splitter;
-    let mut samples = Vec::new();
-    for pair in pairs.iter().cycle().skip(offset).take(limit.min(sheet_count)) {
+    let load = |pair: SheetCandidate| -> Option<Sample> {
         // A sheet that cannot be read is left out of the preview; a run reports it.
-        let Ok(split) = split_sheet_candidate_memory(pair, &splitter, || {}) else {
-            continue;
-        };
-        samples.push(Sample {
-            stem: pair.stem.clone(),
+        let split = split_sheet_candidate_memory(&pair, &splitter, || {}).ok()?;
+        Some(Sample {
+            frame: main_frame(&split.sprites)?,
+            stem: pair.stem,
             plist_root: split.plist_root,
             sprites: split.sprites,
-        });
-    }
+        })
+    };
+    // Of each list, the first sheet that has an icon. No other sheet is decoded.
+    let samples = preview_candidates(pairs)
+        .into_iter()
+        .filter_map(|sheets| sheets.into_iter().find_map(load))
+        .collect();
     Ok(Cache {
         icons_dir: icons_dir.to_path_buf(),
         game_files,
-        offset,
-        limit,
-        sheet_count,
-        quality,
         samples: Arc::new(samples),
     })
 }
 
-/// Up to `limit` icons of the pack in `input_dir`, starting at sheet `offset`, with and without
-/// the style of `options`. `refresh` reads the sheets from disk again; so does another pack,
-/// another page, or a change of where the game's files are.
+/// The first icon of every type in the pack in `input_dir`, with and without the style of
+/// `options`; [`preview_candidates`] says which one is the first. `refresh` reads the sheets from
+/// disk again; so does another pack, or a change of where the game's files are.
 pub fn mass_fx_preview(
     input_dir: &Path,
     options: &MassFxOptions,
-    offset: usize,
-    limit: usize,
     refresh: bool,
     layout: &GameFilesLayout,
 ) -> Result<MassFxPreview, AppError> {
     let icons_dir = icons_dir_of(input_dir)?;
-    let limit = limit.clamp(1, MAX_PREVIEW_ICONS);
     let game_files = GameFilesKey::of(layout);
-    let (samples, sheet_count, offset, quality) = {
+    let samples = {
         let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let reusable = cache.as_ref().is_some_and(|cache| {
-            !refresh
-                && cache.icons_dir == icons_dir
-                && cache.game_files == game_files
-                && cache.limit == limit
-                && cache.offset == offset % cache.sheet_count.max(1)
+            !refresh && cache.icons_dir == icons_dir && cache.game_files == game_files
         });
         if !reusable {
-            *cache = Some(load_samples(&icons_dir, layout, game_files, offset, limit)?);
+            *cache = Some(load_samples(&icons_dir, layout, game_files)?);
         }
         let cache = cache.as_ref().expect("the cache was just filled");
-        (
-            Arc::clone(&cache.samples),
-            cache.sheet_count,
-            cache.offset,
-            cache.quality,
-        )
+        Arc::clone(&cache.samples)
     };
 
+    let with_glow = options.sprite_types.glow;
     let mut icons = Vec::with_capacity(samples.len());
     let mut left_out = false;
     for sample in samples.iter() {
-        let Some(frame) = shown_frame(&sample.sprites, options) else {
-            continue;
-        };
+        let frame = sample.frame.as_str();
         let mut styled = sample.sprites.clone();
         let mut styled_plist = sample.plist_root.clone();
-        let Ok((pixel_art, _)) = style_sheet_sprites(
+        let Ok((pixel_art, _)) = style_shown_sprites(
             &mut styled,
             &mut styled_plist,
             &options.style,
             pixel_scale_for_stem(options, &sample.stem),
             options.pixel_art,
             |name| skips_frame(options, name),
+            |name| is_shown(frame, name),
         ) else {
             // Too large with this style. A run leaves the sheet out too, and warns about it.
             left_out = true;
             continue;
         };
         let (Some(before), Some(after)) = (
-            icon_picture(&sample.sprites, &sample.plist_root, &frame),
-            icon_picture(&styled, &styled_plist, &frame),
+            icon_picture(&sample.sprites, &sample.plist_root, frame, with_glow),
+            icon_picture(&styled, &styled_plist, frame, with_glow),
         ) else {
             continue;
         };
         let (before, after) = aligned(before, after);
         icons.push(MassFxPreviewIcon {
             sheet: sample.stem.clone(),
-            frame,
+            frame: frame.to_string(),
             width: after.width(),
             height: after.height(),
             before: rgba_png_data_url(&before)?,
             after: rgba_png_data_url(&after)?,
             pixel_art: pixel_art.is_pixel_art(),
             block: pixel_art.block,
+            quality: quality_name(port_source_tier_from_stem(&sample.stem)),
         });
     }
     if left_out && icons.is_empty() {
         return Err(StyleTooLarge.into());
     }
-    Ok(MassFxPreview {
-        icons,
-        sheet_count,
-        offset,
-        quality,
-    })
+    Ok(MassFxPreview { icons })
 }

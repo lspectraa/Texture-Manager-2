@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronsRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { MassFxOptions } from "../../../domain/massFx";
 import { getMassFxPreview, type MassFxPreview } from "../../../services/tauriMassFx";
@@ -7,8 +7,6 @@ import { SegmentedControl } from "../layout";
 
 /** Wait this long after the last change before asking for a new preview. */
 const PREVIEW_DEBOUNCE_MS = 200;
-/** Icons one preview shows; the engine allows up to 12. */
-const PREVIEW_ICON_COUNT = 8;
 
 type PreviewView = "after" | "both" | "before";
 type PreviewBackdrop = "checker" | "dark" | "light";
@@ -26,26 +24,20 @@ type PreviewPaneProps = {
 };
 
 /**
- * A few icons of the pack with the style applied, drawn by the code a run uses. Every change of
- * the style asks for a new picture after a short pause.
+ * The first icon of every type in the pack with the style applied, drawn by the code a run uses.
+ * Every change of the options asks for a new picture after a short pause.
  */
 export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
   const { t } = useTranslation("tools");
   const [preview, setPreview] = useState<MassFxPreview | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [offset, setOffset] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [view, setView] = useState<PreviewView>("after");
   const [backdrop, setBackdrop] = useState<PreviewBackdrop>("checker");
   const generation = useRef(0);
   const reloadPending = useRef(false);
   const folder = inputDir.trim();
-
-  // Another pack starts at its first sheets.
-  useEffect(() => {
-    setOffset(0);
-  }, [folder]);
 
   useEffect(() => {
     const current = ++generation.current;
@@ -61,7 +53,7 @@ export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
       // only puts that request off, and must not take the reload with it.
       const refresh = reloadPending.current;
       reloadPending.current = false;
-      getMassFxPreview({ inputDir: folder, options, offset, limit: PREVIEW_ICON_COUNT, refresh })
+      getMassFxPreview({ inputDir: folder, options, refresh })
         .then((result) => {
           if (current !== generation.current) return;
           if (result && "preview" in result) {
@@ -83,10 +75,11 @@ export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
         });
     }, PREVIEW_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [folder, options, offset, reloadKey, t]);
+  }, [folder, options, reloadKey, t]);
 
   const icons = preview?.icons ?? [];
-  const sheetCount = preview?.sheetCount ?? 0;
+  // One quality, unless the pack has some icon types only in a lower one.
+  const qualities = [...new Set(icons.map((icon) => icon.quality))];
   const pixelArt = icons.find((icon) => icon.pixelArt);
   const actionClass = "tm-btn tm-btn-ghost tm-btn--sm tm-fx-icon-btn";
 
@@ -160,26 +153,16 @@ export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
       ) : null}
       <div className="tm-fx-preview-foot">
         <span className="tm-fx-preview-note">
-          {preview && icons.length > 0
+          {icons.length > 0
             ? t("massFx.preview.summary", {
-                shown: icons.length,
-                total: sheetCount,
-                quality: t(`massFx.preview.quality.${preview.quality}`),
+                quality: qualities
+                  .map((quality) => t(`massFx.preview.quality.${quality}`))
+                  .join(", "),
               })
             : ""}
           {pixelArt ? ` ${t("massFx.preview.pixelArtNote", { block: pixelArt.block })}` : ""}
         </span>
         <span className="tm-fx-preview-actions">
-          <button
-            type="button"
-            className={actionClass}
-            disabled={!folder || loading || sheetCount <= icons.length}
-            onClick={() => setOffset((preview?.offset ?? 0) + PREVIEW_ICON_COUNT)}
-            aria-label={t("massFx.preview.moreIcons")}
-            title={t("massFx.preview.moreIconsHint")}
-          >
-            <ChevronsRight size={15} strokeWidth={2} aria-hidden />
-          </button>
           <button
             type="button"
             className={actionClass}

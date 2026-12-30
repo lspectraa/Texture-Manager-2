@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Layers, Redo2, RotateCcw, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Layers, Redo2, RotateCcw, Shapes, SlidersHorizontal, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  MASS_FX_SPRITE_TYPES,
   addMassFxEffect,
   defaultMassFxEffect,
+  hasMassFxSpriteType,
   massFxEffectRows,
   massFxStyleDoesSomething,
   moveMassFxEffect,
@@ -246,6 +248,31 @@ export function MassFxToolPanel({
         collapsible="closed"
       />
       <ToolSection
+        title={t("massFx.spriteTypesTitle")}
+        subtitle={t("massFx.spriteTypesDescription")}
+        icon={Shapes}
+        className="tm-fx-sprites-sec"
+      >
+        <div className="tm-fx-sprites">
+          {MASS_FX_SPRITE_TYPES.map((type) => (
+            <ToolCheckboxField
+              key={type}
+              label={t(`iconEditor:roles.${type}`)}
+              hint={t(`massFx.spriteTypeHints.${type}`)}
+              checked={options.spriteTypes[type]}
+              onChange={(on) =>
+                setOptions({ ...options, spriteTypes: { ...options.spriteTypes, [type]: on } })
+              }
+            />
+          ))}
+        </div>
+        {hasMassFxSpriteType(options) ? null : (
+          <p className="tm-fx-sprites-none" role="status">
+            {t("massFx.spriteTypesNone")}
+          </p>
+        )}
+      </ToolSection>
+      <ToolSection
         title={t("massFx.styleTitle")}
         subtitle={t("massFx.styleDescription")}
         icon={Layers}
@@ -279,12 +306,6 @@ export function MassFxToolPanel({
           hint={t("massFx.scaleWithQualityHint")}
           checked={options.scaleWithQuality}
           onChange={(scaleWithQuality) => setOptions({ ...options, scaleWithQuality })}
-        />
-        <ToolCheckboxField
-          label={t("massFx.skipGlowFrames")}
-          hint={t("massFx.skipGlowFramesHint")}
-          checked={options.skipGlowFrames}
-          onChange={(skipGlowFrames) => setOptions({ ...options, skipGlowFrames })}
         />
         <ToolSelectField
           label={t("massFx.pixelArt")}

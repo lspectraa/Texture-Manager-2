@@ -7,11 +7,24 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("./tauriOperations", () => ({ isTauriRuntime: () => true }));
 
-const request = { inputDir: "/pack", options: defaultMassFxOptions(), offset: 0, limit: 8 };
+const request = { inputDir: "/pack", options: defaultMassFxOptions() };
 
 describe("getMassFxPreview", () => {
   beforeEach(() => {
     invoke.mockReset();
+  });
+
+  it("sends the options as they are, sprite types included", async () => {
+    const preview = { icons: [] };
+    invoke.mockResolvedValue(preview);
+    const options = defaultMassFxOptions();
+    options.spriteTypes.glow = true;
+    expect(await getMassFxPreview({ inputDir: "/pack", options })).toEqual({ preview });
+    expect(invoke).toHaveBeenCalledWith("mass_fx_preview_cmd", {
+      inputDir: "/pack",
+      options,
+      refresh: false,
+    });
   });
 
   it("shows the engine's message without the error kind in front of it", async () => {

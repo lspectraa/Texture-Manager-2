@@ -14,7 +14,7 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `porter` | `PorterToolPanel.tsx` | Batch **`porterSplitter`** | [[architecture]] |
 | `upscaler` | `UpscalerToolPanel.tsx` | Batch `upscaler` (desktop-only) | [[architecture]] |
 | `randomizer` | `RandomizerToolPanel.tsx` | Batch `randomizer` | [[architecture]] |
-| `massFx` | `MassFxToolPanel.tsx` | Photoshop-style layer effects on every icon sheet of a pack. Preview dedicated (`tauriMassFx`); **Run** → `massFx` | [[architecture]] |
+| `massFx` | `MassFxToolPanel.tsx` | Photoshop-style layer effects on every icon sheet of a pack, for the sprite types that are switched on. Preview dedicated (`tauriMassFx`); **Run** → `massFx` | [[architecture]] |
 | `convertToNewVersion` | `ConvertToNewVersionToolPanel.tsx` | Displayed as **Converter**. Batch `convertToNewVersion` (desktop-only) | [[architecture]] |
 | `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress` | [[architecture]] |
 

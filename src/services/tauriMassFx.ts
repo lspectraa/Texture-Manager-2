@@ -13,29 +13,24 @@ export type MassFxPreviewIcon = {
   height: number;
   pixelArt: boolean;
   block: number;
+  /** The quality of the sheet the icon was read from. */
+  quality: "uhd" | "hd" | "low";
 };
 
 export type MassFxPreview = {
+  /** The first icon of every type the pack has: cube, ship, ball and so on. */
   icons: MassFxPreviewIcon[];
-  /** Sheets of the previewed quality in the pack. */
-  sheetCount: number;
-  /** Index of the first sheet shown. */
-  offset: number;
-  quality: "uhd" | "hd" | "low";
 };
 
 export type MassFxPreviewRequest = {
   inputDir: string;
   options: MassFxOptions;
-  /** Index of the first sheet to show; wraps around the pack. */
-  offset: number;
-  limit: number;
   /** Read the sheets from disk again. */
   refresh?: boolean;
 };
 
 /**
- * Icons of the pack with the style applied, drawn by the code a run uses.
+ * The first icon of every type in the pack with the style applied, drawn by the code a run uses.
  * `null` outside the desktop/mobile app, where there is no engine to ask.
  */
 export const getMassFxPreview = async (
@@ -48,8 +43,6 @@ export const getMassFxPreview = async (
     const preview = await invoke<MassFxPreview>("mass_fx_preview_cmd", {
       inputDir: request.inputDir,
       options: request.options,
-      offset: request.offset,
-      limit: request.limit,
       refresh: request.refresh ?? false,
     });
     return { preview };

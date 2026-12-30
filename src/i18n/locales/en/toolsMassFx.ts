@@ -1,5 +1,15 @@
 /** The Mass FX part of the `tools` texts. */
 const massFx = {
+  spriteTypesTitle: "Sprites to Style",
+  spriteTypesDescription:
+    "Choose which layers of each icon get the effects. The others stay as they are.",
+  spriteTypeHints: {
+    primary: "The main layer, tinted with the player's first color.",
+    secondary: "The layer tinted with the player's second color.",
+    extra: "Details the game does not tint, and the capsule of a UFO.",
+    glow: "The outline behind the icon. The preview shows it while this is on.",
+  },
+  spriteTypesNone: "Every sprite type is off, so no effects are applied.",
   styleTitle: "Layer Style",
   styleDescription:
     "Switch on the effects to apply to every icon. They are combined the way Photoshop combines them.",
@@ -40,9 +50,6 @@ const massFx = {
   scaleWithQuality: "Scale sizes with the sheet quality",
   scaleWithQualityHint:
     "Pixel values are for UHD sheets. HD sheets use half and low sheets a quarter, so all three look the same in the game.",
-  skipGlowFrames: "Leave glow frames as they are",
-  skipGlowFramesHint:
-    "Glow frames are the outline the game draws behind an icon. Styling them too usually looks wrong.",
   pixelArt: "Pixel art",
   pixelArtHint:
     "Auto finds icons drawn in big square pixels and keeps the effects on that grid with hard edges. On forces hard edges; Off always blends smoothly.",
@@ -77,15 +84,13 @@ const massFx = {
     noIcons: "No icon sheets found in this folder.",
     appOnly: "The preview needs the desktop or Android app.",
     failed: "Preview unavailable",
-    summary: "{{shown}} of {{total}} sheets · {{quality}}",
+    summary: "First icon of each type · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "Low",
     },
     pixelArtNote: "Pixel art, {{block}} px blocks.",
-    moreIcons: "More icons",
-    moreIconsHint: "Show the next icons of the pack",
     reload: "Reload",
     reloadHint: "Read the pack from disk again",
   },

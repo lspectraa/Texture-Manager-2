@@ -2,6 +2,15 @@ import type { AppLocaleResources } from "../../types";
 
 /** The Mass FX part of the `tools` texts. */
 const massFx: AppLocaleResources["tools"]["massFx"] = {
+  spriteTypesTitle: "应用效果的精灵图",
+  spriteTypesDescription: "选择每个图标的哪些图层应用效果。其余图层保持不变。",
+  spriteTypeHints: {
+    primary: "主图层，使用玩家的第一种颜色着色。",
+    secondary: "使用玩家的第二种颜色着色的图层。",
+    extra: "游戏不着色的细节，以及 UFO 的胶囊。",
+    glow: "图标后面的轮廓。开启时会在预览中显示。",
+  },
+  spriteTypesNone: "所有精灵图类型均已关闭，因此不会应用任何效果。",
   styleTitle: "图层样式",
   styleDescription: "开启要应用到每个图标的效果。它们的合成方式与 Photoshop 相同。",
   blendingOptions: "混合选项",
@@ -39,8 +48,6 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   packOptionsDescription: "样式如何适配资源包。",
   scaleWithQuality: "按图集质量缩放尺寸",
   scaleWithQualityHint: "像素值针对 UHD 图集。HD 图集取一半，低画质图集取四分之一，因此三者在游戏中看起来一致。",
-  skipGlowFrames: "保持发光帧不变",
-  skipGlowFramesHint: "发光帧是游戏在图标后面绘制的轮廓。给它们也加样式通常效果不佳。",
   pixelArt: "像素画",
   pixelArtHint: "“自动”会找出用大方块像素绘制的图标，并让效果保持在该网格上且边缘锐利。“开”强制锐利边缘；“关”始终平滑过渡。",
   pixelArtModes: {
@@ -74,15 +81,13 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     noIcons: "此文件夹中未找到图标图集。",
     appOnly: "预览需要桌面版或 Android 版应用。",
     failed: "预览不可用",
-    summary: "{{total}} 个图集中的 {{shown}} 个 · {{quality}}",
+    summary: "每种类型的第一个图标 · {{quality}}",
     quality: {
       uhd: "UHD",
       hd: "HD",
       low: "低",
     },
     pixelArtNote: "像素画，{{block}} px 方块。",
-    moreIcons: "更多图标",
-    moreIconsHint: "显示资源包中的下一批图标",
     reload: "重新加载",
     reloadHint: "重新从磁盘读取资源包",
   },

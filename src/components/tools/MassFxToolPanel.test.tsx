@@ -247,12 +247,53 @@ describe("Mass FX panel", () => {
     expect(latest.present.pixelArt).toBe("on");
   });
 
+  it("has a toggle for each of the four sprite types, with only Primary on", async () => {
+    const toggles = (): [string, boolean][] =>
+      [...document.querySelectorAll<HTMLElement>(".tm-fx-sprites .tm-chk")].map((node) => [
+        node.querySelector(".tm-chk-lab")?.textContent ?? "",
+        node.querySelector("input")!.checked,
+      ]);
+    const toggle = (name: string): HTMLInputElement => {
+      const label = [...document.querySelectorAll<HTMLElement>(".tm-fx-sprites .tm-chk")].find(
+        (node) => node.querySelector(".tm-chk-lab")?.textContent === name,
+      );
+      return label!.querySelector("input")!;
+    };
+    expect(toggles()).toEqual([
+      ["Primary", true],
+      ["Secondary", false],
+      ["Extra", false],
+      ["Glow", false],
+    ]);
+    // The option the toggles take the place of is gone.
+    expect(document.body.textContent).not.toContain("Leave glow frames");
+
+    await click(toggle("Secondary"));
+    await click(toggle("Extra"));
+    await click(toggle("Glow"));
+    expect(latest.present.spriteTypes).toEqual({
+      primary: true,
+      secondary: true,
+      extra: true,
+      glow: true,
+    });
+    await click(button("Undo"));
+    expect(toggle("Glow").checked).toBe(false);
+
+    const note = (): string | undefined =>
+      document.querySelector(".tm-fx-sprites-none")?.textContent ?? undefined;
+    for (const name of ["Primary", "Secondary"]) await click(toggle(name));
+    expect(note()).toBeUndefined();
+    await click(toggle("Extra"));
+    expect(note()).toBe("Every sprite type is off, so no effects are applied.");
+  });
+
   it("shows the preview in the rail and asks for an input folder first", () => {
     const rail = document.querySelector('[data-testid="rail"]')!;
     expect(rail.querySelector(".tm-fx-preview-sec h3")?.textContent).toBe("Preview");
     expect(rail.querySelector(".tm-fx-preview-status")?.textContent).toBe(
       "Choose an input folder to see its icons here.",
     );
-    expect(button("More icons", rail).disabled).toBe(true);
+    expect(button("Reload", rail).disabled).toBe(true);
   });
 });

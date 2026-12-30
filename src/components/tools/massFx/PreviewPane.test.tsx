@@ -6,32 +6,34 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultMassFxOptions, type MassFxOptions } from "../../../domain/massFx";
+import { MASS_FX_SPRITE_TYPES, defaultMassFxOptions, type MassFxOptions } from "../../../domain/massFx";
 import { initAppI18n } from "../../../i18n";
-import type { MassFxPreview, MassFxPreviewRequest } from "../../../services/tauriMassFx";
+import type {
+  MassFxPreview,
+  MassFxPreviewIcon,
+  MassFxPreviewRequest,
+} from "../../../services/tauriMassFx";
 import { PreviewPane } from "./PreviewPane";
 
 const requests: MassFxPreviewRequest[] = [];
+/** The sheets the engine answers with. */
+let sheets: [string, MassFxPreviewIcon["quality"]][] = [];
 
 vi.mock("../../../services/tauriMassFx", () => ({
   getMassFxPreview: async (request: MassFxPreviewRequest) => {
     requests.push(request);
     const preview: MassFxPreview = {
-      icons: [
-        {
-          sheet: "player_01",
-          frame: "player_01_001.png",
-          before: "data:image/png;base64,",
-          after: "data:image/png;base64,",
-          width: 1,
-          height: 1,
-          pixelArt: false,
-          block: 1,
-        },
-      ],
-      sheetCount: 1,
-      offset: request.offset,
-      quality: "uhd",
+      icons: sheets.map(([sheet, quality]) => ({
+        sheet,
+        frame: `${sheet}_001.png`,
+        before: "data:image/png;base64,",
+        after: "data:image/png;base64,",
+        width: 1,
+        height: 1,
+        pixelArt: false,
+        block: 1,
+        quality,
+      })),
     };
     return { preview };
   },
@@ -72,6 +74,7 @@ beforeEach(async () => {
   await initAppI18n("en");
   vi.useFakeTimers();
   requests.length = 0;
+  sheets = [["player_01-uhd", "uhd"]];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -94,7 +97,7 @@ describe("Mass FX preview", () => {
     expect(requests).toHaveLength(0);
     await wait(1);
     expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({ inputDir: "/pack", offset: 0, refresh: false });
+    expect(requests[0]).toMatchObject({ inputDir: "/pack", refresh: false });
 
     await act(async () => {
       reloadButton().click();
@@ -108,6 +111,39 @@ describe("Mass FX preview", () => {
     await wait(PAUSE_MS);
     expect(requests).toHaveLength(3);
     expect(requests[2].refresh).toBe(false);
+  });
+
+  it("asks for a new picture when a sprite type is switched on or off", async () => {
+    const options = defaultMassFxOptions();
+    await show(options);
+    await wait(PAUSE_MS);
+    for (const [index, type] of MASS_FX_SPRITE_TYPES.entries()) {
+      const spriteTypes = { ...options.spriteTypes, [type]: !options.spriteTypes[type] };
+      await show({ ...options, spriteTypes });
+      await wait(PAUSE_MS);
+      expect(requests).toHaveLength(index + 2);
+      expect(requests[index + 1].options.spriteTypes).toEqual(spriteTypes);
+    }
+  });
+
+  it("shows every icon it gets, names their quality and offers no further pages", async () => {
+    sheets = [
+      ["player_01-uhd", "uhd"],
+      ["ship_01-uhd", "uhd"],
+    ];
+    const note = (): string => document.querySelector(".tm-fx-preview-note")?.textContent ?? "";
+    await show(withOpacity(100));
+    await wait(PAUSE_MS);
+    const names = [...document.querySelectorAll(".tm-fx-preview-name")];
+    expect(names.map((node) => node.textContent)).toEqual(["player_01-uhd", "ship_01-uhd"]);
+    expect(note()).toBe("First icon of each type · UHD");
+    expect(document.querySelectorAll(".tm-fx-preview-actions button")).toHaveLength(1);
+
+    // A type that is only there in a lower quality.
+    sheets.push(["swing_01-hd", "hd"]);
+    await show(withOpacity(90));
+    await wait(PAUSE_MS);
+    expect(note()).toBe("First icon of each type · UHD, HD");
   });
 
   it("keeps a Reload when a slider moves before its request has gone out", async () => {

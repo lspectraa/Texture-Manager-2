@@ -36,7 +36,7 @@ import type {
   GeodeButtonsOptions,
   UpscalerTargetGraphics,
 } from "./domain/operations";
-import { massFxStyleDoesSomething } from "./domain/massFx";
+import { hasMassFxSpriteType, massFxStyleDoesSomething } from "./domain/massFx";
 import {
   defaultMenuRecolorOptions,
   type MenuRecolorOptions,
@@ -862,6 +862,10 @@ function App({ initialSettings }: AppProps) {
       }
       if (!massFxStyleDoesSomething(massFxHistory.present.style)) {
         setRunError(t("errors:validation.massFxNoEffect"));
+        return;
+      }
+      if (!hasMassFxSpriteType(massFxHistory.present)) {
+        setRunError(t("errors:validation.massFxNoSpriteType"));
         return;
       }
       request = {

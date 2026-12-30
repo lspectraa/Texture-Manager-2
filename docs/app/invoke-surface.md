@@ -19,7 +19,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | `tauriIconGlow.ts` / `tauriGlowMaker.ts` | Glow previews | [[architecture]] |
 | `tauriGeodeButtons.ts` | Template index/preview + `get_game_files_layout` | [[architecture]] |
 | `tauriMenuRecolor.ts` | `menu_recolor_default_input_cmd` (cached menu sheets and standalone PNGs; reuses that cache on open, including when Geometry Dash is not detected), discover, thumbs. Run uses `run_operation` | [[architecture]] |
-| `tauriMassFx.ts` | `mass_fx_preview_cmd`: a few icons of the pack before and after the style, drawn by the code a run uses. Read-only. Run uses `run_operation` | [[architecture]] |
+| `tauriMassFx.ts` | `mass_fx_preview_cmd`: the first icon of every type in the pack before and after the style, drawn by the code a run uses. Read-only. Run uses `run_operation` | [[architecture]] |
 | `tauriParticleEditor.ts` | Particle open/save/texture/preview | [[architecture]] |
 | `tauriPicker.ts` | Android SAF / desktop dialogs | [[architecture]] |
 | `tauriMobileFs.ts` | Import, allocate output, zip export | [[architecture]] |
