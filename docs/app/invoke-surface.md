@@ -6,7 +6,7 @@ Frontend wrappers: `src/services/`. Commands: `src-tauri/src/lib.rs`. Architectu
 
 `tauriOperations.ts` → `get_phase_defaults` / `run_operation` / `cancel_operation` (see [[architecture]] section 3).
 
-Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upscaler, Glow Maker (run), Geode Buttons (run), Menu Recolor (run).
+Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upscaler, Glow Maker (run), Geode Buttons (run), Menu Recolor (run), Mass FX (run).
 
 ## Dedicated paths
 
@@ -19,6 +19,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | `tauriIconGlow.ts` / `tauriGlowMaker.ts` | Glow previews | [[architecture]] |
 | `tauriGeodeButtons.ts` | Template index/preview + `get_game_files_layout` | [[architecture]] |
 | `tauriMenuRecolor.ts` | `menu_recolor_default_input_cmd` (cached menu sheets and standalone PNGs; reuses that cache on open, including when Geometry Dash is not detected), discover, thumbs. Run uses `run_operation` | [[architecture]] |
+| `tauriMassFx.ts` | `mass_fx_preview_cmd`: a few icons of the pack before and after the style, drawn by the code a run uses. Read-only. Run uses `run_operation` | [[architecture]] |
 | `tauriParticleEditor.ts` | Particle open/save/texture/preview | [[architecture]] |
 | `tauriPicker.ts` | Android SAF / desktop dialogs | [[architecture]] |
 | `tauriMobileFs.ts` | Import, allocate output, zip export | [[architecture]] |
@@ -30,7 +31,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 
 ## Domain contracts
 
-`src/domain/operations.ts`, `settings.ts`, `packInstaller.ts`, `packSprites.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
+`src/domain/operations.ts`, `massFx.ts` (style, defaults from `massFxDefaults.json`, undo history), `settings.ts`, `packInstaller.ts`, `packSprites.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
 
 ## Events
 
