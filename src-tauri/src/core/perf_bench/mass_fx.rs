@@ -9,8 +9,8 @@ use super::*;
 use crate::core::icon_editor::{
     icon_editor_save_plist, IconEditorFrameTextureUpdate, IconEditorPoint, IconEditorSize,
 };
-use crate::core::mass_fx::icon::{render_icon_fx, IconFxResult, IconFxSprite};
-use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview};
+use crate::core::mass_fx::icon::{draw_icon_fx, render_icon_fx, IconFxResult, IconFxSprite};
+use crate::core::mass_fx::preview::{mass_fx_preview, mass_fx_preview_of, MassFxPreview};
 use crate::core::mass_fx::style::{normalize_options, MassFxOptions};
 
 /// Steps of one slider drag: every step asks for a picture with another value.
@@ -386,7 +386,9 @@ pub(super) fn digest_preview(hasher: &mut Sha256, preview: &MassFxPreview) {
             )
             .as_bytes(),
         );
-        hasher.update(digest_data_urls([icon.before.as_str(), icon.after.as_str()]).as_bytes());
+        // A preview that was asked to leave the pictures without the style out has none to read.
+        let pictures = [icon.before.as_str(), icon.after.as_str()];
+        hasher.update(digest_data_urls(pictures.into_iter().filter(|url| !url.is_empty())).as_bytes());
     }
 }
 
@@ -413,6 +415,31 @@ pub(super) fn icon_fx_drag(
     hasher
 }
 
+/// One drag of a slider in the Icon FX tab as the editor asks since tm2-022: the sprites went
+/// with the picture that is up when the drag starts, and every step sends only their token.
+/// The pictures are those of [`icon_fx_drag`], so the two have the same digest.
+pub(super) fn icon_fx_drag_by_token(
+    rec: &mut Recorder,
+    stem: &str,
+    sprites: &[IconFxSprite],
+    style: &str,
+    types: [bool; 4],
+) -> Sha256 {
+    let mut hasher = Sha256::new();
+    let first = options(style, types, DRAG_STEPS);
+    let token = draw_icon_fx(stem, Some(sprites), None, &first).expect("icon fx").token;
+    for step in 0..DRAG_STEPS {
+        let wanted = options(style, types, step);
+        let answer =
+            rec.time(|| draw_icon_fx(stem, None, Some(&token), &wanted).expect("icon fx"));
+        let request = json!({ "sheet": stem, "token": token, "options": wanted });
+        rec.note("ipcRequestKb", to_json(&request).len() as f64 / 1024.0);
+        rec.note("ipcResponseKb", to_json(&answer).len() as f64 / 1024.0);
+        digest_icon_fx(&mut hasher, &answer.result.expect("the engine holds the sprites"));
+    }
+    hasher
+}
+
 /// One drag of a slider in the Mass FX tool with the preview already up.
 pub(super) fn preview_drag(
     ctx: &Context,
@@ -421,11 +448,31 @@ pub(super) fn preview_drag(
     style: &str,
     types: [bool; 4],
 ) -> Result<Sha256, AppError> {
+    preview_drag_of(ctx, rec, input, style, types, true)
+}
+
+/// [`preview_drag`], with the pictures without the style only when `with_before` is set. Since
+/// tm2-022 the tool asks for them only in the views that show them; its first view does not.
+pub(super) fn preview_drag_of(
+    ctx: &Context,
+    rec: &mut Recorder,
+    input: &Path,
+    style: &str,
+    types: [bool; 4],
+    with_before: bool,
+) -> Result<Sha256, AppError> {
     let mut hasher = Sha256::new();
-    mass_fx_preview(input, &options(style, types, DRAG_STEPS), false, &ctx.layout)?;
+    let ask = |wanted: &MassFxOptions| {
+        if with_before {
+            mass_fx_preview(input, wanted, false, &ctx.layout)
+        } else {
+            mass_fx_preview_of(input, wanted, false, &ctx.layout, false)
+        }
+    };
+    ask(&options(style, types, DRAG_STEPS))?;
     for step in 0..DRAG_STEPS {
         let wanted = options(style, types, step);
-        let preview = rec.time(|| mass_fx_preview(input, &wanted, false, &ctx.layout))?;
+        let preview = rec.time(|| ask(&wanted))?;
         rec.note("ipcResponseKb", to_json(&preview).len() as f64 / 1024.0);
         rec.note("icons", preview.icons.len() as f64);
         digest_preview(&mut hasher, &preview);
@@ -510,10 +557,88 @@ fn preview_drag_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [boo
     rec.digest = hex(hasher);
 }
 
+fn preview_drag_shown_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {
+    let input = ctx.fixtures.icon_pack();
+    let hasher = preview_drag_of(ctx, rec, &input, style, types, false).expect("preview");
+    rec.digest = hex(hasher);
+}
+
 fn icon_fx_drag_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {
     let (stem, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
     let hasher = icon_fx_drag(rec, &stem, &sprites, style, types);
     rec.digest = hex(hasher);
+}
+
+fn icon_fx_token_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {
+    let (stem, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
+    let hasher = icon_fx_drag_by_token(rec, &stem, &sprites, style, types);
+    rec.digest = hex(hasher);
+}
+
+/// The frames of `result` as the editor saves them over the frames of `info`.
+fn icon_fx_updates(
+    info: &crate::core::icon_editor::IconEditorSheetInfo,
+    result: &IconFxResult,
+) -> Vec<IconEditorFrameTextureUpdate> {
+    result
+        .sprites
+        .iter()
+        .map(|sprite| {
+            let base = info
+                .frames
+                .iter()
+                .find(|frame| frame.name == sprite.name)
+                .expect("frame of the sprite");
+            let size = || IconEditorSize {
+                width: sprite.size.width,
+                height: sprite.size.height,
+            };
+            IconEditorFrameTextureUpdate {
+                name: sprite.name.clone(),
+                png_data_url: sprite.png_data_url.clone(),
+                sprite_size: size(),
+                sprite_source_size: size(),
+                sprite_offset: IconEditorPoint {
+                    x: base.sprite_offset.x + sprite.offset_shift.x,
+                    y: base.sprite_offset.y + sprite.offset_shift.y,
+                },
+                texture_rotated: base.texture_rotated,
+                is_new_frame: false,
+            }
+        })
+        .collect()
+}
+
+/// Apply and save in the Icon FX tab. `drawn_by_preview` is how the editor does it since tm2-022
+/// while its preview is on: the picture the preview drew is the one that is applied, so only the
+/// save is left. Without it the effects are drawn again for Apply, as they always were before.
+fn icon_fx_apply_case(ctx: &Context, rec: &mut Recorder, drawn_by_preview: bool) {
+    let dir = ctx.fresh_dir("icon-fx");
+    let wanted = run_options("typical", ALL_TYPES);
+    for _ in 0..rec.iterations {
+        for ext in ["plist", "png"] {
+            let source = ctx.fixtures.icon_plist().with_extension(ext);
+            fs::copy(&source, dir.join("player_01-uhd").with_extension(ext)).expect("copy icon");
+        }
+        let plist = dir.join("player_01-uhd.plist");
+        let info = icon_editor_sheet_info(&plist).expect("info");
+        let sprites = icon_sprites(&plist).expect("sprites");
+        let draw = || icon_fx_step("player_01-uhd", &sprites, &wanted).expect("icon fx");
+        let preview = drawn_by_preview.then(draw);
+        rec.time(|| {
+            let drawn;
+            let result = match &preview {
+                Some(result) => result,
+                None => {
+                    drawn = draw();
+                    &drawn
+                }
+            };
+            let updates = icon_fx_updates(&info, result);
+            icon_editor_save_plist(&plist, &[], &[], &updates).expect("save");
+        });
+        rec.digest = digest_tree(&dir);
+    }
 }
 
 pub(super) fn cases() -> Vec<Case> {
@@ -634,53 +759,43 @@ pub(super) fn cases() -> Vec<Case> {
             section: "icon_fx",
             workload: "Icon FX on one uhd icon, five effects on all four sprites: draw them for Apply, then save the sheet",
             iterations: 5,
-            run: |ctx, rec| {
-                let dir = ctx.fresh_dir("icon-fx");
-                let wanted = run_options("typical", ALL_TYPES);
-                for _ in 0..rec.iterations {
-                    for ext in ["plist", "png"] {
-                        let source = ctx.fixtures.icon_plist().with_extension(ext);
-                        fs::copy(&source, dir.join("player_01-uhd").with_extension(ext))
-                            .expect("copy icon");
-                    }
-                    let plist = dir.join("player_01-uhd.plist");
-                    let info = icon_editor_sheet_info(&plist).expect("info");
-                    let sprites = icon_sprites(&plist).expect("sprites");
-                    rec.time(|| {
-                        let result =
-                            icon_fx_step("player_01-uhd", &sprites, &wanted).expect("icon fx");
-                        let updates: Vec<IconEditorFrameTextureUpdate> = result
-                            .sprites
-                            .iter()
-                            .map(|sprite| {
-                                let base = info
-                                    .frames
-                                    .iter()
-                                    .find(|frame| frame.name == sprite.name)
-                                    .expect("frame of the sprite");
-                                let size = || IconEditorSize {
-                                    width: sprite.size.width,
-                                    height: sprite.size.height,
-                                };
-                                IconEditorFrameTextureUpdate {
-                                    name: sprite.name.clone(),
-                                    png_data_url: sprite.png_data_url.clone(),
-                                    sprite_size: size(),
-                                    sprite_source_size: size(),
-                                    sprite_offset: IconEditorPoint {
-                                        x: base.sprite_offset.x + sprite.offset_shift.x,
-                                        y: base.sprite_offset.y + sprite.offset_shift.y,
-                                    },
-                                    texture_rotated: base.texture_rotated,
-                                    is_new_frame: false,
-                                }
-                            })
-                            .collect();
-                        icon_editor_save_plist(&plist, &[], &[], &updates).expect("save");
-                    });
-                    rec.digest = digest_tree(&dir);
-                }
-            },
+            run: |ctx, rec| icon_fx_apply_case(ctx, rec, false),
+        },
+        // ---- what the tools ask since tm2-022 ------------------------------------------
+        Case {
+            name: "mass_fx_preview_drag_typical_shown",
+            section: "mass_fx_preview",
+            workload: "as mass_fx_preview_drag_typical, asked as the tool asks in its first view: styled pictures only",
+            iterations: 1,
+            run: |ctx, rec| preview_drag_shown_case(ctx, rec, "typical", PRIMARY_ONLY),
+        },
+        Case {
+            name: "mass_fx_preview_drag_everything_shown",
+            section: "mass_fx_preview",
+            workload: "as mass_fx_preview_drag_everything, asked as the tool asks in its first view: styled pictures only",
+            iterations: 1,
+            run: |ctx, rec| preview_drag_shown_case(ctx, rec, "everything", ALL_TYPES),
+        },
+        Case {
+            name: "icon_fx_drag_typical_token",
+            section: "icon_fx",
+            workload: "as icon_fx_drag_typical, asked as the editor asks: the sprites once, then their token",
+            iterations: 1,
+            run: |ctx, rec| icon_fx_token_case(ctx, rec, "typical", PRIMARY_ONLY),
+        },
+        Case {
+            name: "icon_fx_drag_everything_token",
+            section: "icon_fx",
+            workload: "as icon_fx_drag_everything, asked as the editor asks: the sprites once, then their token",
+            iterations: 1,
+            run: |ctx, rec| icon_fx_token_case(ctx, rec, "everything", ALL_TYPES),
+        },
+        Case {
+            name: "icon_fx_apply_save_drawn",
+            section: "icon_fx",
+            workload: "as icon_fx_apply_save with the preview on: the picture it drew is applied, so only the save is timed",
+            iterations: 5,
+            run: |ctx, rec| icon_fx_apply_case(ctx, rec, true),
         },
         // ---- every option of the dialog --------------------------------------------------
         Case {

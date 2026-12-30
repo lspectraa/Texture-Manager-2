@@ -3233,7 +3233,15 @@ export function IconEditorToolPanel() {
     setIsApplyingIconFx(true);
     setIconFxApplyNotice(null);
     try {
-      const answer = await drawIconFx(iconFxIcon, iconFxOptions);
+      // The preview has drawn this very style on this very icon: what it shows is what the
+      // engine would draw again. Sprite canvases are never drawn on, so the edit can take them.
+      const shown =
+        iconFxDrawing !== null &&
+        iconFxDrawing.options === iconFxOptions &&
+        (iconFxDrawing.icon === iconFxIcon || iconFxIconKey(iconFxDrawing.icon) === iconFxKey)
+          ? { drawing: iconFxDrawing }
+          : null;
+      const answer = shown ?? (await drawIconFx(iconFxIcon, iconFxOptions));
       if (answer === null) {
         setIconFxApplyNotice({ kind: "appOnly" });
         return;

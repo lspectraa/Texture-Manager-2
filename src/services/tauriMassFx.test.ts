@@ -24,6 +24,17 @@ describe("getMassFxPreview", () => {
       inputDir: "/pack",
       options,
       refresh: false,
+      includeBefore: true,
+    });
+  });
+
+  it("leaves the pictures without the style out only when it is told to", async () => {
+    invoke.mockResolvedValue({ icons: [] });
+    await getMassFxPreview({ ...request, includeBefore: false, refresh: true });
+    expect(invoke).toHaveBeenLastCalledWith("mass_fx_preview_cmd", {
+      ...request,
+      refresh: true,
+      includeBefore: false,
     });
   });
 

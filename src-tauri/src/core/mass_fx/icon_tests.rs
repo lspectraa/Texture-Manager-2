@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use image::{Rgba, RgbaImage};
 
 use super::batch::styled_dir_of;
-use super::icon::{render_icon_fx, IconFxResult, IconFxSprite};
+use super::icon::{
+    draw_icon_fx, render_icon_fx, IconFxEdges, IconFxResult, IconFxSprite, KEPT_ICONS_MAX,
+};
 use super::memory::STYLE_TOO_LARGE_MESSAGE;
 use super::pack_tests::{
     assert_same_picture, combined_style, copy_sheets, decode_data_url,
@@ -251,6 +253,74 @@ fn the_shift_is_what_the_sprite_grows_by_and_sizes_follow_the_quality() {
     }
 }
 
+/// The empty edges as the editor finds them: every pixel of the canvas is looked at.
+fn edges_by_looking_at_every_pixel(image: &RgbaImage) -> IconFxEdges {
+    let (width, height) = image.dimensions();
+    let shown: Vec<(u32, u32)> = image
+        .enumerate_pixels()
+        .filter(|(_, _, pixel)| pixel[3] != 0)
+        .map(|(x, y, _)| (x, y))
+        .collect();
+    if shown.is_empty() {
+        return IconFxEdges {
+            left: 0,
+            top: 0,
+            right: width.saturating_sub(1),
+            bottom: height.saturating_sub(1),
+        };
+    }
+    let column = |pick: fn(u32, u32) -> u32| shown.iter().map(|at| at.0).reduce(pick).unwrap();
+    let row = |pick: fn(u32, u32) -> u32| shown.iter().map(|at| at.1).reduce(pick).unwrap();
+    IconFxEdges {
+        left: column(u32::min),
+        top: row(u32::min),
+        right: width - (column(u32::max) + 1),
+        bottom: height - (row(u32::max) + 1),
+    }
+}
+
+#[test]
+fn the_empty_edges_sent_with_a_sprite_are_the_ones_the_editor_would_find() {
+    let faint = Rgba([9, 9, 9, 1]);
+    let dot = |width: u32, height: u32, at: &[(u32, u32)]| {
+        let mut image = RgbaImage::new(width, height);
+        for &(x, y) in at {
+            image.put_pixel(x, y, faint);
+        }
+        image
+    };
+    let cases = [
+        ("nothing", dot(7, 5, &[])),
+        ("one pixel wide and high", dot(1, 1, &[])),
+        ("a corner", dot(7, 5, &[(0, 0)])),
+        ("the other corner", dot(7, 5, &[(6, 4)])),
+        ("a pixel inside", dot(7, 5, &[(3, 2)])),
+        ("two that share no row or column", dot(9, 8, &[(7, 1), (2, 6)])),
+        ("a column left of the top row's pixel", dot(9, 8, &[(5, 2), (1, 4), (8, 4)])),
+        ("full", RgbaImage::from_pixel(4, 3, faint)),
+    ];
+    for (name, image) in &cases {
+        assert_eq!(IconFxEdges::of(image), edges_by_looking_at_every_pixel(image), "{name}");
+    }
+    assert_eq!(
+        IconFxEdges::of(&cases[0].1),
+        IconFxEdges { left: 0, top: 0, right: 6, bottom: 4 },
+        "a sprite with nothing on it keeps its first pixel"
+    );
+    assert_eq!(
+        IconFxEdges::of(&cases[5].1),
+        IconFxEdges { left: 2, top: 1, right: 1, bottom: 1 }
+    );
+
+    // And a styled sprite says its own: a shadow that falls down leaves empty rows above it.
+    let options = options_with(vec![shadow(12, 0)]);
+    let result = render_icon_fx("ship_02-uhd", &[sprite("ship_02_001.png", &roomy_icon())], &options)
+        .expect("styled");
+    let picture = &pictures(&result)["ship_02_001.png"];
+    assert_eq!(result.sprites[0].trim, edges_by_looking_at_every_pixel(picture));
+    assert_eq!(sent(&result)["sprites"][0]["trim"]["left"], result.sprites[0].trim.left);
+}
+
 #[test]
 fn an_icon_on_a_pixel_grid_is_drawn_as_pixel_art() {
     let blocks = RgbaImage::from_fn(40, 40, |x, y| match (x / 4 + y / 4) % 2 {
@@ -297,6 +367,76 @@ fn what_cannot_be_applied_is_refused() {
         ..icon.clone()
     };
     assert!(refused(&[not_a_png], &on).contains("PNG data URL"));
+}
+
+/// Everything of a result: the pictures as they are sent, their sizes and what they moved by.
+fn sent(result: &IconFxResult) -> serde_json::Value {
+    serde_json::to_value(result).expect("json")
+}
+
+#[test]
+fn a_token_stands_for_the_sprites_until_the_engine_lets_go_of_them() {
+    // One test for everything about tokens: the sprites the engine holds are the same for all
+    // tests, and no other test may push these out while this one counts on them.
+    let stem = "player_01-uhd";
+    let icon = |tint: u8| {
+        // A loose pixel in the corner, which is cleared before the style is drawn.
+        let mut primary = soft_disc(40, [240, tint, 40]);
+        assert_eq!(primary.get_pixel(1, 1)[3], 0);
+        primary.put_pixel(1, 1, Rgba([255, 255, 255, 255]));
+        [
+            sprite("player_01_001.png", &primary),
+            sprite("player_01_2_001.png", &soft_disc(26, [40, 90, tint])),
+            sprite("player_01_glow_001.png", &soft_disc(46, [255, 255, 255])),
+        ]
+    };
+    let sprites = icon(200);
+    let thin = options_with(vec![stroke(3, [255, 0, 0])]);
+    let mut wide = options_with(vec![stroke(6, [0, 0, 255]), shadow(5, 4)]);
+    wide.sprite_types = ALL_SPRITE_TYPES;
+
+    // With the sprites: what the question without a token gets, and a token.
+    let first = draw_icon_fx(stem, Some(&sprites), None, &thin).expect("drawn");
+    let expected = render_icon_fx(stem, &sprites, &thin).expect("drawn");
+    assert_eq!(sent(first.result.as_ref().expect("a result")), sent(&expected));
+    assert_eq!(pictures(first.result.as_ref().expect("a result")).len(), 1);
+
+    // With the token alone: the same sprites, whatever the style is now.
+    for options in [&wide, &thin, &wide] {
+        let answer = draw_icon_fx(stem, None, Some(&first.token), options).expect("drawn");
+        let expected = render_icon_fx(stem, &sprites, options).expect("drawn");
+        assert_eq!(answer.token, first.token);
+        assert_eq!(sent(&answer.result.expect("the engine holds the sprites")), sent(&expected));
+    }
+
+    // The same sprites sent again are the same token; other sprites are another.
+    let again = draw_icon_fx(stem, Some(&sprites), None, &wide).expect("drawn");
+    assert_eq!(again.token, first.token);
+    let edited = icon(90);
+    let other = draw_icon_fx(stem, Some(&edited), Some(&first.token), &wide).expect("drawn");
+    assert_ne!(other.token, first.token);
+    let expected = render_icon_fx(stem, &edited, &wide).expect("drawn");
+    assert_eq!(sent(&other.result.expect("a result")), sent(&expected));
+
+    // A token nobody was given, and one whose sprites made room for those of later icons: no
+    // result, so that the editor sends the sprites, which works as it did the first time.
+    let unknown = draw_icon_fx(stem, None, Some("no-such-token"), &thin).expect("answered");
+    assert!(unknown.result.is_none());
+    assert_eq!(unknown.token, "no-such-token");
+    for tint in 0..KEPT_ICONS_MAX as u8 {
+        draw_icon_fx(stem, Some(&icon(tint)), None, &thin).expect("drawn");
+    }
+    let let_go = draw_icon_fx(stem, None, Some(&first.token), &thin).expect("answered");
+    assert!(let_go.result.is_none());
+    let resent = draw_icon_fx(stem, Some(&sprites), Some(&first.token), &thin).expect("drawn");
+    assert_eq!(resent.token, first.token);
+    assert!(resent.result.is_some());
+
+    // What cannot be applied is refused before any sprite is looked at, and a question about
+    // nothing is refused too.
+    let nothing_on = options_with(vec![]);
+    assert!(draw_icon_fx(stem, None, Some(&first.token), &nothing_on).is_err());
+    assert!(draw_icon_fx(stem, None, None, &thin).is_err());
 }
 
 /// Where the middle of what a sprite shows sits: the offset a sheet has once its empty edges are cut.

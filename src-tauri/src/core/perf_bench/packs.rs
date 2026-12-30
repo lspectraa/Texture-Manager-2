@@ -437,6 +437,39 @@ fn cases() -> Vec<PackCase> {
             },
         },
         PackCase {
+            name: "mass_fx_preview_drag_shown",
+            section: "mass_fx",
+            workload: "as mass_fx_preview_drag, asked as the tool asks in its first view since tm2-022: styled pictures only",
+            run: |ctx, pack, rec| {
+                let Some(dir) = pack.icons_parent() else {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                };
+                let types = mass_fx::ALL_TYPES;
+                let drag = mass_fx::preview_drag_of(ctx, rec, &dir, "typical", types, false);
+                rec.digest = outcome(drag, hex);
+            },
+        },
+        PackCase {
+            name: "icon_fx_drag_token",
+            section: "mass_fx",
+            workload: "as icon_fx_drag, asked as the editor asks since tm2-022: the sprites once, then their token",
+            run: |ctx, pack, rec| {
+                let icons = icon_fx_icons(ctx, pack, ICON_FX_SAMPLE);
+                if icons.is_empty() {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                }
+                let mut digests = String::new();
+                for (stem, sprites) in &icons {
+                    let types = mass_fx::ALL_TYPES;
+                    let drag = mass_fx::icon_fx_drag_by_token(rec, stem, sprites, "typical", types);
+                    digests += &hex(drag);
+                }
+                rec.digest = digest_text(&digests);
+            },
+        },
+        PackCase {
             name: "mass_fx_style_sweep",
             section: "mass_fx",
             workload: "every blend mode, contour, pattern, gradient and bevel option on up to 2 icons of the pack",

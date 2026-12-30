@@ -443,13 +443,13 @@ const cases = [
       const session = await openPage();
       await openHome(session);
       await openIconFx(session.page);
-      const before = await traffic(session.page, "icon_fx_render_cmd");
+      const before = await iconFxTraffic(session.page);
       const latencies = [];
       for (let change = 0; change < FX_CHANGES; change += 1) {
         latencies.push(await iconFxChange(session.page, 4 + change));
         await session.page.waitForTimeout(350);
       }
-      const after = await traffic(session.page, "icon_fx_render_cmd");
+      const after = await iconFxTraffic(session.page);
       const calls = after.calls - before.calls;
       return {
         session,
@@ -470,13 +470,13 @@ const cases = [
       const session = await openPage();
       await openHome(session);
       await openIconFx(session.page);
-      const before = await traffic(session.page, "icon_fx_render_cmd");
+      const before = await iconFxTraffic(session.page);
       await watchPictures(session.page, ".tm-icon-editor-layer-primary canvas");
       const values = await cost(session, async () => {
         await dragFxSlider(session.page, ".tm-icon-fx", FX_DRAG_FRAMES);
         await iconFxSettled(session.page);
       });
-      const after = await traffic(session.page, "icon_fx_render_cmd");
+      const after = await iconFxTraffic(session.page);
       const shown = await picturesShown(session.page);
       return {
         session,
@@ -498,7 +498,7 @@ const cases = [
       const session = await openPage();
       await openHome(session);
       await openIconFx(session.page);
-      const before = await traffic(session.page, "icon_fx_render_cmd");
+      const before = await iconFxTraffic(session.page);
       let latencyMs = 0;
       const values = await cost(session, async () => {
         latencyMs = await session.page.evaluate(
@@ -518,7 +518,7 @@ const cases = [
             }),
         );
       });
-      const after = await traffic(session.page, "icon_fx_render_cmd");
+      const after = await iconFxTraffic(session.page);
       return {
         session,
         values: {
@@ -567,6 +567,21 @@ async function traffic(page, command) {
     calls: sent?.calls ?? 0,
     requestKb: (sent?.requestBytes ?? 0) / 1024,
     responseKb: (sent?.responseBytes ?? 0) / 1024,
+  };
+}
+
+/**
+ * What Icon FX sent to the engine and got back. The app before tm2-022 used `icon_fx_render_cmd`
+ * and the one since uses `icon_fx_draw_cmd`, so the same case measures both.
+ */
+async function iconFxTraffic(page) {
+  const sent = await Promise.all(
+    ["icon_fx_render_cmd", "icon_fx_draw_cmd"].map((command) => traffic(page, command)),
+  );
+  return {
+    calls: sent[0].calls + sent[1].calls,
+    requestKb: sent[0].requestKb + sent[1].requestKb,
+    responseKb: sent[0].responseKb + sent[1].responseKb,
   };
 }
 

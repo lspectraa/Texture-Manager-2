@@ -119,6 +119,21 @@ function styledPixels({ width, height, data }, pad, tint) {
 
 const fxTint = (variant) => [255 - variant * 14, 120 + variant * 9, 40 + variant * 17];
 
+/** The rows and columns at each edge of `pixels` with nothing on them, as the engine counts them. */
+function emptyEdges({ width, height, data }) {
+  let [minX, minY, maxX, maxY] = [width, height, -1, -1];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] !== 0) {
+        [minX, minY, maxX, maxY] = [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)];
+      }
+    }
+  }
+  return maxX < 0
+    ? { left: 0, top: 0, right: Math.max(0, width - 1), bottom: Math.max(0, height - 1) }
+    : { left: minX, top: minY, right: width - (maxX + 1), bottom: height - (maxY + 1) };
+}
+
 /** The frames of the icon the Icon FX and secondary color cases open, with their styled pictures. */
 function editorIcon(frames, plistPath) {
   return {
@@ -131,7 +146,12 @@ function editorIcon(frames, plistPath) {
         frame.name,
         Array.from({ length: FX_VARIANTS }, (_, variant) => {
           const pixels = styledPixels(frame.pixels, 3 + variant, fxTint(variant));
-          return { pngDataUrl: pngDataUrl(pixels), width: pixels.width, height: pixels.height };
+          return {
+            pngDataUrl: pngDataUrl(pixels),
+            width: pixels.width,
+            height: pixels.height,
+            trim: emptyEdges(pixels),
+          };
         }),
       ]),
     ),
@@ -280,26 +300,43 @@ export function installMock(data) {
     return base.endsWith("_2_001") ? "secondary" : "primary";
   };
   const isFxIcon = (plistPath) => plistPath === data.fxIcon.plistPath;
+  const iconFxResult = (sprites, options) => ({
+    sprites: sprites
+      .filter(({ name }) => options.spriteTypes[spriteTypeOf(name)] && data.fxIcon.styled[name])
+      .map(({ name }) => {
+        const { pngDataUrl, width, height, trim } = data.fxIcon.styled[name][variantOf(options)];
+        // The app before tm2-022 read the empty edges from the picture and ignores `trim`.
+        return { name, pngDataUrl, size: { width, height }, offsetShift: { x: 0, y: 0 }, trim };
+      }),
+    pixelArt: false,
+    block: 1,
+  });
+  /** The sprites the engine holds for Icon FX, by the token it gave for them. */
+  const keptIcons = new Map();
   const handlers = {
-    mass_fx_preview_cmd: ({ options }) => ({
-      icons: data.fxPreview.map(({ after, ...icon }) => ({
+    // As the engine does: without the pictures before the style only when told to leave them out.
+    mass_fx_preview_cmd: ({ options, includeBefore }) => ({
+      icons: data.fxPreview.map(({ after, before, ...icon }) => ({
         ...icon,
+        before: includeBefore === false ? "" : before,
         after: after[variantOf(options)],
         pixelArt: false,
         block: 1,
         quality: "uhd",
       })),
     }),
-    icon_fx_render_cmd: ({ sprites, options }) => ({
-      sprites: sprites
-        .filter(({ name }) => options.spriteTypes[spriteTypeOf(name)] && data.fxIcon.styled[name])
-        .map(({ name }) => {
-          const { pngDataUrl, width, height } = data.fxIcon.styled[name][variantOf(options)];
-          return { name, pngDataUrl, size: { width, height }, offsetShift: { x: 0, y: 0 } };
-        }),
-      pixelArt: false,
-      block: 1,
-    }),
+    // The command of the app before tm2-022, which got all the sprites with every request.
+    icon_fx_render_cmd: ({ sprites, options }) => iconFxResult(sprites, options),
+    icon_fx_draw_cmd: ({ sprites, token, options }) => {
+      const known = sprites ?? keptIcons.get(token);
+      if (!known) {
+        return { token, result: null };
+      }
+      const name =
+        token ?? known.map(({ name, pngDataUrl }) => `${name}:${pngDataUrl.length}`).join("|");
+      keptIcons.set(name, known);
+      return { token: name, result: iconFxResult(known, options) };
+    },
     get_app_settings: () => settings,
     save_app_settings: ({ request }) => Object.assign(settings, request),
     get_phase_defaults: () => ({

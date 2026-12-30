@@ -7,6 +7,7 @@ import { isTauriRuntime } from "./tauriOperations";
 export type MassFxPreviewIcon = {
   sheet: string;
   frame: string;
+  /** Empty when the request left the pictures without the style out. */
   before: string;
   after: string;
   width: number;
@@ -27,6 +28,11 @@ export type MassFxPreviewRequest = {
   options: MassFxOptions;
   /** Read the sheets from disk again. */
   refresh?: boolean;
+  /**
+   * Whether the answer has the pictures without the style, which only some views show and which
+   * are a good part of it. When this is left out, the engine sends them.
+   */
+  includeBefore?: boolean;
 };
 
 /**
@@ -44,6 +50,7 @@ export const getMassFxPreview = async (
       inputDir: request.inputDir,
       options: request.options,
       refresh: request.refresh ?? false,
+      includeBefore: request.includeBefore ?? true,
     });
     return { preview };
   } catch (err) {
