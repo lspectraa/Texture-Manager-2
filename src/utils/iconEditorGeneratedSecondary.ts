@@ -6,10 +6,10 @@
  * many packs, in the extra sprite on top. The secondary sits behind both.
  *
  * Hand-made secondaries mostly cover just those holes and run about one pixel under the artwork
- * around them. The generated one does the same in flat white,
- * which the game tints: every see-through region inside the outline, plus a one-pixel stroke on
- * every side. Without the stroke the background shows as a thin line between color 2 and the
- * outline whenever the icon is drawn scaled or turned.
+ * around them. The generated one does the same in flat white, which the game tints: every
+ * see-through region inside the outline, plus a one-pixel stroke on every side. Without the stroke
+ * the background shows as a thin line between color 2 and the outline whenever the icon is drawn
+ * scaled or turned.
  */
 
 /** Same shape as `ImageData`, so the fill can be tested without a canvas. */
@@ -39,16 +39,26 @@ export const SECONDARY_REGION = {
 const WALL_ALPHA_MIN = 96;
 /** From here on a pixel hides what is behind it. Some packs store solid artwork at alpha 238. */
 const OPAQUE_ALPHA_MIN = 230;
+/** Outlines are black; anti-aliasing against white artwork passes through the greys. */
+const OUTLINE_CHANNEL_MAX = 96;
 /** Smaller see-through specks at the edge of the icon are soft pixels, not holes for color 2. */
 const OPEN_REGION_MIN_PIXELS = 4;
+/** Except when a speck is this much clearer than what is beside it: then it is a tiny hole. */
+const TINY_HOLE_CONTRAST_MIN = 120;
 
-/**
- * The eight neighbors of an open pixel. All of them exist: a see-through pixel on the sprite edge
- * is outside, so an open one never is.
- */
-function around(index: number, width: number): number[] {
-  const [above, below] = [index - width, index + width];
-  return [above - 1, above, above + 1, index - 1, index + 1, below - 1, below, below + 1];
+/** The up to eight pixels around a pixel, corners included. */
+function around(index: number, width: number, height: number): number[] {
+  const x = index % width;
+  const y = (index - x) / width;
+  const next: number[] = [];
+  for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+    for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+      if (nx !== x || ny !== y) {
+        next.push(ny * width + nx);
+      }
+    }
+  }
+  return next;
 }
 
 /** Labels every pixel of the visible icon artwork with a `SECONDARY_REGION`. */
@@ -119,17 +129,48 @@ export function classifySecondaryRegions(icon: SecondaryPixels): Uint8Array {
     tail = 0;
     mark(start, open);
     let touchesOutside = false;
+    let clearest = 255;
+    let beside = 255;
     for (let head = 0; head < tail; head += 1) {
-      touchesOutside ||= sides(queue[head]).some((next) => regions[next] === outside);
-      for (const next of around(queue[head], width)) {
+      clearest = Math.min(clearest, alphaAt(queue[head]));
+      for (const next of sides(queue[head])) {
+        touchesOutside ||= regions[next] === outside;
+        if (regions[next] !== open && !isSeeThrough(next)) {
+          beside = Math.min(beside, alphaAt(next));
+        }
+      }
+      for (const next of around(queue[head], width, height)) {
         if (isSeeThrough(next)) {
           mark(next, open);
         }
       }
     }
-    if (touchesOutside && tail < OPEN_REGION_MIN_PIXELS) {
+    if (
+      touchesOutside &&
+      tail < OPEN_REGION_MIN_PIXELS &&
+      beside - clearest < TINY_HOLE_CONTRAST_MIN
+    ) {
       for (let member = 0; member < tail; member += 1) {
         regions[queue[member]] = outside;
+      }
+    }
+  }
+
+  // Color 1 art that fades into a hole lets a little color 2 through until it is fully opaque.
+  // Follow it that far, or the fill ends in a visible edge. Dark pixels are the soft edge of the
+  // outline, where the stroke is enough.
+  const isDark = (index: number): boolean =>
+    Math.max(data[index * 4], data[index * 4 + 1], data[index * 4 + 2]) <= OUTLINE_CHANNEL_MAX;
+  tail = 0;
+  for (let index = 0; index < count; index += 1) {
+    if (regions[index] === open) {
+      mark(index, open);
+    }
+  }
+  for (let head = 0; head < tail; head += 1) {
+    for (const next of sides(queue[head])) {
+      if (regions[next] === covered && alphaAt(next) < 255 && !isDark(next)) {
+        mark(next, open);
       }
     }
   }
@@ -223,7 +264,7 @@ export function generateSecondaryLayer(
       continue;
     }
     filled = true;
-    for (const next of [index, ...around(index, width)]) {
+    for (const next of [index, ...around(index, width, height)]) {
       if (regions[next] !== SECONDARY_REGION.outside) {
         data.fill(255, next * 4, next * 4 + 4);
       }

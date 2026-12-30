@@ -175,7 +175,7 @@ type Comparison = {
  * `outside` counts filled see-through pixels that are open to the outside.
  * `missingStroke` counts empty pixels of the artwork right beside a filled see-through pixel, which
  * is where the background would show when the icon is drawn scaled.
- * `behindArt` counts filled pixels further than one pixel behind the artwork.
+ * `behindArt` counts filled pixels further than one pixel behind fully opaque artwork.
  */
 function compare(
   primary: SecondarySourceLayer,
@@ -249,7 +249,7 @@ function compare(
       if (isSeeThrough(index)) {
         result.broken.outside += reached[index];
         result.broken.missingStroke += around.filter((next) => isSolid(next) && !isFilled(next)).length;
-      } else if (around.every(isSolid)) {
+      } else if (around.every((next) => alpha[next] > 254)) {
         result.broken.behindArt += 1;
       }
     }

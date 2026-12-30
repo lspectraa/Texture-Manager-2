@@ -8,7 +8,8 @@ import {
 
 /**
  * `#` outline, `W` color 1 art, `s` soft outline pixel, `g` and `f` see-through color 1 art.
- * `k` and `w` are outline and art as packs with a reduced palette store them, not quite opaque.
+ * `k` and `w` are outline and art that is not quite opaque, as at the end of a fade and in packs
+ * with a reduced palette. `S` is a soft outline pixel that is nearly opaque.
  */
 const PIXELS: Record<string, readonly [number, number, number, number]> = {
   ".": [0, 0, 0, 0],
@@ -19,6 +20,7 @@ const PIXELS: Record<string, readonly [number, number, number, number]> = {
   f: [255, 255, 255, 60],
   k: [0, 0, 0, 238],
   w: [255, 255, 255, 238],
+  S: [0, 0, 0, 200],
 };
 
 function sprite(rows: readonly string[]): SecondaryPixels {
@@ -224,11 +226,20 @@ describe("generated secondary fill", () => {
   });
 
   it("treats almost opaque outlines and art as solid", () => {
-    expect(fill(["kkk#kkk", "kwwwW.k", "#wwww.k", "kkkk#kk"])).toEqual([
-      "....ooo",
-      "....ooo",
-      "....ooo",
-      "....ooo",
+    expect(fill(["kkk#kkk", "k..#wwk", "#..#wwk", "kkkk#kk"])).toEqual([
+      "oooo...",
+      "oooo...",
+      "oooo...",
+      "oooo...",
+    ]);
+  });
+
+  it("follows color 1 art that fades out until it is fully opaque", () => {
+    expect(fill(["#########", "#WWWwwgf#", "#WWWwwgf#", "#########"])).toEqual([
+      "...oooooo",
+      "...oooooo",
+      "...oooooo",
+      "...oooooo",
     ]);
   });
 
@@ -279,6 +290,10 @@ describe("generated secondary fill", () => {
 
   it("keeps tiny holes that have an outline of their own", () => {
     expect(fill([".##.", "#..#", ".##."])).toEqual([".oo.", "oooo", ".oo."]);
+  });
+
+  it("keeps tiny clear holes in an outline that is soft all the way through", () => {
+    expect(fill([".SSS.", "S...S", ".SSS."])).toEqual([".ooo.", "ooooo", ".ooo."]);
   });
 
   it("returns nothing when color 2 has nowhere to show", () => {
