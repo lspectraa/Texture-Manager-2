@@ -722,10 +722,29 @@ pub(crate) fn apply_alpha_trim_to_frame_dict(
 /// The "apply" half of [`apply_alpha_trim_to_frame_dict`]: fold an already computed trim into
 /// `spriteOffset` and return the trimmed image.
 fn apply_trim_to_frame_dict(frame_dict: &mut Dictionary, trimmed: TrimResult) -> RgbaImage {
+    shift_sprite_offset(
+        frame_dict,
+        trimmed.left as f32,
+        trimmed.top as f32,
+        trimmed.right as f32,
+        trimmed.bottom as f32,
+    );
+    trimmed.image
+}
+
+/// Moves `spriteOffset` by what a sprite lost on each side, so that its picture stays where it is
+/// in the game. A side that grew has lost a negative amount.
+pub(crate) fn shift_sprite_offset(
+    frame_dict: &mut Dictionary,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
     let original_offset = get_pair_signed(frame_dict, "spriteOffset").unwrap_or((0.0, 0.0));
     let adjusted_offset = (
-        original_offset.0 + (trimmed.left as f32 / 2.0) - (trimmed.right as f32 / 2.0),
-        original_offset.1 - (trimmed.top as f32 / 2.0) + (trimmed.bottom as f32 / 2.0),
+        original_offset.0 + (left / 2.0) - (right / 2.0),
+        original_offset.1 - (top / 2.0) + (bottom / 2.0),
     );
     frame_dict.insert(
         "spriteOffset".to_string(),
@@ -734,7 +753,6 @@ fn apply_trim_to_frame_dict(frame_dict: &mut Dictionary, trimmed: TrimResult) ->
             adjusted_offset.0, adjusted_offset.1
         )),
     );
-    trimmed.image
 }
 
 /// Public trim used by the sprite hash index (same opaque-crop rules as merge).

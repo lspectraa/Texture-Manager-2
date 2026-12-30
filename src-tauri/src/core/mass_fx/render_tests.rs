@@ -5,14 +5,17 @@ use image::{Rgba, RgbaImage};
 
 use super::blend::rgb_from_u8;
 use super::raster::Plane;
+use super::memory::DRAWING_BUDGET_BYTES;
 use super::render::{
-    apply_style, composite_layer, style_extent, style_is_identity, Canvas, Layer, RenderOptions,
+    apply_style, composite_layer, draw_padded, drawing_bytes, style_extent, style_is_identity,
+    style_padding, Canvas, Layer, Padding, RenderOptions, Styled,
 };
 use super::style::{
     BevelDirection, BevelEmbossEffect, BevelStyle, BevelTechnique, BlendMode, BlendingOptions,
     Channels, ColorOverlayEffect, Contour, ContourPreset, Effect, GlobalLight, GlowEffect,
     Gradient, GradientFill, GradientOverlayEffect, MassFxStyle, OpacityStop,
     PatternOverlayEffect, SatinEffect, ShadowEffect, StrokeEffect, StrokeFillType, StrokePosition,
+    MAX_DISTANCE_PX, MAX_SIZE_PX,
 };
 
 /// Side of the test sprites, and where the square on them starts and ends.
@@ -55,8 +58,26 @@ fn style(effects: Vec<Effect>) -> MassFxStyle {
     }
 }
 
+/// The styled sprite with the sprite in the middle: what it grew by on the side it grew most on is
+/// added on every side.
+fn draw_with(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) -> RgbaImage {
+    let Styled { image, padding } = apply_style(sprite, style, options);
+    let Padding {
+        left,
+        top,
+        right,
+        bottom,
+    } = padding;
+    assert_eq!(image.width(), sprite.width() + left + right);
+    assert_eq!(image.height(), sprite.height() + top + bottom);
+    let even = left.max(top).max(right).max(bottom);
+    let mut centred = RgbaImage::new(sprite.width() + 2 * even, sprite.height() + 2 * even);
+    image::imageops::replace(&mut centred, &image, i64::from(even - left), i64::from(even - top));
+    centred
+}
+
 fn draw(sprite: &RgbaImage, style: &MassFxStyle) -> RgbaImage {
-    apply_style(sprite, style, RenderOptions::default())
+    draw_with(sprite, style, RenderOptions::default())
 }
 
 /// How far the drawn picture reaches past the sprite on every side.
@@ -524,12 +545,12 @@ fn an_outer_glow_is_the_same_on_every_side_and_fades_with_distance() {
 #[test]
 fn pixel_values_follow_the_quality_of_the_sheet() {
     let sprite = square(GREY);
-    let at_full = apply_style(
+    let at_full = draw_with(
         &sprite,
         &style(vec![stroke(4, StrokePosition::Outside, RED)]),
         RenderOptions::default(),
     );
-    let at_half = apply_style(
+    let at_half = draw_with(
         &sprite,
         &style(vec![stroke(8, StrokePosition::Outside, RED)]),
         RenderOptions {
@@ -544,9 +565,9 @@ fn pixel_values_follow_the_quality_of_the_sheet() {
 fn hard_edges_leave_no_half_covered_pixels_around_a_stroke() {
     let sprite = disc(GREY);
     let outlined = style(vec![stroke(3, StrokePosition::Outside, RED)]);
-    let soft = apply_style(&sprite, &outlined, RenderOptions::default());
+    let soft = draw_with(&sprite, &outlined, RenderOptions::default());
     assert!(soft.pixels().any(|pixel| pixel[3] > 0 && pixel[3] < 255));
-    let hard = apply_style(
+    let hard = draw_with(
         &sprite,
         &outlined,
         RenderOptions {
@@ -623,8 +644,8 @@ fn a_bevel_around_the_icon_is_never_cut_off_at_the_frame() {
     let roomy = with_room(&tight, ROOM);
     let check = |case: &str, bevel: BevelEmbossEffect, options: RenderOptions| {
         let bevel = style(vec![Effect::BevelEmboss(bevel)]);
-        let small = apply_style(&tight, &bevel, options);
-        let large = apply_style(&roomy, &bevel, options);
+        let small = draw_with(&tight, &bevel, options);
+        let large = draw_with(&roomy, &bevel, options);
         let p = pad(&tight, &small);
         assert_eq!(p, pad(&roomy, &large), "{case}");
         assert!(p < ROOM, "{case}: the test needs more room than {p}");
@@ -945,4 +966,264 @@ fn a_see_through_inside_stroke_makes_a_sprite_see_through_unless_overprint_is_on
     let pixel = at(&blended, 0, band, middle);
     assert_eq!(pixel[3], 255, "{pixel:?}");
     assert!(pixel[0] > 180 && (60..=68).contains(&pixel[1]), "{pixel:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Padding (tm2-019): a frame grows by what a style needs on each side, and the picture is the one
+// a frame that grows by the furthest reach on every side shows.
+
+/// The picture as it was drawn when every side grew by [`style_extent`].
+fn draw_evenly(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) -> RgbaImage {
+    let even = Padding::even(style_extent(style, options.pixel_scale));
+    draw_padded(sprite, style, options, even)
+}
+
+/// Checks that `style` draws the same on the padding it asks for as on even padding, and that the
+/// even padding holds nothing the smaller one cuts off.
+fn assert_draws_as_evenly(case: &str, sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) {
+    let Styled { image, padding } = apply_style(sprite, style, options);
+    let reference = draw_evenly(sprite, style, options);
+    let even = style_extent(style, options.pixel_scale);
+    let (left, top) = (even - padding.left, even - padding.top);
+    for (x, y, expected) in reference.enumerate_pixels() {
+        let inside =
+            x >= left && y >= top && x - left < image.width() && y - top < image.height();
+        let drawn = if inside {
+            *image.get_pixel(x - left, y - top)
+        } else {
+            Rgba([0; 4])
+        };
+        let same = (0..4).all(|channel| drawn[channel].abs_diff(expected[channel]) <= 1);
+        assert!(
+            same,
+            "{case}: {drawn:?} instead of {expected:?} at {x},{y} with {padding:?} for {even}"
+        );
+    }
+}
+
+#[test]
+fn a_shadow_needs_room_for_its_distance_only_where_it_falls() {
+    const DISTANCE: u16 = 200;
+    const SIZE: u16 = 6;
+    let blur = u32::from(SIZE) + 1;
+    let far = u32::from(DISTANCE) + blur;
+    let padding = |angle: i16| {
+        let shadow = style(vec![Effect::DropShadow(ShadowEffect {
+            size: SIZE,
+            ..hard_shadow(angle, DISTANCE)
+        })]);
+        style_padding(&shadow, RenderOptions::default())
+    };
+    let near = Padding::even(blur);
+    // The light comes from the angle, the shadow falls the other way.
+    assert_eq!(padding(90), Padding { bottom: far, ..near });
+    assert_eq!(padding(-90), Padding { top: far, ..near });
+    assert_eq!(padding(0), Padding { left: far, ..near });
+    assert_eq!(padding(180), Padding { right: far, ..near });
+    // 200 pixels at 45 degrees are 141 across and 141 down.
+    let slanted = padding(135);
+    assert_eq!(slanted, Padding { right: 141 + blur, bottom: 141 + blur, ..near });
+
+    // The global light decides for a shadow that uses it.
+    let mut global = style(vec![Effect::DropShadow(ShadowEffect {
+        size: SIZE,
+        use_global_light: true,
+        ..hard_shadow(90, DISTANCE)
+    })]);
+    global.global_light = GlobalLight {
+        angle: 0,
+        altitude: 30,
+    };
+    assert_eq!(
+        style_padding(&global, RenderOptions::default()),
+        Padding { left: far, ..near }
+    );
+
+    // Two shadows that fall apart need their room on both sides, and only there.
+    let both = style(vec![
+        Effect::DropShadow(hard_shadow(0, 50)),
+        Effect::DropShadow(hard_shadow(180, 80)),
+    ]);
+    assert_eq!(
+        style_padding(&both, RenderOptions::default()),
+        Padding { left: 51, top: 1, right: 81, bottom: 1 }
+    );
+}
+
+#[test]
+fn an_effect_on_the_icon_asks_for_no_more_than_the_effects_beside_it() {
+    let inner_glow = Effect::InnerGlow(GlowEffect {
+        size: 90,
+        ..GlowEffect::default()
+    });
+    let alone = style(vec![inner_glow.clone()]);
+    assert_eq!(style_padding(&alone, RenderOptions::default()), Padding::default());
+    let outlined = style(vec![inner_glow, stroke(4, StrokePosition::Outside, RED)]);
+    assert_eq!(style_padding(&outlined, RenderOptions::default()), Padding::even(5));
+}
+
+#[test]
+fn every_effect_beside_a_far_shadow_is_drawn_as_on_even_padding() {
+    // Icons that touch their frame, where a blur reads what lies past it.
+    let full = RgbaImage::from_pixel(17, 14, Rgba([200, 120, 40, 255]));
+    let soft = {
+        let disc = disc(BLUE);
+        image::imageops::crop_imm(&disc, NEAR, NEAR, FAR - NEAR, FAR - NEAR).to_image()
+    };
+    let shadow = |angle: i16| {
+        Effect::DropShadow(ShadowEffect {
+            size: 3,
+            noise: 30,
+            ..hard_shadow(angle, 45)
+        })
+    };
+    let mut effects = vec![
+        // Much wider than the shadow beside it, so its blur needs room of its own.
+        Effect::InnerShadow(ShadowEffect {
+            opacity: 100,
+            distance: 4,
+            size: 20,
+            ..ShadowEffect::default()
+        }),
+        Effect::InnerGlow(GlowEffect { size: 9, ..GlowEffect::default() }),
+        Effect::OuterGlow(GlowEffect {
+            size: 9,
+            noise: 50,
+            blend_mode: BlendMode::Dissolve,
+            ..GlowEffect::default()
+        }),
+        Effect::Satin(SatinEffect::default()),
+        Effect::GradientOverlay(GradientOverlayEffect {
+            fill: GradientFill { dither: true, ..GradientFill::default() },
+            ..GradientOverlayEffect::default()
+        }),
+        Effect::PatternOverlay(PatternOverlayEffect::default()),
+        stroke(5, StrokePosition::Center, RED),
+    ];
+    for bevel_style in [
+        BevelStyle::InnerBevel,
+        BevelStyle::OuterBevel,
+        BevelStyle::Emboss,
+        BevelStyle::PillowEmboss,
+    ] {
+        for technique in [BevelTechnique::Smooth, BevelTechnique::ChiselSoft] {
+            effects.push(Effect::BevelEmboss(BevelEmbossEffect {
+                style: bevel_style,
+                technique,
+                size: 9,
+                soften: 4,
+                ..BevelEmbossEffect::default()
+            }));
+        }
+    }
+    for sprite in [&full, &soft] {
+        for effect in &effects {
+            for angle in [90, 0, -135] {
+                let both = style(vec![effect.clone(), shadow(angle)]);
+                let case = format!("{:?} with a shadow at {angle}", effect.kind());
+                assert_draws_as_evenly(&case, sprite, &both, RenderOptions::default());
+            }
+        }
+        // The bevel of a stroke is measured from the stroke's outer edge.
+        let embossed = style(vec![
+            Effect::BevelEmboss(BevelEmbossEffect {
+                style: BevelStyle::StrokeEmboss,
+                soften: 3,
+                ..BevelEmbossEffect::default()
+            }),
+            stroke(16, StrokePosition::Outside, GREY),
+            shadow(90),
+        ]);
+        assert_draws_as_evenly("Stroke Emboss", sprite, &embossed, RenderOptions::default());
+    }
+}
+
+#[test]
+fn mixed_styles_are_drawn_as_on_even_padding() {
+    let mut state = 0x2F6E_2B1Du32;
+    let mut below = |limit: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % limit
+    };
+    let sprites = [square(GREY), disc(BLUE), RgbaImage::from_pixel(9, 21, Rgba([30, 90, 220, 255]))];
+    for round in 0..120 {
+        let mut effects = Vec::new();
+        for _ in 0..1 + below(2) {
+            effects.push(Effect::DropShadow(ShadowEffect {
+                angle: below(361) as i16 - 180,
+                use_global_light: below(3) == 0,
+                distance: below(40) as u16,
+                size: below(14) as u16,
+                spread: below(101) as u8,
+                noise: below(2) as u8 * 40,
+                layer_knocks_out: below(4) != 0,
+                ..hard_shadow(0, 0)
+            }));
+        }
+        if below(2) == 0 {
+            let positions = [StrokePosition::Outside, StrokePosition::Center, StrokePosition::Inside];
+            effects.push(Effect::Stroke(StrokeEffect {
+                size: 1 + below(9) as u16,
+                position: positions[below(3) as usize],
+                fill_type: [StrokeFillType::Color, StrokeFillType::Pattern][below(2) as usize],
+                // A stroke that is not opaque still shapes the shadow and the bevel under it.
+                opacity: [0, 60, 100][below(3) as usize],
+                ..StrokeEffect::default()
+            }));
+        }
+        if below(2) == 0 {
+            effects.push(Effect::BevelEmboss(BevelEmbossEffect {
+                style: [BevelStyle::InnerBevel, BevelStyle::Emboss, BevelStyle::StrokeEmboss]
+                    [below(3) as usize],
+                technique: [BevelTechnique::Smooth, BevelTechnique::ChiselHard][below(2) as usize],
+                size: below(16) as u16,
+                soften: below(8) as u8,
+                ..BevelEmbossEffect::default()
+            }));
+        }
+        if below(2) == 0 {
+            effects.push(Effect::Satin(SatinEffect {
+                distance: 1 + below(20) as u16,
+                size: below(16) as u16,
+                ..SatinEffect::default()
+            }));
+        }
+        if below(2) == 0 {
+            effects.push(Effect::InnerShadow(ShadowEffect {
+                distance: below(12) as u16,
+                size: below(12) as u16,
+                ..ShadowEffect::default()
+            }));
+        }
+        let mixed = MassFxStyle {
+            global_light: GlobalLight { angle: below(361) as i16 - 180, altitude: 30 },
+            ..style(effects)
+        };
+        let options = RenderOptions {
+            pixel_scale: [1.0, 0.5, 0.25, 1.0 / 3.0][below(4) as usize],
+            hard_edges: below(3) == 0,
+        };
+        let sprite = &sprites[below(3) as usize];
+        assert_draws_as_evenly(&format!("round {round}: {mixed:?} {options:?}"), sprite, &mixed, options);
+    }
+}
+
+#[test]
+fn the_furthest_and_widest_shadow_fits_the_budget_and_did_not_before() {
+    for angle in [90, 0, 45, -135, 120] {
+        let shadow = style(vec![Effect::DropShadow(ShadowEffect {
+            size: MAX_SIZE_PX,
+            ..hard_shadow(angle, MAX_DISTANCE_PX)
+        })]);
+        let options = RenderOptions::default();
+        let bytes = drawing_bytes(&shadow, options, 100, 100);
+        assert!(bytes <= DRAWING_BUDGET_BYTES, "{bytes} at {angle} degrees");
+        let pixels = style_padding(&shadow, options).grown_pixels(100, 100);
+        let even = Padding::even(style_extent(&shadow, 1.0)).grown_pixels(100, 100);
+        assert_eq!(even, 4602 * 4602);
+        assert!(pixels * 5 < even, "{pixels} pixels at {angle} degrees instead of {even}");
+        assert!(even * (bytes / pixels) > DRAWING_BUDGET_BYTES);
+    }
 }

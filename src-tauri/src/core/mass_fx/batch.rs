@@ -12,8 +12,11 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 
+use super::memory::{
+    estimated_styled_pixels, StyleTooLarge, MAX_STYLED_SHEET_PIXELS, STYLE_TOO_LARGE_MESSAGE,
+};
 use super::pixel_art::style_sheet_sprites;
-use super::render::style_is_identity;
+use super::render::{style_is_identity, style_padding, RenderOptions};
 use super::style::MassFxOptions;
 use super::MASS_FX_OUTPUT_DIR;
 use crate::core::contracts::{phase_defaults, MergerOptions, OperationPlan, SplitterOptions};
@@ -23,7 +26,7 @@ use crate::core::game_files::{
     discover_sheet_pairs_with_game_plist_fallback_in, sheet_uses_external_plist, GameFilesLayout,
 };
 use crate::core::merger::merge_plist_from_memory;
-use crate::core::plist::{count_frames_in_plist, inspect_plists};
+use crate::core::plist::{frames_and_sprite_pixels, inspect_plists};
 use crate::core::porter::{port_source_tier_from_stem, PortSourceGraphicsTier};
 use crate::core::report::{OperationProgress, OperationReport, ReportIssue, ReportLevel};
 use crate::core::sheet_jobs::run_sheet_jobs;
@@ -91,6 +94,30 @@ pub fn pixel_scale_for_stem(options: &MassFxOptions, stem: &str) -> f32 {
     }
 }
 
+/// About how many pixels the frames of a sheet have together once they are styled.
+fn styled_sheet_pixels(options: &MassFxOptions, stem: &str, frames: usize, sprite_pixels: u64) -> u64 {
+    let padding = style_padding(
+        &options.style,
+        RenderOptions {
+            pixel_scale: pixel_scale_for_stem(options, stem),
+            hard_edges: false,
+        },
+    );
+    estimated_styled_pixels(
+        frames,
+        sprite_pixels,
+        padding.left + padding.right,
+        padding.top + padding.bottom,
+    )
+}
+
+/// How many sheets are styled at the same time: the usual number, or as many of the `heaviest`
+/// one as stay within the limit when a style makes the sheets large.
+fn sheets_at_once(usual: u32, heaviest: u64) -> u32 {
+    let fitting = MAX_STYLED_SHEET_PIXELS / heaviest.max(1);
+    fitting.clamp(1, u64::from(usual.max(1))) as u32
+}
+
 /// True for a frame a run leaves as it is.
 pub fn skips_frame(options: &MassFxOptions, frame_name: &str) -> bool {
     options.skip_glow_frames && frame_name.to_ascii_lowercase().contains("_glow_")
@@ -131,6 +158,8 @@ struct SheetOutcome {
     frames_styled: usize,
     frames_skipped: usize,
     pixel_art: bool,
+    /// The sheet was left out: styled, it would take too much memory.
+    too_large: bool,
     issues: Vec<ReportIssue>,
 }
 
@@ -196,13 +225,30 @@ where
             .keys()
             .filter(|name| skips_frame(options, name))
             .count();
-        let (pixel_art, styled) = style_sheet_sprites(
+        let styling = style_sheet_sprites(
             &mut split.sprites,
+            &mut split.plist_root,
             &options.style,
             pixel_scale_for_stem(options, &stem),
             options.pixel_art,
             |name| skips_frame(options, name),
         );
+        let (pixel_art, styled) = match styling {
+            Ok(done) => done,
+            Err(StyleTooLarge) => {
+                outcome.too_large = true;
+                outcome.frames_skipped = 0;
+                outcome.issues.push(ReportIssue {
+                    level: ReportLevel::Warning,
+                    message: format!("Sheet left out. {STYLE_TOO_LARGE_MESSAGE}"),
+                    file: Some(format!("{stem}.plist")),
+                });
+                // Its frames will not be packed.
+                self.units_done.fetch_add(split.sprites.len(), Ordering::Relaxed);
+                self.sheet_done(stem);
+                return Ok(outcome);
+            }
+        };
         outcome.frames_styled = styled;
         outcome.pixel_art = pixel_art.is_pixel_art();
 
@@ -251,15 +297,13 @@ where
     let sheet_pairs =
         discover_sheet_pairs_with_game_plist_fallback_in(&icons_dir, game_files, Path::new("icons"))?;
     let plists_total = sheet_pairs.len() as u32;
-    // Every frame is counted twice: once when it is cut out, once when it is packed.
-    let total_units = inspect_plists(
+    let frames_and_pixels = inspect_plists(
         sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
         cancel.as_ref(),
-        count_frames_in_plist,
-    )?
-    .into_iter()
-    .map(|frames| frames * 2)
-    .sum();
+        frames_and_sprite_pixels,
+    )?;
+    // Every frame is counted twice: once when it is cut out, once when it is packed.
+    let total_units = frames_and_pixels.iter().map(|(frames, _)| frames * 2).sum();
 
     let run = Run {
         options,
@@ -292,12 +336,17 @@ where
 
     let jobs: Vec<(u64, &SheetCandidate)> = sheet_pairs
         .par_iter()
-        .map(|pair| (atlas_pixels(&pair.png_path), pair))
+        .zip(&frames_and_pixels)
+        .map(|(pair, &(frames, sprite_pixels))| {
+            let styled = styled_sheet_pixels(options, &pair.stem, frames, sprite_pixels);
+            (atlas_pixels(&pair.png_path).max(styled), pair)
+        })
         .collect();
     check_cancel(cancel.as_ref())?;
+    let heaviest = jobs.iter().map(|(pixels, _)| *pixels).max().unwrap_or(0);
     let results = run_sheet_jobs(
         jobs,
-        phase_defaults().merger.sheet_concurrency,
+        sheets_at_once(phase_defaults().merger.sheet_concurrency, heaviest),
         cancel.as_ref(),
         |pair| run.process_sheet(pair),
     )?;
@@ -306,8 +355,10 @@ where
     let mut frames_styled = 0usize;
     let mut frames_skipped = 0usize;
     let mut pixel_art_sheets = 0usize;
+    let mut sheets_too_large = 0usize;
     for entry in results {
         let outcome = entry?;
+        sheets_too_large += usize::from(outcome.too_large);
         sheets_written += outcome.sheets_written;
         frames_styled += outcome.frames_styled;
         frames_skipped += outcome.frames_skipped;
@@ -315,6 +366,9 @@ where
         issues.extend(outcome.issues);
     }
 
+    if sheets_written == 0 && sheets_too_large > 0 {
+        return Err(StyleTooLarge.into());
+    }
     if sheet_pairs.is_empty() {
         issues.push(ReportIssue {
             level: ReportLevel::Warning,
@@ -342,4 +396,44 @@ where
         issues,
         ..Default::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::mass_fx::style::{Effect, MassFxStyle, ShadowEffect};
+
+    #[test]
+    fn a_sheet_weighs_what_its_styled_frames_take() {
+        let options = |distance: u16| MassFxOptions {
+            style: MassFxStyle {
+                effects: vec![Effect::DropShadow(ShadowEffect {
+                    distance,
+                    size: 9,
+                    ..ShadowEffect::default()
+                })],
+                ..MassFxStyle::default()
+            },
+            ..MassFxOptions::default()
+        };
+        // Three frames of 100 x 100. The light is above: 10 pixels of blur on every side, and the
+        // distance below.
+        let weight = |distance, stem| styled_sheet_pixels(&options(distance), stem, 3, 30_000);
+        assert_eq!(weight(0, "ship_02-uhd"), 3 * 120 * 120);
+        assert_eq!(weight(2000, "ship_02-uhd"), 3 * 120 * 2120);
+        assert_eq!(weight(2000, "ship_02-hd"), 3 * 112 * 1112);
+    }
+
+    #[test]
+    fn the_sheets_styled_at_once_stay_within_the_limit() {
+        assert_eq!(sheets_at_once(5, 0), 5);
+        assert_eq!(sheets_at_once(5, 512 * 512), 5);
+        assert_eq!(sheets_at_once(5, MAX_STYLED_SHEET_PIXELS), 1);
+        assert_eq!(sheets_at_once(5, MAX_STYLED_SHEET_PIXELS * 9), 1);
+        for heaviest in [1_000_000u64, 9_000_000, 20_000_000, 40_000_000] {
+            let sheets = u64::from(sheets_at_once(5, heaviest));
+            assert!((1..=5).contains(&sheets));
+            assert!(sheets * heaviest <= MAX_STYLED_SHEET_PIXELS, "{sheets} of {heaviest}");
+        }
+    }
 }

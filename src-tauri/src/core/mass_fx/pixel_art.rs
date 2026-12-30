@@ -7,10 +7,15 @@
 use std::collections::BTreeMap;
 
 use image::RgbaImage;
+use plist::Value;
 
-use super::render::{apply_style, RenderOptions};
+use super::memory::{StyleTooLarge, DRAWING_BUDGET_BYTES, MAX_STYLED_SHEET_PIXELS};
+use super::render::{
+    apply_style, drawing_bytes, style_is_identity, style_padding, Padding, RenderOptions, Styled,
+};
 use super::style::{MassFxStyle, PixelArtMode};
-use crate::core::image_alpha::occupied_bounds;
+use crate::core::image_alpha::{clear_orthogonally_isolated_pixels_in_place, occupied_bounds};
+use crate::core::merger::shift_sprite_offset;
 
 /// The longer side of a sheet's largest icon must be at least this many blocks before Auto reads
 /// its grid as pixel art. A flat square is "one block" too, and is not pixel art.
@@ -154,30 +159,67 @@ pub fn detect_pixel_art<'a>(
     }
 }
 
-/// `sprite` with `style` applied, drawn as `pixel_art` says.
-///
-/// The result is larger than the sprite by the same amount on every side, so the icon keeps its
-/// place in the game. `pixel_scale` is the sheet quality's share of full size.
+/// How one frame of a sheet is drawn: the side of the blocks that are drawn as one pixel each, 1
+/// for a frame that is not on the sheet's grid, and the options it is drawn with.
+fn frame_drawing(sprite: &RgbaImage, pixel_scale: f32, pixel_art: PixelArt) -> (u32, RenderOptions) {
+    let block = pixel_art.block.max(1);
+    let fits_grid = block > 1 && block_of(sprite).is_some_and(|(own, _)| own % block == 0);
+    let block = if fits_grid { block } else { 1 };
+    let options = RenderOptions {
+        pixel_scale: pixel_scale / block as f32,
+        hard_edges: pixel_art.hard_edges || fits_grid,
+    };
+    (block, options)
+}
+
+/// What it takes to style one frame, known before anything of it is drawn.
+struct FrameCost {
+    /// Memory in use while it is drawn.
+    drawing_bytes: u64,
+    /// Pixels of the finished frame.
+    styled_pixels: u64,
+}
+
+fn frame_cost(
+    sprite: &RgbaImage,
+    style: &MassFxStyle,
+    pixel_scale: f32,
+    pixel_art: PixelArt,
+) -> FrameCost {
+    let (width, height) = sprite.dimensions();
+    let drawn = occupied_bounds(sprite).filter(|_| !style_is_identity(style));
+    let Some((_, _, box_width, box_height)) = drawn else {
+        return FrameCost {
+            drawing_bytes: 0,
+            styled_pixels: Padding::default().grown_pixels(width, height),
+        };
+    };
+    let (block, options) = frame_drawing(sprite, pixel_scale, pixel_art);
+    let (drawn_width, drawn_height) = if block > 1 {
+        (box_width / block, box_height / block)
+    } else {
+        (width, height)
+    };
+    FrameCost {
+        drawing_bytes: drawing_bytes(style, options, drawn_width, drawn_height),
+        styled_pixels: style_padding(style, options)
+            .times(block)
+            .grown_pixels(width, height),
+    }
+}
+
+/// `sprite` with `style` applied, drawn as `pixel_art` says. `pixel_scale` is the sheet quality's
+/// share of full size.
 pub fn render_sprite(
     sprite: &RgbaImage,
     style: &MassFxStyle,
     pixel_scale: f32,
     pixel_art: PixelArt,
-) -> RgbaImage {
-    let block = pixel_art.block.max(1);
-    let fits_grid = block > 1 && block_of(sprite).is_some_and(|(own, _)| own % block == 0);
-    if !fits_grid {
-        return apply_style(
-            sprite,
-            style,
-            RenderOptions {
-                pixel_scale,
-                hard_edges: pixel_art.hard_edges,
-            },
-        );
-    }
-    let Some((left, top, width, height)) = occupied_bounds(sprite) else {
-        return sprite.clone();
+) -> Styled {
+    let (block, options) = frame_drawing(sprite, pixel_scale, pixel_art);
+    let bounds = occupied_bounds(sprite).filter(|_| block > 1);
+    let Some((left, top, width, height)) = bounds else {
+        return apply_style(sprite, style, options);
     };
 
     // One pixel per block of the art.
@@ -186,20 +228,15 @@ pub fn render_sprite(
     for (x, y, pixel) in small.enumerate_pixels_mut() {
         *pixel = *sprite.get_pixel(left + x * block, top + y * block);
     }
-    let styled = apply_style(
-        &small,
-        style,
-        RenderOptions {
-            pixel_scale: pixel_scale / block as f32,
-            hard_edges: true,
-        },
-    );
-    let pad_blocks = (styled.width() - small_w) / 2;
-    let pad = pad_blocks * block;
+    let styled = apply_style(&small, style, options);
+    let padding = styled.padding.times(block);
 
     // Back at full size, around the place the drawing had.
-    let mut out = RgbaImage::new(sprite.width() + 2 * pad, sprite.height() + 2 * pad);
-    for (x, y, pixel) in styled.enumerate_pixels() {
+    let mut out = RgbaImage::new(
+        sprite.width() + padding.left + padding.right,
+        sprite.height() + padding.top + padding.bottom,
+    );
+    for (x, y, pixel) in styled.image.enumerate_pixels() {
         if pixel[3] == 0 {
             continue;
         }
@@ -210,35 +247,85 @@ pub fn render_sprite(
             }
         }
     }
-    out
+    Styled {
+        image: out,
+        padding,
+    }
+}
+
+/// The frame dictionary of `name` in a sheet's plist.
+fn frame_dict_mut<'a>(plist_root: &'a mut Value, name: &str) -> Option<&'a mut plist::Dictionary> {
+    plist_root
+        .as_dictionary_mut()?
+        .get_mut("frames")?
+        .as_dictionary_mut()?
+        .get_mut(name)?
+        .as_dictionary_mut()
 }
 
 /// Styles the frames of one sheet in place and reports how they were drawn and how many frames
 /// were styled. Frames for which `skip` is true stay as they are.
+///
+/// Every frame is cleared of loose pixels first, so that none of them gets a stroke, a glow or a
+/// shadow of its own. A frame grows by what the style needs on each side; its `spriteOffset` in
+/// `plist_root` is moved along, so the icon keeps its place in the game.
+///
+/// Nothing is drawn when the sheet would go over one of the limits of [`super::memory`].
 pub fn style_sheet_sprites(
     sprites: &mut BTreeMap<String, RgbaImage>,
+    plist_root: &mut Value,
     style: &MassFxStyle,
     pixel_scale: f32,
     mode: PixelArtMode,
     skip: impl Fn(&str) -> bool + Sync,
-) -> (PixelArt, usize) {
+) -> Result<(PixelArt, usize), StyleTooLarge> {
     use rayon::prelude::*;
 
-    let pixel_art = detect_pixel_art(
+    // Before the sheet's grid is looked for, which one loose pixel would hide, and at full size:
+    // on the grid a detail that is one block large would look like a loose pixel.
+    sprites
+        .par_iter_mut()
+        .filter(|(name, _)| !skip(name.as_str()))
+        .for_each(|(_, sprite)| clear_orthogonally_isolated_pixels_in_place(sprite));
+
+    let to_style = || {
         sprites
             .iter()
             .filter(|(name, _)| !skip(name.as_str()))
-            .map(|(_, sprite)| sprite),
-        mode,
-    );
-    let styled = sprites
+            .map(|(_, sprite)| sprite)
+    };
+    let pixel_art = detect_pixel_art(to_style(), mode);
+
+    let mut styled_pixels = 0u64;
+    for sprite in to_style() {
+        let cost = frame_cost(sprite, style, pixel_scale, pixel_art);
+        styled_pixels = styled_pixels.saturating_add(cost.styled_pixels);
+        if cost.drawing_bytes > DRAWING_BUDGET_BYTES || styled_pixels > MAX_STYLED_SHEET_PIXELS {
+            return Err(StyleTooLarge);
+        }
+    }
+
+    let grown: Vec<(&String, Padding)> = sprites
         .par_iter_mut()
         .filter(|(name, _)| !skip(name.as_str()))
-        .map(|(_, sprite)| {
-            *sprite = render_sprite(sprite, style, pixel_scale, pixel_art);
+        .map(|(name, sprite)| {
+            let styled = render_sprite(sprite, style, pixel_scale, pixel_art);
+            *sprite = styled.image;
+            (name, styled.padding)
         })
-        .count();
-    (pixel_art, styled)
+        .collect();
+    for (name, padding) in &grown {
+        if let Some(frame) = frame_dict_mut(plist_root, name) {
+            shift_sprite_offset(
+                frame,
+                -(padding.left as f32),
+                -(padding.top as f32),
+                -(padding.right as f32),
+                -(padding.bottom as f32),
+            );
+        }
+    }
+    Ok((pixel_art, grown.len()))
 }
 
 #[cfg(test)]
@@ -352,8 +439,9 @@ mod tests {
         let sprite = blocky(10, 4, 3);
         let pixel_art = detect_pixel_art([&sprite], PixelArtMode::Auto);
         // 3 px on a UHD sheet is three quarters of a block: one whole block.
-        let out = render_sprite(&sprite, &stroke_style(3), 1.0, pixel_art);
+        let Styled { image: out, padding } = render_sprite(&sprite, &stroke_style(3), 1.0, pixel_art);
         let pad = (out.width() - sprite.width()) / 2;
+        assert_eq!(padding, Padding::even(pad));
         assert_eq!(pad % 4, 0, "the padding is whole blocks");
         assert_eq!(out.height() - sprite.height(), 2 * pad);
         // Every alpha is 0 or 255, and every block is one colour.
@@ -385,7 +473,7 @@ mod tests {
     #[test]
     fn a_smooth_icon_keeps_its_soft_edge() {
         let sprite = soft_disc(48);
-        let out = render_sprite(&sprite, &stroke_style(3), 1.0, PixelArt::SMOOTH);
+        let out = render_sprite(&sprite, &stroke_style(3), 1.0, PixelArt::SMOOTH).image;
         assert!(has_soft_alpha(&out));
     }
 
@@ -396,7 +484,7 @@ mod tests {
             hard_edges: true,
         };
         let odd = blocky(9, 3, 0);
-        let out = render_sprite(&odd, &stroke_style(2), 1.0, sheet_art);
+        let out = render_sprite(&odd, &stroke_style(2), 1.0, sheet_art).image;
         // 2 px, not two blocks of 4.
         assert_eq!((out.width() - odd.width()) / 2, 3);
     }
@@ -410,11 +498,13 @@ mod tests {
         let before = sprites.clone();
         let (pixel_art, styled) = style_sheet_sprites(
             &mut sprites,
+            &mut Value::Dictionary(plist::Dictionary::new()),
             &stroke_style(4),
             1.0,
             PixelArtMode::Auto,
             |name| name.contains("_glow_"),
-        );
+        )
+        .expect("a small sheet");
         assert_eq!(styled, 2);
         assert_eq!(pixel_art.block, 2);
         assert_eq!(sprites["player_01_glow_001.png"], before["player_01_glow_001.png"]);

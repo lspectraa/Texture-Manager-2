@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MassFxOptions } from "../domain/massFx";
+import { invokeErrorMessage } from "../utils/invokeErrorMessage";
 import { isTauriRuntime } from "./tauriOperations";
 
 /** One icon of the pack, before and after the style. Both pictures have the same size. */
@@ -33,12 +34,6 @@ export type MassFxPreviewRequest = {
   refresh?: boolean;
 };
 
-function invokeErrorMessage(err: unknown): string {
-  if (typeof err === "string" && err.trim()) return err;
-  if (err instanceof Error && err.message.trim()) return err.message;
-  return String(err);
-}
-
 /**
  * Icons of the pack with the style applied, drawn by the code a run uses.
  * `null` outside the desktop/mobile app, where there is no engine to ask.
@@ -59,6 +54,6 @@ export const getMassFxPreview = async (
     });
     return { preview };
   } catch (err) {
-    return { error: invokeErrorMessage(err) };
+    return { error: invokeErrorMessage(err, String(err)) };
   }
 };
