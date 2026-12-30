@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::core::color::ColorRecipe;
+pub use crate::core::mass_fx::style::MassFxOptions;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +17,7 @@ pub enum OperationKind {
     GeodeButtons,
     Upscaler,
     MenuRecolor,
+    MassFx,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -221,6 +223,7 @@ pub enum OperationOptions {
     GeodeButtons(GeodeButtonsOptions),
     Upscaler(UpscalerOptions),
     MenuRecolor(MenuRecolorOptions),
+    MassFx(MassFxOptions),
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

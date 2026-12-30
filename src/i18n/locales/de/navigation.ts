@@ -102,6 +102,10 @@ const navigation = {
       label: "Randomizer",
       description: "Icons mischen. Den Code speichern, um dieselbe Mischung wiederzuverwenden.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Photoshop-artige Ebeneneffekte auf alle Icons eines Packs anwenden.",
+    },
     convertToNewVersion: {
       label: "Konverter",
       shortLabel: "Konverter",

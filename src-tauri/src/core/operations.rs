@@ -7,6 +7,7 @@ use crate::core::contracts::{
     OperationPlan, OperationRequest, PorterOptions, RandomizerOptions, SplitterOptions,
     UpscalerModel, UpscalerOptions,
 };
+use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
 use crate::core::menu_recolor::normalize_menu_recolor_options;
 use crate::core::errors::AppError;
 use crate::core::safe_fs::{ensure_user_directory_path, parse_user_absolute_path};
@@ -116,6 +117,13 @@ pub fn build_operation_plan(request: OperationRequest) -> Result<OperationPlan, 
                 sheet_concurrency: 5,
             }),
             Some(_) => return Err(AppError::InvalidOperation("menu recolor options mismatch")),
+        },
+        OperationKind::MassFx => match request.options {
+            Some(OperationOptions::MassFx(existing)) => OperationOptions::MassFx(
+                normalize_mass_fx_options(existing).map_err(AppError::InvalidOperation)?,
+            ),
+            None => OperationOptions::MassFx(MassFxOptions::default()),
+            Some(_) => return Err(AppError::InvalidOperation("mass fx options mismatch")),
         },
     };
 

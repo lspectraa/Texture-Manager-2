@@ -1,5 +1,7 @@
 import type { AppLocaleResources } from "../../types";
 
+import massFx from "./toolsMassFx";
+
 const tools: AppLocaleResources["tools"] = {
   common: {
     color: "Color",
@@ -739,6 +741,7 @@ const tools: AppLocaleResources["tools"] = {
     discoverFailed: "Could not read sprites from the input folder.",
     noSelection: "Select a sprite to edit its override.",
   },
+  massFx,
 };
 
 export default tools;

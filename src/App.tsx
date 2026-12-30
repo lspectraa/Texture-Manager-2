@@ -19,6 +19,7 @@ import "./styles/path-shell.css";
 import "./styles/tool-components.css";
 import "./styles/tool-chrome.css";
 import "./styles/tool-page-batch.css";
+import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
@@ -35,6 +36,7 @@ import type {
   GeodeButtonsOptions,
   UpscalerTargetGraphics,
 } from "./domain/operations";
+import { massFxStyleDoesSomething } from "./domain/massFx";
 import {
   defaultMenuRecolorOptions,
   type MenuRecolorOptions,
@@ -59,6 +61,7 @@ import {
   GeodeButtonsToolPanel,
   GlowMakerToolPanel,
   IconEditorToolPanel,
+  MassFxToolPanel,
   MenuRecolorToolPanel,
   PackInstallerMetadataSidebar,
   ParticleEditorToolPanel,
@@ -70,6 +73,7 @@ import {
   OperationProgressOverlay,
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
+import { useMassFxHistory } from "./hooks/useMassFxHistory";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
 import { MobileHome } from "./components/mobile/MobileHome";
 import { MobileSheet } from "./components/mobile/MobileSheet";
@@ -317,6 +321,10 @@ function App({ initialSettings }: AppProps) {
   const [randomizerInputDir, setRandomizerInputDir] = useState("");
   const [randomizerOutputDir, setRandomizerOutputDir] = useState("");
   const [randomizerSeed, setRandomizerSeed] = useState("");
+
+  const [massFxInputDir, setMassFxInputDir] = useState("");
+  const [massFxOutputDir, setMassFxOutputDir] = useState("");
+  const [massFxHistory, dispatchMassFx] = useMassFxHistory();
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -843,6 +851,26 @@ function App({ initialSettings }: AppProps) {
         options: {
           type: "randomizer",
           seed: randomizerSeed.trim() ? randomizerSeed.trim() : null,
+        },
+      };
+    }
+
+    if (selectedTool === "massFx") {
+      if (!massFxInputDir.trim() || !massFxOutputDir.trim()) {
+        setRunError(t("errors:validation.massFxPathsRequired"));
+        return;
+      }
+      if (!massFxStyleDoesSomething(massFxHistory.present.style)) {
+        setRunError(t("errors:validation.massFxNoEffect"));
+        return;
+      }
+      request = {
+        kind: "massFx",
+        inputDir: massFxInputDir,
+        outputDir: massFxOutputDir,
+        options: {
+          type: "massFx",
+          ...massFxHistory.present,
         },
       };
     }
@@ -1419,6 +1447,18 @@ function App({ initialSettings }: AppProps) {
             onInputDirChange={setRandomizerInputDir}
             onOutputDirChange={setRandomizerOutputDir}
             onSeedChange={setRandomizerSeed}
+            pickFolder={pickFolder}
+          />
+        );
+      case "massFx":
+        return (
+          <MassFxToolPanel
+            inputDir={massFxInputDir}
+            outputDir={massFxOutputDir}
+            history={massFxHistory}
+            onInputDirChange={setMassFxInputDir}
+            onOutputDirChange={setMassFxOutputDir}
+            onHistory={dispatchMassFx}
             pickFolder={pickFolder}
           />
         );

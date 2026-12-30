@@ -1,0 +1,669 @@
+import { useId, type CSSProperties, type ReactNode } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  MASS_FX_BLEND_MODES,
+  MASS_FX_CONTOUR_PRESETS,
+  MASS_FX_PATTERNS,
+  addMassFxContourPoint,
+  massFxContourPoints,
+  massFxGradientCss,
+  massFxHexToRgb,
+  massFxRgbToHex,
+  type MassFxBlendMode,
+  type MassFxColorStop,
+  type MassFxContour,
+  type MassFxContourPreset,
+  type MassFxGradient,
+  type MassFxGradientFill,
+  type MassFxGradientMethod,
+  type MassFxGradientStyle,
+  type MassFxOpacityStop,
+  type MassFxPatternFill,
+  type MassFxPatternKind,
+  type MassFxRgb,
+} from "../../../domain/massFx";
+import { ToolCheckboxField, ToolSelectField } from "../layout";
+
+/** The units a value is shown in; the text itself comes from the translations. */
+export type FxUnit = "px" | "percent" | "degrees" | "none";
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
+
+type FxSliderProps = {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit?: FxUnit;
+  /** Where the slider ends when the number field allows more (Photoshop's long ranges). */
+  sliderMax?: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+};
+
+/** A Photoshop value row: a slider to drag and the number to type, in Photoshop's unit. */
+export function FxSlider({
+  label,
+  value,
+  min,
+  max,
+  unit = "none",
+  sliderMax,
+  disabled = false,
+  onChange,
+}: FxSliderProps) {
+  const { t } = useTranslation("tools");
+  const id = useId();
+  const top = sliderMax ?? max;
+  const safe = Number.isFinite(value) ? clamp(value, min, max) : min;
+  const shown = clamp(safe, min, top);
+  const pct = top > min ? ((shown - min) / (top - min)) * 100 : 0;
+  const style = { "--p": `${pct.toFixed(2)}%` } as CSSProperties;
+  const unitText = unit === "none" ? "" : t(`massFx.units.${unit}`);
+  return (
+    <div className={`tm-sld-c tm-fx-sld${disabled ? " is-disabled" : ""}`} style={style}>
+      <label className="tm-sld-lab" htmlFor={id}>
+        {label}
+      </label>
+      <span className="tm-sld-val">
+        <input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={1}
+          value={safe}
+          disabled={disabled}
+          onChange={(event) => {
+            const next = Number.parseInt(event.currentTarget.value, 10);
+            if (Number.isFinite(next)) {
+              onChange(clamp(next, min, max));
+            }
+          }}
+        />
+        {unitText ? <span className="tm-fx-unit">{unitText}</span> : null}
+      </span>
+      <span className="tm-meter">
+        <i />
+        <input
+          type="range"
+          min={min}
+          max={top}
+          step={1}
+          value={shown}
+          disabled={disabled}
+          aria-label={label}
+          aria-valuetext={`${safe}${unitText ? ` ${unitText}` : ""}`}
+          onChange={(event) => onChange(Number(event.currentTarget.value))}
+        />
+      </span>
+    </div>
+  );
+}
+
+type FxColorProps = {
+  label: string;
+  value: MassFxRgb;
+  disabled?: boolean;
+  onChange: (value: MassFxRgb) => void;
+};
+
+/** A colour swatch that opens the system colour picker, with its hex value beside it. */
+export function FxColor({ label, value, disabled = false, onChange }: FxColorProps) {
+  const hex = massFxRgbToHex(value);
+  return (
+    <label className={`tm-fld tm-fx-color${disabled ? " is-disabled" : ""}`}>
+      <span className="tm-fld-lab">{label}</span>
+      <span className="tm-fx-color-row">
+        <input
+          type="color"
+          value={hex}
+          disabled={disabled}
+          aria-label={label}
+          onChange={(event) => {
+            const rgb = massFxHexToRgb(event.currentTarget.value);
+            if (rgb) {
+              onChange(rgb);
+            }
+          }}
+        />
+        <span className="tm-fx-color-hex">{hex}</span>
+      </span>
+    </label>
+  );
+}
+
+export function FxBlendMode({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: MassFxBlendMode;
+  onChange: (value: MassFxBlendMode) => void;
+}) {
+  const { t } = useTranslation("tools");
+  return (
+    <ToolSelectField
+      label={label}
+      value={value}
+      options={MASS_FX_BLEND_MODES.map((mode) => ({
+        value: mode,
+        label: t(`massFx.blendModes.${mode}`),
+      }))}
+      onChange={(next) => onChange(next as MassFxBlendMode)}
+      menuClassName="tm-fx-menu"
+    />
+  );
+}
+
+/** A group of rows under a small heading, like "Structure" or "Quality" in the dialog. */
+export function FxGroup({
+  title,
+  children,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <fieldset className={`tm-fx-group${wide ? " is-wide" : ""}`}>
+      <legend>{title}</legend>
+      <div className="tm-fx-group-body">{children}</div>
+    </fieldset>
+  );
+}
+
+const CONTOUR_SIDE = 44;
+
+/** The curve of a contour, drawn through its points the way the engine reads them. */
+export function ContourThumb({ contour }: { contour: MassFxContour }) {
+  const points = [...massFxContourPoints(contour)].sort((a, b) => a.x - b.x);
+  const scale = (CONTOUR_SIDE - 4) / 255;
+  const path = points
+    .map((point, index) => {
+      const x = 2 + point.x * scale;
+      const y = CONTOUR_SIDE - 2 - point.y * scale;
+      return `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return (
+    <svg
+      className="tm-fx-contour-thumb"
+      viewBox={`0 0 ${CONTOUR_SIDE} ${CONTOUR_SIDE}`}
+      width={CONTOUR_SIDE}
+      height={CONTOUR_SIDE}
+      aria-hidden="true"
+    >
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+type FxContourProps = {
+  label: string;
+  value: MassFxContour;
+  antiAliased: boolean;
+  onChange: (value: MassFxContour) => void;
+  onAntiAliasedChange: (value: boolean) => void;
+};
+
+export function FxContour({
+  label,
+  value,
+  antiAliased,
+  onChange,
+  onAntiAliasedChange,
+}: FxContourProps) {
+  const { t } = useTranslation("tools");
+  const presets: MassFxContourPreset[] = [...MASS_FX_CONTOUR_PRESETS, "custom"];
+  const points = value.preset === "custom" ? massFxContourPoints(value) : [];
+  const setPoint = (index: number, patch: Partial<(typeof points)[number]>): void => {
+    onChange({
+      preset: "custom",
+      points: points.map((point, position) => (position === index ? { ...point, ...patch } : point)),
+    });
+  };
+  return (
+    <div className="tm-fx-contour">
+      <div className="tm-fx-contour-row">
+        <ContourThumb contour={value} />
+        <ToolSelectField
+          label={label}
+          value={value.preset}
+          options={presets.map((preset) => ({
+            value: preset,
+            label: t(`massFx.contours.${preset}`),
+          }))}
+          onChange={(next) => {
+            const preset = next as MassFxContourPreset;
+            onChange({
+              preset,
+              // A custom contour starts from the curve that was showing.
+              points: preset === "custom" ? massFxContourPoints(value).map((p) => ({ ...p })) : [],
+            });
+          }}
+          menuClassName="tm-fx-menu"
+        />
+      </div>
+      <ToolCheckboxField
+        label={t("massFx.fields.antiAliased")}
+        checked={antiAliased}
+        onChange={onAntiAliasedChange}
+      />
+      {value.preset === "custom" ? (
+        <div className="tm-fx-stops" role="group" aria-label={t("massFx.fields.contourPoints")}>
+          {points.map((point, index) => (
+            <div className="tm-fx-stop" key={index}>
+              <FxSlider
+                label={t("massFx.fields.contourInput")}
+                value={point.x}
+                min={0}
+                max={255}
+                onChange={(x) => setPoint(index, { x })}
+              />
+              <FxSlider
+                label={t("massFx.fields.contourOutput")}
+                value={point.y}
+                min={0}
+                max={255}
+                onChange={(y) => setPoint(index, { y })}
+              />
+              <ToolCheckboxField
+                label={t("massFx.fields.contourCorner")}
+                checked={point.corner}
+                onChange={(corner) => setPoint(index, { corner })}
+              />
+              <button
+                type="button"
+                className="tm-btn tm-btn-ghost tm-btn--sm tm-fx-icon-btn"
+                aria-label={t("massFx.removeStop")}
+                title={t("massFx.removeStop")}
+                disabled={points.length <= 2}
+                onClick={() =>
+                  onChange({
+                    preset: "custom",
+                    points: points.filter((_, position) => position !== index),
+                  })
+                }
+              >
+                <Trash2 size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm"
+            onClick={() => onChange({ preset: "custom", points: addMassFxContourPoint(points) })}
+          >
+            <Plus size={14} aria-hidden="true" /> {t("massFx.addPoint")}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Most stops a gradient of this tool holds; Photoshop's editor is practical to about this many. */
+const MAX_GRADIENT_STOPS = 16;
+
+function sortedByLocation<T extends { location: number }>(stops: T[]): T[] {
+  return [...stops].sort((a, b) => a.location - b.location);
+}
+
+type FxGradientProps = {
+  value: MassFxGradient;
+  onChange: (value: MassFxGradient) => void;
+};
+
+/** The Gradient Editor: colour stops, opacity stops, their midpoints and the smoothness. */
+export function FxGradient({ value, onChange }: FxGradientProps) {
+  const { t } = useTranslation("tools");
+  const setColorStop = (index: number, patch: Partial<MassFxColorStop>): void => {
+    onChange({
+      ...value,
+      colorStops: value.colorStops.map((stop, position) =>
+        position === index ? { ...stop, ...patch } : stop,
+      ),
+    });
+  };
+  const setOpacityStop = (index: number, patch: Partial<MassFxOpacityStop>): void => {
+    onChange({
+      ...value,
+      opacityStops: value.opacityStops.map((stop, position) =>
+        position === index ? { ...stop, ...patch } : stop,
+      ),
+    });
+  };
+  const addColorStop = (): void => {
+    const last = value.colorStops[value.colorStops.length - 1];
+    const stop: MassFxColorStop = {
+      location: 50,
+      midpoint: 50,
+      color: last ? [...last.color] : [128, 128, 128],
+    };
+    onChange({ ...value, colorStops: sortedByLocation([...value.colorStops, stop]) });
+  };
+  const addOpacityStop = (): void => {
+    const stop: MassFxOpacityStop = { location: 50, midpoint: 50, opacity: 100 };
+    onChange({ ...value, opacityStops: sortedByLocation([...value.opacityStops, stop]) });
+  };
+  return (
+    <div className="tm-fx-gradient">
+      <div
+        className="tm-fx-gradient-bar"
+        style={{ background: massFxGradientCss(value) }}
+        role="img"
+        aria-label={t("massFx.fields.gradient")}
+      />
+      <div className="tm-fx-stops" role="group" aria-label={t("massFx.fields.colorStops")}>
+        <span className="tm-fx-stops-title">{t("massFx.fields.colorStops")}</span>
+        {value.colorStops.map((stop, index) => (
+          <div className="tm-fx-stop" key={index}>
+            <FxColor
+              label={t("massFx.fields.color")}
+              value={stop.color}
+              onChange={(color) => setColorStop(index, { color })}
+            />
+            <FxSlider
+              label={t("massFx.fields.location")}
+              value={stop.location}
+              min={0}
+              max={100}
+              unit="percent"
+              onChange={(location) => setColorStop(index, { location })}
+            />
+            <FxSlider
+              label={t("massFx.fields.midpoint")}
+              value={stop.midpoint}
+              min={5}
+              max={95}
+              unit="percent"
+              // The midpoint lies between a stop and the one before it; the first has none.
+              disabled={index === 0}
+              onChange={(midpoint) => setColorStop(index, { midpoint })}
+            />
+            <button
+              type="button"
+              className="tm-btn tm-btn-ghost tm-btn--sm tm-fx-icon-btn"
+              aria-label={t("massFx.removeStop")}
+              title={t("massFx.removeStop")}
+              disabled={value.colorStops.length <= 2}
+              onClick={() =>
+                onChange({
+                  ...value,
+                  colorStops: value.colorStops.filter((_, position) => position !== index),
+                })
+              }
+            >
+              <Trash2 size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="tm-btn tm-btn-ghost tm-btn--sm"
+          disabled={value.colorStops.length >= MAX_GRADIENT_STOPS}
+          onClick={addColorStop}
+        >
+          <Plus size={14} aria-hidden="true" /> {t("massFx.addStop")}
+        </button>
+      </div>
+      <div className="tm-fx-stops" role="group" aria-label={t("massFx.fields.opacityStops")}>
+        <span className="tm-fx-stops-title">{t("massFx.fields.opacityStops")}</span>
+        {value.opacityStops.map((stop, index) => (
+          <div className="tm-fx-stop" key={index}>
+            <FxSlider
+              label={t("massFx.fields.opacity")}
+              value={stop.opacity}
+              min={0}
+              max={100}
+              unit="percent"
+              onChange={(opacity) => setOpacityStop(index, { opacity })}
+            />
+            <FxSlider
+              label={t("massFx.fields.location")}
+              value={stop.location}
+              min={0}
+              max={100}
+              unit="percent"
+              onChange={(location) => setOpacityStop(index, { location })}
+            />
+            <FxSlider
+              label={t("massFx.fields.midpoint")}
+              value={stop.midpoint}
+              min={5}
+              max={95}
+              unit="percent"
+              disabled={index === 0}
+              onChange={(midpoint) => setOpacityStop(index, { midpoint })}
+            />
+            <button
+              type="button"
+              className="tm-btn tm-btn-ghost tm-btn--sm tm-fx-icon-btn"
+              aria-label={t("massFx.removeStop")}
+              title={t("massFx.removeStop")}
+              disabled={value.opacityStops.length <= 2}
+              onClick={() =>
+                onChange({
+                  ...value,
+                  opacityStops: value.opacityStops.filter((_, position) => position !== index),
+                })
+              }
+            >
+              <Trash2 size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="tm-btn tm-btn-ghost tm-btn--sm"
+          disabled={value.opacityStops.length >= MAX_GRADIENT_STOPS}
+          onClick={addOpacityStop}
+        >
+          <Plus size={14} aria-hidden="true" /> {t("massFx.addStop")}
+        </button>
+      </div>
+      <FxSlider
+        label={t("massFx.fields.smoothness")}
+        value={value.smoothness}
+        min={0}
+        max={100}
+        unit="percent"
+        onChange={(smoothness) => onChange({ ...value, smoothness })}
+      />
+    </div>
+  );
+}
+
+const GRADIENT_METHODS: readonly MassFxGradientMethod[] = [
+  "perceptual",
+  "linear",
+  "classic",
+  "smooth",
+  "stripes",
+];
+
+export function FxGradientMethod({
+  value,
+  onChange,
+}: {
+  value: MassFxGradientMethod;
+  onChange: (value: MassFxGradientMethod) => void;
+}) {
+  const { t } = useTranslation("tools");
+  return (
+    <ToolSelectField
+      label={t("massFx.fields.method")}
+      value={value}
+      options={GRADIENT_METHODS.map((method) => ({
+        value: method,
+        label: t(`massFx.gradientMethods.${method}`),
+      }))}
+      onChange={(next) => onChange(next as MassFxGradientMethod)}
+      menuClassName="tm-fx-menu"
+    />
+  );
+}
+
+const GRADIENT_STYLES: readonly MassFxGradientStyle[] = [
+  "linear",
+  "radial",
+  "angle",
+  "reflected",
+  "diamond",
+];
+
+type FxGradientFillProps = {
+  value: MassFxGradientFill;
+  /** A stroke can also run its ramp across its own width (Shape Burst). */
+  allowShapeBurst?: boolean;
+  onChange: (value: MassFxGradientFill) => void;
+};
+
+/** A gradient as an overlay or a stroke lays it out: the ramp plus style, angle and scale. */
+export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxGradientFillProps) {
+  const { t } = useTranslation("tools");
+  const styles: MassFxGradientStyle[] = allowShapeBurst
+    ? [...GRADIENT_STYLES, "shapeBurst"]
+    : [...GRADIENT_STYLES];
+  return (
+    <>
+      <FxGradient
+        value={value.gradient}
+        onChange={(gradient) => onChange({ ...value, gradient })}
+      />
+      <FxGradientMethod value={value.method} onChange={(method) => onChange({ ...value, method })} />
+      <ToolSelectField
+        label={t("massFx.fields.style")}
+        value={value.style}
+        options={styles.map((style) => ({
+          value: style,
+          label: t(`massFx.gradientStyles.${style}`),
+        }))}
+        onChange={(next) => onChange({ ...value, style: next as MassFxGradientStyle })}
+        menuClassName="tm-fx-menu"
+      />
+      <FxSlider
+        label={t("massFx.fields.angle")}
+        value={value.angle}
+        min={-180}
+        max={180}
+        unit="degrees"
+        onChange={(angle) => onChange({ ...value, angle })}
+      />
+      <FxSlider
+        label={t("massFx.fields.scale")}
+        value={value.scale}
+        min={10}
+        max={150}
+        unit="percent"
+        onChange={(scale) => onChange({ ...value, scale })}
+      />
+      <FxSlider
+        label={t("massFx.fields.offsetX")}
+        value={value.offsetX}
+        min={-100}
+        max={100}
+        unit="percent"
+        onChange={(offsetX) => onChange({ ...value, offsetX })}
+      />
+      <FxSlider
+        label={t("massFx.fields.offsetY")}
+        value={value.offsetY}
+        min={-100}
+        max={100}
+        unit="percent"
+        onChange={(offsetY) => onChange({ ...value, offsetY })}
+      />
+      <ToolCheckboxField
+        label={t("massFx.fields.reverse")}
+        checked={value.reverse}
+        onChange={(reverse) => onChange({ ...value, reverse })}
+      />
+      <ToolCheckboxField
+        label={t("massFx.fields.dither")}
+        checked={value.dither}
+        onChange={(dither) => onChange({ ...value, dither })}
+      />
+      <ToolCheckboxField
+        label={t("massFx.fields.alignWithLayer")}
+        checked={value.alignWithLayer}
+        onChange={(alignWithLayer) => onChange({ ...value, alignWithLayer })}
+      />
+    </>
+  );
+}
+
+type FxPatternFillProps = {
+  value: MassFxPatternFill;
+  onChange: (value: MassFxPatternFill) => void;
+};
+
+/** A pattern as an overlay, a stroke or a bevel texture tiles it. */
+export function FxPatternFill({ value, onChange }: FxPatternFillProps) {
+  const { t } = useTranslation("tools");
+  return (
+    <>
+      <ToolSelectField
+        label={t("massFx.fields.pattern")}
+        value={value.pattern}
+        options={MASS_FX_PATTERNS.map((pattern) => ({
+          value: pattern,
+          label: t(`massFx.patterns.${pattern}`),
+        }))}
+        onChange={(next) => onChange({ ...value, pattern: next as MassFxPatternKind })}
+        menuClassName="tm-fx-menu"
+      />
+      <FxSlider
+        label={t("massFx.fields.angle")}
+        value={value.angle}
+        min={-180}
+        max={180}
+        unit="degrees"
+        onChange={(angle) => onChange({ ...value, angle })}
+      />
+      <FxSlider
+        label={t("massFx.fields.scale")}
+        value={value.scale}
+        min={1}
+        max={1000}
+        sliderMax={400}
+        unit="percent"
+        onChange={(scale) => onChange({ ...value, scale })}
+      />
+      <FxSlider
+        label={t("massFx.fields.offsetX")}
+        value={value.offsetX}
+        min={-512}
+        max={512}
+        unit="px"
+        onChange={(offsetX) => onChange({ ...value, offsetX })}
+      />
+      <FxSlider
+        label={t("massFx.fields.offsetY")}
+        value={value.offsetY}
+        min={-512}
+        max={512}
+        unit="px"
+        onChange={(offsetY) => onChange({ ...value, offsetY })}
+      />
+      <ToolCheckboxField
+        label={t("massFx.fields.linkWithLayer")}
+        checked={value.linkWithLayer}
+        onChange={(linkWithLayer) => onChange({ ...value, linkWithLayer })}
+      />
+      <button
+        type="button"
+        className="tm-btn tm-btn-ghost tm-btn--sm tm-fx-snap"
+        disabled={value.offsetX === 0 && value.offsetY === 0}
+        onClick={() => onChange({ ...value, offsetX: 0, offsetY: 0 })}
+      >
+        {t("massFx.fields.snapToOrigin")}
+      </button>
+    </>
+  );
+}

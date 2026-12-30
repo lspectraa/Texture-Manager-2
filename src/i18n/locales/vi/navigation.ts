@@ -141,6 +141,10 @@ const navigation: AppLocaleResources["navigation"] = {
       label: "Xáo trộn",
       description: "Xáo icon. Lưu mã để dùng lại cùng một mix.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Thêm hiệu ứng lớp kiểu Photoshop cho mọi icon trong gói.",
+    },
     convertToNewVersion: {
       label: "Bộ chuyển đổi",
       shortLabel: "Bộ chuyển đổi",

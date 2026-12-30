@@ -1,0 +1,783 @@
+{
+  "blendModes": [
+    "normal",
+    "dissolve",
+    "darken",
+    "multiply",
+    "colorBurn",
+    "linearBurn",
+    "darkerColor",
+    "lighten",
+    "screen",
+    "colorDodge",
+    "linearDodge",
+    "lighterColor",
+    "overlay",
+    "softLight",
+    "hardLight",
+    "vividLight",
+    "linearLight",
+    "pinLight",
+    "hardMix",
+    "difference",
+    "exclusion",
+    "subtract",
+    "divide",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity"
+  ],
+  "contourOrder": [
+    "linear",
+    "cone",
+    "coneInverted",
+    "coveDeep",
+    "coveShallow",
+    "gaussian",
+    "halfRound",
+    "ring",
+    "ringDouble",
+    "rollingSlopeDescending",
+    "roundedSteps",
+    "sawtooth1"
+  ],
+  "contourPresets": {
+    "cone": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 128,
+        "y": 255
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 0
+      }
+    ],
+    "coneInverted": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 255
+      },
+      {
+        "corner": true,
+        "x": 128,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "coveDeep": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 96,
+        "y": 16
+      },
+      {
+        "corner": false,
+        "x": 192,
+        "y": 96
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "coveShallow": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 128,
+        "y": 72
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "gaussian": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 64,
+        "y": 20
+      },
+      {
+        "corner": false,
+        "x": 128,
+        "y": 128
+      },
+      {
+        "corner": false,
+        "x": 192,
+        "y": 235
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "halfRound": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 32,
+        "y": 120
+      },
+      {
+        "corner": false,
+        "x": 96,
+        "y": 208
+      },
+      {
+        "corner": false,
+        "x": 176,
+        "y": 246
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "linear": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "ring": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 85,
+        "y": 255
+      },
+      {
+        "corner": false,
+        "x": 170,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "ringDouble": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 51,
+        "y": 255
+      },
+      {
+        "corner": false,
+        "x": 102,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 153,
+        "y": 255
+      },
+      {
+        "corner": false,
+        "x": 204,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "rollingSlopeDescending": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 64
+      },
+      {
+        "corner": false,
+        "x": 64,
+        "y": 255
+      },
+      {
+        "corner": false,
+        "x": 160,
+        "y": 128
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 0
+      }
+    ],
+    "roundedSteps": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": false,
+        "x": 40,
+        "y": 16
+      },
+      {
+        "corner": false,
+        "x": 64,
+        "y": 80
+      },
+      {
+        "corner": false,
+        "x": 104,
+        "y": 96
+      },
+      {
+        "corner": false,
+        "x": 128,
+        "y": 160
+      },
+      {
+        "corner": false,
+        "x": 168,
+        "y": 176
+      },
+      {
+        "corner": false,
+        "x": 192,
+        "y": 240
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ],
+    "sawtooth1": [
+      {
+        "corner": true,
+        "x": 0,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 84,
+        "y": 255
+      },
+      {
+        "corner": true,
+        "x": 85,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 169,
+        "y": 255
+      },
+      {
+        "corner": true,
+        "x": 170,
+        "y": 0
+      },
+      {
+        "corner": true,
+        "x": 255,
+        "y": 255
+      }
+    ]
+  },
+  "effectOrder": [
+    "bevelEmboss",
+    "stroke",
+    "innerShadow",
+    "innerGlow",
+    "satin",
+    "colorOverlay",
+    "gradientOverlay",
+    "patternOverlay",
+    "outerGlow",
+    "dropShadow"
+  ],
+  "effects": {
+    "bevelEmboss": {
+      "altitude": 30,
+      "angle": 90,
+      "contour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "contourAntiAliased": false,
+      "contourEnabled": false,
+      "contourRange": 50,
+      "depth": 100,
+      "direction": "up",
+      "enabled": true,
+      "glossAntiAliased": false,
+      "glossContour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "highlightColor": [
+        255,
+        255,
+        255
+      ],
+      "highlightMode": "screen",
+      "highlightOpacity": 50,
+      "shadowColor": [
+        0,
+        0,
+        0
+      ],
+      "shadowMode": "multiply",
+      "shadowOpacity": 50,
+      "size": 7,
+      "soften": 0,
+      "style": "innerBevel",
+      "technique": "smooth",
+      "texture": {
+        "angle": 0,
+        "linkWithLayer": true,
+        "offsetX": 0,
+        "offsetY": 0,
+        "pattern": "checker",
+        "scale": 100
+      },
+      "textureDepth": 100,
+      "textureEnabled": false,
+      "textureInvert": false,
+      "type": "bevelEmboss",
+      "useGlobalLight": true
+    },
+    "colorOverlay": {
+      "blendMode": "normal",
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "enabled": true,
+      "opacity": 100,
+      "type": "colorOverlay"
+    },
+    "dropShadow": {
+      "angle": 90,
+      "antiAliased": false,
+      "blendMode": "multiply",
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "contour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "distance": 3,
+      "enabled": true,
+      "layerKnocksOut": true,
+      "noise": 0,
+      "opacity": 35,
+      "size": 7,
+      "spread": 0,
+      "type": "dropShadow",
+      "useGlobalLight": true
+    },
+    "gradientOverlay": {
+      "blendMode": "normal",
+      "enabled": true,
+      "fill": {
+        "alignWithLayer": true,
+        "angle": 90,
+        "dither": false,
+        "gradient": {
+          "colorStops": [
+            {
+              "color": [
+                0,
+                0,
+                0
+              ],
+              "location": 0,
+              "midpoint": 50
+            },
+            {
+              "color": [
+                255,
+                255,
+                255
+              ],
+              "location": 100,
+              "midpoint": 50
+            }
+          ],
+          "opacityStops": [
+            {
+              "location": 0,
+              "midpoint": 50,
+              "opacity": 100
+            },
+            {
+              "location": 100,
+              "midpoint": 50,
+              "opacity": 100
+            }
+          ],
+          "smoothness": 100
+        },
+        "method": "perceptual",
+        "offsetX": 0,
+        "offsetY": 0,
+        "reverse": false,
+        "scale": 100,
+        "style": "linear"
+      },
+      "opacity": 100,
+      "type": "gradientOverlay"
+    },
+    "innerGlow": {
+      "antiAliased": false,
+      "blendMode": "screen",
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "contour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "enabled": true,
+      "fill": "color",
+      "gradient": {
+        "colorStops": [
+          {
+            "color": [
+              255,
+              255,
+              255
+            ],
+            "location": 0,
+            "midpoint": 50
+          },
+          {
+            "color": [
+              255,
+              255,
+              255
+            ],
+            "location": 100,
+            "midpoint": 50
+          }
+        ],
+        "opacityStops": [
+          {
+            "location": 0,
+            "midpoint": 50,
+            "opacity": 100
+          },
+          {
+            "location": 100,
+            "midpoint": 50,
+            "opacity": 0
+          }
+        ],
+        "smoothness": 100
+      },
+      "gradientMethod": "perceptual",
+      "jitter": 0,
+      "noise": 0,
+      "opacity": 35,
+      "range": 50,
+      "size": 7,
+      "source": "edge",
+      "spread": 0,
+      "technique": "softer",
+      "type": "innerGlow"
+    },
+    "innerShadow": {
+      "angle": 90,
+      "antiAliased": false,
+      "blendMode": "multiply",
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "contour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "distance": 3,
+      "enabled": true,
+      "layerKnocksOut": true,
+      "noise": 0,
+      "opacity": 35,
+      "size": 7,
+      "spread": 0,
+      "type": "innerShadow",
+      "useGlobalLight": true
+    },
+    "outerGlow": {
+      "antiAliased": false,
+      "blendMode": "screen",
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "contour": {
+        "points": [],
+        "preset": "linear"
+      },
+      "enabled": true,
+      "fill": "color",
+      "gradient": {
+        "colorStops": [
+          {
+            "color": [
+              255,
+              255,
+              255
+            ],
+            "location": 0,
+            "midpoint": 50
+          },
+          {
+            "color": [
+              255,
+              255,
+              255
+            ],
+            "location": 100,
+            "midpoint": 50
+          }
+        ],
+        "opacityStops": [
+          {
+            "location": 0,
+            "midpoint": 50,
+            "opacity": 100
+          },
+          {
+            "location": 100,
+            "midpoint": 50,
+            "opacity": 0
+          }
+        ],
+        "smoothness": 100
+      },
+      "gradientMethod": "perceptual",
+      "jitter": 0,
+      "noise": 0,
+      "opacity": 35,
+      "range": 50,
+      "size": 7,
+      "source": "edge",
+      "spread": 0,
+      "technique": "softer",
+      "type": "outerGlow"
+    },
+    "patternOverlay": {
+      "blendMode": "normal",
+      "enabled": true,
+      "fill": {
+        "angle": 0,
+        "linkWithLayer": true,
+        "offsetX": 0,
+        "offsetY": 0,
+        "pattern": "checker",
+        "scale": 100
+      },
+      "opacity": 100,
+      "type": "patternOverlay"
+    },
+    "satin": {
+      "angle": 19,
+      "antiAliased": false,
+      "blendMode": "multiply",
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "contour": {
+        "points": [],
+        "preset": "gaussian"
+      },
+      "distance": 11,
+      "enabled": true,
+      "invert": true,
+      "opacity": 50,
+      "size": 14,
+      "type": "satin"
+    },
+    "stroke": {
+      "blendMode": "normal",
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "enabled": true,
+      "fillType": "color",
+      "gradient": {
+        "alignWithLayer": true,
+        "angle": 90,
+        "dither": false,
+        "gradient": {
+          "colorStops": [
+            {
+              "color": [
+                0,
+                0,
+                0
+              ],
+              "location": 0,
+              "midpoint": 50
+            },
+            {
+              "color": [
+                255,
+                255,
+                255
+              ],
+              "location": 100,
+              "midpoint": 50
+            }
+          ],
+          "opacityStops": [
+            {
+              "location": 0,
+              "midpoint": 50,
+              "opacity": 100
+            },
+            {
+              "location": 100,
+              "midpoint": 50,
+              "opacity": 100
+            }
+          ],
+          "smoothness": 100
+        },
+        "method": "perceptual",
+        "offsetX": 0,
+        "offsetY": 0,
+        "reverse": false,
+        "scale": 100,
+        "style": "linear"
+      },
+      "opacity": 100,
+      "overprint": false,
+      "pattern": {
+        "angle": 0,
+        "linkWithLayer": true,
+        "offsetX": 0,
+        "offsetY": 0,
+        "pattern": "checker",
+        "scale": 100
+      },
+      "position": "outside",
+      "size": 3,
+      "type": "stroke"
+    }
+  },
+  "limits": {
+    "distancePx": 2000,
+    "sizePx": 250
+  },
+  "maxInstances": {
+    "bevelEmboss": 1,
+    "colorOverlay": 10,
+    "dropShadow": 10,
+    "gradientOverlay": 10,
+    "innerGlow": 1,
+    "innerShadow": 10,
+    "outerGlow": 1,
+    "patternOverlay": 1,
+    "satin": 1,
+    "stroke": 10
+  },
+  "options": {
+    "pixelArt": "auto",
+    "scaleWithQuality": true,
+    "skipGlowFrames": true,
+    "style": {
+      "blending": {
+        "blendInteriorEffectsAsGroup": false,
+        "blendMode": "normal",
+        "channels": {
+          "b": true,
+          "g": true,
+          "r": true
+        },
+        "fillOpacity": 100,
+        "opacity": 100,
+        "transparencyShapesLayer": true
+      },
+      "effects": [],
+      "globalLight": {
+        "altitude": 30,
+        "angle": 90
+      }
+    }
+  },
+  "patterns": [
+    "checker",
+    "dots",
+    "diagonalStripes",
+    "horizontalLines",
+    "verticalLines",
+    "grid",
+    "bricks",
+    "weave",
+    "noise"
+  ]
+}

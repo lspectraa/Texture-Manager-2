@@ -1,0 +1,606 @@
+/* =============================================================================
+   Mass FX: the Layer Style page (effect list on the left, the selected effect's
+   controls on the right) and the before/after preview in the rail. Shared look
+   (sections, fields, sliders, checkboxes, buttons) lives in tool-components.css.
+   ============================================================================= */
+
+/* ---------- Style section: toolbar, list and editor -------------------------- */
+[data-shell] .tm-fx-style {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-fx-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+[data-shell] .tm-fx-toolbar .tm-btn,
+[data-shell] .tm-fx-editor-head .tm-btn {
+  gap: 6px;
+}
+[data-shell] .tm-fx-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 236px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+  min-width: 0;
+}
+
+/* ---------- Effect list ------------------------------------------------------ */
+[data-shell] .tm-fx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-fx-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell] .tm-fx-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 34px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+}
+[data-shell] .tm-fx-row--page {
+  width: 100%;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+[data-shell] .tm-fx-row:hover {
+  background: color-mix(in srgb, var(--head) 6%, transparent);
+}
+[data-shell] .tm-fx-row.is-on {
+  background: color-mix(in srgb, var(--acc-fill, var(--accent)) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 55%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-fx-row--page:focus-visible,
+[data-shell] .tm-fx-row-name:focus-visible,
+[data-shell] .tm-fx-row-add:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-fx-row-chk {
+  flex: 0 0 auto;
+  min-height: 0;
+  align-items: center;
+}
+[data-shell] .tm-fx-row-chk .tm-chk-ui {
+  margin-top: 0;
+}
+[data-shell] .tm-fx-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 550;
+  font-size: 13.5px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-fx-row.is-off .tm-fx-row-name {
+  color: var(--dim);
+  font-weight: 500;
+}
+[data-shell] .tm-fx-row-add {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell] .tm-fx-row-add:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--head) 10%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-fx-row-add:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+[data-shell] .tm-fx-list-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-fx-icon-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+/* ---------- Editor: one page of the dialog ----------------------------------- */
+[data-shell] .tm-fx-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-fx-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 36px;
+}
+[data-shell] .tm-fx-editor-head h4 {
+  margin: 0;
+  font-family: var(--f-head);
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--head);
+}
+[data-shell] .tm-fx-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+[data-shell] .tm-fx-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-shell] .tm-fx-group > legend {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--acc-ink, var(--acc-fill, var(--accent))) 80%, var(--head));
+}
+[data-shell] .tm-fx-group > legend::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hair-soft);
+}
+[data-shell] .tm-fx-group-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--sp-3) var(--sp-4);
+  align-items: end;
+  min-width: 0;
+}
+[data-shell] .tm-fx-group-body > .tm-fx-contour,
+[data-shell] .tm-fx-group-body > .tm-fx-gradient,
+[data-shell] .tm-fx-group-body > .tm-fx-stops,
+[data-shell] .tm-fx-group-body > .tm-fx-channels {
+  grid-column: 1 / -1;
+}
+/* A lone checkbox needs no spacer above it: the rows of a group are aligned on their bottoms. */
+[data-shell] .tm-fx-group-body .tm-fld-chk > .tm-fld-lab-spacer,
+[data-shell] .tm-fx-stop .tm-fld-chk > .tm-fld-lab-spacer,
+[data-shell] .tm-fx-contour > .tm-fld-chk > .tm-fld-lab-spacer {
+  display: none;
+}
+[data-shell] .tm-fx-group-body .tm-fld-chk > .tm-chk {
+  min-height: 34px;
+}
+[data-shell] .tm-fx-snap {
+  justify-self: start;
+}
+
+/* ---------- Value row: slider with the number to type ------------------------ */
+[data-shell] .tm-sld-c.tm-fx-sld .tm-sld-val {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-shell] .tm-fx-sld .tm-sld-val input {
+  width: 6ch;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  -moz-appearance: textfield;
+  appearance: textfield;
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+}
+[data-shell] .tm-fx-sld .tm-sld-val input::-webkit-outer-spin-button,
+[data-shell] .tm-fx-sld .tm-sld-val input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+[data-shell] .tm-fx-sld .tm-sld-val input:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-fx-sld .tm-sld-val input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--accent)) 75%, #fff);
+}
+[data-shell] .tm-fx-unit {
+  min-width: 1.4em;
+  color: var(--dim);
+  font-size: 11px;
+  text-align: left;
+}
+
+/* ---------- Colour ----------------------------------------------------------- */
+[data-shell] .tm-fx-color.is-disabled {
+  opacity: 0.45;
+}
+[data-shell] .tm-fx-color-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 34px;
+}
+[data-shell] .tm-fx-color-row input[type="color"] {
+  width: 46px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: 0 0 0 1px var(--rim);
+  cursor: pointer;
+  overflow: hidden;
+}
+[data-shell] .tm-fx-color-row input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+[data-shell] .tm-fx-color-row input[type="color"]::-webkit-color-swatch {
+  border: 0;
+}
+[data-shell] .tm-fx-color-row input[type="color"]::-moz-color-swatch {
+  border: 0;
+}
+[data-shell] .tm-fx-color-row input[type="color"]:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-fx-color-hex {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+/* ---------- Contour ---------------------------------------------------------- */
+[data-shell] .tm-fx-contour {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-3) var(--sp-4);
+  align-items: end;
+  min-width: 0;
+}
+[data-shell] .tm-fx-contour-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-fx-contour-row > .tm-fld {
+  flex: 1 1 auto;
+}
+[data-shell] .tm-fx-contour-thumb {
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  color: var(--head);
+}
+[data-shell] .tm-fx-contour > .tm-fx-stops {
+  grid-column: 1 / -1;
+}
+
+/* ---------- Stops of a gradient, points of a contour -------------------------- */
+[data-shell] .tm-fx-gradient {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-fx-gradient-bar {
+  height: 26px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+[data-shell] .tm-fx-stops {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+[data-shell] .tm-fx-stops-title {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-fx-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-4);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--well) 60%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+}
+[data-shell] .tm-fx-stop > .tm-sld-c {
+  flex: 1 1 150px;
+}
+[data-shell] .tm-fx-stop > .tm-fx-color,
+[data-shell] .tm-fx-stop > .tm-fld-chk {
+  flex: 0 0 auto;
+}
+
+/* ---------- Channels --------------------------------------------------------- */
+[data-shell] .tm-fx-channels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+[data-shell] .tm-fx-channels-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-5);
+}
+[data-shell] .tm-fx-channels-row .tm-fld-lab-spacer {
+  display: none;
+}
+
+/* Long menus (27 blend modes) scroll inside the page instead of running off it. */
+[data-shell] .tm-app-select-menu.tm-fx-menu {
+  max-height: 264px;
+  overflow-y: auto;
+}
+
+/* ---------- Preview ---------------------------------------------------------- */
+.tm-shell--path .tm-tool-rail-slot:has(.tm-fx-preview-sec) {
+  flex: 2 1 0;
+}
+.tm-shell--path .tm-tool-rail-slot:has(.tm-fx-preview-sec) ~ .tm-report-console {
+  flex: 1 1 0;
+}
+[data-shell="desktop"] .tm-fx-preview-sec {
+  padding-bottom: var(--sp-3);
+  /* In a short window the icons keep a usable height and the panel scrolls to its buttons. */
+  overflow-y: auto;
+}
+[data-shell] .tm-fx-preview {
+  /* The three backgrounds an icon can be judged on. */
+  --fx-backdrop-checker-a: #586178;
+  --fx-backdrop-checker-b: #454d61;
+  --fx-backdrop-dark: #0a0c13;
+  --fx-backdrop-light: #eef1f7;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+  min-height: 0;
+}
+[data-shell="desktop"] .tm-fx-preview-sec .tm-fx-preview {
+  flex: 1;
+}
+[data-shell] .tm-fx-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+[data-shell] .tm-fx-backdrops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-shell] .tm-fx-backdrop {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  cursor: pointer;
+}
+[data-shell] .tm-fx-backdrop.is-on {
+  box-shadow:
+    inset 0 0 0 1px var(--rim),
+    0 0 0 2px color-mix(in srgb, var(--acc-fill, var(--accent)) 80%, #fff);
+}
+[data-shell] .tm-fx-backdrop:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+[data-shell] .tm-fx-backdrop.is-checker,
+[data-shell] .tm-fx-preview-grid.is-checker {
+  background: repeating-conic-gradient(
+      var(--fx-backdrop-checker-a) 0 25%,
+      var(--fx-backdrop-checker-b) 0 50%
+    )
+    0 0 / 16px 16px;
+}
+[data-shell] .tm-fx-backdrop.is-dark,
+[data-shell] .tm-fx-preview-grid.is-dark {
+  background: var(--fx-backdrop-dark);
+}
+[data-shell] .tm-fx-backdrop.is-light,
+[data-shell] .tm-fx-preview-grid.is-light {
+  background: var(--fx-backdrop-light);
+}
+[data-shell] .tm-fx-preview-grid {
+  flex: 1 1 0;
+  min-height: 132px;
+  margin: 0;
+  padding: var(--sp-2);
+  list-style: none;
+  display: grid;
+  /* Two icons across in a narrow rail, four once the rail is dragged wide. */
+  grid-template-columns: repeat(auto-fill, minmax(max(92px, 22%), 1fr));
+  align-content: start;
+  gap: var(--sp-2);
+  overflow-y: auto;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: opacity 120ms ease;
+}
+[data-shell] .tm-fx-preview-grid.is-both {
+  grid-template-columns: repeat(auto-fill, minmax(max(168px, 44%), 1fr));
+}
+[data-shell] .tm-fx-preview-grid.is-both .tm-fx-preview-pics {
+  aspect-ratio: 8 / 3;
+}
+[data-shell] .tm-fx-preview.is-loading .tm-fx-preview-grid {
+  opacity: 0.72;
+}
+[data-shell] .tm-fx-preview-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px 4px;
+}
+[data-shell] .tm-fx-preview-pics {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+}
+[data-shell] .tm-fx-preview-pics img {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+[data-shell] .tm-fx-preview-pics img.is-pixel {
+  image-rendering: pixelated;
+}
+[data-shell] .tm-fx-preview-name {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(6, 10, 22, 0.62);
+  color: #dbe6fb;
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-fx-preview-status {
+  margin: auto 0;
+  padding: var(--sp-4) var(--sp-3);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  color: var(--dim);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-fx-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+[data-shell] .tm-fx-preview-note {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--hint);
+  line-height: 1.4;
+}
+[data-shell] .tm-fx-preview-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* ---------- Narrow windows and Android: one column --------------------------- */
+@media (max-width: 1240px) {
+  [data-shell="desktop"] .tm-fx-layout {
+    grid-template-columns: 1fr;
+  }
+  [data-shell="desktop"] .tm-fx-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  }
+}
+[data-shell="mobile"] .tm-fx-layout {
+  grid-template-columns: 1fr;
+}
+[data-shell="mobile"] .tm-fx-row {
+  min-height: 44px;
+}
+[data-shell="mobile"] .tm-fx-row-add,
+[data-shell="mobile"] .tm-fx-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+[data-shell="mobile"] .tm-fx-group-body {
+  grid-template-columns: 1fr;
+}
+[data-shell="mobile"] .tm-fx-contour {
+  grid-template-columns: 1fr;
+}
+[data-shell="mobile"] .tm-fx-preview-grid {
+  /* No rail to fill on a phone: as tall as its icons, up to about half the screen. */
+  flex: 0 0 auto;
+  max-height: 46vh;
+}

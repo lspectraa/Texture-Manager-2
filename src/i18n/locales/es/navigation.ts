@@ -104,6 +104,10 @@ const navigation: AppLocaleResources["navigation"] = {
       label: "Aleatorizador",
       description: "Mezcla iconos. Guarda el código para reutilizar la misma mezcla.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Añade efectos de capa al estilo de Photoshop a todos los iconos de un pack.",
+    },
     convertToNewVersion: {
       label: "Conversor",
       shortLabel: "Conversor",

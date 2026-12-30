@@ -5,13 +5,16 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::core::dir_entry::{self, EntryKind};
 use crate::core::errors::AppError;
+use crate::core::mass_fx::MASS_FX_OUTPUT_DIR;
 use crate::core::plist_assets::{resolve_image_beside_plist_in, SiblingIndex};
 use crate::core::porter::porter_stem_eligible;
 
 /// True when `path` is under `input_root` and either:
 /// - the first path segment after `input_root` is one of the tool output buckets
-///   (`Split`, `Merged`, `Ported`, `GeneratedGlow`, `ConvertedToLatestVersion`, `Randomized`, `Upscaled`), or
-/// - any nested segment is `GeneratedGlow` (for icon glow output inside `icons/GeneratedGlow`).
+///   (`Split`, `Merged`, `Ported`, `GeneratedGlow`, `MassFX`, `ConvertedToLatestVersion`, `Randomized`,
+///   `Upscaled`), or
+/// - any nested segment is `GeneratedGlow` or `MassFX` (for the icon output inside
+///   `icons/GeneratedGlow` and `icons/MassFX`).
 pub fn path_is_under_reserved_output_subtree(input_root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(input_root) else {
         return false;
@@ -29,10 +32,10 @@ pub fn path_is_under_reserved_output_subtree(input_root: &Path, path: &Path) -> 
     if reserved_output_dir_name(first) {
         return true;
     }
-    components
-        .iter()
-        .copied()
-        .any(|name| name.to_string_lossy().eq_ignore_ascii_case("GeneratedGlow"))
+    components.iter().copied().any(|name| {
+        let name = name.to_string_lossy();
+        name.eq_ignore_ascii_case("GeneratedGlow") || name.eq_ignore_ascii_case(MASS_FX_OUTPUT_DIR)
+    })
 }
 
 /// True when `name` is a TM2 reserved tool-output folder (`Split`, `Merged`, …).
@@ -42,6 +45,7 @@ pub fn is_reserved_output_dir_name(name: &OsStr) -> bool {
         || s.eq_ignore_ascii_case("Merged")
         || s.eq_ignore_ascii_case("Ported")
         || s.eq_ignore_ascii_case("GeneratedGlow")
+        || s.eq_ignore_ascii_case(MASS_FX_OUTPUT_DIR)
         || s.eq_ignore_ascii_case("ConvertedToLatestVersion")
         || s.eq_ignore_ascii_case("Randomized")
         || s.eq_ignore_ascii_case("Upscaled")
@@ -510,6 +514,23 @@ mod reserved_path_tests {
         assert!(path_is_under_reserved_output_subtree(
             root,
             Path::new("C:/proj/textures/icons/GeneratedGlow/player_01.plist")
+        ));
+    }
+
+    #[test]
+    fn mass_fx_output_is_reserved_at_the_top_and_inside_icons() {
+        let root = Path::new("C:/proj/textures");
+        for path in [
+            "C:/proj/textures/MassFX/player_01-uhd.plist",
+            "C:/proj/textures/icons/MassFX/player_01-uhd.plist",
+            "C:/proj/textures/icons/massfx/player_01-uhd.png",
+        ] {
+            assert!(path_is_under_reserved_output_subtree(root, Path::new(path)), "{path}");
+        }
+        assert!(super::is_reserved_output_dir_name(std::ffi::OsStr::new("MassFX")));
+        assert!(!path_is_under_reserved_output_subtree(
+            root,
+            Path::new("C:/proj/textures/icons/MassFXish/player_01-uhd.plist")
         ));
     }
 }

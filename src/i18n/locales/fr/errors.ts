@@ -27,6 +27,9 @@ const errors = {
       "Le Convertisseur nécessite une version précédente du jeu.",
     randomizerPathsRequired:
       "Le Randomiseur nécessite un dossier d’entrée et un dossier de sortie.",
+    massFxPathsRequired: "Mass FX nécessite un dossier d’entrée et un dossier de sortie.",
+    massFxNoEffect:
+      "Activez au moins un effet, ou modifiez les options de fusion, avant de lancer Mass FX.",
     geodeButtonsPathsRequired:
       "« Sprites Geode » nécessite un dossier d’entrée et un dossier de sortie.",
     menuRecolorPathsRequired: "Menu Recolor requires both input and output directories.",

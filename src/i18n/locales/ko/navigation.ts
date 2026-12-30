@@ -102,6 +102,10 @@ const navigation = {
       label: "랜덤라이저",
       description: "아이콘을 섞습니다. 코드를 저장하면 같은 조합을 다시 쓸 수 있습니다.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "팩의 모든 아이콘에 Photoshop 방식의 레이어 효과를 추가합니다.",
+    },
     convertToNewVersion: {
       label: "변환기",
       shortLabel: "변환기",

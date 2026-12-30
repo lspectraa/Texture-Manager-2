@@ -104,6 +104,10 @@ const navigation: AppLocaleResources["navigation"] = {
       label: "Рандомизатор",
       description: "Перемешайте иконки. Сохраните код, чтобы повторить ту же смесь.",
     },
+    massFx: {
+      label: "Mass FX",
+      description: "Добавьте эффекты слоя в стиле Photoshop ко всем иконкам пака.",
+    },
     convertToNewVersion: {
       label: "Конвертер",
       shortLabel: "Конвертер",
