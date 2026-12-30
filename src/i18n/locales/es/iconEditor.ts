@@ -149,6 +149,13 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     needsPrimary: "Añade primero un sprite primario para este componente.",
     offsetLockedHint: "El Creador de brillo fija este desplazamiento desde el componente. No se puede editar.",
   },
+  generatedSecondary: {
+    title: "Secundario generado",
+    generate: "Generar secundario",
+    hint: "Rellena este componente con el color 2 por dentro, hasta el contorno. Reemplaza el sprite secundario actual.",
+    needsPrimary: "Añade primero un sprite primario para este componente.",
+    nothingToFill: "Este componente no tiene un contorno cerrado que rellenar.",
+  },
   dialogs: {
     selectPlistSheet: "Seleccionar hoja plist",
     selectReplacementTexture: "Seleccionar textura de reemplazo para {{role}}",

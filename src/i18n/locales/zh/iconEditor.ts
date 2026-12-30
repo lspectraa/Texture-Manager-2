@@ -134,6 +134,13 @@ const iconEditor = {
     needsPrimary: "请先为此部件指定主精灵。",
     offsetLockedHint: "光晕生成器根据部件设置此偏移，无法编辑。",
   },
+  generatedSecondary: {
+    title: "生成副色",
+    generate: "生成副色",
+    hint: "用颜色 2 填充此部件内部，直到轮廓线。会替换当前的副色精灵。",
+    needsPrimary: "请先为此部件指定主精灵。",
+    nothingToFill: "此部件没有可填充的闭合轮廓。",
+  },
   dialogs: {
     selectPlistSheet: "选择 plist sheet",
     selectReplacementTexture: "为 {{role}} 选择替换贴图",

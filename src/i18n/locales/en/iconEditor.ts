@@ -135,6 +135,13 @@ const iconEditor = {
     needsPrimary: "Add a primary sprite for this component first.",
     offsetLockedHint: "Glow Maker sets this offset from the component. It can’t be edited.",
   },
+  generatedSecondary: {
+    title: "Generated secondary",
+    generate: "Generate secondary",
+    hint: "Fills this component with color 2, inside and up to its outline. Replaces the current secondary sprite.",
+    needsPrimary: "Add a primary sprite for this component first.",
+    nothingToFill: "This component has no closed outline to fill.",
+  },
   dialogs: {
     selectPlistSheet: "Select plist sheet",
     selectReplacementTexture: "Select replacement texture for {{role}}",

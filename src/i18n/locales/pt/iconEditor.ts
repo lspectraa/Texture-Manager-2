@@ -136,6 +136,13 @@ const iconEditor = {
     needsPrimary: "Defina primeiro um sprite primário para este componente.",
     offsetLockedHint: "O Criador de brilho define este deslocamento a partir do componente. Não pode ser editado.",
   },
+  generatedSecondary: {
+    title: "Secundária gerada",
+    generate: "Gerar secundária",
+    hint: "Preenche o interior deste componente com a cor 2, até o contorno. Substitui o sprite secundário atual.",
+    needsPrimary: "Defina primeiro um sprite primário para este componente.",
+    nothingToFill: "Este componente não tem um contorno fechado para preencher.",
+  },
   dialogs: {
     selectPlistSheet: "Selecionar sheet plist",
     selectReplacementTexture: "Selecionar textura substituta para {{role}}",
