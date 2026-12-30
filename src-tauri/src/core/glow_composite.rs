@@ -253,4 +253,50 @@ mod tests {
         );
         assert_eq!(icon_stem_from_frame_name("Viper_WaterMark.png"), None);
     }
+
+    /// Generated secondaries run one pixel under the outline and rely on this order to hide it.
+    #[test]
+    fn composite_keeps_the_secondary_under_the_outline() {
+        const OUTLINE: Rgba<u8> = Rgba([0, 0, 0, 255]);
+        const COLOR_2: Rgba<u8> = Rgba([255, 0, 255, 255]);
+        const DETAIL: Rgba<u8> = Rgba([0, 255, 0, 255]);
+        let primary = RgbaImage::from_fn(5, 5, |x, y| {
+            if (1..4).contains(&x) && (1..4).contains(&y) {
+                Rgba([0, 0, 0, 0])
+            } else {
+                OUTLINE
+            }
+        });
+        let sprites = BTreeMap::from([
+            ("player_01_001".to_string(), primary),
+            (
+                "player_01_2_001".to_string(),
+                RgbaImage::from_pixel(5, 5, COLOR_2),
+            ),
+            (
+                "player_01_extra_001".to_string(),
+                RgbaImage::from_pixel(1, 1, DETAIL),
+            ),
+        ]);
+        let mut root = Dictionary::new();
+        root.insert("frames".to_string(), Value::Dictionary(Dictionary::new()));
+
+        let (image, _, _) = composite_icon_layers_for_glow(
+            &sprites,
+            &Value::Dictionary(root),
+            "player_01_001.png",
+        )
+        .expect("composite")
+        .expect("layers");
+
+        assert_eq!(image.dimensions(), (5, 5));
+        for (x, y, pixel) in image.enumerate_pixels() {
+            let expected = match (x, y) {
+                (2, 2) => DETAIL,
+                (1..=3, 1..=3) => COLOR_2,
+                _ => OUTLINE,
+            };
+            assert_eq!(*pixel, expected, "pixel {x},{y}");
+        }
+    }
 }
