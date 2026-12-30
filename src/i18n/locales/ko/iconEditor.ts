@@ -138,9 +138,9 @@ const iconEditor = {
   generatedSecondary: {
     title: "생성된 보조 스프라이트",
     generate: "보조 생성",
-    hint: "이 구성 요소의 안쪽을 외곽선까지 색상 2로 채웁니다. 현재 보조 스프라이트를 대체합니다.",
+    hint: "이 구성 요소의 투명한 부분을 색상 2로 채우고, 틈이 보이지 않도록 주변 그림 아래로 1픽셀 넓힙니다. 현재 보조 스프라이트를 대체합니다.",
     needsPrimary: "먼저 이 구성 요소의 기본 스프라이트를 지정하세요.",
-    nothingToFill: "이 구성 요소에는 채울 수 있는 닫힌 외곽선이 없습니다.",
+    nothingToFill: "이 구성 요소에는 닫힌 외곽선 안에 투명한 부분이 없어 색상 2가 보일 곳이 없습니다.",
   },
   dialogs: {
     selectPlistSheet: "plist 시트 선택",

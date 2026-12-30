@@ -139,9 +139,9 @@ const iconEditor = {
   generatedSecondary: {
     title: "Generiertes Sekundär-Sprite",
     generate: "Sekundär erzeugen",
-    hint: "Füllt diese Komponente innen bis zur Kontur mit Farbe 2. Ersetzt das aktuelle Sekundär-Sprite.",
+    hint: "Füllt die durchsichtigen Stellen dieser Komponente mit Farbe 2, einen Pixel weit unter die Zeichnung, damit keine Lücken sichtbar sind. Ersetzt das aktuelle Sekundär-Sprite.",
     needsPrimary: "Lege zuerst ein Primär-Sprite für diese Komponente fest.",
-    nothingToFill: "Diese Komponente hat keine geschlossene Kontur zum Füllen.",
+    nothingToFill: "Diese Komponente hat keine durchsichtige Fläche innerhalb einer geschlossenen Kontur. Farbe 2 wäre nirgends zu sehen.",
   },
   dialogs: {
     selectPlistSheet: "Plist-Sheet auswählen",
