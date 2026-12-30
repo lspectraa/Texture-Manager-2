@@ -5,6 +5,7 @@ import {
   MASS_FX_BLEND_MODES,
   MASS_FX_CONTOUR_PRESETS,
   MASS_FX_PATTERNS,
+  addMassFxContourPoint,
   massFxContourPoints,
   massFxGradientCss,
   massFxHexToRgb,
@@ -296,12 +297,7 @@ export function FxContour({
           <button
             type="button"
             className="tm-btn tm-btn-ghost tm-btn--sm"
-            onClick={() =>
-              onChange({
-                preset: "custom",
-                points: [...points, { x: 128, y: 128, corner: false }].sort((a, b) => a.x - b.x),
-              })
-            }
+            onClick={() => onChange({ preset: "custom", points: addMassFxContourPoint(points) })}
           >
             <Plus size={14} aria-hidden="true" /> {t("massFx.addPoint")}
           </button>

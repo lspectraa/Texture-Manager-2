@@ -55,10 +55,12 @@ export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
       setStatus(t("massFx.preview.needsInput"));
       return;
     }
-    const refresh = reloadPending.current;
-    reloadPending.current = false;
     setLoading(true);
     const timer = window.setTimeout(() => {
+      // A reload is spent on the request that goes out. A change of the style during the pause
+      // only puts that request off, and must not take the reload with it.
+      const refresh = reloadPending.current;
+      reloadPending.current = false;
       getMassFxPreview({ inputDir: folder, options, offset, limit: PREVIEW_ICON_COUNT, refresh })
         .then((result) => {
           if (current !== generation.current) return;

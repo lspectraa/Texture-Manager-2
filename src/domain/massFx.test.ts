@@ -7,6 +7,7 @@ import {
   MASS_FX_HISTORY_LIMIT,
   MASS_FX_PATTERNS,
   MASS_FX_STORAGE_KEY,
+  addMassFxContourPoint,
   addMassFxEffect,
   canAddMassFxEffect,
   countMassFxEffects,
@@ -173,6 +174,57 @@ describe("Mass FX defaults", () => {
     expect(massFxContourPoints({ preset: "custom", points: own })).toEqual(own);
     // A custom contour with too few points falls back to the straight line.
     expect(massFxContourPoints({ preset: "custom", points: own.slice(0, 1) })).toHaveLength(2);
+  });
+
+  it("adds a contour point where no point is, so the engine keeps every one", () => {
+    // The engine keeps one point for each input, so a new point must never share one.
+    const inputs = (points: { x: number }[]): number[] => points.map((point) => point.x);
+    const distinct = (points: { x: number }[]): boolean =>
+      new Set(inputs(points)).size === points.length;
+
+    // On a straight line the new point is in the middle, on the line.
+    const line = massFxContourPoints({ preset: "linear", points: [] });
+    expect(addMassFxContourPoint(line)).toEqual([
+      { x: 0, y: 0, corner: true },
+      { x: 128, y: 128, corner: false },
+      { x: 255, y: 255, corner: true },
+    ]);
+
+    // Every curve the tool offers takes ten more points, one at a time, and loses none of them.
+    const withMiddle = MASS_FX_CONTOUR_PRESETS.filter((preset) =>
+      massFxContourPoints({ preset, points: [] }).some((point) => point.x === 128),
+    );
+    expect(withMiddle.length).toBeGreaterThan(0);
+    for (const preset of MASS_FX_CONTOUR_PRESETS) {
+      let points = massFxContourPoints({ preset, points: [] }).map((point) => ({ ...point }));
+      const start = points.length;
+      for (let added = 1; added <= 10; added += 1) {
+        const next = addMassFxContourPoint(points);
+        expect(next).toHaveLength(start + added);
+        expect(distinct(next)).toBe(true);
+        expect(inputs(next)).toEqual([...inputs(next)].sort((a, b) => a - b));
+        for (const point of points) {
+          expect(next).toContainEqual(point);
+        }
+        for (const point of next) {
+          expect(Number.isInteger(point.x) && point.x >= 0 && point.x <= 255).toBe(true);
+          expect(Number.isInteger(point.y) && point.y >= 0 && point.y <= 255).toBe(true);
+        }
+        points = next;
+      }
+    }
+
+    // The new point is on the straight line between its neighbours, in the widest gap.
+    const cone = [
+      { x: 0, y: 0, corner: true },
+      { x: 128, y: 255, corner: true },
+      { x: 255, y: 0, corner: true },
+    ];
+    expect(addMassFxContourPoint(cone)).toContainEqual({ x: 64, y: 128, corner: false });
+
+    // A curve with a point at every input has no room, and comes back whole.
+    const full = Array.from({ length: 256 }, (_, x) => ({ x, y: x, corner: false }));
+    expect(addMassFxContourPoint(full)).toEqual(full);
   });
 });
 

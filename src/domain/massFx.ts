@@ -340,6 +340,53 @@ export function massFxContourPoints(contour: MassFxContour): MassFxContourPoint[
   return DEFAULTS.contourPresets[contour.preset] ?? DEFAULTS.contourPresets.linear;
 }
 
+/** The largest input and output of a contour curve; both start at 0. */
+const CONTOUR_MAX = 255;
+
+/**
+ * `points` with one more, in order of input. The new point goes where the curve has the most
+ * room for it: the free input furthest from every point there is, the one nearer the middle when
+ * two are as far. Its output is the height of the straight line between its neighbours.
+ *
+ * Two points cannot share an input (the engine keeps one of them), so a curve with a point at
+ * every input comes back as it is.
+ */
+export function addMassFxContourPoint(points: MassFxContourPoint[]): MassFxContourPoint[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x);
+  const taken = new Set(sorted.map((point) => point.x));
+  const middle = Math.ceil(CONTOUR_MAX / 2);
+  let best: { x: number; room: number } | null = null;
+  for (let x = 0; x <= CONTOUR_MAX; x += 1) {
+    if (taken.has(x)) {
+      continue;
+    }
+    const room = sorted.reduce((least, point) => Math.min(least, Math.abs(point.x - x)), Infinity);
+    const better =
+      best === null ||
+      room > best.room ||
+      (room === best.room && Math.abs(x - middle) < Math.abs(best.x - middle));
+    if (better) {
+      best = { x, room };
+    }
+  }
+  if (best === null) {
+    return sorted;
+  }
+  const { x } = best;
+  const lower = sorted.filter((point) => point.x < x);
+  const before = lower.length > 0 ? lower[lower.length - 1] : undefined;
+  const after = sorted.find((point) => point.x > x);
+  const only = before ?? after;
+  let y = middle;
+  if (before && after) {
+    y = before.y + ((after.y - before.y) * (x - before.x)) / (after.x - before.x);
+  } else if (only) {
+    y = only.y;
+  }
+  const added = { x, y: Math.min(CONTOUR_MAX, Math.max(0, Math.round(y))), corner: false };
+  return [...sorted, added].sort((a, b) => a.x - b.x);
+}
+
 export function countMassFxEffects(style: MassFxStyle, kind: MassFxEffectKind): number {
   return style.effects.filter((effect) => effect.type === kind).length;
 }
