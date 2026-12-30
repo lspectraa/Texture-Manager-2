@@ -16,6 +16,7 @@ use image::RgbaImage;
 use super::blend::{composite_at, hash01, lerp_premul, rgb_from_u8, Color, Premul};
 use super::contour::ContourCurve;
 use super::gradient::{dithered, GradientLayout, GradientRamp, PixelBox};
+use super::memory::DRAWING_MEMORY;
 use super::pattern::PatternSampler;
 use super::raster::{
     band, blur_width, choked, grown, inside_distance, outside_distance, signed_distance,
@@ -47,6 +48,82 @@ impl Default for RenderOptions {
     }
 }
 
+impl RenderOptions {
+    /// A pixel value of the style, in pixels of the sheet.
+    fn px(self, value: u16) -> f32 {
+        let scaled = f32::from(value) * self.pixel_scale;
+        if self.hard_edges && value > 0 {
+            // Pixel art has no part pixels: a size is a whole number of them, and at least one.
+            scaled.round().max(1.0)
+        } else {
+            scaled
+        }
+    }
+}
+
+/// How many pixels a frame grows by on each side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Padding {
+    pub left: u32,
+    pub top: u32,
+    pub right: u32,
+    pub bottom: u32,
+}
+
+impl Padding {
+    pub fn even(by: u32) -> Self {
+        Self {
+            left: by,
+            top: by,
+            right: by,
+            bottom: by,
+        }
+    }
+
+    /// The larger of the two on every side.
+    fn max(self, other: Self) -> Self {
+        Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+
+    pub fn times(self, factor: u32) -> Self {
+        Self {
+            left: self.left * factor,
+            top: self.top * factor,
+            right: self.right * factor,
+            bottom: self.bottom * factor,
+        }
+    }
+
+    /// Pixels of a frame of `width` by `height` once it has grown.
+    pub fn grown_pixels(self, width: u32, height: u32) -> u64 {
+        let across = u64::from(width) + u64::from(self.left) + u64::from(self.right);
+        let down = u64::from(height) + u64::from(self.top) + u64::from(self.bottom);
+        across * down
+    }
+}
+
+/// A sprite with a style on it, and how much larger than the sprite it is. The growth differs from
+/// side to side, so whoever places the picture has to take it into account.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Styled {
+    pub image: RgbaImage,
+    pub padding: Padding,
+}
+
+impl Styled {
+    fn unchanged(sprite: &RgbaImage) -> Self {
+        Self {
+            image: sprite.clone(),
+            padding: Padding::default(),
+        }
+    }
+}
+
 /// A slope of the texture's full grey range over one pixel, at a Depth of 100 percent.
 const TEXTURE_SLOPE: f32 = 4.0;
 /// How close to a stroke's limit a pixel centre counts as on it when edges are hard: distances
@@ -61,6 +138,9 @@ pub struct Canvas {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<Premul>,
+    /// Where the top left pixel lies on the grid the grain of Noise, Jitter, Dither and Dissolve
+    /// is read from. It keeps the grain in its place on the icon however far the canvas reaches.
+    pub grain_origin: (u32, u32),
 }
 
 impl Canvas {
@@ -69,6 +149,7 @@ impl Canvas {
             width,
             height,
             pixels: vec![[0.0; 4]; width * height],
+            grain_origin: (0, 0),
         }
     }
 
@@ -79,6 +160,7 @@ impl Canvas {
             width,
             height,
             pixels: vec![[color[0], color[1], color[2], 1.0]; width * height],
+            grain_origin: (0, 0),
         }
     }
 
@@ -166,42 +248,34 @@ impl Geometry {
     }
 }
 
+/// Finds the pixels of a canvas on the grid the grain is read from.
+#[derive(Clone, Copy)]
+struct Grain {
+    width: usize,
+    origin: (u32, u32),
+}
+
+impl Grain {
+    #[inline]
+    fn at(self, index: usize) -> (u32, u32) {
+        (
+            self.origin.0 + (index % self.width) as u32,
+            self.origin.1 + (index / self.width) as u32,
+        )
+    }
+}
+
 struct Context<'a> {
     layer: &'a Layer,
     style: &'a MassFxStyle,
     options: RenderOptions,
     geometry: Geometry,
+    grain: Grain,
 }
 
 impl Context<'_> {
     fn px(&self, value: u16) -> f32 {
-        let scaled = f32::from(value) * self.options.pixel_scale;
-        if self.options.hard_edges && value > 0 {
-            // Pixel art has no part pixels: a size is a whole number of them, and at least one.
-            scaled.round().max(1.0)
-        } else {
-            scaled
-        }
-    }
-
-    fn light_angle(&self, own: i16, use_global: bool) -> f32 {
-        let degrees = if use_global {
-            self.style.global_light.angle
-        } else {
-            own
-        };
-        f32::from(degrees).to_radians()
-    }
-
-    /// How far a shadow is cast: the light comes from `angle`, the shadow falls the other way.
-    /// Photoshop moves a shadow by whole pixels.
-    fn cast_offset(&self, distance: u16, own_angle: i16, use_global: bool) -> (isize, isize) {
-        let angle = self.light_angle(own_angle, use_global);
-        let distance = self.px(distance);
-        (
-            (-distance * angle.cos()).round() as isize,
-            (distance * angle.sin()).round() as isize,
-        )
+        self.options.px(value)
     }
 
     fn gradient_bounds(&self, fill: &GradientFill) -> PixelBox {
@@ -246,7 +320,8 @@ impl Context<'_> {
                 let entry = ramp.at(layout.position(x as f32, y as f32));
                 let color = [entry[0], entry[1], entry[2]];
                 colors.push(if fill.dither {
-                    dithered(color, x as u32, y as u32)
+                    let (grain_x, grain_y) = self.grain.at(y * w + x);
+                    dithered(color, grain_x, grain_y)
                 } else {
                     color
                 });
@@ -257,11 +332,31 @@ impl Context<'_> {
     }
 }
 
+fn light_angle(style: &MassFxStyle, own: i16, use_global: bool) -> f32 {
+    let degrees = if use_global {
+        style.global_light.angle
+    } else {
+        own
+    };
+    f32::from(degrees).to_radians()
+}
+
+/// How far a shadow is cast: the light comes from its angle, the shadow falls the other way.
+/// Photoshop moves a shadow by whole pixels.
+fn cast_offset(style: &MassFxStyle, shadow: &ShadowEffect, options: RenderOptions) -> (isize, isize) {
+    let angle = light_angle(style, shadow.angle, shadow.use_global_light);
+    let distance = options.px(shadow.distance);
+    (
+        (-distance * angle.cos()).round() as isize,
+        (distance * angle.sin()).round() as isize,
+    )
+}
+
 fn percent(value: u8) -> f32 {
     f32::from(value.min(100)) / 100.0
 }
 
-fn apply_noise(coverage: &mut [f32], width: usize, noise: u8, seed: u32) {
+fn apply_noise(coverage: &mut [f32], grain: Grain, noise: u8, seed: u32) {
     if noise == 0 {
         return;
     }
@@ -270,8 +365,8 @@ fn apply_noise(coverage: &mut [f32], width: usize, noise: u8, seed: u32) {
         if *value <= 0.0 {
             continue;
         }
-        let grain = hash01((index % width) as u32, (index / width) as u32, seed);
-        *value = (*value * (1.0 + amount * (2.0 * grain - 1.0))).clamp(0.0, 1.0);
+        let (x, y) = grain.at(index);
+        *value = (*value * (1.0 + amount * (2.0 * hash01(x, y, seed) - 1.0))).clamp(0.0, 1.0);
     }
 }
 
@@ -297,14 +392,14 @@ fn drop_shadow_coverage(context: &Context, effect: &ShadowEffect, seed: u32) -> 
         context.geometry.shape.clone()
     };
     let blurred = tent_blur(&matte, blur_width(size - grow), 0.0);
-    let (dx, dy) = context.cast_offset(effect.distance, effect.angle, effect.use_global_light);
+    let (dx, dy) = cast_offset(context.style, effect, context.options);
     let mut coverage = blurred.shifted(dx, dy, 0.0).data;
     apply_contour(
         &mut coverage,
         &ContourCurve::new(&effect.contour),
         effect.anti_aliased,
     );
-    apply_noise(&mut coverage, context.geometry.shape.width, effect.noise, seed);
+    apply_noise(&mut coverage, context.grain, effect.noise, seed);
     coverage
 }
 
@@ -315,14 +410,14 @@ fn inner_shadow_coverage(context: &Context, effect: &ShadowEffect, seed: u32) ->
     // The shadow is cast by everything that is not the icon, onto the icon.
     let matte = choked(context.geometry.inside(), grow);
     let blurred = tent_blur(&matte, blur_width(size - grow), 1.0);
-    let (dx, dy) = context.cast_offset(effect.distance, effect.angle, effect.use_global_light);
+    let (dx, dy) = cast_offset(context.style, effect, context.options);
     let mut coverage = blurred.shifted(dx, dy, 1.0).data;
     apply_contour(
         &mut coverage,
         &ContourCurve::new(&effect.contour),
         effect.anti_aliased,
     );
-    apply_noise(&mut coverage, context.geometry.shape.width, effect.noise, seed);
+    apply_noise(&mut coverage, context.grain, effect.noise, seed);
     coverage
 }
 
@@ -375,7 +470,6 @@ fn glow_strength(context: &Context, effect: &GlowEffect, inner: bool) -> Vec<f32
 }
 
 fn glow_pass(context: &Context, effect: &GlowEffect, inner: bool, seed: u32) -> Pass {
-    let width = context.geometry.shape.width;
     let mut strength = glow_strength(context, effect, inner);
     apply_contour(
         &mut strength,
@@ -384,7 +478,7 @@ fn glow_pass(context: &Context, effect: &GlowEffect, inner: bool, seed: u32) -> 
     );
     let paint = match effect.fill {
         GlowFill::Color => {
-            apply_noise(&mut strength, width, effect.noise, seed);
+            apply_noise(&mut strength, context.grain, effect.noise, seed);
             Paint::Solid(rgb_from_u8(effect.color))
         }
         GlowFill::Gradient => {
@@ -395,14 +489,14 @@ fn glow_pass(context: &Context, effect: &GlowEffect, inner: bool, seed: u32) -> 
             for (index, value) in strength.iter_mut().enumerate() {
                 let mut position = 1.0 - *value;
                 if jitter > 0.0 {
-                    let grain = hash01((index % width) as u32, (index / width) as u32, seed ^ 0x6A77);
-                    position = (position + jitter * grain).rem_euclid(1.0);
+                    let (x, y) = context.grain.at(index);
+                    position = (position + jitter * hash01(x, y, seed ^ 0x6A77)).rem_euclid(1.0);
                 }
                 let entry = ramp.at(position);
                 colors.push([entry[0], entry[1], entry[2]]);
                 *value = entry[3] * (*value / GRADIENT_GLOW_FADE).min(1.0);
             }
-            apply_noise(&mut strength, width, effect.noise, seed);
+            apply_noise(&mut strength, context.grain, effect.noise, seed);
             Paint::PerPixel(colors)
         }
     };
@@ -560,7 +654,6 @@ fn stroke_paint(context: &Context, effect: &StrokeEffect, size: f32) -> (Paint, 
                 // The ramp runs across the stroke, from its outer edge to its inner edge.
                 let ramp = GradientRamp::new(&effect.gradient.gradient, effect.gradient.method);
                 let signed = context.geometry.signed();
-                let width = signed.width;
                 let span = (hi - lo).max(1e-6);
                 let mut colors = Vec::with_capacity(signed.data.len());
                 let mut opacity = Vec::with_capacity(signed.data.len());
@@ -572,7 +665,8 @@ fn stroke_paint(context: &Context, effect: &StrokeEffect, size: f32) -> (Paint, 
                     let entry = ramp.at(position);
                     let color = [entry[0], entry[1], entry[2]];
                     colors.push(if effect.gradient.dither {
-                        dithered(color, (index % width) as u32, (index / width) as u32)
+                        let (x, y) = context.grain.at(index);
+                        dithered(color, x, y)
                     } else {
                         color
                     });
@@ -766,7 +860,7 @@ fn bevel_shading(
         (plane, amount)
     });
 
-    let angle = context.light_angle(effect.angle, effect.use_global_light);
+    let angle = light_angle(context.style, effect.angle, effect.use_global_light);
     let altitude = f32::from(if effect.use_global_light {
         context.style.global_light.altitude
     } else {
@@ -1204,6 +1298,10 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
         style,
         options,
         geometry: Geometry::new(shape),
+        grain: Grain {
+            width: w,
+            origin: canvas.grain_origin,
+        },
     };
     let passes = build_passes(&context);
     let shape = &context.geometry.shape;
@@ -1216,7 +1314,7 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
             let index = y * w + x;
             let region = shape.data[index];
             let base = canvas.pixels[index];
-            let (px, py) = (x as u32, y as u32);
+            let (px, py) = context.grain.at(index);
 
             // The layer's Opacity fades the icon and its effects as one picture, so everything is
             // composited at full strength first.
@@ -1350,32 +1448,118 @@ fn ceil_px(value: f32) -> u32 {
     }
 }
 
-/// How many pixels past a sprite's frame the effects of `style` can reach.
+/// How far past the icon's edge a stroke can reach, in pixels.
+fn stroke_extent(stroke: &StrokeEffect, pixel_scale: f32) -> u32 {
+    let size = f32::from(stroke.size) * pixel_scale;
+    match stroke.position {
+        StrokePosition::Outside => ceil_px(size) + 1,
+        StrokePosition::Center => ceil_px(size / 2.0) + 1,
+        StrokePosition::Inside => 0,
+    }
+}
+
+/// How many pixels past a sprite's frame the effects of `style` can reach, on the side they reach
+/// furthest on.
 pub fn style_extent(style: &MassFxStyle, pixel_scale: f32) -> u32 {
     let px = |value: u16| f32::from(value) * pixel_scale;
-    let mut extent = 0u32;
-    let mut stroke_reach = 0u32;
-    for effect in style.effects.iter().filter(|effect| effect.enabled()) {
-        let reach = match effect {
+    let reach = |effect: &Effect| match effect {
+        Effect::DropShadow(shadow) if shadow.opacity > 0 => {
+            ceil_px(px(shadow.distance)) + ceil_px(px(shadow.size)) + 1
+        }
+        Effect::OuterGlow(glow) if glow.opacity > 0 => ceil_px(px(glow.size)) + 1,
+        Effect::Stroke(stroke) if stroke.opacity > 0 => stroke_extent(stroke, pixel_scale),
+        Effect::BevelEmboss(bevel) => bevel_reach(bevel, pixel_scale),
+        _ => 0,
+    };
+    let enabled = style.effects.iter().filter(|effect| effect.enabled());
+    enabled.map(reach).max().unwrap_or(0)
+}
+
+/// How far past the icon's edge the blurs of a bevel read, in pixels. This can be further than
+/// anything is drawn: what a blur finds beside the icon also shades the icon.
+fn bevel_room(effect: &BevelEmbossEffect, stroke_extent: u32, pixel_scale: f32) -> u32 {
+    let size = ceil_px(f32::from(effect.size) * pixel_scale).max(1);
+    // A Stroke Emboss is measured from the outer edge of the stroke.
+    let start = if effect.style == BevelStyle::StrokeEmboss {
+        stroke_extent
+    } else {
+        0
+    };
+    let blurs = chisel_soft_width(size as f32) + soften_width(effect.soften, pixel_scale);
+    // The slope is measured one pixel to either side.
+    start + size + blurs as u32 + 2
+}
+
+/// How many pixels a frame grows by on each side when `style` is drawn on it.
+///
+/// A shadow only needs its distance on the side it falls on. Every side keeps the room the blurs
+/// read, up to [`style_extent`], which every side used to grow by: that is what keeps the picture
+/// the same.
+pub fn style_padding(style: &MassFxStyle, options: RenderOptions) -> Padding {
+    let blur = |size: u16| ceil_px(f32::from(size) * options.pixel_scale) + 1;
+    let toward = |offset: isize| offset.max(0) as u32;
+    let enabled = || style.effects.iter().filter(|effect| effect.enabled());
+    let strokes = enabled()
+        .filter_map(|effect| match effect {
+            Effect::Stroke(stroke) => Some(stroke_extent(stroke, options.pixel_scale)),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+
+    let mut room = strokes;
+    let mut shadows = Padding::default();
+    for effect in enabled() {
+        match effect {
             Effect::DropShadow(shadow) if shadow.opacity > 0 => {
-                ceil_px(px(shadow.distance)) + ceil_px(px(shadow.size)) + 1
+                let blur = blur(shadow.size);
+                let (dx, dy) = cast_offset(style, shadow, options);
+                shadows = shadows.max(Padding {
+                    left: blur + toward(-dx),
+                    top: blur + toward(-dy),
+                    right: blur + toward(dx),
+                    bottom: blur + toward(dy),
+                });
             }
-            Effect::OuterGlow(glow) if glow.opacity > 0 => ceil_px(px(glow.size)) + 1,
-            Effect::Stroke(stroke) if stroke.opacity > 0 => {
-                let reach = match stroke.position {
-                    StrokePosition::Outside => ceil_px(px(stroke.size)) + 1,
-                    StrokePosition::Center => ceil_px(px(stroke.size) / 2.0) + 1,
-                    StrokePosition::Inside => 0,
-                };
-                stroke_reach = stroke_reach.max(reach);
-                reach
+            Effect::InnerShadow(shadow) => room = room.max(blur(shadow.size)),
+            Effect::OuterGlow(glow) | Effect::InnerGlow(glow) => room = room.max(blur(glow.size)),
+            Effect::Satin(satin) => room = room.max(blur(satin.size)),
+            Effect::BevelEmboss(bevel) => {
+                room = room.max(bevel_room(bevel, strokes, options.pixel_scale));
             }
-            Effect::BevelEmboss(bevel) => bevel_reach(bevel, pixel_scale),
-            _ => 0,
-        };
-        extent = extent.max(reach);
+            _ => {}
+        }
     }
-    extent.max(stroke_reach)
+    shadows.max(Padding::even(room.min(style_extent(style, options.pixel_scale))))
+}
+
+/// About how many bytes one pixel of the canvas takes while `style` is drawn on it: what
+/// [`draw_padded`], [`Geometry`] and [`build_passes`] hold at the same time, rounded up. An effect
+/// that holds more planes than before has to say so here.
+fn drawing_bytes_per_pixel(style: &MassFxStyle) -> u64 {
+    /// The icon's colour and alpha, the canvas, the shape and its three distances, and the planes
+    /// one effect at a time is measured with.
+    const BASE: u64 = 84;
+    const COVERAGE: u64 = std::mem::size_of::<f32>() as u64;
+    const COLORS: u64 = std::mem::size_of::<Color>() as u64;
+    let held = |effect: &Effect| match effect {
+        Effect::Stroke(stroke) if stroke.fill_type == StrokeFillType::Color => 4 * COVERAGE,
+        Effect::Stroke(_) => 4 * COVERAGE + 2 * COLORS,
+        Effect::BevelEmboss(_) => 8 * COVERAGE,
+        Effect::DropShadow(_) => 2 * COVERAGE,
+        Effect::OuterGlow(_)
+        | Effect::InnerGlow(_)
+        | Effect::GradientOverlay(_)
+        | Effect::PatternOverlay(_) => COVERAGE + COLORS,
+        Effect::InnerShadow(_) | Effect::Satin(_) | Effect::ColorOverlay(_) => COVERAGE,
+    };
+    let effects = style.effects.iter().filter(|effect| effect.enabled());
+    BASE + effects.map(held).sum::<u64>()
+}
+
+/// About how much memory it takes to draw `style` on a sprite of `width` by `height`.
+pub fn drawing_bytes(style: &MassFxStyle, options: RenderOptions, width: u32, height: u32) -> u64 {
+    style_padding(style, options).grown_pixels(width, height) * drawing_bytes_per_pixel(style)
 }
 
 /// True when applying `style` leaves every sprite as it is.
@@ -1383,42 +1567,65 @@ pub fn style_is_identity(style: &MassFxStyle) -> bool {
     style.blending.is_default() && !style.effects.iter().any(Effect::enabled)
 }
 
-/// `sprite` with `style` applied, on a transparent canvas.
+/// `sprite` with `style` applied, on a transparent canvas that is larger by [`style_padding`].
 ///
-/// The result is larger than the sprite by [`style_extent`] on every side, so the sprite stays in
-/// the middle and keeps its place in the game.
-pub fn apply_style(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) -> RgbaImage {
-    if style_is_identity(style) {
-        return sprite.clone();
+/// It waits until there is memory to draw in. The caller makes sure that [`drawing_bytes`] is
+/// within the budget.
+pub fn apply_style(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) -> Styled {
+    if style_is_identity(style) || occupied_bounds(sprite).is_none() {
+        return Styled::unchanged(sprite);
     }
+    let bytes = drawing_bytes(style, options, sprite.width(), sprite.height());
+    let _memory = DRAWING_MEMORY.reserve(bytes);
+    let padding = style_padding(style, options);
+    Styled {
+        image: draw_padded(sprite, style, options, padding),
+        padding,
+    }
+}
+
+/// `sprite` with `style` applied, on a canvas that is larger than the sprite by `padding`.
+pub(super) fn draw_padded(
+    sprite: &RgbaImage,
+    style: &MassFxStyle,
+    options: RenderOptions,
+    padding: Padding,
+) -> RgbaImage {
     let Some((left, top, box_width, box_height)) = occupied_bounds(sprite) else {
         return sprite.clone();
     };
-    let pad = style_extent(style, options.pixel_scale) as usize;
     let (sw, sh) = (sprite.width() as usize, sprite.height() as usize);
-    let (w, h) = (sw + 2 * pad, sh + 2 * pad);
+    let (pad_x, pad_y) = (padding.left as usize, padding.top as usize);
+    let w = pad_x + sw + padding.right as usize;
+    let h = pad_y + sh + padding.bottom as usize;
     let mut alpha = Plane::filled(w, h, 0.0);
     let mut color = vec![[0.0f32; 3]; w * h];
     for (y, row) in sprite.as_raw().chunks_exact(sw * 4).enumerate() {
-        let start = (y + pad) * w + pad;
+        let start = (y + pad_y) * w + pad_x;
         for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
             alpha.data[start + x] = f32::from(pixel[3]) / 255.0;
             color[start + x] = rgb_from_u8([pixel[0], pixel[1], pixel[2]]);
         }
     }
-    let pad_f = pad as f32;
+    let (pad_x, pad_y) = (pad_x as f32, pad_y as f32);
     let layer = Layer {
         color,
         alpha,
         bounds: (
-            left as f32 + pad_f,
-            top as f32 + pad_f,
-            (left + box_width) as f32 + pad_f,
-            (top + box_height) as f32 + pad_f,
+            left as f32 + pad_x,
+            top as f32 + pad_y,
+            (left + box_width) as f32 + pad_x,
+            (top + box_height) as f32 + pad_y,
         ),
-        frame: (pad_f, pad_f, pad_f + sw as f32, pad_f + sh as f32),
+        frame: (pad_x, pad_y, pad_x + sw as f32, pad_y + sh as f32),
     };
     let mut canvas = Canvas::transparent(w, h);
+    // The grain is counted from the corner of a canvas that reaches equally far on every side.
+    let extent = style_extent(style, options.pixel_scale);
+    canvas.grain_origin = (
+        extent.saturating_sub(padding.left),
+        extent.saturating_sub(padding.top),
+    );
     composite_layer(&mut canvas, &layer, style, options);
     canvas.to_image()
 }

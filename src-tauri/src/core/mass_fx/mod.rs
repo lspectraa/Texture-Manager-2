@@ -4,6 +4,7 @@ pub mod batch;
 pub mod blend;
 pub mod contour;
 pub mod gradient;
+pub mod memory;
 pub mod pattern;
 pub mod pixel_art;
 pub mod preview;

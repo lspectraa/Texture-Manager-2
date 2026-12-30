@@ -11,13 +11,17 @@ use plist::Value;
 use serde::Serialize;
 
 use super::batch::{icons_dir_of, pixel_scale_for_stem, skips_frame};
+use super::memory::StyleTooLarge;
 use super::pixel_art::style_sheet_sprites;
 use super::style::MassFxOptions;
 use crate::core::contracts::phase_defaults;
 use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::game_files::{discover_sheet_pairs_with_game_plist_fallback_in, GameFilesLayout};
-use crate::core::glow_composite::{composite_icon_layers_for_glow, icon_stem_from_frame_name};
+use crate::core::glow_composite::{
+    composite_icon_layers_for_glow, icon_stem_from_frame_name, sprite_offset_for_frame,
+    trimmed_sprite_anchor,
+};
 use crate::core::image_io::rgba_png_data_url;
 use crate::core::porter::{port_source_tier_from_stem, PortSourceGraphicsTier};
 use crate::core::splitter::split_sheet_candidate_memory;
@@ -164,13 +168,14 @@ fn icon_picture(
     plist_root: &Value,
     frame: &str,
 ) -> Option<(RgbaImage, f32, f32)> {
-    // The stack's anchor is the icon's origin in the game, which padding a frame does not move.
+    // The anchor is the icon's origin in the game, which padding a frame does not move.
     if let Ok(Some(stacked)) = composite_icon_layers_for_glow(sprites, plist_root, frame) {
         return Some(stacked);
     }
     let picture = sprites.get(frame)?.clone();
-    let (center_x, center_y) = (picture.width() as f32 / 2.0, picture.height() as f32 / 2.0);
-    Some((picture, center_x, center_y))
+    let offset = sprite_offset_for_frame(plist_root, frame);
+    let (anchor_x, anchor_y) = trimmed_sprite_anchor(picture.width(), picture.height(), offset);
+    Some((picture, anchor_x, anchor_y))
 }
 
 /// Both pictures on canvases of one size, with their fixed points at the same place.
@@ -270,21 +275,31 @@ pub fn mass_fx_preview(
     };
 
     let mut icons = Vec::with_capacity(samples.len());
+    let mut too_large = None;
     for sample in samples.iter() {
         let Some(frame) = shown_frame(&sample.sprites, options) else {
             continue;
         };
         let mut styled = sample.sprites.clone();
-        let (pixel_art, _) = style_sheet_sprites(
+        let mut styled_plist = sample.plist_root.clone();
+        let pixel_art = match style_sheet_sprites(
             &mut styled,
+            &mut styled_plist,
             &options.style,
             pixel_scale_for_stem(options, &sample.stem),
             options.pixel_art,
             |name| skips_frame(options, name),
-        );
+        ) {
+            Ok((pixel_art, _)) => pixel_art,
+            // A run leaves the sheet out too, and warns about it.
+            Err(error) => {
+                too_large = Some(error);
+                continue;
+            }
+        };
         let (Some(before), Some(after)) = (
             icon_picture(&sample.sprites, &sample.plist_root, &frame),
-            icon_picture(&styled, &sample.plist_root, &frame),
+            icon_picture(&styled, &styled_plist, &frame),
         ) else {
             continue;
         };
@@ -299,6 +314,9 @@ pub fn mass_fx_preview(
             pixel_art: pixel_art.is_pixel_art(),
             block: pixel_art.block,
         });
+    }
+    if let Some(StyleTooLarge) = too_large.filter(|_| icons.is_empty()) {
+        return Err(StyleTooLarge.into());
     }
     Ok(MassFxPreview {
         icons,

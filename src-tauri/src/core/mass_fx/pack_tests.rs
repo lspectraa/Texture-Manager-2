@@ -17,12 +17,14 @@ use base64::prelude::{Engine as _, BASE64_STANDARD};
 use image::{Rgba, RgbaImage};
 
 use super::batch::styled_dir_of;
-use super::pixel_art::{render_sprite, PixelArt};
+use super::memory::{StyleTooLarge, STYLE_TOO_LARGE_MESSAGE};
+use super::pixel_art::{render_sprite, style_sheet_sprites, PixelArt};
+use super::render::{draw_padded, style_extent, Padding, RenderOptions, Styled};
 use super::preview::mass_fx_preview;
 use super::style::{
     BevelEmbossEffect, BevelStyle, BlendMode, ColorOverlayEffect, Effect, EffectKind, GlowEffect,
     GradientOverlayEffect, MassFxOptions, MassFxStyle, PatternOverlayEffect, PixelArtMode,
-    SatinEffect, ShadowEffect, StrokeEffect, MAX_SIZE_PX,
+    SatinEffect, ShadowEffect, StrokeEffect, MAX_DISTANCE_PX, MAX_SIZE_PX,
 };
 use super::MASS_FX_OUTPUT_DIR;
 use crate::core::contracts::{
@@ -33,6 +35,7 @@ use crate::core::errors::AppError;
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::image_alpha::{clear_orthogonally_isolated_pixels, occupied_bounds};
+use crate::core::merger::merge_plist_from_memory;
 use crate::core::operations::build_operation_plan;
 use crate::core::pack_test_support::{tree_bytes, TestLibrary};
 use crate::core::report::{OperationReport, ReportLevel};
@@ -294,7 +297,7 @@ fn a_run_writes_styled_sheets_to_its_own_folder_and_leaves_the_pack_alone() {
         ("player_01_001.png", &pack.primary),
         ("player_01_2_001.png", &pack.secondary),
     ] {
-        let expected = render_sprite(source, &options.style, 1.0, PixelArt::SMOOTH);
+        let expected = render_sprite(source, &options.style, 1.0, PixelArt::SMOOTH).image;
         assert_same_picture(name, &trimmed(&sprites[name]), &trimmed(&expected));
         assert!(sprites[name].width() > source.width(), "{name} did not grow");
     }
@@ -328,12 +331,15 @@ fn a_styled_icon_keeps_its_place_in_the_game() {
     // The file itself: a sheet that is split has its offsets folded back into its frames.
     let plist_root = plist::Value::from_file(styled_dir_of(&output).join("ship_02-uhd.plist"))
         .expect("styled plist");
-    let styled = render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH);
-    let (left, top, width, height) = occupied_bounds(&styled).expect("styled ship");
-    // The icon's middle is the middle of the padded frame; the offset says where the trimmed
-    // frame's middle lies from there, with y pointing up.
-    let expected_x = left as f32 + width as f32 / 2.0 - styled.width() as f32 / 2.0;
-    let expected_y = styled.height() as f32 / 2.0 - (top as f32 + height as f32 / 2.0);
+    let Styled { image, padding } = render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH);
+    assert!(padding.bottom > padding.top, "{padding:?}");
+    let (left, top, width, height) = occupied_bounds(&image).expect("styled ship");
+    // The offset says where the trimmed frame's middle lies from the icon's middle, with y
+    // pointing up.
+    let icon_x = padding.left as f32 + pack.ship.width() as f32 / 2.0;
+    let icon_y = padding.top as f32 + pack.ship.height() as f32 / 2.0;
+    let expected_x = left as f32 + width as f32 / 2.0 - icon_x;
+    let expected_y = icon_y - (top as f32 + height as f32 / 2.0);
     let (x, y) = sprite_offset(&plist_root, "ship_02_001.png");
     assert!((x - expected_x).abs() <= 0.5, "x {x} against {expected_x}");
     assert!((y - expected_y).abs() <= 0.5, "y {y} against {expected_y}");
@@ -499,7 +505,7 @@ fn the_preview_shows_what_a_run_writes() {
     }
     // The ship has one frame, so its picture is that frame.
     let ship = &preview.icons[1];
-    let expected = render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH);
+    let expected = render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH).image;
     assert_eq!(trimmed(&decode_data_url(&ship.after)), trimmed(&expected));
     assert_eq!(trimmed(&decode_data_url(&ship.before)), trimmed(&pack.ship));
     // The icon lies at the same place in both pictures.
@@ -590,7 +596,7 @@ fn sheets_of_one_name_in_different_folders_are_each_written_to_their_own_folder(
     for (parts, sprite) in &places {
         let folder = below(&styled_dir, parts);
         let (_, sprites) = read_sheet(&folder, stem);
-        let expected = render_sprite(sprite, &options.style, 1.0, PixelArt::SMOOTH);
+        let expected = render_sprite(sprite, &options.style, 1.0, PixelArt::SMOOTH).image;
         assert_same_picture(
             &folder.to_string_lossy(),
             &trimmed(&sprites["player_01_001.png"]),
@@ -869,13 +875,15 @@ fn copy_sheets(source_icons: &Path, stems: &[String], target_pack: &Path) {
 }
 
 /// What must hold for every frame whatever the style: nothing of the icon is lost.
-fn check_frame(name: &str, before: &RgbaImage, after: &RgbaImage, only_on_icon: bool) -> Result<(), String> {
-    let pad_x = (after.width() - before.width()) / 2;
-    let pad_y = (after.height() - before.height()) / 2;
-    if after.width() != before.width() + 2 * pad_x || after.height() != before.height() + 2 * pad_y {
-        return Err(format!("{name}: the frame did not grow evenly"));
+fn check_frame(name: &str, before: &RgbaImage, styled: &Styled, only_on_icon: bool) -> Result<(), String> {
+    let Styled { image: after, padding } = styled;
+    let (pad_x, pad_y) = (padding.left, padding.top);
+    if after.width() != before.width() + pad_x + padding.right
+        || after.height() != before.height() + pad_y + padding.bottom
+    {
+        return Err(format!("{name}: the frame did not grow by its padding"));
     }
-    if only_on_icon && (pad_x, pad_y) != (0, 0) {
+    if only_on_icon && *padding != Padding::default() {
         return Err(format!("{name}: an effect that lies on the icon made the frame larger"));
     }
     for (x, y, pixel) in before.enumerate_pixels() {
@@ -1088,7 +1096,7 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
                     if let Err(message) = check_frame(name, sprite, &styled, only_on_icon) {
                         failures.push(format!("{pack_name}/{stem} {label}: {message}"));
                     }
-                    if styled == *sprite {
+                    if styled.image == *sprite {
                         // Fully flat or tiny frames can come out the same; anything else is a miss.
                         let (_, _, w, h) = occupied_bounds(sprite).unwrap_or((0, 0, 0, 0));
                         if w > 8 && h > 8 && !matches!(*label, "satin" | "pattern-overlay") {
@@ -1190,4 +1198,383 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
     }
     assert!(tested > 0, "no pack of {REAL_PACKS:?} was found in {}", packs_dir.display());
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loose pixels, placement and memory (tm2-019)
+
+/// Effects that would each draw something around a loose pixel or on it.
+fn effects_around_a_pixel() -> Vec<(&'static str, Effect)> {
+    vec![
+        ("stroke", stroke(3, [255, 0, 0])),
+        (
+            "outer glow",
+            Effect::OuterGlow(GlowEffect {
+                size: 6,
+                ..GlowEffect::default()
+            }),
+        ),
+        ("drop shadow", shadow(7, 4)),
+        (
+            "outer bevel",
+            Effect::BevelEmboss(BevelEmbossEffect {
+                style: BevelStyle::OuterBevel,
+                ..BevelEmbossEffect::default()
+            }),
+        ),
+        ("color overlay", Effect::ColorOverlay(ColorOverlayEffect::default())),
+        ("inner shadow", Effect::InnerShadow(ShadowEffect::default())),
+    ]
+}
+
+/// An icon in the middle of a frame with room around it.
+fn roomy_icon() -> RgbaImage {
+    let mut frame = RgbaImage::new(80, 72);
+    image::imageops::replace(&mut frame, &soft_disc(30, [240, 200, 90]), 24, 20);
+    frame
+}
+
+/// The same icon with loose pixels: one far from it, and a diagonal pair.
+fn with_loose_pixels(icon: &RgbaImage) -> RgbaImage {
+    let mut frame = icon.clone();
+    for (x, y, alpha) in [(4, 5, 255), (70, 60, 90), (71, 61, 255)] {
+        assert_eq!(frame.get_pixel(x, y)[3], 0);
+        frame.put_pixel(x, y, Rgba([255, 255, 255, alpha]));
+    }
+    frame
+}
+
+fn plist_of(names: &[&str]) -> plist::Value {
+    let frames = names
+        .iter()
+        .map(|name| (name.to_string(), plist::Value::Dictionary(plist::Dictionary::new())));
+    let root = [("frames".to_string(), plist::Value::Dictionary(frames.collect()))];
+    plist::Value::Dictionary(root.into_iter().collect())
+}
+
+/// The frames of a sheet as `style_sheet_sprites` leaves them.
+fn styled_sheet(
+    frames: &[(&str, RgbaImage)],
+    effects: Vec<Effect>,
+    mode: PixelArtMode,
+) -> (BTreeMap<String, RgbaImage>, PixelArt) {
+    let mut sprites: BTreeMap<String, RgbaImage> = frames
+        .iter()
+        .map(|(name, sprite)| (name.to_string(), sprite.clone()))
+        .collect();
+    let mut plist_root = plist_of(&frames.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    let style = options_with(effects).style;
+    let (pixel_art, _) = style_sheet_sprites(&mut sprites, &mut plist_root, &style, 1.0, mode, |name| {
+        name.contains("_glow_")
+    })
+    .expect("a small sheet");
+    (sprites, pixel_art)
+}
+
+#[test]
+fn a_loose_pixel_gets_no_stroke_glow_or_shadow() {
+    let clean = roomy_icon();
+    let dirty = with_loose_pixels(&clean);
+    for (label, effect) in effects_around_a_pixel() {
+        let name = "player_01_001.png";
+        let (from_clean, _) = styled_sheet(&[(name, clean.clone())], vec![effect.clone()], PixelArtMode::Off);
+        let (from_dirty, _) = styled_sheet(&[(name, dirty.clone())], vec![effect.clone()], PixelArtMode::Off);
+        assert_eq!(from_dirty[name], from_clean[name], "{label}: a loose pixel shows");
+        assert_ne!(from_clean[name], clean, "{label}: nothing was drawn");
+
+        // Without the cleanup every one of these effects shows the loose pixels.
+        let style = options_with(vec![effect]).style;
+        let uncleaned = render_sprite(&dirty, &style, 1.0, PixelArt::SMOOTH);
+        assert_ne!(uncleaned.image, from_clean[name], "{label}: the test proves nothing");
+    }
+}
+
+#[test]
+fn loose_pixels_are_cleared_in_each_frame_on_its_own() {
+    // The same place is loose in one frame and part of the icon in the other.
+    let speck = with_loose_pixels(&roomy_icon());
+    let solid = RgbaImage::from_pixel(80, 72, Rgba([20, 40, 60, 255]));
+    let glow = speck.clone();
+    let (sprites, _) = styled_sheet(
+        &[
+            ("robot_01_01_001.png", speck),
+            ("robot_01_02_001.png", solid.clone()),
+            ("robot_01_01_glow_001.png", glow.clone()),
+        ],
+        vec![stroke(3, [255, 0, 0])],
+        PixelArtMode::Off,
+    );
+    let style = options_with(vec![stroke(3, [255, 0, 0])]).style;
+    let expected = |sprite: &RgbaImage| render_sprite(sprite, &style, 1.0, PixelArt::SMOOTH).image;
+    assert_eq!(sprites["robot_01_01_001.png"], expected(&roomy_icon()));
+    assert_eq!(sprites["robot_01_02_001.png"], expected(&solid));
+    assert_eq!(sprites["robot_01_01_glow_001.png"], glow, "a skipped frame is not touched");
+}
+
+/// A checker of ten blocks a side, each `block` pixels wide, in the middle of its frame, with one
+/// more block that touches it only at a corner.
+fn blocks_with_a_corner_block(block: u32) -> RgbaImage {
+    RgbaImage::from_fn(16 * block, 16 * block, |x, y| {
+        let (cx, cy) = (x / block, y / block);
+        match (cx, cy) {
+            (3..=12, 3..=12) if (cx + cy) % 2 == 0 => Rgba([200, 40, 40, 255]),
+            (3..=12, 3..=12) => Rgba([40, 40, 200, 255]),
+            (13, 13) => Rgba([250, 220, 10, 255]),
+            _ => Rgba([0; 4]),
+        }
+    })
+}
+
+#[test]
+fn a_loose_pixel_does_not_hide_the_grid_of_pixel_art_and_a_single_block_stays() {
+    let name = "player_01_001.png";
+    let art = blocks_with_a_corner_block(4);
+    let mut dirty = art.clone();
+    dirty.put_pixel(1, 2, Rgba([255, 255, 255, 255]));
+    let effects = vec![stroke(4, [255, 255, 255])];
+    let (from_art, grid) = styled_sheet(&[(name, art.clone())], effects.clone(), PixelArtMode::Auto);
+    let (from_dirty, dirty_grid) = styled_sheet(&[(name, dirty)], effects, PixelArtMode::Auto);
+    assert_eq!((grid.block, dirty_grid.block), (4, 4));
+    assert_eq!(from_dirty[name], from_art[name]);
+    // One block is a loose pixel on the grid but a detail of the art.
+    assert!(from_art[name].pixels().any(|pixel| pixel.0 == [250, 220, 10, 255]));
+}
+
+#[test]
+fn neither_a_run_nor_the_preview_shows_a_loose_pixel() {
+    let scratch = Scratch::new("loose");
+    let clean = roomy_icon();
+    let frames = |sprite: &RgbaImage| {
+        [
+            ("player_01_001.png", sprite.clone()),
+            ("player_01_2_001.png", sprite.clone()),
+        ]
+    };
+    let options = options_with(vec![stroke(3, [255, 0, 0]), shadow(9, 4)]);
+    let layout = layout_without_geometry_dash(scratch.path());
+    let results: Vec<_> = [("clean", clean.clone()), ("dirty", with_loose_pixels(&clean))]
+        .into_iter()
+        .map(|(label, sprite)| {
+            let pack = scratch.path().join(label);
+            let output = scratch.path().join(format!("{label}-out"));
+            write_icon_sheet(&pack.join("icons"), "player_01-uhd", &frames(&sprite));
+            run(scratch.path(), &pack, &output, options.clone()).expect("run");
+            let styled = styled_dir_of(&output);
+            let written = tree_bytes(&styled);
+            let preview = mass_fx_preview(&pack, &options, 0, 1, true, &layout).expect("preview");
+            (written, trimmed(&decode_data_url(&preview.icons[0].after)))
+        })
+        .collect();
+    assert!(!results[0].0.is_empty());
+    assert_eq!(results[1].0, results[0].0, "the run wrote something else");
+    assert_eq!(results[1].1, results[0].1, "the preview shows something else");
+}
+
+/// A frame as it was styled when every side grew by the furthest reach of the style.
+fn evenly_styled(sprite: &RgbaImage, style: &MassFxStyle, block: u32) -> RgbaImage {
+    let options = RenderOptions {
+        pixel_scale: 1.0 / block as f32,
+        hard_edges: block > 1,
+    };
+    let even = style_extent(style, options.pixel_scale);
+    let (left, top, width, height) = occupied_bounds(sprite).expect("an icon");
+    let small = if block > 1 {
+        RgbaImage::from_fn(width / block, height / block, |x, y| {
+            *sprite.get_pixel(left + x * block, top + y * block)
+        })
+    } else {
+        sprite.clone()
+    };
+    let drawn = draw_padded(&small, style, options, Padding::even(even));
+    if block == 1 {
+        return drawn;
+    }
+    let grown = 2 * even * block;
+    let mut out = RgbaImage::new(sprite.width() + grown, sprite.height() + grown);
+    for (x, y, pixel) in out.enumerate_pixels_mut() {
+        if x >= left && y >= top {
+            let at = ((x - left) / block, (y - top) / block);
+            if at.0 < drawn.width() && at.1 < drawn.height() {
+                *pixel = *drawn.get_pixel(at.0, at.1);
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn a_packed_sheet_is_the_one_even_padding_gave_offsets_included() {
+    let scratch = Scratch::new("even");
+    let art = blocks_with_a_corner_block(4);
+    let smooth = [
+        ("player_01_001.png", soft_disc(41, [240, 240, 240])),
+        ("player_01_2_001.png", RgbaImage::from_pixel(24, 20, Rgba([90, 200, 255, 255]))),
+        ("player_01_extra_001.png", roomy_icon()),
+    ];
+    let blocky = [("ship_02_001.png", art)];
+    for (label, frames, block) in [("smooth", &smooth[..], 1), ("blocky", &blocky[..], 4)] {
+        let folder = scratch.path().join(label);
+        write_icon_sheet(&folder, "sheet-uhd", frames);
+        for (angle, distance, size) in [(90, 30, 5), (0, 17, 0), (-135, 44, 9), (20, 12, 3)] {
+            let style = MassFxStyle {
+                effects: vec![
+                    stroke(4, [255, 0, 0]),
+                    Effect::DropShadow(ShadowEffect {
+                        angle,
+                        distance,
+                        size,
+                        opacity: 80,
+                        use_global_light: false,
+                        ..ShadowEffect::default()
+                    }),
+                ],
+                ..MassFxStyle::default()
+            };
+            let pack = |plist_root: &mut plist::Value, sprites: &mut BTreeMap<String, RgbaImage>| {
+                let merger = phase_defaults().merger;
+                let (atlas, ..) =
+                    merge_plist_from_memory(plist_root, sprites, "sheet-uhd", &merger, &mut |_| {})
+                        .expect("pack");
+                atlas
+            };
+            let (mut plist_root, mut sprites) = read_sheet(&folder, "sheet-uhd");
+            let (mut even_plist, mut even_sprites) = (plist_root.clone(), sprites.clone());
+
+            let (pixel_art, _) = style_sheet_sprites(
+                &mut sprites,
+                &mut plist_root,
+                &style,
+                1.0,
+                PixelArtMode::Auto,
+                |_| false,
+            )
+            .expect("a small sheet");
+            assert_eq!(pixel_art.block, block, "{label}");
+            for sprite in even_sprites.values_mut() {
+                *sprite = evenly_styled(sprite, &style, block);
+            }
+
+            let atlas = pack(&mut plist_root, &mut sprites);
+            let even_atlas = pack(&mut even_plist, &mut even_sprites);
+            let case = format!("{label}, {distance} px at {angle} degrees");
+            assert_eq!(plist_root, even_plist, "{case}");
+            assert_same_picture(&case, &atlas, &even_atlas);
+        }
+    }
+}
+
+/// How far the picture of a preview has moved between before and after: where the icon's own
+/// colour starts in each.
+fn first_pixel_of(picture: &RgbaImage, color: [u8; 3]) -> (u32, u32) {
+    let own = |pixel: &Rgba<u8>| pixel[3] == 255 && [pixel[0], pixel[1], pixel[2]] == color;
+    let found = picture.enumerate_pixels().filter(|(_, _, pixel)| own(pixel));
+    let at: Vec<(u32, u32)> = found.map(|(x, y, _)| (x, y)).collect();
+    let left = at.iter().map(|at| at.0).min().expect("the icon's colour");
+    let top = at.iter().map(|at| at.1).min().expect("the icon's colour");
+    (left, top)
+}
+
+#[test]
+fn the_preview_keeps_the_icon_in_place_under_a_far_shadow() {
+    let pack = synthetic_pack("preview-place");
+    let layout = layout_without_geometry_dash(pack.scratch.path());
+    for angle in [90, 0, -135] {
+        let mut options = options_with(vec![shadow(60, 4)]);
+        options.style.global_light.angle = angle;
+        let preview = mass_fx_preview(&pack.pack, &options, 0, 12, true, &layout).expect("preview");
+        // A stack of two layers, and an icon of one frame.
+        for (icon, color) in preview.icons.iter().zip([[240, 240, 240], [255, 180, 40]]) {
+            let (before, after) = (decode_data_url(&icon.before), decode_data_url(&icon.after));
+            assert_eq!(before.dimensions(), after.dimensions());
+            assert_eq!(
+                first_pixel_of(&before, color),
+                first_pixel_of(&after, color),
+                "{} moved with the light at {angle}",
+                icon.sheet
+            );
+        }
+    }
+}
+
+/// Shadows as far as they go towards every side: more than the memory limit allows.
+fn far_shadows_all_around() -> Vec<Effect> {
+    [45, 135, -45, -135]
+        .into_iter()
+        .map(|angle| {
+            Effect::DropShadow(ShadowEffect {
+                angle,
+                use_global_light: false,
+                distance: MAX_DISTANCE_PX,
+                size: MAX_SIZE_PX,
+                ..ShadowEffect::default()
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_style_over_the_memory_limit_is_refused_before_anything_is_drawn() {
+    let name = "player_01_001.png";
+    let icon = soft_disc(100, [240, 240, 240]);
+    let mut sprites = BTreeMap::from([(name.to_string(), icon.clone())]);
+    let mut plist_root = plist_of(&[name]);
+    let untouched = plist_root.clone();
+    let style = options_with(far_shadows_all_around()).style;
+    let outcome = style_sheet_sprites(
+        &mut sprites,
+        &mut plist_root,
+        &style,
+        1.0,
+        PixelArtMode::Off,
+        |_| false,
+    );
+    assert_eq!(outcome, Err(StyleTooLarge));
+    assert_eq!(sprites[name], icon);
+    assert_eq!(plist_root, untouched);
+}
+
+#[test]
+fn a_style_no_sheet_has_room_for_fails_the_run_and_the_preview() {
+    let pack = synthetic_pack("too-far");
+    let output = pack.scratch.path().join("out");
+    let options = MassFxOptions {
+        // At half the pixel values the HD sheet would have room.
+        scale_with_quality: false,
+        ..options_with(far_shadows_all_around())
+    };
+    let expected = AppError::InvalidOperation(STYLE_TOO_LARGE_MESSAGE);
+    let outcome = run(pack.scratch.path(), &pack.pack, &output, options.clone());
+    assert_eq!(outcome.expect_err("refused"), expected);
+    let layout = layout_without_geometry_dash(pack.scratch.path());
+    let preview = mass_fx_preview(&pack.pack, &options, 0, 12, true, &layout);
+    assert_eq!(preview.expect_err("refused"), expected);
+}
+
+#[test]
+fn a_sheet_that_would_get_too_large_is_left_out_and_reported() {
+    let scratch = Scratch::new("many");
+    let icons = scratch.path().join("pack").join("icons");
+    write_icon_sheet(&icons, "ship_02-uhd", &[("ship_02_001.png", soft_disc(30, [255, 180, 40]))]);
+    // Each of these frames is cheap, at 246 x 846 pixels once it is styled. All of them together
+    // are over the limit of a sheet.
+    let names: Vec<String> = (0..400).map(|index| format!("part_{index:03}_001.png")).collect();
+    let dot = RgbaImage::from_pixel(4, 4, Rgba([200, 10, 10, 255]));
+    let frames: Vec<(&str, RgbaImage)> = names.iter().map(|name| (name.as_str(), dot.clone())).collect();
+    write_icon_sheet(&icons, "backup-uhd", &frames);
+
+    let output = scratch.path().join("out");
+    let options = options_with(vec![shadow(600, 120)]);
+    let report = run(scratch.path(), &scratch.path().join("pack"), &output, options).expect("run");
+    assert_eq!((report.files_seen, report.files_processed), (2, 1));
+    let warnings: Vec<_> = report
+        .issues
+        .iter()
+        .filter(|issue| issue.level == ReportLevel::Warning)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].file.as_deref(), Some("backup-uhd.plist"));
+    assert!(warnings[0].message.contains(STYLE_TOO_LARGE_MESSAGE));
+    let styled = styled_dir_of(&output);
+    assert!(styled.join("ship_02-uhd.png").is_file());
+    assert!(!styled.join("backup-uhd.png").exists());
 }
