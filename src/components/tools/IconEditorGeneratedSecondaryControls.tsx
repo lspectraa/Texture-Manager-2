@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 type IconEditorGeneratedSecondaryControlsProps = {
   hasPrimary: boolean;
-  /** The last attempt found no closed outline in this component. */
+  /** The last attempt found no see-through area to fill in this component. */
   nothingToFill: boolean;
   disabled: boolean;
   onGenerate: () => void;

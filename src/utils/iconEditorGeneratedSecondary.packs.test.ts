@@ -1,9 +1,10 @@
 /**
- * Checks the generated secondary on real icons, which are not part of the repo.
+ * Compares the generated secondary with hand-made ones on real icons.
  *
- * `TM_PERF_PACKS_DIR` names a folder with one sub-folder per pack, like the Rust pack benchmarks
- * (docs/processes/performance-benchmarks.md). Without it (CI, other machines) nothing runs. The
- * packs are only read. `TM_SECONDARY_SHEETS` sets how many sheets per pack are checked.
+ * The icons bundled for the Glow Maker preview are always checked. `TM_PERF_PACKS_DIR` adds
+ * downloaded packs, which are not part of the repo: it names a folder with one sub-folder per
+ * pack, like the Rust pack benchmarks (docs/processes/performance-benchmarks.md). The packs are
+ * only read. `TM_SECONDARY_SHEETS` sets how many sheets per pack are checked.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -20,6 +21,10 @@ const SHEETS_PER_PACK = Number(process.env.TM_SECONDARY_SHEETS ?? 40);
 const ICON_SHEET = /^(player|ship|bird|dart|robot|spider|swing|jetpack)_.*\.plist$/;
 const CHANNELS_BY_COLOR_TYPE: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
+const bundled = {
+  name: "bundled preview icons",
+  sheets: iconSheets("src-tauri/resources/preview-icons"),
+};
 const packs =
   PACKS_DIR && fs.existsSync(PACKS_DIR)
     ? fs
@@ -152,53 +157,70 @@ function readSprites(plistPath: string): Map<string, SecondarySourceLayer> {
   return sprites;
 }
 
+type Comparison = {
+  /** Broken promises, in pixels. See `compare`. */
+  broken: { outside: number; missingStroke: number; behindArt: number };
+  /** See-through pixels where the artist's color 2 shows, and how many of them are filled. */
+  shown: number;
+  shownFilled: number;
+  /** Pixels in both sprites and in at least one of them. */
+  shared: number;
+  total: number;
+};
+
 /**
- * Compares the generated sprite with the icon, using plist offsets and a flood fill of its own.
- * `outside` counts filled pixels that are not enclosed by the icon or touch the outside.
- * `gaps` counts unfilled pixels inside the outline: holes, and solid artwork that is not dark.
- * `seams` counts solid pixels beside a filled hole that could hide the fill but do not.
- * `fringes` counts filled outline pixels that touch the outside, diagonals included.
+ * Compares the generated sprite with the icon and the artist's secondary, lined up by their plist
+ * offsets. The outside comes from a flood fill of its own, not from the generator.
+ *
+ * `outside` counts filled see-through pixels that are open to the outside.
+ * `missingStroke` counts empty pixels of the artwork right beside a filled see-through pixel, which
+ * is where the background would show when the icon is drawn scaled.
+ * `behindArt` counts filled pixels further than one pixel behind fully opaque artwork.
  */
-function measure(
+function compare(
   primary: SecondarySourceLayer,
   extra: SecondarySourceLayer | null,
+  real: SecondarySourceLayer | null,
   generated: SecondarySourceLayer | null,
-): { filled: number; outside: number; gaps: number; seams: number; fringes: number } {
-  const margin = 2 + (extra ? Math.max(extra.pixels.width, extra.pixels.height) : 0);
+): Comparison {
+  const reach = (layer: SecondarySourceLayer | null): number =>
+    layer
+      ? Math.max(
+          layer.pixels.width + Math.abs(layer.offset.x - primary.offset.x),
+          layer.pixels.height + Math.abs(layer.offset.y - primary.offset.y),
+        )
+      : 0;
+  const margin = 2 + Math.ceil(Math.max(reach(extra), reach(real)));
   const width = primary.pixels.width + margin * 2;
   const height = primary.pixels.height + margin * 2;
-  /** The layer's pixels on a shared canvas with the primary in the middle. */
+  /** The layer's alpha on a shared canvas with the primary in the middle. */
   const place = (layer: SecondarySourceLayer | null): Uint8ClampedArray => {
-    const placed = new Uint8ClampedArray(width * height * 4);
+    const placed = new Uint8ClampedArray(width * height);
     if (layer) {
       const { pixels, offset } = layer;
       const left = Math.round(offset.x - primary.offset.x + (primary.pixels.width - pixels.width) / 2);
       const top = Math.round(primary.offset.y - offset.y + (primary.pixels.height - pixels.height) / 2);
       for (let y = 0; y < pixels.height; y += 1) {
-        const row = pixels.data.subarray(y * pixels.width * 4, (y + 1) * pixels.width * 4);
-        placed.set(row, ((y + top + margin) * width + left + margin) * 4);
+        for (let x = 0; x < pixels.width; x += 1) {
+          placed[(y + top + margin) * width + x + left + margin] =
+            pixels.data[(y * pixels.width + x) * 4 + 3];
+        }
       }
     }
     return placed;
   };
-  const [below, above, white] = [place(primary), place(extra), place(generated)];
-  const alpha = new Uint8ClampedArray(width * height);
-  const light = new Uint8Array(width * height);
-  const brightness = (data: Uint8ClampedArray, at: number): number =>
-    Math.max(data[at], data[at + 1], data[at + 2]);
-  for (let index = 0; index < alpha.length; index += 1) {
-    const at = index * 4;
-    const cover = above[at + 3] / 255;
-    alpha[index] = above[at + 3] + below[at + 3] * (1 - cover);
-    light[index] = brightness(above, at) * cover + brightness(below, at) * (1 - cover);
-  }
+  const [below, above, artist, white] = [primary, extra, real, generated].map(place);
+  const alpha = below.map((value, index) => above[index] + value * (1 - above[index] / 255));
   const isSolid = (index: number): boolean => alpha[index] >= 230;
   const isSeeThrough = (index: number): boolean => alpha[index] < 96;
+  const isFilled = (index: number): boolean => white[index] > 0;
+  const sides = (index: number): number[] =>
+    [index - 1, index + 1, index - width, index + width].filter(
+      (next) => next >= 0 && next < alpha.length,
+    );
   const reached = new Uint8Array(alpha.length);
   const pending = [0];
   reached[0] = 1;
-  const sides = (index: number): number[] =>
-    [index - 1, index + 1, index - width, index + width].filter((next) => next >= 0 && next < alpha.length);
   while (pending.length > 0) {
     for (const next of sides(pending.pop()!)) {
       if (!reached[next] && isSeeThrough(next)) {
@@ -207,70 +229,71 @@ function measure(
       }
     }
   }
-  const around = (index: number): number[] => [
-    ...sides(index),
-    ...[index - width - 1, index - width + 1, index + width - 1, index + width + 1].filter(
-      (next) => next >= 0 && next < alpha.length,
-    ),
-  ];
-  const isFilled = (index: number): boolean => white[index * 4 + 3] > 0;
-  const result = { filled: 0, outside: 0, gaps: 0, seams: 0, fringes: 0 };
+  const result: Comparison = {
+    broken: { outside: 0, missingStroke: 0, behindArt: 0 },
+    shown: 0,
+    shownFilled: 0,
+    shared: 0,
+    total: 0,
+  };
   for (let index = 0; index < alpha.length; index += 1) {
-    if (isSolid(index)) {
-      const near = around(index);
-      if (isFilled(index)) {
-        result.fringes += light[index] <= 40 && near.some((next) => reached[next]) ? 1 : 0;
-      } else if (
-        near.every((next) => isSolid(next) || isFilled(next)) &&
-        near.some((next) => isSeeThrough(next))
-      ) {
-        result.seams += 1;
-      }
+    const inArtist = artist[index] >= 128;
+    result.shared += inArtist && isFilled(index) ? 1 : 0;
+    result.total += inArtist || isFilled(index) ? 1 : 0;
+    if (inArtist && isSeeThrough(index) && !reached[index]) {
+      result.shown += 1;
+      result.shownFilled += isFilled(index) ? 1 : 0;
     }
     if (isFilled(index)) {
-      result.filled += 1;
-      if (reached[index] || sides(index).some((next) => reached[next])) {
-        result.outside += 1;
+      const around = [-width, 0, width].flatMap((row) => [-1, 0, 1].map((side) => index + row + side));
+      if (isSeeThrough(index)) {
+        result.broken.outside += reached[index];
+        result.broken.missingStroke += around.filter((next) => isSolid(next) && !isFilled(next)).length;
+      } else if (around.every((next) => alpha[next] > 254)) {
+        result.broken.behindArt += 1;
       }
-    } else if (!reached[index] && isSeeThrough(index)) {
-      // Lone soft pixels are grain in smoke or shadows, not a hole in the artwork.
-      const isHole = sides(index).some((next) => isSeeThrough(next) || isSolid(next));
-      result.gaps += isHole ? 1 : 0;
-    } else if (light[index] > 128 && isSolid(index) && sides(index).every(isSolid)) {
-      result.gaps += 1;
     }
   }
   return result;
 }
 
-describe.skipIf(packs.length === 0)("generated secondary on real icons", () => {
-  it.each(packs)("stays inside and leaves no gaps or seams: $name", ({ sheets }) => {
+describe("generated secondary next to the artist's own", () => {
+  it.each([bundled, ...packs])("matches on real icons: $name", ({ sheets }) => {
     const step = Math.max(1, Math.ceil(sheets.length / SHEETS_PER_PACK));
     const failures: string[] = [];
-    let icons = 0;
-    let filled = 0;
+    const shapes: number[] = [];
+    let [shown, shownFilled] = [0, 0];
     for (const sheet of sheets.filter((_, index) => index % step === 0)) {
       const sprites = readSprites(sheet);
       for (const [name, primary] of sprites) {
         const stem = /^(.+_\d+)_001\.png$/.exec(name)?.[1];
-        if (!stem) {
+        // `_2` and `_3` are the secondary and the capsule of another sprite, not components.
+        if (!stem || (/_[23]$/.test(stem) && sprites.has(`${stem.slice(0, -2)}_001.png`))) {
           continue;
         }
         const extra = sprites.get(`${stem}_extra_001.png`) ?? null;
-        const result = measure(primary, extra, generateSecondaryLayer(primary, extra));
-        icons += 1;
-        filled += result.filled;
-        if (result.outside + result.gaps + result.seams + result.fringes > 0) {
-          failures.push(`${path.relative(PACKS_DIR, sheet)} ${name} ${JSON.stringify(result)}`);
+        const real = sprites.get(`${stem}_2_001.png`) ?? null;
+        const result = compare(primary, extra, real, generateSecondaryLayer(primary, extra));
+        if (Object.values(result.broken).some((count) => count > 0)) {
+          failures.push(`${sheet} ${name} ${JSON.stringify(result.broken)}`);
+        }
+        shown += result.shown;
+        shownFilled += result.shownFilled;
+        if (result.shown > 0) {
+          shapes.push(result.shared / result.total);
         }
       }
     }
-    console.info(`${icons} sprites, ${filled} pixels filled, ${failures.length} with problems`);
+    const shape = shapes.reduce((sum, value) => sum + value, 0) / shapes.length;
+    console.info(
+      `${shapes.length} components, ${((100 * shownFilled) / shown).toFixed(2)}% of the visible color 2 covered, ` +
+        `${(100 * shape).toFixed(1)}% same shape, ${failures.length} with problems`,
+    );
     expect(failures).toEqual([]);
-    expect(filled).toBeGreaterThan(0);
+    expect(shown).toBeGreaterThan(0);
+    // Artists also paint a few details that cannot be told from the other sprites.
+    expect(shownFilled / shown).toBeGreaterThan(0.99);
+    // Some packs, the bundled icons too, continue the secondary behind color 1, where it is hidden.
+    expect(shape).toBeGreaterThan(0.4);
   }, 600_000);
-});
-
-describe.runIf(packs.length === 0)("generated secondary on real icons", () => {
-  it.skip("needs TM_PERF_PACKS_DIR", () => undefined);
 });

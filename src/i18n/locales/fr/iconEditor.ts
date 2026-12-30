@@ -140,9 +140,9 @@ const iconEditor = {
   generatedSecondary: {
     title: "Secondaire généré",
     generate: "Générer le secondaire",
-    hint: "Remplit l’intérieur de ce composant avec la couleur 2, jusqu’au contour. Remplace le sprite secondaire actuel.",
+    hint: "Remplit les parties transparentes de ce composant avec la couleur 2, un pixel sous le dessin qui les entoure pour éviter tout interstice. Remplace le sprite secondaire actuel.",
     needsPrimary: "Ajoutez d’abord un sprite primaire pour ce composant.",
-    nothingToFill: "Ce composant n’a pas de contour fermé à remplir.",
+    nothingToFill: "Ce composant n’a aucune zone transparente à l’intérieur d’un contour fermé : la couleur 2 ne serait visible nulle part.",
   },
   dialogs: {
     selectPlistSheet: "Sélectionner une sheet plist",

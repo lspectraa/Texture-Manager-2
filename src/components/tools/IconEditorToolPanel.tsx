@@ -1239,7 +1239,7 @@ export function IconEditorToolPanel() {
   const [generatedGlowFrames, setGeneratedGlowFrames] = useState<GeneratedGlowFrame[]>([]);
   const [glowGenByKey, setGlowGenByKey] = useState<Record<string, GlowGenSettings>>({});
   const [committedGlowSignature, setCommittedGlowSignature] = useState("");
-  /** Component (`glowGenKeyForComponent`) where Generate secondary found no closed outline. */
+  /** Component (`glowGenKeyForComponent`) where Generate secondary found nothing to fill. */
   const [unfillableSecondaryKey, setUnfillableSecondaryKey] = useState<string | null>(null);
   const pendingTextureEditsRef = useRef(pendingTextureEdits);
   pendingTextureEditsRef.current = pendingTextureEdits;

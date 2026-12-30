@@ -137,9 +137,9 @@ const iconEditor = {
   generatedSecondary: {
     title: "生成副色",
     generate: "生成副色",
-    hint: "用颜色 2 填充此部件内部，直到轮廓线。会替换当前的副色精灵。",
+    hint: "用颜色 2 填充此部件的透明部分，并向周围图案下方多延伸 1 像素，避免露出缝隙。会替换当前的副色精灵。",
     needsPrimary: "请先为此部件指定主精灵。",
-    nothingToFill: "此部件没有可填充的闭合轮廓。",
+    nothingToFill: "此部件的闭合轮廓内没有透明区域，颜色 2 无处显示。",
   },
   dialogs: {
     selectPlistSheet: "选择 plist sheet",

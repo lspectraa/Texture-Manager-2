@@ -8,7 +8,8 @@ import {
 
 /**
  * `#` outline, `W` color 1 art, `s` soft outline pixel, `g` and `f` see-through color 1 art.
- * `k` and `w` are outline and art as packs with a reduced palette store them, not quite opaque.
+ * `k` and `w` are outline and art that is not quite opaque, as at the end of a fade and in packs
+ * with a reduced palette. `S` is a soft outline pixel that is nearly opaque.
  */
 const PIXELS: Record<string, readonly [number, number, number, number]> = {
   ".": [0, 0, 0, 0],
@@ -19,6 +20,7 @@ const PIXELS: Record<string, readonly [number, number, number, number]> = {
   f: [255, 255, 255, 60],
   k: [0, 0, 0, 238],
   w: [255, 255, 255, 238],
+  S: [0, 0, 0, 200],
 };
 
 function sprite(rows: readonly string[]): SecondaryPixels {
@@ -50,22 +52,128 @@ function filledRows(generated: SecondarySourceLayer | null): string[] | null {
 
 const fill = (rows: readonly string[]) => filledRows(generateSecondaryLayer(layer(rows), null));
 
+/** The pixel and the up to eight around it. */
+function neighbors(width: number, height: number, index: number): number[] {
+  const x = index % width;
+  const y = (index - x) / width;
+  const found: number[] = [];
+  for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+    for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+      found.push(ny * width + nx);
+    }
+  }
+  return found;
+}
+
+/** Empty pixels that can be reached from the edge of the drawing. */
+function surroundings(rows: readonly string[]): Set<number> {
+  const width = rows[0].length;
+  const found = new Set<number>();
+  const visit = (x: number, y: number): void => {
+    if (rows[y]?.[x] === "." && !found.has(y * width + x)) {
+      found.add(y * width + x);
+      visit(x - 1, y);
+      visit(x + 1, y);
+      visit(x, y - 1);
+      visit(x, y + 1);
+    }
+  };
+  rows.forEach((row, y) => {
+    [...row].forEach((_, x) => {
+      if (x === 0 || y === 0 || x === width - 1 || y === rows.length - 1) {
+        visit(x, y);
+      }
+    });
+  });
+  return found;
+}
+
+/**
+ * How an icon looks when it is drawn scaled: every sprite is smoothed on its own and then stacked.
+ * `gap` is the most background that shows between color 2 and the art around it, `fringe` the most
+ * color 2 in a sample that is mostly outside the icon.
+ */
+function drawScaled(
+  rows: readonly string[],
+  scale: number,
+  secondary = generateSecondaryLayer(layer(rows), null)?.pixels,
+): { gap: number; fringe: number } {
+  const { width, height, data } = sprite(rows);
+  if (!secondary) {
+    throw new Error("nothing generated");
+  }
+  const outside = surroundings(rows);
+  const result = { gap: 0, fringe: 0 };
+  for (let y = 0; y < Math.floor(height * scale); y += 1) {
+    for (let x = 0; x < Math.floor(width * scale); x += 1) {
+      const [fromX, fromY] = [(x + 0.5) / scale - 0.5, (y + 0.5) / scale - 0.5];
+      const [left, top] = [Math.floor(fromX), Math.floor(fromY)];
+      const [right, bottom] = [fromX - left, fromY - top];
+      let [icon, color, away] = [0, 0, 0];
+      let touchesHole = false;
+      for (const [px, py, share] of [
+        [left, top, (1 - right) * (1 - bottom)],
+        [left + 1, top, right * (1 - bottom)],
+        [left, top + 1, (1 - right) * bottom],
+        [left + 1, top + 1, right * bottom],
+      ]) {
+        const index = py * width + px;
+        if (px < 0 || py < 0 || px >= width || py >= height || outside.has(index)) {
+          away += share;
+        } else {
+          icon += (share * data[index * 4 + 3]) / 255;
+          color += (share * secondary.data[index * 4 + 3]) / 255;
+          touchesHole ||= data[index * 4 + 3] < 255 && secondary.data[index * 4 + 3] > 0;
+        }
+      }
+      if (away >= 0.5) {
+        result.fringe = Math.max(result.fringe, (1 - icon) * color);
+      } else if (touchesHole) {
+        result.gap = Math.max(result.gap, (1 - icon) * (1 - color - away));
+      }
+    }
+  }
+  return result;
+}
+
 describe("generated secondary fill", () => {
-  it("fills everything inside the outline, behind color 1 too, and nothing else", () => {
+  it("fills the see-through part and one pixel around it, not all the color 1 art", () => {
     expect(
       fill([
-        ".#####.",
-        "##WW..#",
-        "#WW...#",
-        "#W....#",
-        ".#####.",
+        "##########",
+        "#WWWW....#",
+        "#WWWW....#",
+        "#WWWW....#",
+        "#WWWWWWWW#",
+        "#WWWWWWWW#",
+        "##########",
       ]),
     ).toEqual([
-      ".......",
-      "..oooo.",
-      ".ooooo.",
-      ".ooooo.",
-      ".......",
+      "....oooooo",
+      "....oooooo",
+      "....oooooo",
+      "....oooooo",
+      "....oooooo",
+      "..........",
+      "..........",
+    ]);
+  });
+
+  it("covers every enclosed hole and leaves separate closed art alone", () => {
+    expect(
+      fill([
+        "#####..#####..#####",
+        "#...#..#WWW#..#W.W#",
+        "#...#..#WWW#..#...#",
+        "#...#..#WWW#..#W.W#",
+        "#####..#####..#####",
+      ]),
+    ).toEqual([
+      "ooooo..........ooo.",
+      "ooooo.........ooooo",
+      "ooooo.........ooooo",
+      "ooooo.........ooooo",
+      "ooooo..........ooo.",
     ]);
   });
 
@@ -81,13 +189,13 @@ describe("generated secondary fill", () => {
         "...#...",
       ]),
     ).toEqual([
-      ".......",
       "...o...",
       "..ooo..",
       ".ooooo.",
+      "ooooooo",
+      ".ooooo.",
       "..ooo..",
       "...o...",
-      ".......",
     ]);
   });
 
@@ -104,21 +212,35 @@ describe("generated secondary fill", () => {
       ]),
     ).toEqual([
       ".........",
-      ".........",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      ".........",
+      ".ooooooo.",
+      ".ooooooo.",
+      ".ooooooo.",
+      ".ooooooo.",
+      ".ooooooo.",
       ".........",
     ]);
   });
 
   it("fills behind see-through color 1 art inside the outline", () => {
-    expect(fill(["#####", "#gfg#", "#fgf#", "#####"])).toEqual([".....", ".ooo.", ".ooo.", "....."]);
+    expect(fill(["#####", "#gfg#", "#fgf#", "#####"])).toEqual(["ooooo", "ooooo", "ooooo", "ooooo"]);
   });
 
   it("treats almost opaque outlines and art as solid", () => {
-    expect(fill(["kk#kk", "kwWwk", "#w.wk", "kkk#k"])).toEqual([".....", ".ooo.", ".ooo.", "....."]);
+    expect(fill(["kkk#kkk", "k..#wwk", "#..#wwk", "kkkk#kk"])).toEqual([
+      "oooo...",
+      "oooo...",
+      "oooo...",
+      "oooo...",
+    ]);
+  });
+
+  it("follows color 1 art that fades out until it is fully opaque", () => {
+    expect(fill(["#########", "#WWWwwgf#", "#WWWwwgf#", "#########"])).toEqual([
+      "...oooooo",
+      "...oooooo",
+      "...oooooo",
+      "...oooooo",
+    ]);
   });
 
   it("leaves channels and notches that are open to the outside empty", () => {
@@ -133,58 +255,124 @@ describe("generated secondary fill", () => {
         "####.####",
       ]),
     ).toEqual([
-      ".........",
-      ".oo...oo.",
-      ".oo...oo.",
-      ".........",
+      "oooo.oooo",
+      "oooo.oooo",
+      "oooo.oooo",
+      "oooo.oooo",
       ".........",
       ".........",
       ".........",
     ]);
   });
 
-  it("goes one pixel under line work joined to the outline and fully behind separate details", () => {
+  it("runs on behind thin detail lines and stops one pixel under wide ones", () => {
     expect(
       fill([
-        "#############",
-        "#..#####....#",
-        "#..#####....#",
-        "#..#####..#.#",
-        "#..#####....#",
-        "#############",
+        "##############",
+        "#..#..####...#",
+        "#..#..####.#.#",
+        "#..#..####...#",
+        "##############",
       ]),
     ).toEqual([
-      ".............",
-      ".ooo...ooooo.",
-      ".ooo...ooooo.",
-      ".ooo...ooooo.",
-      ".ooo...ooooo.",
-      ".............",
+      "ooooooo..ooooo",
+      "ooooooo..ooooo",
+      "ooooooo..ooooo",
+      "ooooooo..ooooo",
+      "ooooooo..ooooo",
     ]);
   });
 
-  it("stays one pixel inside artwork that has no dark outline", () => {
-    expect(fill([".WWWW.", "WWWWWW", "WWWWWW", ".WWWW."])).toEqual([
-      "......",
-      ".oooo.",
-      ".oooo.",
-      "......",
-    ]);
-  });
-
-  it("ignores lone see-through pixels in soft smoke", () => {
+  it("ignores see-through specks in soft smoke", () => {
     expect(fill(["sssss", "sssss", "ssfss", "sssss", "sssss"])).toBeNull();
+    expect(fill(["ssssss", "ssssss", "ssffss", "sssfss", "ssssss", "ssssss"])).toBeNull();
   });
 
-  it("returns nothing when no outline is closed", () => {
+  it("keeps tiny holes that have an outline of their own", () => {
+    expect(fill([".##.", "#..#", ".##."])).toEqual([".oo.", "oooo", ".oo."]);
+  });
+
+  it("keeps tiny clear holes in an outline that is soft all the way through", () => {
+    expect(fill([".SSS.", "S...S", ".SSS."])).toEqual([".ooo.", "ooooo", ".ooo."]);
+  });
+
+  it("returns nothing when color 2 has nowhere to show", () => {
     expect(fill(["....", "...."])).toBeNull();
     expect(fill(["####", "#..#", "#..#", "#..#"])).toBeNull();
+    expect(fill(["#####", "#WWW#", "#W#W#", "#####"])).toBeNull();
     expect(generateSecondaryLayer(layer(["."]), null)).toBeNull();
   });
 });
 
-describe("generated secondary under the outline", () => {
-  const THICK = [
+describe("generated secondary next to a hand-made one", () => {
+  /** `o` where an artist paints color 2: the holes and one pixel under the art around them. */
+  const HAND_MADE = [
+    {
+      name: "round eye in solid art",
+      icon: [
+        "..#######..",
+        ".#WWWWWWW#.",
+        "#WWW###WWW#",
+        "#WW#...#WW#",
+        "#WW#...#WW#",
+        "#WW#...#WW#",
+        "#WWW###WWW#",
+        ".#WWWWWWW#.",
+        "..#######..",
+      ],
+      secondary: [
+        "...........",
+        "...........",
+        "...ooooo...",
+        "...ooooo...",
+        "...ooooo...",
+        "...ooooo...",
+        "...ooooo...",
+        "...........",
+        "...........",
+      ],
+    },
+    {
+      name: "one half in each color",
+      icon: [
+        "###########",
+        "#WWW##....#",
+        "#WWW##....#",
+        "#WWW##....#",
+        "###########",
+      ],
+      secondary: [
+        ".....oooooo",
+        ".....oooooo",
+        ".....oooooo",
+        ".....oooooo",
+        ".....oooooo",
+      ],
+    },
+    {
+      name: "color 1 fading into color 2",
+      icon: [
+        "##########",
+        "#WWWgggff#",
+        "#WWWgggff#",
+        "##########",
+      ],
+      secondary: ["...ooooooo", "...ooooooo", "...ooooooo", "...ooooooo"],
+    },
+  ];
+
+  it.each(HAND_MADE)("has the same shape and place: $name", ({ icon, secondary }) => {
+    expect(fill(icon)).toEqual(secondary);
+  });
+});
+
+describe("generated secondary stroke", () => {
+  /** An empty border around the art, so that scaling can blend it with the outside. */
+  const framed = (rows: readonly string[]): string[] => {
+    const empty = ".".repeat(rows[0].length + 4);
+    return [empty, empty, ...rows.map((row) => `..${row}..`), empty, empty];
+  };
+  const THICK = framed([
     "#########",
     "#########",
     "#########",
@@ -194,119 +382,93 @@ describe("generated secondary under the outline", () => {
     "#########",
     "#########",
     "#########",
-  ];
-  const TWO_WIDE = ["######", "######", "##..##", "##..##", "######", "######"];
-  const THIN = ["####", "#..#", "#..#", "####"];
+  ]);
+  const TWO_WIDE = framed(["######", "######", "##..##", "##..##", "######", "######"]);
+  const THIN = framed(["######", "#....#", "#....#", "#....#", "######"]);
+  const DIAMOND = framed(["...#...", "..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#..", "...#..."]);
+  const DETAILS = framed([
+    "###########",
+    "#....#....#",
+    "#.WW.#.#..#",
+    "#.WW.#....#",
+    "#....##.###",
+    "####...#...",
+    "...#####...",
+  ]);
+  const SOFT = framed([
+    ".sssssss.",
+    "s#######s",
+    "s#sssss#s",
+    "s#s...s#s",
+    "s#sssss#s",
+    "s#######s",
+    ".sssssss.",
+  ]);
+  const FAINT = framed([".sssss.", "s.....s", "s.....s", "s.....s", ".sssss."]);
+  const shapes = Object.entries({ THICK, TWO_WIDE, THIN, DIAMOND, DETAILS, SOFT, FAINT });
 
-  /**
-   * Smooth scaling at its worst: samples halfway between four pixels, over an empty border.
-   * `seam` is how much background shows through where no outside pixel is involved, `fringe` how
-   * much color 2 shows where one is.
-   */
-  function scaled(rows: readonly string[]): { seam: number; fringe: number } {
-    const wide = ".".repeat(rows[0].length + 2);
-    const icon = sprite([wide, ...rows.map((row) => `.${row}.`), wide]);
-    const white = generateSecondaryLayer({ pixels: icon, offset: { x: 0, y: 0 } }, null)!.pixels;
-    const result = { seam: 0, fringe: 0 };
-    for (let y = 0; y < icon.height - 1; y += 1) {
-      for (let x = 0; x < icon.width - 1; x += 1) {
-        const corner = y * icon.width + x;
-        const four = [corner, corner + 1, corner + icon.width, corner + icon.width + 1];
-        const cover = ({ data }: SecondaryPixels) =>
-          four.reduce((sum, index) => sum + data[index * 4 + 3], 0) / (4 * 255);
-        const behind = 1 - cover(icon);
-        const outside = four.some((index) => !icon.data[index * 4 + 3] && !white.data[index * 4 + 3]);
-        const kind = outside ? "fringe" : "seam";
-        const share = outside ? cover(white) : 1 - cover(white);
-        result[kind] = Math.max(result[kind], behind * share);
+  it.each(shapes)("is one pixel wide on every side, no more and no less: %s", (_, rows) => {
+    const icon = sprite(rows);
+    const { data } = generateSecondaryLayer(layer(rows), null)!.pixels;
+    const isFilled = (index: number) => data[index * 4 + 3] === 255;
+    const isSolid = (index: number) => icon.data[index * 4 + 3] === 255;
+    let stroke = 0;
+    for (let index = 0; index < icon.width * icon.height; index += 1) {
+      const near = neighbors(icon.width, icon.height, index);
+      if (isFilled(index) && !isSolid(index)) {
+        // Beside a filled hole everything solid is filled too, so nothing can show in between.
+        expect(near.filter(isSolid).every(isFilled)).toBe(true);
+      } else if (isFilled(index)) {
+        stroke += 1;
+        expect(near.some((next) => isFilled(next) && !isSolid(next))).toBe(true);
       }
     }
-    return result;
-  }
-
-  it("covers exactly one pixel of the outline, around the whole fill", () => {
-    expect(fill(THICK)).toEqual([
-      ".........",
-      ".........",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      ".........",
-      ".........",
-    ]);
+    if (rows !== FAINT) {
+      expect(stroke).toBeGreaterThan(0);
+    }
   });
 
-  it("never reaches the outer edge of the outline", () => {
-    expect(fill(TWO_WIDE)).toEqual([
-      "......",
-      ".oooo.",
-      ".oooo.",
-      ".oooo.",
-      ".oooo.",
-      "......",
-    ]);
-    expect(fill(THIN)).toEqual(["....", ".oo.", ".oo.", "...."]);
+  it("goes under an outline that is only one pixel wide", () => {
+    expect(fill(["####", "#..#", "#..#", "####"])).toEqual(["oooo", "oooo", "oooo", "oooo"]);
   });
 
-  it("keeps clear of outline pixels that touch the outside only diagonally", () => {
-    expect(
-      fill([
-        ".######",
-        "#######",
-        "##...##",
-        "##...##",
-        "#######",
-        "#######",
-      ]),
-    ).toEqual([
-      ".......",
-      "..oooo.",
-      ".ooooo.",
-      ".ooooo.",
-      ".ooooo.",
-      ".......",
-    ]);
+  it("goes under a thin outline that is soft all the way through", () => {
+    expect(fill(FAINT)).toEqual(
+      framed([".ooooo.", "ooooooo", "ooooooo", "ooooooo", ".ooooo."]),
+    );
   });
 
-  it("stays away from a soft outer edge and goes under a soft inner one", () => {
-    expect(
-      fill([
-        "sssssssss",
-        "s#######s",
-        "s#######s",
-        "s##sss##s",
-        "s##s.s##s",
-        "s##sss##s",
-        "s#######s",
-        "s#######s",
-        "sssssssss",
-      ]),
-    ).toEqual([
-      ".........",
-      ".........",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      "..ooooo..",
-      ".........",
-      ".........",
-    ]);
+  it.each(shapes)("never colors a pixel outside the icon: %s", (_, rows) => {
+    const filled = fill(rows)!.join("");
+    expect([...surroundings(rows)].filter((index) => filled[index] === "o")).toEqual([]);
   });
 
-  it("goes under outlines that are stored not quite opaque", () => {
-    expect(fill(TWO_WIDE.map((row) => row.replace(/#/g, "k")))).toEqual(fill(TWO_WIDE));
+  it.each([0.5, 0.7, 1, 1.3, 1.6, 2, 3])("leaves no gap to the outline when drawn at %f", (scale) => {
+    for (const [name, rows] of shapes) {
+      expect(drawScaled(rows, scale).gap, name).toBeCloseTo(0, 9);
+    }
   });
 
-  it("leaves no seam and no colored fringe when the icon is scaled", () => {
-    expect(scaled(THICK)).toEqual({ seam: 0, fringe: 0 });
-    expect(scaled(TWO_WIDE)).toEqual({ seam: 0, fringe: 0 });
-    // One pixel is too thin to hide an overlap: a faint seam is better than color outside.
-    const thin = scaled(THIN);
-    expect(thin.fringe).toBe(0);
-    expect(thin.seam).toBeGreaterThan(0);
+  it("closes the gap that shows without it", () => {
+    const holesOnly = sprite(THIN.map((row) => row.replace(/#/g, ".")));
+    const outside = surroundings(THIN);
+    for (let index = 0; index < holesOnly.width * holesOnly.height; index += 1) {
+      if (THIN.join("")[index] === "." && !outside.has(index)) {
+        holesOnly.data.fill(255, index * 4, index * 4 + 4);
+      }
+    }
+    expect(drawScaled(THIN, 1.6, holesOnly).gap).toBeGreaterThan(0.2);
+    expect(drawScaled(THIN, 1.6).gap).toBeCloseTo(0, 9);
+  });
+
+  it("keeps color 2 out of the surroundings", () => {
+    for (const scale of [0.7, 1, 1.6]) {
+      expect(drawScaled(THICK, scale).fringe).toBe(0);
+      expect(drawScaled(TWO_WIDE, scale).fringe).toBe(0);
+      // A one-pixel outline fades out over the stroke, so at most a quarter of a pixel shows.
+      expect(drawScaled(THIN, scale).fringe).toBeLessThanOrEqual(0.25);
+    }
+    expect(drawScaled(THIN, 1).fringe).toBe(0);
   });
 
   it("does not touch the sprites it reads", () => {
@@ -328,10 +490,10 @@ describe("generated secondary placement", () => {
   it("uses an outline that is in the extra sprite", () => {
     const outline = layer(["######", "#....#", "#....#", "######"], 1, 2);
     expect(filledRows(generateSecondaryLayer(layer(["gg", "gg"], 1, 2), outline))).toEqual([
-      "......",
-      ".oooo.",
-      ".oooo.",
-      "......",
+      "oooooo",
+      "oooooo",
+      "oooooo",
+      "oooooo",
     ]);
   });
 
@@ -340,7 +502,7 @@ describe("generated secondary placement", () => {
     // Two pixels to the left of the primary's left edge and one above its top edge.
     const extra = layer(["WW"], 10 - 3.5, 20 + 2);
     const generated = generateSecondaryLayer(primary, extra);
-    expect(filledRows(generated)).toEqual([".......", ".......", "...ooo.", "......."]);
+    expect(filledRows(generated)).toEqual([".......", "..ooooo", "..ooooo", "..ooooo"]);
     // Plist offsets are sprite centers, Y up: turn them back into top-left corners.
     const corner = ({ pixels, offset }: SecondarySourceLayer) => ({
       left: offset.x - pixels.width / 2,

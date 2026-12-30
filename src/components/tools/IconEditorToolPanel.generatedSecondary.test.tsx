@@ -4,6 +4,7 @@
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 import { act } from "react";
+import { readFileSync } from "node:fs";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initAppI18n } from "../../i18n";
@@ -101,7 +102,8 @@ function contextFor(canvas: HTMLCanvasElement) {
 }
 
 const OUTLINED = [".####.", "#....#", "#.WW.#", ".####."];
-const OUTLINED_FILL = ["......", ".oooo.", ".oooo.", "......"];
+/** The hole and one pixel under everything around it, but not outside the outline. */
+const OUTLINED_FILL = [".oooo.", "oooooo", "oooooo", ".oooo."];
 
 function drawing(rows: readonly string[]): string {
   const colors: Record<string, number[]> = { "#": [0, 0, 0, 255], W: [255, 255, 255, 255] };
@@ -274,6 +276,29 @@ describe("Generate secondary in the Icon Editor", () => {
     expect(filledRows(updates[0])).toEqual(OUTLINED_FILL);
   });
 
+  it("draws the stroke under the outline, so the outline looks the same", async () => {
+    const css = readFileSync("src/App.css", "utf8");
+    const cssOrder = (role: string): number =>
+      Number(new RegExp(`\\.tm-icon-editor-layer-${role} \\{\\s*z-index: ([\\d.]+)`).exec(css)?.[1]);
+    expect(cssOrder("secondary")).toBeGreaterThan(cssOrder("glow"));
+    expect(cssOrder("secondary")).toBeLessThan(cssOrder("primary"));
+    expect(cssOrder("primary")).toBeLessThan(cssOrder("extra"));
+
+    // Robot and spider parts set their order inline instead.
+    await openSheet({
+      "robot_05_01_001.png": { rows: OUTLINED },
+      "robot_05_01_extra_001.png": { rows: ["WW"] },
+    });
+    await click("Generate secondary");
+    const inlineOrder = (role: string): number[] =>
+      [...document.querySelectorAll<HTMLElement>(`.tm-icon-editor-layer-${role}`)].map(
+        (element) => Number(element.style.zIndex || NaN),
+      );
+    expect(inlineOrder("secondary")).toEqual([1]);
+    expect(inlineOrder("primary")).toEqual([2]);
+    expect(inlineOrder("extra")).toEqual([3]);
+  });
+
   it("can be undone and redone", async () => {
     await openSheet({
       "player_01_001.png": { rows: OUTLINED },
@@ -287,10 +312,13 @@ describe("Generate secondary in the Icon Editor", () => {
     expect((await save()).map(({ name }) => name)).toEqual(["player_01_2_001.png"]);
   });
 
-  it("says so and changes nothing when there is no closed outline", async () => {
-    await openSheet({ "player_01_001.png": { rows: ["####", "#..#", "#..#"] } });
+  it.each([
+    ["the outline is not closed", ["####", "#..#", "#..#"]],
+    ["color 1 covers everything", ["####", "#WW#", "####"]],
+  ])("says so and changes nothing when %s", async (_, rows) => {
+    await openSheet({ "player_01_001.png": { rows } });
     await click("Generate secondary");
-    expect(document.body.textContent).toContain("no closed outline to fill");
+    expect(document.body.textContent).toContain("no see-through area inside a closed outline");
     await save();
     expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
   });
