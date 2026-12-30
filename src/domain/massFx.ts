@@ -415,6 +415,9 @@ export function massFxStyleDoesSomething(style: MassFxStyle): boolean {
   );
 }
 
+/** Wait this long after the last change before asking the engine for a new preview. */
+export const MASS_FX_PREVIEW_DEBOUNCE_MS = 200;
+
 /** True when at least one kind of sprite gets the style. */
 export function hasMassFxSpriteType(options: MassFxOptions): boolean {
   return MASS_FX_SPRITE_TYPES.some((type) => options.spriteTypes[type]);
@@ -677,13 +680,18 @@ export function massFxHistoryReducer(
 // Keeping the style between sessions
 
 export const MASS_FX_STORAGE_KEY = "texture-manager:mass-fx-options:v1";
+/** The Icon Editor keeps a style of its own, so trying one on an icon leaves the pack's alone. */
+export const ICON_FX_STORAGE_KEY = "texture-manager:icon-fx-options:v1";
 
-export function loadStoredMassFxOptions(storage: Pick<Storage, "getItem"> | null): MassFxOptions {
+export function loadStoredMassFxOptions(
+  storage: Pick<Storage, "getItem"> | null,
+  storageKey: string = MASS_FX_STORAGE_KEY,
+): MassFxOptions {
   if (!storage) {
     return defaultMassFxOptions();
   }
   try {
-    const text = storage.getItem(MASS_FX_STORAGE_KEY);
+    const text = storage.getItem(storageKey);
     return text ? sanitizeMassFxOptions(JSON.parse(text)) : defaultMassFxOptions();
   } catch {
     return defaultMassFxOptions();
@@ -693,9 +701,10 @@ export function loadStoredMassFxOptions(storage: Pick<Storage, "getItem"> | null
 export function storeMassFxOptions(
   storage: Pick<Storage, "setItem"> | null,
   options: MassFxOptions,
+  storageKey: string = MASS_FX_STORAGE_KEY,
 ): void {
   try {
-    storage?.setItem(MASS_FX_STORAGE_KEY, JSON.stringify(options));
+    storage?.setItem(storageKey, JSON.stringify(options));
   } catch {
     // Storage full or unavailable: the style still lives for this session.
   }

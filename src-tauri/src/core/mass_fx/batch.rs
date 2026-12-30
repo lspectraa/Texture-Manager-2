@@ -124,6 +124,21 @@ pub fn skips_frame(options: &MassFxOptions, frame_name: &str) -> bool {
     !options.sprite_types.includes(SpriteType::of(frame_name))
 }
 
+/// Refuses options that would leave every sprite as it is.
+pub fn ensure_changes_something(options: &MassFxOptions) -> Result<(), AppError> {
+    if style_is_identity(&options.style) {
+        return Err(AppError::InvalidOperation(
+            "mass fx has no effect switched on",
+        ));
+    }
+    if options.sprite_types.is_empty() {
+        return Err(AppError::InvalidOperation(
+            "mass fx has no sprite type switched on",
+        ));
+    }
+    Ok(())
+}
+
 fn progress_total_as_u32(total: usize) -> u32 {
     total.max(1).min(u32::MAX as usize) as u32
 }
@@ -285,16 +300,7 @@ pub fn execute_mass_fx<F>(
 where
     F: FnMut(OperationProgress) + Send + 'static,
 {
-    if style_is_identity(&options.style) {
-        return Err(AppError::InvalidOperation(
-            "mass fx has no effect switched on",
-        ));
-    }
-    if options.sprite_types.is_empty() {
-        return Err(AppError::InvalidOperation(
-            "mass fx has no sprite type switched on",
-        ));
-    }
+    ensure_changes_something(options)?;
     let icons_dir = icons_dir_of(Path::new(&plan.input_dir))?;
     let styled_dir = styled_dir_of(Path::new(&plan.output_dir));
     fs::create_dir_all(&styled_dir)?;

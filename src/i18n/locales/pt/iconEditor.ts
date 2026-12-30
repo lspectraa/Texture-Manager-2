@@ -70,6 +70,7 @@ const iconEditor = {
     framesTab: "Frames",
     inspectorTab: "Inspector",
     colorsTab: "Cores",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Icon color tint options",
     colorsTargetsAria: "Tint layer",
     colorsPaletteAria: "Color palette",
@@ -142,6 +143,26 @@ const iconEditor = {
     hint: "Preenche as partes transparentes deste componente com a cor 2, um pixel por baixo do desenho ao redor, para não aparecerem falhas. Substitui o sprite secundário atual.",
     needsPrimary: "Defina primeiro um sprite primário para este componente.",
     nothingToFill: "Este componente não tem nenhuma área transparente dentro de um contorno fechado, então a cor 2 não apareceria.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra e cápsula",
+    fitTitle: "Qualidade e pixel art",
+    showPreview: "Mostrar prévia",
+    apply: "Aplicar ao ícone",
+    applying: "Aplicando…",
+    applyHint:
+      "Adiciona estes efeitos ao ícone em uma única etapa que você pode desfazer. Nenhum outro ícone é alterado.",
+    generatedGlow:
+      "O brilho gerado não recebe efeitos. Ele é redesenhado ao redor do ícone depois que você aplica.",
+    notices: {
+      noIcon: "Abra uma sheet de ícone para usar o Icon FX.",
+      noEffect: "Ative um efeito para vê-lo neste ícone.",
+      noSprites: "Este ícone não tem sprites dos tipos ativados.",
+      previewing: "Isto é uma prévia. Aplique para manter os efeitos.",
+      previewOff: "A prévia está desativada. Você ainda pode aplicar os efeitos.",
+      applied: "Efeitos aplicados. Salve o ícone para mantê-los.",
+      iconChanged: "O ícone mudou antes de os efeitos ficarem prontos. Aplique-os novamente.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Selecionar sheet plist",

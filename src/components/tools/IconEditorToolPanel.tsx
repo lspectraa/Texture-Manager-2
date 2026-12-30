@@ -44,9 +44,9 @@ import {
   AlignJustify,
   Sun,
   FileOutput,
+  WandSparkles,
 } from "lucide-react";
 import iconEditorBackgroundManifest from "../../config/iconEditorBackgroundManifest.json";
-import { getAppI18n } from "../../i18n";
 import { invokeErrorMessage, summarizeBackendErrorMessage, normalizeBackendErrorMessage } from "../../utils/invokeErrorMessage";
 import { isTauriRuntime } from "../../services/tauriOperations";
 import { usePinchZoom } from "../../hooks/usePinchZoom";
@@ -108,6 +108,34 @@ import {
   type GlowGenNamedLayer,
   type GlowGenSettings,
 } from "../../utils/iconEditorGeneratedGlow";
+import {
+  buildCanvasFromDataUrl,
+  buildCanvasFromSpritePng,
+  canvasToPngDataUrl,
+  cropCanvasByTrimInsets,
+  mergeAdjustedSpriteOffset,
+  trimTransparentEdgesFromCanvas,
+  type PendingFrameTextureEdit,
+  type TrimInsets,
+} from "../../utils/iconEditorCanvas";
+import {
+  drawIconFx,
+  iconFxEdits,
+  iconFxIconKey,
+  isIconFxDrawingOf,
+  type IconFxDrawing,
+  type IconFxIcon,
+} from "../../utils/iconEditorIconFx";
+import { useIconFxPreview } from "../../hooks/useIconFxPreview";
+import { useStageFitAboveSheet } from "../../hooks/useStageFitAboveSheet";
+import { useMassFxHistory } from "../../hooks/useMassFxHistory";
+import {
+  ICON_FX_STORAGE_KEY,
+  hasMassFxSpriteType,
+  massFxStyleDoesSomething,
+  type MassFxOptions,
+} from "../../domain/massFx";
+import { IconFxActions, IconFxControls, type IconFxNotice } from "./IconEditorIconFx";
 import { generateSecondarySprite } from "../../utils/iconEditorGeneratedSecondary";
 import { IconEditorGeneratedGlowControls } from "./IconEditorGeneratedGlowControls";
 import { IconEditorGeneratedSecondaryControls } from "./IconEditorGeneratedSecondaryControls";
@@ -116,7 +144,7 @@ import { MobileSheet } from "../mobile/MobileSheet";
 type IconLayerRole = "primary" | "secondary" | "extra" | "glow" | "capsule";
 type TintTarget = "primary" | "secondary" | "glow";
 type RobotPartId = "01" | "02" | "03" | "04";
-type IconEditorMobileSurface = "frames" | "inspector" | "colors" | "export";
+type IconEditorMobileSurface = "frames" | "inspector" | "colors" | "iconFx" | "export";
 
 type BackgroundLayer = {
   id: string;
@@ -359,6 +387,9 @@ const ICON_EDITOR_PALETTE = [
   "#7D7DFF",
 ];
 
+/** Name offered for a sheet that has none yet. */
+const DEFAULT_SHEET_STEM = "player_01-uhd";
+
 const manifestLayers = iconEditorBackgroundManifest as BackgroundLayer[];
 
 function getGameFloorTileSpec(): { tileHeight: number; repeatY: number } | null {
@@ -405,9 +436,6 @@ function computeAutoResolutionZoom(cssViewportHeight: number): number {
   return Math.min(ZOOM_AUTO_ZOOM_MAX, Math.max(ZOOM_AUTO_ZOOM_MIN, linear));
 }
 
-/** Alpha trim insets from full image edges (matches `merger::trim_transparent_edges` semantics). */
-type TrimInsets = { left: number; top: number; right: number; bottom: number };
-
 type IconEditorErrorInfo = { message: string; detail: string };
 
 function toIconEditorErrorInfo(error: unknown, fallback: string): IconEditorErrorInfo {
@@ -452,71 +480,6 @@ function toIconEditorErrorInfo(error: unknown, fallback: string): IconEditorErro
   return { message: fallback, detail: fallback };
 }
 
-function trimTransparentEdgesFromCanvas(canvas: HTMLCanvasElement): TrimInsets {
-  const width = canvas.width;
-  const height = canvas.height;
-  if (width === 0 || height === 0) {
-    return { left: 0, top: 0, right: 0, bottom: 0 };
-  }
-  const context = canvas.getContext("2d");
-  if (!context) {
-    return { left: 0, top: 0, right: 0, bottom: 0 };
-  }
-  const imageData = context.getImageData(0, 0, width, height);
-  const pixels = imageData.data;
-  let minX = width;
-  let minY = height;
-  let maxX = 0;
-  let maxY = 0;
-  let found = false;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const alpha = pixels[(y * width + x) * 4 + 3];
-      if (alpha === 0) {
-        continue;
-      }
-      found = true;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-  if (!found) {
-    return {
-      left: 0,
-      top: 0,
-      right: Math.max(0, width - 1),
-      bottom: Math.max(0, height - 1),
-    };
-  }
-  return {
-    left: minX,
-    top: minY,
-    right: width - (maxX + 1),
-    bottom: height - (maxY + 1),
-  };
-}
-
-/** Crop to alpha bounds using insets from `trimTransparentEdgesFromCanvas` (matches merger trim). */
-function cropCanvasByTrimInsets(source: HTMLCanvasElement, trim: TrimInsets): HTMLCanvasElement {
-  const w = source.width - trim.left - trim.right;
-  const h = source.height - trim.top - trim.bottom;
-  if (w < 1 || h < 1) {
-    return source;
-  }
-  const out = document.createElement("canvas");
-  out.width = w;
-  out.height = h;
-  const context = out.getContext("2d");
-  if (!context) {
-    return source;
-  }
-  context.imageSmoothingEnabled = false;
-  context.drawImage(source, trim.left, trim.top, w, h, 0, 0, w, h);
-  return out;
-}
-
 function cropCanvasByRect(
   source: HTMLCanvasElement,
   rect: { x: number; y: number; width: number; height: number },
@@ -537,14 +500,6 @@ function cropCanvasByRect(
   context.imageSmoothingEnabled = false;
   context.drawImage(source, x, y, w, h, 0, 0, w, h);
   return out;
-}
-
-/** Same merge-time adjustment as `merger::merge_plist_from_memory` / `merge_single_plist`. */
-function mergeAdjustedSpriteOffset(original: IconEditorPoint, trim: TrimInsets): IconEditorPoint {
-  return {
-    x: original.x + trim.left / 2 - trim.right / 2,
-    y: original.y - trim.top / 2 + trim.bottom / 2,
-  };
 }
 
 function formatPairF32(point: IconEditorPoint): string {
@@ -748,38 +703,12 @@ function parseSpiderPartFrame(name: string): { spiderStem: string; partId: Robot
   };
 }
 
-const buildCanvasFromDataUrl = async (pngDataUrl: string): Promise<HTMLCanvasElement> => {
-  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const next = new Image();
-    next.onload = () => resolve(next);
-    next.onerror = () =>
-      reject(
-        new Error(
-          getAppI18n().t("errors:iconEditor.decodeFrameFailed"),
-        ),
-      );
-    next.src = pngDataUrl;
-  });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, image.width);
-  canvas.height = Math.max(1, image.height);
-  const context = canvas.getContext("2d");
-  if (!context) {
-    throw new Error(getAppI18n().t("errors:iconEditor.allocateCanvasFailed"));
-  }
-  context.imageSmoothingEnabled = false;
-  context.drawImage(image, 0, 0);
-  return canvas;
-};
-
 const buildCanvasFromImagePath = async (imagePath: string): Promise<HTMLCanvasElement> => {
   const pngDataUrl = isTauriRuntime()
     ? await getIconEditorPngDataUrl(imagePath)
     : imagePath;
   return buildCanvasFromDataUrl(pngDataUrl);
 };
-
-const canvasToPngDataUrl = (canvas: HTMLCanvasElement): string => canvas.toDataURL("image/png");
 
 const swapIconEditorSize = (size: IconEditorSize): IconEditorSize => ({
   width: size.height,
@@ -819,15 +748,6 @@ const rotateCanvas90 = (
   return out;
 };
 
-type PendingFrameTextureEdit = {
-  sourceCanvas: HTMLCanvasElement;
-  spriteSize: IconEditorSize;
-  spriteSourceSize: IconEditorSize;
-  spriteOffset: IconEditorPoint;
-  textureRotated: boolean;
-  isNewFrame: boolean;
-};
-
 const serializeTextureEdits = (
   edits: Record<string, PendingFrameTextureEdit>,
 ): Record<string, IconEditorSerializedTextureEdit> =>
@@ -850,7 +770,7 @@ const deserializeTextureEdits = async (
 ): Promise<Record<string, PendingFrameTextureEdit>> => {
   const entries = await Promise.all(
     Object.entries(edits).map(async ([name, edit]) => {
-      const sourceCanvas = await buildCanvasFromDataUrl(edit.pngDataUrl);
+      const sourceCanvas = await buildCanvasFromSpritePng(edit.pngDataUrl);
       return [
         name,
         {
@@ -892,7 +812,7 @@ const buildSplitCanvasMap = async (frames: IconEditorExtractedFrame[]): Promise<
   const fullCanvases: Record<string, HTMLCanvasElement> = {};
   const trimByFrameName: Record<string, TrimInsets> = {};
   for (const frame of frames) {
-    const full = await buildCanvasFromDataUrl(frame.pngDataUrl);
+    const full = await buildCanvasFromSpritePng(frame.pngDataUrl);
     fullCanvases[frame.name] = full;
     const trim = trimTransparentEdgesFromCanvas(full);
     trimByFrameName[frame.name] = trim;
@@ -1237,12 +1157,28 @@ export function IconEditorToolPanel() {
     Record<string, PendingFrameTextureEdit>
   >({});
   const [generatedGlowFrames, setGeneratedGlowFrames] = useState<GeneratedGlowFrame[]>([]);
+  const [iconFxHistory, dispatchIconFx] = useMassFxHistory(ICON_FX_STORAGE_KEY);
+  /** The sprites with the Icon FX style, while the preview shows them. */
+  const [iconFxDrawing, setIconFxDrawing] = useState<IconFxDrawing | null>(null);
+  const [iconFxPreviewOn, setIconFxPreviewOn] = useState(true);
+  /**
+   * The style that was put on the icon last, and `iconFxIconKey` of the icon it gave. Its preview
+   * waits until the style changes: it would show the effects twice, or hide that they were undone.
+   */
+  const [iconFxApplied, setIconFxApplied] = useState<{
+    options: MassFxOptions;
+    iconKey: string;
+  } | null>(null);
+  const [isApplyingIconFx, setIsApplyingIconFx] = useState(false);
+  const [iconFxApplyNotice, setIconFxApplyNotice] = useState<IconFxNotice | null>(null);
   const [glowGenByKey, setGlowGenByKey] = useState<Record<string, GlowGenSettings>>({});
   const [committedGlowSignature, setCommittedGlowSignature] = useState("");
   /** Component (`glowGenKeyForComponent`) where Generate secondary found nothing to fill. */
   const [unfillableSecondaryKey, setUnfillableSecondaryKey] = useState<string | null>(null);
   const pendingTextureEditsRef = useRef(pendingTextureEdits);
   pendingTextureEditsRef.current = pendingTextureEdits;
+  /** Counts what replaces `pendingTextureEdits`: decoding an older snapshot must not win. */
+  const textureEditsGenerationRef = useRef(0);
   const [trimByFrameName, setTrimByFrameName] = useState<Record<string, TrimInsets>>({});
   const [viewportCssHeight, setViewportCssHeight] = useState(() =>
     typeof window !== "undefined" ? window.innerHeight : ZOOM_AUTO_VIEWPORT_HEIGHT_BASE,
@@ -1293,11 +1229,12 @@ export function IconEditorToolPanel() {
   const [isMiddlePanning, setIsMiddlePanning] = useState(false);
   const [framesPanelCollapsed, setFramesPanelCollapsed] = useState(false);
   const [plistPanelCollapsed, setPlistPanelCollapsed] = useState(false);
-  /** PC right panel tab (mock Inspector | Colors); Android uses its bottom sheets. */
-  const [pcSideTab, setPcSideTab] = useState<"inspector" | "colors">("inspector");
+  /** PC right panel tab (Inspector | Colors | Icon FX); Android uses its bottom sheets. */
+  const [pcSideTab, setPcSideTab] = useState<"inspector" | "colors" | "iconFx">("inspector");
   const [mobileFramesOpen, setMobileFramesOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [mobileColorsOpen, setMobileColorsOpen] = useState(false);
+  const [mobileIconFxOpen, setMobileIconFxOpen] = useState(false);
   /** Android "File and export" sheet. Shares the icon-sheet history entry with the other surfaces. */
   const [mobileExportOpen, setMobileExportOpen] = useState(false);
   const mobileShell = isMobileShell();
@@ -1317,6 +1254,9 @@ export function IconEditorToolPanel() {
   const stageScrollPortRef = useRef<HTMLDivElement | null>(null);
   const focusStageAnchorRafRef = useRef<number | null>(null);
   const stageElementRef = useRef<HTMLDivElement | null>(null);
+  const stageSlotRef = useRef<HTMLDivElement | null>(null);
+  /** The controls in the Android Icon FX sheet, from when they are there until they are gone. */
+  const [iconFxSheetContent, setIconFxSheetContent] = useState<HTMLDivElement | null>(null);
   const scrollPanRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -1337,6 +1277,7 @@ export function IconEditorToolPanel() {
     setMobileFramesOpen(false);
     setMobileInspectorOpen(false);
     setMobileColorsOpen(false);
+    setMobileIconFxOpen(false);
     setMobileExportOpen(false);
     if (sheetHistoryPushedRef.current) {
       sheetHistoryPushedRef.current = false;
@@ -1355,6 +1296,7 @@ export function IconEditorToolPanel() {
         setMobileFramesOpen(true);
         setMobileInspectorOpen(false);
         setMobileColorsOpen(false);
+        setMobileIconFxOpen(false);
         setMobileExportOpen(false);
         setFramesPanelCollapsed(false);
         break;
@@ -1362,6 +1304,7 @@ export function IconEditorToolPanel() {
         setMobileFramesOpen(false);
         setMobileInspectorOpen(true);
         setMobileColorsOpen(false);
+        setMobileIconFxOpen(false);
         setMobileExportOpen(false);
         setPlistPanelCollapsed(false);
         break;
@@ -1369,12 +1312,21 @@ export function IconEditorToolPanel() {
         setMobileFramesOpen(false);
         setMobileInspectorOpen(false);
         setMobileColorsOpen(true);
+        setMobileIconFxOpen(false);
+        setMobileExportOpen(false);
+        break;
+      case "iconFx":
+        setMobileFramesOpen(false);
+        setMobileInspectorOpen(false);
+        setMobileColorsOpen(false);
+        setMobileIconFxOpen(true);
         setMobileExportOpen(false);
         break;
       case "export":
         setMobileFramesOpen(false);
         setMobileInspectorOpen(false);
         setMobileColorsOpen(false);
+        setMobileIconFxOpen(false);
         setMobileExportOpen(true);
         break;
       default: {
@@ -1397,6 +1349,9 @@ export function IconEditorToolPanel() {
         case "colors":
           isOpen = mobileColorsOpen;
           break;
+        case "iconFx":
+          isOpen = mobileIconFxOpen;
+          break;
         case "export":
           isOpen = mobileExportOpen;
           break;
@@ -1416,6 +1371,7 @@ export function IconEditorToolPanel() {
       mobileColorsOpen,
       mobileExportOpen,
       mobileFramesOpen,
+      mobileIconFxOpen,
       mobileInspectorOpen,
       openMobileSurface,
     ],
@@ -1438,6 +1394,7 @@ export function IconEditorToolPanel() {
       setMobileFramesOpen(false);
       setMobileInspectorOpen(false);
       setMobileColorsOpen(false);
+      setMobileIconFxOpen(false);
       setMobileExportOpen(false);
       if (isDiscardingMobileHistory()) {
         return;
@@ -1517,6 +1474,68 @@ export function IconEditorToolPanel() {
     [sheetInfo?.plistPath],
   );
 
+  /** What Apply would commit, while the Icon FX preview shows it. Only the stage reads this. */
+  const iconFxPreviewEdits = useMemo(() => {
+    const spriteCanvas = (name: string): HTMLCanvasElement | undefined =>
+      pendingTextureEdits[name]?.sourceCanvas ?? fullFrameCanvases[name];
+    // The icon can change before the preview hook has heard of it.
+    if (
+      !iconFxDrawing ||
+      !isIconFxDrawingOf(iconFxDrawing, sheetInfo?.plistPath ?? null, spriteCanvas)
+    ) {
+      return null;
+    }
+    return iconFxEdits(iconFxDrawing.frames, {
+      frameMap,
+      trimByFrameName: effectiveTrimByFrameName,
+      pendingTextureEdits,
+      offsetEdits,
+    });
+  }, [
+    effectiveTrimByFrameName,
+    frameMap,
+    fullFrameCanvases,
+    iconFxDrawing,
+    offsetEdits,
+    pendingTextureEdits,
+    sheetInfo?.plistPath,
+  ]);
+
+  /** The sprites as the stage draws them: those of the editor, or with the Icon FX preview. */
+  const stageSprites = useMemo(() => {
+    const sprites = {
+      frameMap,
+      trimByFrameName: effectiveTrimByFrameName,
+      canvases: displayFrameCanvases,
+    };
+    if (!iconFxDrawing || !iconFxPreviewEdits) {
+      return sprites;
+    }
+    const frames = new Map(frameMap);
+    const trims = { ...effectiveTrimByFrameName };
+    const canvases = { ...displayFrameCanvases };
+    for (const [name, edit] of Object.entries(iconFxPreviewEdits.textureEdits)) {
+      const frame = frameMap.get(name);
+      if (frame) {
+        frames.set(name, {
+          ...frame,
+          spriteSize: edit.spriteSize,
+          spriteSourceSize: edit.spriteSourceSize,
+          spriteOffset: edit.spriteOffset,
+        });
+      }
+      trims[name] = iconFxDrawing.frames[name].trim;
+      canvases[name] = iconFxDrawing.frames[name].displayCanvas;
+    }
+    return { frameMap: frames, trimByFrameName: trims, canvases };
+  }, [
+    displayFrameCanvases,
+    effectiveTrimByFrameName,
+    frameMap,
+    iconFxDrawing,
+    iconFxPreviewEdits,
+  ]);
+
   /** Vertical anchor from floor + primary plist geometry (base offset only; ignores unsaved drag edits). */
   const stageOriginY = useMemo(() => {
     const floorTop = computeFloorTopY();
@@ -1530,13 +1549,13 @@ export function IconEditorToolPanel() {
         .map((frameName) => frameName.trim())
         .filter((frameName) => frameName.length > 0)
         .map((frameName) => {
-          const frame = frameMap.get(frameName);
+          const frame = stageSprites.frameMap.get(frameName);
           if (!frame) {
             return null;
           }
-          const trim = effectiveTrimByFrameName[frameName] ?? { left: 0, top: 0, right: 0, bottom: 0 };
+          const trim = stageSprites.trimByFrameName[frameName] ?? { left: 0, top: 0, right: 0, bottom: 0 };
           const effectiveOffset = mergeAdjustedSpriteOffset(frame.spriteOffset, trim);
-          const displayCanvas = displayFrameCanvases[frameName];
+          const displayCanvas = stageSprites.canvases[frameName];
           const displayHeight = layerDisplaySize(displayCanvas, frame.spriteSize, contentScale).height;
           // Origin needed for this layer's visual bottom to sit on the floor line.
           return floorTop + stageOffset(effectiveOffset.y, contentScale) - displayHeight / 2;
@@ -1570,16 +1589,16 @@ export function IconEditorToolPanel() {
     if (!anchorFrameName) {
       return FALLBACK_STAGE_ORIGIN_Y;
     }
-    const frame = frameMap.get(anchorFrameName);
+    const frame = stageSprites.frameMap.get(anchorFrameName);
     if (!frame) {
       return FALLBACK_STAGE_ORIGIN_Y;
     }
-    const footCanvas = displayFrameCanvases[anchorFrameName];
-    const trimBottom = footCanvas ? 0 : (effectiveTrimByFrameName[anchorFrameName]?.bottom ?? 0);
+    const footCanvas = stageSprites.canvases[anchorFrameName];
+    const trimBottom = footCanvas ? 0 : (stageSprites.trimByFrameName[anchorFrameName]?.bottom ?? 0);
     const h = layerDisplaySize(footCanvas, frame.spriteSize, contentScale).height;
     const oy = frame.spriteOffset.y;
     return floorTop + stageOffset(oy, contentScale) - h / 2 + stageTrimPx(trimBottom, contentScale);
-  }, [sheetInfo, roleMap.primary, frameMap, effectiveTrimByFrameName, displayFrameCanvases, contentScale]);
+  }, [sheetInfo, roleMap.primary, stageSprites, contentScale]);
 
   const buildEditSnapshot = useCallback(
     (
@@ -1611,7 +1630,12 @@ export function IconEditorToolPanel() {
     const next = cloneIconEditorEditSnapshot(snapshot);
     setOffsetEdits(next.offsetEdits);
     setRoleMap((previous) => ({ ...previous, extra: next.roleMapExtra }));
-    void deserializeTextureEdits(next.textureEdits).then(setPendingTextureEdits);
+    const generation = ++textureEditsGenerationRef.current;
+    void deserializeTextureEdits(next.textureEdits).then((edits) => {
+      if (generation === textureEditsGenerationRef.current) {
+        setPendingTextureEdits(edits);
+      }
+    });
   }, []);
 
   const commitEditSnapshot = useCallback(
@@ -1933,18 +1957,18 @@ export function IconEditorToolPanel() {
         const { canvases, fullCanvases, trimByFrameName: trims } = await buildSplitCanvasMap(extracted);
         const nextRoleMap = suggestRoleMap(info.frames);
         const persistedHistory = resetHistory ? null : loadIconEditorHistory(plistPath);
-        const restoredSnapshot = persistedHistory?.present ?? emptyIconEditorEditSnapshot();
-        const nextHistory: IconEditorHistoryState = resetHistory
-          ? {
-              past: [],
-              present: emptyIconEditorEditSnapshot(),
-              future: [],
-            }
-          : persistedHistory ?? {
-              past: [],
-              present: cloneIconEditorEditSnapshot(restoredSnapshot),
-              future: [],
-            };
+        // With the sheet's own extra sprite: undoing the first edit goes back to this, and an empty
+        // name would delete the sprite from the sheet.
+        const unedited: IconEditorEditSnapshot = {
+          ...emptyIconEditorEditSnapshot(),
+          roleMapExtra: nextRoleMap.extra,
+        };
+        const restoredSnapshot = persistedHistory?.present ?? unedited;
+        const nextHistory: IconEditorHistoryState = persistedHistory ?? {
+          past: [],
+          present: cloneIconEditorEditSnapshot(unedited),
+          future: [],
+        };
 
         if (persistedHistory) {
           nextRoleMap.extra = restoredSnapshot.roleMapExtra;
@@ -1964,10 +1988,15 @@ export function IconEditorToolPanel() {
         setTrimByFrameName(trims);
         setSplitFrameCanvases(canvases);
         setFullFrameCanvases(fullCanvases);
+        const generation = ++textureEditsGenerationRef.current;
         if (resetHistory) {
           setPendingTextureEdits({});
         } else {
-          void deserializeTextureEdits(restoredClone.textureEdits).then(setPendingTextureEdits);
+          void deserializeTextureEdits(restoredClone.textureEdits).then((edits) => {
+            if (generation === textureEditsGenerationRef.current) {
+              setPendingTextureEdits(edits);
+            }
+          });
         }
         setViewportFocusGeneration((generation) => generation + 1);
       } catch (error) {
@@ -2003,7 +2032,12 @@ export function IconEditorToolPanel() {
       if (!selected?.trim()) {
         return;
       }
+      const previousPath = activePlistPathRef.current;
       await loadSheet(selected);
+      if (activePlistPathRef.current !== previousPath) {
+        // Another icon: the style is new to it, so its preview starts.
+        setIconFxApplied(null);
+      }
     } catch (error) {
       const message = invokeErrorMessage(error, t("errors:iconEditor.loadSheetFailed"));
       const parsed = toIconEditorErrorInfo(error, message);
@@ -2083,7 +2117,7 @@ export function IconEditorToolPanel() {
     if (!targetPath) {
       const picked = await pickPlistSavePath(
         t("dialogs.savePlistSheet"),
-        `${renameValue.trim() || "player_01-uhd"}.plist`,
+        `${renameValue.trim() || DEFAULT_SHEET_STEM}.plist`,
       );
       if (!picked) {
         return;
@@ -2212,7 +2246,7 @@ export function IconEditorToolPanel() {
       setToolbarErrorDetail(t("errors:iconEditor.runtimeUnavailable"));
       return;
     }
-    const defaultStem = renameValue.trim() || currentSheetStem || "player_01-uhd";
+    const defaultStem = renameValue.trim() || currentSheetStem || DEFAULT_SHEET_STEM;
     const picked = await pickPlistSavePath(
       t("dialogs.saveCopyPlistSheet"),
       `${defaultStem}.plist`,
@@ -3050,6 +3084,268 @@ export function IconEditorToolPanel() {
     return next;
   }, [frameMap, generatedGlowFrames, glowGenJobs, hideGlow, mappedLayers]);
 
+  /** `layers` with the sizes and places the Icon FX preview gives them. */
+  const stageLayers = useMemo(() => {
+    if (!iconFxPreviewEdits) {
+      return layers;
+    }
+    return layers.map((layer) => {
+      const edit = iconFxPreviewEdits.textureEdits[layer.frameName];
+      if (!edit) {
+        return layer;
+      }
+      return {
+        ...layer,
+        frame: stageSprites.frameMap.get(layer.frameName) ?? layer.frame,
+        offset:
+          iconFxPreviewEdits.offsetEdits[layer.frameName] ??
+          mergeAdjustedSpriteOffset(
+            edit.spriteOffset,
+            stageSprites.trimByFrameName[layer.frameName],
+          ),
+      };
+    });
+  }, [iconFxPreviewEdits, layers, stageSprites]);
+
+  const stageRevision = useMemo(
+    () => [stageLayers, scrollportSize, zoom, viewportFocusGeneration],
+    [scrollportSize, stageLayers, viewportFocusGeneration, zoom],
+  );
+  useStageFitAboveSheet({
+    sheetContent: mobileIconFxOpen ? iconFxSheetContent : null,
+    scrollPortRef: stageScrollPortRef,
+    stageRef: stageSlotRef,
+    revision: stageRevision,
+  });
+
+  /**
+   * The sprites Icon FX works on: the ones this icon is made of, whether the stage hides their
+   * glow or not. A role without a sprite of its own can point at another icon's, and Glow Maker
+   * replaces the glow it owns whenever the icon changes, so neither is among them.
+   */
+  const iconFxFrameNames = useMemo(() => {
+    const partRoles = isRobotIcon ? robotPartRoleMap : isSpiderIcon ? spiderPartRoleMap : null;
+    const names = partRoles
+      ? [
+          ...Object.values(partRoles).flatMap((roles) => [
+            roles.primary,
+            roles.secondary,
+            roles.glow,
+          ]),
+          roleMap.extra,
+        ]
+      : [roleMap.primary, ...layerRoles.map((role) => roleMap[role])];
+    const used = [...new Set(names.filter((name): name is string => Boolean(name?.trim())))];
+    const iconOf = (name: string): string | undefined =>
+      parseRobotPartFrame(name)?.robotStem ??
+      parseSpiderPartFrame(name)?.spiderStem ??
+      parseIconFrameStem(name)?.toLowerCase();
+    return used.filter(
+      (name) =>
+        (name === used[0] || iconOf(name) === iconOf(used[0])) &&
+        !isGlowMakerOwnedFrame(name, glowGenJobs, generatedGlowFrames),
+    );
+  }, [
+    generatedGlowFrames,
+    glowGenJobs,
+    isRobotIcon,
+    isSpiderIcon,
+    layerRoles,
+    robotPartRoleMap,
+    roleMap,
+    spiderPartRoleMap,
+  ]);
+
+  const iconFxIcon = useMemo((): IconFxIcon | null => {
+    const sprites = iconFxFrameNames.flatMap((name) => {
+      const canvas = pendingTextureEdits[name]?.sourceCanvas ?? fullFrameCanvases[name];
+      return canvas ? [{ name, pngDataUrl: canvasToPngDataUrl(canvas) }] : [];
+    });
+    if (sprites.length === 0) {
+      return null;
+    }
+    return {
+      plistPath: sheetInfo?.plistPath ?? null,
+      sheet: currentSheetStem || renameValue.trim() || DEFAULT_SHEET_STEM,
+      sprites,
+    };
+  }, [
+    currentSheetStem,
+    fullFrameCanvases,
+    iconFxFrameNames,
+    pendingTextureEdits,
+    renameValue,
+    sheetInfo?.plistPath,
+  ]);
+  const iconFxKey = useMemo(() => (iconFxIcon ? iconFxIconKey(iconFxIcon) : null), [iconFxIcon]);
+  const iconFxOptions = iconFxHistory.present;
+  const iconFxHasEffect = massFxStyleDoesSomething(iconFxOptions.style);
+  const iconFxHasSpriteType = hasMassFxSpriteType(iconFxOptions);
+  const iconFxOpen = mobileShell
+    ? mobileIconFxOpen
+    : pcSideTab === "iconFx" && !plistPanelCollapsed;
+  const iconFxPreviewShown = iconFxPreviewOn && iconFxApplied?.options !== iconFxOptions;
+  const isIconFxApplied =
+    iconFxApplied !== null &&
+    iconFxApplied.options === iconFxOptions &&
+    iconFxApplied.iconKey === iconFxKey;
+
+  const { isDrawing: isDrawingIconFx, problem: iconFxProblem } = useIconFxPreview({
+    icon:
+      iconFxOpen && iconFxPreviewShown && iconFxHasEffect && iconFxHasSpriteType
+        ? iconFxIcon
+        : null,
+    options: iconFxOptions,
+    onDrawingChange: setIconFxDrawing,
+  });
+
+  useEffect(() => {
+    setIconFxApplyNotice(null);
+  }, [iconFxKey, iconFxOptions]);
+
+  /** What Apply needs once the effects are drawn, when its own render may be out of date. */
+  const iconFxLatestRef = useRef({
+    iconKey: iconFxKey,
+    isBusy,
+    frameMap,
+    trimByFrameName: effectiveTrimByFrameName,
+  });
+  iconFxLatestRef.current = {
+    iconKey: iconFxKey,
+    isBusy,
+    frameMap,
+    trimByFrameName: effectiveTrimByFrameName,
+  };
+
+  const canApplyIconFx =
+    iconFxIcon !== null &&
+    iconFxHasEffect &&
+    iconFxHasSpriteType &&
+    !isIconFxApplied &&
+    !isApplyingIconFx &&
+    !isBusy;
+
+  /** One edit of the icon, so undo, save, save copy and PNG export treat it like any other. */
+  const applyIconFx = async (): Promise<void> => {
+    if (!iconFxIcon || !canApplyIconFx) {
+      return;
+    }
+    setIsApplyingIconFx(true);
+    setIconFxApplyNotice(null);
+    try {
+      const answer = await drawIconFx(iconFxIcon, iconFxOptions);
+      if (answer === null) {
+        setIconFxApplyNotice({ kind: "appOnly" });
+        return;
+      }
+      if ("error" in answer) {
+        setIconFxApplyNotice({ kind: "error", detail: answer.error });
+        return;
+      }
+      const latest = iconFxLatestRef.current;
+      if (latest.isBusy || latest.iconKey !== iconFxKey) {
+        setIconFxApplyNotice({ kind: "iconChanged" });
+        return;
+      }
+      const edits = iconFxEdits(answer.drawing.frames, {
+        frameMap: latest.frameMap,
+        trimByFrameName: latest.trimByFrameName,
+        pendingTextureEdits: pendingTextureEditsRef.current,
+        offsetEdits: offsetEditsRef.current,
+      });
+      if (Object.keys(edits.textureEdits).length === 0) {
+        setIconFxApplyNotice({ kind: "noSprites" });
+        return;
+      }
+      const nextPending = { ...pendingTextureEditsRef.current, ...edits.textureEdits };
+      commitEditSnapshot(
+        buildEditSnapshot(edits.offsetEdits, roleMapExtraRef.current, nextPending),
+      );
+      // The snapshot is still being decoded. Without this the icon would show without its effects.
+      setPendingTextureEdits(nextPending);
+      setIconFxApplied({
+        options: iconFxOptions,
+        iconKey: iconFxIconKey({
+          ...iconFxIcon,
+          sprites: iconFxIcon.sprites.map((sprite) => {
+            const edit = edits.textureEdits[sprite.name];
+            return edit
+              ? { name: sprite.name, pngDataUrl: canvasToPngDataUrl(edit.sourceCanvas) }
+              : sprite;
+          }),
+        }),
+      });
+    } catch (error) {
+      setIconFxApplyNotice({
+        kind: "error",
+        detail: toIconEditorErrorInfo(error, t("errors:iconEditor.decodeFrameFailed")).message,
+      });
+    } finally {
+      setIsApplyingIconFx(false);
+    }
+  };
+
+  const iconFxNotice = ((): IconFxNotice => {
+    if (iconFxApplyNotice) {
+      return iconFxApplyNotice;
+    }
+    if (!iconFxIcon) {
+      return { kind: "noIcon" };
+    }
+    if (!iconFxHasSpriteType) {
+      return { kind: "noSpriteType" };
+    }
+    if (!iconFxHasEffect) {
+      return { kind: "noEffect" };
+    }
+    if (isIconFxApplied) {
+      return { kind: "applied" };
+    }
+    if (!iconFxPreviewShown) {
+      return { kind: "previewOff" };
+    }
+    if (iconFxProblem) {
+      return iconFxProblem.kind === "failed"
+        ? { kind: "error", detail: iconFxProblem.detail }
+        : { kind: "appOnly" };
+    }
+    if (isDrawingIconFx || !iconFxDrawing) {
+      return { kind: "drawing" };
+    }
+    return Object.keys(iconFxDrawing.frames).length === 0
+      ? { kind: "noSprites" }
+      : { kind: "previewing" };
+  })();
+
+  const iconFxControls = (
+    <IconFxControls
+      history={iconFxHistory}
+      onHistory={dispatchIconFx}
+      hasCapsule={isBirdOrUfoIcon}
+    />
+  );
+  const iconFxActions = (
+    <IconFxActions
+      notice={iconFxNotice}
+      pixelArtBlock={
+        iconFxNotice.kind === "previewing" && iconFxDrawing?.pixelArt ? iconFxDrawing.block : null
+      }
+      hasGeneratedGlow={
+        iconFxOptions.spriteTypes.glow && (generatedGlowFrames.length > 0 || isGeneratingGlow)
+      }
+      previewOn={iconFxPreviewShown}
+      onPreviewChange={(on) => {
+        setIconFxPreviewOn(on);
+        if (on) {
+          setIconFxApplied(null);
+        }
+      }}
+      canApply={canApplyIconFx}
+      isApplying={isApplyingIconFx}
+      onApply={() => void applyIconFx()}
+    />
+  );
+
   const downloadCurrentIconPng = useCallback(async () => {
     if (layers.length === 0) {
       setToolbarError(t("errors:iconEditor.noVisibleLayers"));
@@ -3540,6 +3836,15 @@ export function IconEditorToolPanel() {
       >
         <Palette size={22} strokeWidth={1.7} aria-hidden />
         <span className="tm-ie-lab">{t("viewport.colorsTab")}</span>
+      </button>
+      <button
+        type="button"
+        className={mobileIconFxOpen ? "is-on" : undefined}
+        aria-expanded={mobileIconFxOpen}
+        onClick={() => toggleMobileSurface("iconFx")}
+      >
+        <WandSparkles size={22} strokeWidth={1.7} aria-hidden />
+        <span className="tm-ie-lab">{t("viewport.iconFxTab")}</span>
       </button>
       <button
         type="button"
@@ -4106,6 +4411,7 @@ export function IconEditorToolPanel() {
                   }}
                 >
                   <div
+                    ref={stageSlotRef}
                     className="tm-icon-editor-stage-scale-slot"
                     style={{
                       width: `${zoomTrackLayoutWidth}px`,
@@ -4212,13 +4518,13 @@ export function IconEditorToolPanel() {
                     {!hideGlow ? (
                       <>
                         {ROBOT_PART_DRAW_ORDER.map((partId, glowStackIndex) => {
-                          const glowLayer = layers.find(
+                          const glowLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "glow",
                           );
                           if (!glowLayer) {
                             return null;
                           }
-                          const primaryLayer = layers.find(
+                          const primaryLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "primary",
                           );
                           if (!primaryLayer) {
@@ -4230,7 +4536,7 @@ export function IconEditorToolPanel() {
                           const baseY = stageOriginY - stageOffset(primaryOffset.y, contentScale) + viewNudge.y;
                           const localDeltaX = stageOffset(glowLayer.offset.x - primaryOffset.x, contentScale);
                           const localDeltaY = -stageOffset(glowLayer.offset.y - primaryOffset.y, contentScale);
-                          const displayCanvas = displayFrameCanvases[glowLayer.frameName];
+                          const displayCanvas = stageSprites.canvases[glowLayer.frameName];
                           const { width: displayW, height: displayH } = layerDisplaySize(
                             displayCanvas,
                             glowLayer.frame.spriteSize,
@@ -4265,7 +4571,7 @@ export function IconEditorToolPanel() {
                                 onPointerCancel={onLayerPointerUp}
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[glowLayer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[glowLayer.frameName] ?? null}
                                   tint={glowLayer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4274,13 +4580,13 @@ export function IconEditorToolPanel() {
                           );
                         })}
                         {ROBOT_ECHO_PART_STACK.map((partId, echoGlowStackIndex) => {
-                          const glowLayer = layers.find(
+                          const glowLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "glow",
                           );
                           if (!glowLayer) {
                             return null;
                           }
-                          const primaryLayer = layers.find(
+                          const primaryLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "primary",
                           );
                           if (!primaryLayer) {
@@ -4295,7 +4601,7 @@ export function IconEditorToolPanel() {
                           );
                           const localDeltaX = stageOffset(glowLayer.offset.x - primaryOffset.x, contentScale);
                           const localDeltaY = -stageOffset(glowLayer.offset.y - primaryOffset.y, contentScale);
-                          const displayCanvas = displayFrameCanvases[glowLayer.frameName];
+                          const displayCanvas = stageSprites.canvases[glowLayer.frameName];
                           const { width: displayW, height: displayH } = layerDisplaySize(
                             displayCanvas,
                             glowLayer.frame.spriteSize,
@@ -4326,7 +4632,7 @@ export function IconEditorToolPanel() {
                                 aria-hidden
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[glowLayer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[glowLayer.frameName] ?? null}
                                   tint={glowLayer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4337,7 +4643,7 @@ export function IconEditorToolPanel() {
                       </>
                     ) : null}
                     {ROBOT_ECHO_PART_STACK.map((partId) => {
-                      const partLayers = layers.filter(
+                      const partLayers = stageLayers.filter(
                         (l) => l.robotPartId === partId && l.role !== "glow",
                       );
                       if (partLayers.length === 0) {
@@ -4377,7 +4683,7 @@ export function IconEditorToolPanel() {
                                     : 0;
                             const localDeltaX = stageOffset(layer.offset.x - primaryOffset.x, contentScale);
                             const localDeltaY = -stageOffset(layer.offset.y - primaryOffset.y, contentScale);
-                            const displayCanvas = displayFrameCanvases[layer.frameName];
+                            const displayCanvas = stageSprites.canvases[layer.frameName];
                             const { width: displayW, height: displayH } = layerDisplaySize(
                               displayCanvas,
                               layer.frame.spriteSize,
@@ -4399,7 +4705,7 @@ export function IconEditorToolPanel() {
                                 aria-hidden
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[layer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[layer.frameName] ?? null}
                                   tint={layer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4410,7 +4716,7 @@ export function IconEditorToolPanel() {
                       );
                     })}
                     {ROBOT_PART_DRAW_ORDER.map((partId) => {
-                      const partLayers = layers.filter(
+                      const partLayers = stageLayers.filter(
                         (l) => l.robotPartId === partId && l.role !== "glow",
                       );
                       if (partLayers.length === 0) {
@@ -4446,7 +4752,7 @@ export function IconEditorToolPanel() {
                                     : 0;
                             const localDeltaX = stageOffset(layer.offset.x - primaryOffset.x, contentScale);
                             const localDeltaY = -stageOffset(layer.offset.y - primaryOffset.y, contentScale);
-                            const displayCanvas = displayFrameCanvases[layer.frameName];
+                            const displayCanvas = stageSprites.canvases[layer.frameName];
                             const { width: displayW, height: displayH } = layerDisplaySize(
                               displayCanvas,
                               layer.frame.spriteSize,
@@ -4473,7 +4779,7 @@ export function IconEditorToolPanel() {
                                 onPointerCancel={onLayerPointerUp}
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[layer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[layer.frameName] ?? null}
                                   tint={layer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4489,13 +4795,13 @@ export function IconEditorToolPanel() {
                     {!hideGlow ? (
                       <>
                         {SPIDER_PART_DRAW_ORDER.map((partId, glowStackIndex) => {
-                          const glowLayer = layers.find(
+                          const glowLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "glow",
                           );
                           if (!glowLayer) {
                             return null;
                           }
-                          const primaryLayer = layers.find(
+                          const primaryLayer = stageLayers.find(
                             (l) => l.robotPartId === partId && l.role === "primary",
                           );
                           if (!primaryLayer) {
@@ -4507,7 +4813,7 @@ export function IconEditorToolPanel() {
                           const baseY = stageOriginY - stageOffset(primaryOffset.y, contentScale) + viewNudge.y;
                           const localDeltaX = stageOffset(glowLayer.offset.x - primaryOffset.x, contentScale);
                           const localDeltaY = -stageOffset(glowLayer.offset.y - primaryOffset.y, contentScale);
-                          const displayCanvas = displayFrameCanvases[glowLayer.frameName];
+                          const displayCanvas = stageSprites.canvases[glowLayer.frameName];
                           const { width: displayW, height: displayH } = layerDisplaySize(
                             displayCanvas,
                             glowLayer.frame.spriteSize,
@@ -4542,7 +4848,7 @@ export function IconEditorToolPanel() {
                                 onPointerCancel={onLayerPointerUp}
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[glowLayer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[glowLayer.frameName] ?? null}
                                   tint={glowLayer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4552,10 +4858,10 @@ export function IconEditorToolPanel() {
                         })}
                         {(["flipH", "copy"] as const).map((variant, echoGlowStackIndex) => {
                           const echoPartId = "02";
-                          const glowLayer = layers.find(
+                          const glowLayer = stageLayers.find(
                             (l) => l.robotPartId === echoPartId && l.role === "glow",
                           );
-                          const primaryLayer = layers.find(
+                          const primaryLayer = stageLayers.find(
                             (l) => l.robotPartId === echoPartId && l.role === "primary",
                           );
                           if (!glowLayer || !primaryLayer) {
@@ -4570,7 +4876,7 @@ export function IconEditorToolPanel() {
                           );
                           const localDeltaX = stageOffset(glowLayer.offset.x - primaryOffset.x, contentScale);
                           const localDeltaY = -stageOffset(glowLayer.offset.y - primaryOffset.y, contentScale);
-                          const displayCanvas = displayFrameCanvases[glowLayer.frameName];
+                          const displayCanvas = stageSprites.canvases[glowLayer.frameName];
                           const { width: displayW, height: displayH } = layerDisplaySize(
                             displayCanvas,
                             glowLayer.frame.spriteSize,
@@ -4601,7 +4907,7 @@ export function IconEditorToolPanel() {
                                 aria-hidden
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[glowLayer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[glowLayer.frameName] ?? null}
                                   tint={glowLayer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4613,7 +4919,7 @@ export function IconEditorToolPanel() {
                     ) : null}
                     {(["flipH", "copy"] as const).map((variant) => {
                       const echoPartId = "02";
-                      const partLayers = layers.filter(
+                      const partLayers = stageLayers.filter(
                         (l) => l.robotPartId === echoPartId && l.role !== "glow",
                       );
                       if (partLayers.length === 0) {
@@ -4656,7 +4962,7 @@ export function IconEditorToolPanel() {
                                     : 0;
                             const localDeltaX = stageOffset(layer.offset.x - primaryOffset.x, contentScale);
                             const localDeltaY = -stageOffset(layer.offset.y - primaryOffset.y, contentScale);
-                            const displayCanvas = displayFrameCanvases[layer.frameName];
+                            const displayCanvas = stageSprites.canvases[layer.frameName];
                             const { width: displayW, height: displayH } = layerDisplaySize(
                               displayCanvas,
                               layer.frame.spriteSize,
@@ -4678,7 +4984,7 @@ export function IconEditorToolPanel() {
                                 aria-hidden
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[layer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[layer.frameName] ?? null}
                                   tint={layer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4689,7 +4995,7 @@ export function IconEditorToolPanel() {
                       );
                     })}
                     {SPIDER_PART_DRAW_ORDER.map((partId) => {
-                      const partLayers = layers.filter(
+                      const partLayers = stageLayers.filter(
                         (l) => l.robotPartId === partId && l.role !== "glow",
                       );
                       if (partLayers.length === 0) {
@@ -4725,7 +5031,7 @@ export function IconEditorToolPanel() {
                                     : 0;
                             const localDeltaX = stageOffset(layer.offset.x - primaryOffset.x, contentScale);
                             const localDeltaY = -stageOffset(layer.offset.y - primaryOffset.y, contentScale);
-                            const displayCanvas = displayFrameCanvases[layer.frameName];
+                            const displayCanvas = stageSprites.canvases[layer.frameName];
                             const { width: displayW, height: displayH } = layerDisplaySize(
                               displayCanvas,
                               layer.frame.spriteSize,
@@ -4752,7 +5058,7 @@ export function IconEditorToolPanel() {
                                 onPointerCancel={onLayerPointerUp}
                               >
                                 <LayerCanvas
-                                  sourceCanvas={displayFrameCanvases[layer.frameName] ?? null}
+                                  sourceCanvas={stageSprites.canvases[layer.frameName] ?? null}
                                   tint={layer.tint}
                                   contentScale={contentScale}
                                 />
@@ -4763,10 +5069,10 @@ export function IconEditorToolPanel() {
                       );
                     })}
                   </>
-                ) : layers.map((layer) => {
+                ) : stageLayers.map((layer) => {
                       const anchorCenterX = STAGE_ORIGIN_X + stageOffset(layer.offset.x, contentScale);
                       const anchorCenterY = stageOriginY - stageOffset(layer.offset.y, contentScale);
-                      const displayCanvas = displayFrameCanvases[layer.frameName];
+                      const displayCanvas = stageSprites.canvases[layer.frameName];
                       const { width: displayW, height: displayH } = layerDisplaySize(
                         displayCanvas,
                         layer.frame.spriteSize,
@@ -4792,7 +5098,7 @@ export function IconEditorToolPanel() {
                           onPointerCancel={onLayerPointerUp}
                         >
                           <LayerCanvas
-                            sourceCanvas={displayFrameCanvases[layer.frameName] ?? null}
+                            sourceCanvas={stageSprites.canvases[layer.frameName] ?? null}
                             tint={layer.tint}
                             contentScale={contentScale}
                           />
@@ -4904,7 +5210,7 @@ export function IconEditorToolPanel() {
               panelLimits={PANEL_LIMITS.iconPlist}
               desktopClassName={`tm-icon-editor-plist-overlay${
                 plistPanelCollapsed ? " tm-icon-editor-side-panel--collapsed" : ""
-              }${pcSideTab === "colors" ? " is-colors-tab" : ""}`}
+              }${pcSideTab === "inspector" ? "" : " is-inspector-hidden"}`}
               collapsed={plistPanelCollapsed}
               desktopHead={
                 <div className="tm-icon-editor-side-panel-head">
@@ -4927,6 +5233,7 @@ export function IconEditorToolPanel() {
                       options={[
                         { value: "inspector", label: t("viewport.inspectorTab") },
                         { value: "colors", label: t("viewport.colorsTab") },
+                        { value: "iconFx", label: t("viewport.iconFxTab") },
                       ]}
                     />
                   )}
@@ -5220,6 +5527,17 @@ export function IconEditorToolPanel() {
                   {colorControls}
                 </div>
               ) : null}
+              {!mobileShell && pcSideTab === "iconFx" ? (
+                <div
+                  className="tm-icon-editor-pc-fx"
+                  role="tabpanel"
+                  id="tm-icon-editor-side-panel-iconFx"
+                  aria-labelledby="tm-icon-editor-side-tab-iconFx"
+                >
+                  <div className="tm-icon-editor-pc-fx-scroll">{iconFxControls}</div>
+                  {iconFxActions}
+                </div>
+              ) : null}
             </IconEditorPanelShell>
             {mobileShell ? (
               <MobileSheet
@@ -5231,6 +5549,19 @@ export function IconEditorToolPanel() {
                 size="half"
               >
                 {colorControls}
+              </MobileSheet>
+            ) : null}
+            {mobileShell ? (
+              <MobileSheet
+                open={mobileIconFxOpen}
+                onClose={closeMobileSurface}
+                title={t("viewport.iconFxTab")}
+                kicker={t("navigation:tools.iconEditor.label")}
+                className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-sheet-fx"
+                size="half"
+                footer={iconFxActions}
+              >
+                <div ref={setIconFxSheetContent}>{iconFxControls}</div>
               </MobileSheet>
             ) : null}
             </div>

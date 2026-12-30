@@ -8,12 +8,16 @@ import { readFileSync } from "node:fs";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initAppI18n } from "../../i18n";
-import type {
-  IconEditorFrameInfo,
-  IconEditorFrameTextureUpdate,
-  IconEditorPoint,
-} from "../../services/tauriIconEditor";
+import type { IconEditorFrameTextureUpdate } from "../../services/tauriIconEditor";
 import { IconEditorToolPanel } from "./IconEditorToolPanel";
+import {
+  bitmapOf,
+  button,
+  click,
+  sheetOf,
+  stubBrowser,
+  type SheetFrame,
+} from "./iconEditorTestHarness";
 
 const mocks = vi.hoisted(() => ({
   getIconEditorSheetInfo: vi.fn(),
@@ -35,134 +39,23 @@ vi.mock("../../services/tauriIconEditor", async (importOriginal) => ({
   saveIconEditorPlist: mocks.saveIconEditorPlist,
 }));
 
-type Bitmap = { width: number; height: number; data: Uint8ClampedArray };
-
-/** jsdom has no canvas. This one keeps pixels, and its data URLs are keys into `bitmaps`. */
-const bitmaps = new Map<string, Bitmap>();
-const canvasPixels = new WeakMap<HTMLCanvasElement, Bitmap>();
-
-function toDataUrl(bitmap: Bitmap): string {
-  const url = `data:image/png;base64,${bitmap.width}x${bitmap.height}:${[...bitmap.data].join()}`;
-  bitmaps.set(url, { ...bitmap, data: bitmap.data.slice() });
-  return url;
-}
-
-function pixelsOf(canvas: HTMLCanvasElement): Bitmap {
-  let pixels = canvasPixels.get(canvas);
-  if (!pixels || pixels.width !== canvas.width || pixels.height !== canvas.height) {
-    const { width, height } = canvas;
-    pixels = { width, height, data: new Uint8ClampedArray(width * height * 4) };
-    canvasPixels.set(canvas, pixels);
-  }
-  return pixels;
-}
-
-class ImageStub {
-  onload: (() => void) | null = null;
-  bitmap: Bitmap = { width: 0, height: 0, data: new Uint8ClampedArray() };
-  set src(url: string) {
-    this.bitmap = bitmaps.get(url)!;
-    queueMicrotask(() => this.onload?.());
-  }
-  get width(): number {
-    return this.bitmap.width;
-  }
-  get height(): number {
-    return this.bitmap.height;
-  }
-}
-
-function contextFor(canvas: HTMLCanvasElement) {
-  const image = (width: number, height: number): Bitmap => ({
-    width,
-    height,
-    data: new Uint8ClampedArray(width * height * 4),
-  });
-  return {
-    canvas,
-    clearRect: () => undefined,
-    createImageData: image,
-    getImageData: () => ({ ...pixelsOf(canvas), data: pixelsOf(canvas).data.slice() }),
-    putImageData: (next: Bitmap) => pixelsOf(canvas).data.set(next.data),
-    /** Copies without scaling, which is all the editor needs for a UHD sheet. */
-    drawImage: (source: HTMLCanvasElement | ImageStub, ...args: number[]) => {
-      const from = source instanceof ImageStub ? source.bitmap : pixelsOf(source);
-      const [sx, sy, dx, dy] = args.length === 8 ? [args[0], args[1], args[4], args[5]] : [0, 0, ...args];
-      const to = pixelsOf(canvas);
-      for (let y = 0; y < to.height - dy; y += 1) {
-        for (let x = 0; x < to.width - dx; x += 1) {
-          if (x + sx < from.width && y + sy < from.height) {
-            const at = ((y + sy) * from.width + x + sx) * 4;
-            to.data.set(from.data.subarray(at, at + 4), ((y + dy) * to.width + x + dx) * 4);
-          }
-        }
-      }
-    },
-  };
-}
-
 const OUTLINED = [".####.", "#....#", "#.WW.#", ".####."];
 /** The hole and one pixel under everything around it, but not outside the outline. */
 const OUTLINED_FILL = [".oooo.", "oooooo", "oooooo", ".oooo."];
 
-function drawing(rows: readonly string[]): string {
-  const colors: Record<string, number[]> = { "#": [0, 0, 0, 255], W: [255, 255, 255, 255] };
-  return toDataUrl({
-    width: rows[0].length,
-    height: rows.length,
-    data: new Uint8ClampedArray(rows.flatMap((row) => [...row].flatMap((key) => colors[key] ?? [0, 0, 0, 0]))),
-  });
-}
-
 function filledRows({ pngDataUrl }: IconEditorFrameTextureUpdate): string[] {
-  const { width, height, data } = bitmaps.get(pngDataUrl)!;
+  const { width, height, data } = bitmapOf(pngDataUrl);
   return Array.from({ length: height }, (_, y) =>
     Array.from({ length: width }, (_, x) => (data[(y * width + x) * 4 + 3] === 255 ? "o" : ".")).join(""),
   );
 }
 
-type SheetFrame = { rows: readonly string[]; offset?: IconEditorPoint; rotated?: boolean };
-
 let root: Root;
 
-const button = (name: string): HTMLButtonElement => {
-  const found = [...document.querySelectorAll("button")].find((candidate) =>
-    [candidate.getAttribute("aria-label"), candidate.textContent?.trim()].includes(name),
-  );
-  if (!found) {
-    throw new Error(`missing button: ${name}`);
-  }
-  return found;
-};
-
-async function click(name: string): Promise<void> {
-  await act(async () => {
-    button(name).click();
-    // Undo, redo and generated sprites reach the state after their images are decoded.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
 async function openSheet(frames: Record<string, SheetFrame>): Promise<void> {
-  mocks.getIconEditorSheetInfo.mockResolvedValue({
-    plistPath: "/game/icons/sheet-uhd.plist",
-    atlasPath: "/game/icons/sheet-uhd.png",
-    atlasSize: { width: 64, height: 64 },
-    frames: Object.entries(frames).map(([name, { rows, offset, rotated }]): IconEditorFrameInfo => {
-      const size = { width: rows[0].length, height: rows.length };
-      return {
-        name,
-        textureRect: { x: 0, y: 0, ...size },
-        spriteSize: size,
-        spriteSourceSize: size,
-        spriteOffset: offset ?? { x: 0, y: 0 },
-        textureRotated: rotated ?? false,
-      };
-    }),
-  });
-  mocks.extractIconEditorFrames.mockResolvedValue(
-    Object.entries(frames).map(([name, { rows }]) => ({ name, pngDataUrl: drawing(rows) })),
-  );
+  const { info, extracted } = sheetOf("/game/icons/sheet-uhd.plist", frames);
+  mocks.getIconEditorSheetInfo.mockResolvedValue(info);
+  mocks.extractIconEditorFrames.mockResolvedValue(extracted);
   await click("Open sheet");
   await click("Secondary");
 }
@@ -175,24 +68,7 @@ async function save(): Promise<IconEditorFrameTextureUpdate[]> {
 }
 
 beforeEach(async () => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe(): void {}
-      disconnect(): void {}
-    },
-  );
-  vi.stubGlobal("Image", ImageStub);
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    return contextFor(this) as unknown as null;
-  });
-  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (
-    this: HTMLCanvasElement,
-  ) {
-    return toDataUrl(pixelsOf(this));
-  });
+  stubBrowser();
   (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
   window.localStorage.clear();
   window.history.replaceState(null, "", "/?shell=desktop");

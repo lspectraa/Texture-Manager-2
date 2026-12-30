@@ -70,6 +70,7 @@ const iconEditor = {
     framesTab: "Images",
     inspectorTab: "Inspecteur",
     colorsTab: "Couleurs",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Icon color tint options",
     colorsTargetsAria: "Tint layer",
     colorsPaletteAria: "Color palette",
@@ -143,6 +144,26 @@ const iconEditor = {
     hint: "Remplit les parties transparentes de ce composant avec la couleur 2, un pixel sous le dessin qui les entoure pour éviter tout interstice. Remplace le sprite secondaire actuel.",
     needsPrimary: "Ajoutez d’abord un sprite primaire pour ce composant.",
     nothingToFill: "Ce composant n’a aucune zone transparente à l’intérieur d’un contour fermé : la couleur 2 ne serait visible nulle part.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra et capsule",
+    fitTitle: "Qualité et pixel art",
+    showPreview: "Afficher l’aperçu",
+    apply: "Appliquer à l’icône",
+    applying: "Application…",
+    applyHint:
+      "Ajoute ces effets à l’icône en une seule étape que vous pouvez annuler. Aucune autre icône n’est modifiée.",
+    generatedGlow:
+      "Le glow généré ne reçoit pas d’effets. Il est redessiné autour de l’icône après l’application.",
+    notices: {
+      noIcon: "Ouvrez une feuille d’icône pour utiliser Icon FX.",
+      noEffect: "Activez un effet pour le voir sur cette icône.",
+      noSprites: "Cette icône n’a aucun sprite des types activés.",
+      previewing: "Ceci est un aperçu. Appliquez-le pour conserver les effets.",
+      previewOff: "L’aperçu est désactivé. Vous pouvez quand même appliquer les effets.",
+      applied: "Effets appliqués. Enregistrez l’icône pour les conserver.",
+      iconChanged: "L’icône a changé avant que les effets soient prêts. Appliquez-les à nouveau.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Sélectionner une sheet plist",

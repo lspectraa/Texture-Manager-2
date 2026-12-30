@@ -70,6 +70,7 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     framesTab: "Khung",
     inspectorTab: "Thuộc tính",
     colorsTab: "Màu",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Tùy chọn nhuộm màu icon",
     colorsTargetsAria: "Lớp nhuộm",
     colorsPaletteAria: "Bảng màu",
@@ -142,6 +143,26 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hint: "Tô màu 2 vào các phần trong suốt của thành phần này và lấn một pixel xuống dưới nét vẽ xung quanh để không lộ khe hở. Thay thế sprite phụ hiện tại.",
     needsPrimary: "Hãy thêm sprite chính cho thành phần này trước.",
     nothingToFill: "Thành phần này không có vùng trong suốt nào bên trong đường viền khép kín, nên màu 2 sẽ không hiển thị ở đâu cả.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra và viên nang",
+    fitTitle: "Chất lượng và pixel art",
+    showPreview: "Hiện xem trước",
+    apply: "Áp dụng cho icon",
+    applying: "Đang áp dụng…",
+    applyHint:
+      "Thêm các hiệu ứng này vào icon trong một bước có thể hoàn tác. Không icon nào khác bị thay đổi.",
+    generatedGlow:
+      "Glow tạo tự động không nhận hiệu ứng. Nó được vẽ lại quanh icon sau khi bạn áp dụng.",
+    notices: {
+      noIcon: "Mở một sheet icon để dùng Icon FX.",
+      noEffect: "Bật một hiệu ứng để xem nó trên icon này.",
+      noSprites: "Icon này không có sprite thuộc các loại đang bật.",
+      previewing: "Đây là bản xem trước. Hãy áp dụng để giữ các hiệu ứng.",
+      previewOff: "Xem trước đang tắt. Bạn vẫn có thể áp dụng các hiệu ứng.",
+      applied: "Đã áp dụng hiệu ứng. Hãy lưu icon để giữ chúng.",
+      iconChanged: "Icon đã thay đổi trước khi hiệu ứng sẵn sàng. Hãy áp dụng lại.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Chọn sheet plist",

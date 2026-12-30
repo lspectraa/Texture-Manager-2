@@ -69,6 +69,7 @@ const iconEditor = {
     framesTab: "Frames",
     inspectorTab: "Inspector",
     colorsTab: "Colors",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Icon color tint options",
     colorsTargetsAria: "Tint layer",
     colorsPaletteAria: "Color palette",
@@ -141,6 +142,25 @@ const iconEditor = {
     hint: "Fills the see-through parts of this component with color 2, one pixel under the artwork around them so no gaps show. Replaces the current secondary sprite.",
     needsPrimary: "Add a primary sprite for this component first.",
     nothingToFill: "This component has no see-through area inside a closed outline, so color 2 has nowhere to show.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra and capsule",
+    fitTitle: "Quality and pixel art",
+    showPreview: "Show preview",
+    apply: "Apply to icon",
+    applying: "Applying…",
+    applyHint: "Add these effects to this icon as one step you can undo. No other icon is changed.",
+    generatedGlow:
+      "The generated glow gets no effects. It is drawn again around the icon after you apply.",
+    notices: {
+      noIcon: "Open an icon sheet to use Icon FX.",
+      noEffect: "Switch on an effect to see it on this icon.",
+      noSprites: "This icon has no sprites of the types that are on.",
+      previewing: "This is a preview. Apply it to keep the effects.",
+      previewOff: "The preview is off. You can still apply the effects.",
+      applied: "Effects applied. Save the icon to keep them.",
+      iconChanged: "The icon changed before the effects were ready. Apply them again.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Select plist sheet",

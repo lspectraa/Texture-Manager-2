@@ -1613,7 +1613,7 @@ html[data-shell="mobile"] {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 4px 2px;
+  padding: 4px 0;
   border: 0;
   border-radius: 14px;
   background: none;
@@ -1622,7 +1622,9 @@ html[data-shell="mobile"] {
 }
 [data-shell="mobile"] .tm-ie-dock > button .tm-ie-lab {
   max-width: 100%;
-  letter-spacing: 0.02em;
+  /* Narrower than the mono face, so six labels fit next to each other. */
+  font-family: var(--f-ui);
+  letter-spacing: 0;
   text-transform: none;
   color: inherit;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from "react";
 import {
+  MASS_FX_STORAGE_KEY,
   initialMassFxHistory,
   loadStoredMassFxOptions,
   massFxHistoryReducer,
@@ -18,14 +19,17 @@ function browserStorage(): Storage | null {
 
 /**
  * The Mass FX style with its undo and redo steps. It starts from the style of the last session
- * and saves every change, so the style is still there after the app is closed.
+ * and saves every change, so the style is still there after the app is closed. Icon FX keeps its
+ * style the same way, under a `storageKey` of its own.
  */
-export function useMassFxHistory(): [MassFxHistory, (action: MassFxHistoryAction) => void] {
+export function useMassFxHistory(
+  storageKey: string = MASS_FX_STORAGE_KEY,
+): [MassFxHistory, (action: MassFxHistoryAction) => void] {
   const [history, dispatch] = useReducer(massFxHistoryReducer, undefined, () =>
-    initialMassFxHistory(loadStoredMassFxOptions(browserStorage())),
+    initialMassFxHistory(loadStoredMassFxOptions(browserStorage(), storageKey)),
   );
   useEffect(() => {
-    storeMassFxOptions(browserStorage(), history.present);
-  }, [history.present]);
+    storeMassFxOptions(browserStorage(), history.present, storageKey);
+  }, [history.present, storageKey]);
   return [history, dispatch];
 }

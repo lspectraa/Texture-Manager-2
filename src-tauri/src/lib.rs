@@ -10,6 +10,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
+use crate::core::mass_fx::icon::{render_icon_fx, IconFxResult, IconFxSprite};
 use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview};
 use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
 use crate::core::executor::execute_operation_plan;
@@ -1176,6 +1177,20 @@ async fn mass_fx_preview_cmd(
     .await
 }
 
+/// Icon FX. `sheet` is only the name of the open sheet, which tells its quality; no file is touched.
+#[tauri::command]
+async fn icon_fx_render_cmd(
+    sheet: String,
+    sprites: Vec<IconFxSprite>,
+    options: MassFxOptions,
+) -> Result<IconFxResult, String> {
+    run_blocking(move || {
+        let options = normalize_mass_fx_options(options).map_err(|err| err.to_string())?;
+        render_icon_fx(&sheet, &sprites, &options).map_err(|err| err.to_string())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn particle_editor_preview_icon_cmd(
     refresh: Option<bool>,
@@ -1307,6 +1322,7 @@ pub fn run() {
             generate_icon_glow_cmd,
             glow_maker_preview_cmd,
             mass_fx_preview_cmd,
+            icon_fx_render_cmd,
             particle_editor_preview_icon_cmd,
             particle_editor_sheet_frame_cmd,
             icon_editor_sheet_info,

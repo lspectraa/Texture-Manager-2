@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { MassFxOptions } from "../../../domain/massFx";
+import { MASS_FX_PREVIEW_DEBOUNCE_MS, type MassFxOptions } from "../../../domain/massFx";
 import { getMassFxPreview, type MassFxPreview } from "../../../services/tauriMassFx";
 import { SegmentedControl } from "../layout";
-
-/** Wait this long after the last change before asking for a new preview. */
-const PREVIEW_DEBOUNCE_MS = 200;
 
 type PreviewView = "after" | "both" | "before";
 type PreviewBackdrop = "checker" | "dark" | "light";
@@ -73,7 +70,7 @@ export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
           if (current !== generation.current) return;
           setLoading(false);
         });
-    }, PREVIEW_DEBOUNCE_MS);
+    }, MASS_FX_PREVIEW_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [folder, options, reloadKey, t]);
 

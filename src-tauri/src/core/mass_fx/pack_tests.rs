@@ -43,10 +43,10 @@ use crate::core::pack_test_support::{tree_bytes, TestLibrary};
 use crate::core::report::{OperationReport, ReportLevel};
 use crate::core::splitter::split_sheet_candidate_memory;
 
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl Scratch {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -59,7 +59,7 @@ impl Scratch {
         Self(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -82,7 +82,7 @@ fn layout_without_geometry_dash(root: &Path) -> GameFilesLayout {
     }
 }
 
-fn soft_disc(side: u32, color: [u8; 3]) -> RgbaImage {
+pub(super) fn soft_disc(side: u32, color: [u8; 3]) -> RgbaImage {
     let mut image = RgbaImage::new(side, side);
     let center = (side as f32 - 1.0) / 2.0;
     let radius = side as f32 / 2.0 - 1.0;
@@ -95,7 +95,7 @@ fn soft_disc(side: u32, color: [u8; 3]) -> RgbaImage {
 }
 
 /// Writes `{stem}.plist` and `{stem}.png` with the frames side by side.
-fn write_icon_sheet(folder: &Path, stem: &str, frames: &[(&str, RgbaImage)]) {
+pub(super) fn write_icon_sheet(folder: &Path, stem: &str, frames: &[(&str, RgbaImage)]) {
     const GAP: u32 = 2;
     fs::create_dir_all(folder).expect("sheet folder");
     let width: u32 = frames.iter().map(|(_, sprite)| sprite.width() + GAP).sum();
@@ -129,7 +129,7 @@ fn write_icon_sheet(folder: &Path, stem: &str, frames: &[(&str, RgbaImage)]) {
     atlas.save(folder.join(format!("{stem}.png"))).expect("png");
 }
 
-fn read_sheet(folder: &Path, stem: &str) -> (plist::Value, BTreeMap<String, RgbaImage>) {
+pub(super) fn read_sheet(folder: &Path, stem: &str) -> (plist::Value, BTreeMap<String, RgbaImage>) {
     let candidate = SheetCandidate {
         stem: stem.to_string(),
         relative_dir: PathBuf::new(),
@@ -143,7 +143,7 @@ fn read_sheet(folder: &Path, stem: &str) -> (plist::Value, BTreeMap<String, Rgba
 
 /// The picture without the empty rows and columns around it, and without the colour a fully
 /// transparent pixel may carry.
-fn trimmed(image: &RgbaImage) -> RgbaImage {
+pub(super) fn trimmed(image: &RgbaImage) -> RgbaImage {
     let mut picture = match occupied_bounds(image) {
         Some((x, y, w, h)) => image::imageops::crop_imm(image, x, y, w, h).to_image(),
         None => RgbaImage::new(1, 1),
@@ -158,7 +158,7 @@ fn trimmed(image: &RgbaImage) -> RgbaImage {
 
 /// Why two pictures are not the same. Packing a sheet can move the colour of a part-transparent
 /// pixel by one level, which is not a difference.
-fn picture_difference(packed: &RgbaImage, drawn: &RgbaImage) -> Option<String> {
+pub(super) fn picture_difference(packed: &RgbaImage, drawn: &RgbaImage) -> Option<String> {
     if packed.dimensions() != drawn.dimensions() {
         return Some(format!("{:?} against {:?}", packed.dimensions(), drawn.dimensions()));
     }
@@ -171,13 +171,13 @@ fn picture_difference(packed: &RgbaImage, drawn: &RgbaImage) -> Option<String> {
     None
 }
 
-fn assert_same_picture(label: &str, packed: &RgbaImage, drawn: &RgbaImage) {
+pub(super) fn assert_same_picture(label: &str, packed: &RgbaImage, drawn: &RgbaImage) {
     if let Some(difference) = picture_difference(packed, drawn) {
         panic!("{label}: {difference}");
     }
 }
 
-fn stroke(size: u16, color: [u8; 3]) -> Effect {
+pub(super) fn stroke(size: u16, color: [u8; 3]) -> Effect {
     Effect::Stroke(StrokeEffect {
         size,
         color,
@@ -185,7 +185,7 @@ fn stroke(size: u16, color: [u8; 3]) -> Effect {
     })
 }
 
-fn shadow(distance: u16, size: u16) -> Effect {
+pub(super) fn shadow(distance: u16, size: u16) -> Effect {
     Effect::DropShadow(ShadowEffect {
         distance,
         size,
@@ -194,7 +194,7 @@ fn shadow(distance: u16, size: u16) -> Effect {
     })
 }
 
-fn options_with(effects: Vec<Effect>) -> MassFxOptions {
+pub(super) fn options_with(effects: Vec<Effect>) -> MassFxOptions {
     MassFxOptions {
         style: MassFxStyle {
             effects,
@@ -204,7 +204,7 @@ fn options_with(effects: Vec<Effect>) -> MassFxOptions {
     }
 }
 
-fn run(
+pub(super) fn run(
     root: &Path,
     input: &Path,
     output: &Path,
@@ -318,7 +318,7 @@ fn a_run_writes_styled_sheets_to_its_own_folder_and_leaves_the_pack_alone() {
     );
 }
 
-fn sprite_offset(plist_root: &plist::Value, frame: &str) -> (f32, f32) {
+pub(super) fn sprite_offset(plist_root: &plist::Value, frame: &str) -> (f32, f32) {
     let text = plist_root
         .as_dictionary()
         .and_then(|root| root.get("frames"))
@@ -384,7 +384,7 @@ fn an_hd_sheet_uses_half_the_pixel_values_unless_told_not_to() {
 }
 
 /// The sprite types that are on in each of the sixteen ways to set the four toggles.
-fn every_choice_of_sprite_types() -> impl Iterator<Item = StyledSpriteTypes> {
+pub(super) fn every_choice_of_sprite_types() -> impl Iterator<Item = StyledSpriteTypes> {
     (0..16u8).map(|bits| StyledSpriteTypes {
         primary: bits & 1 != 0,
         secondary: bits & 2 != 0,
@@ -393,7 +393,7 @@ fn every_choice_of_sprite_types() -> impl Iterator<Item = StyledSpriteTypes> {
     })
 }
 
-const ALL_SPRITE_TYPES: StyledSpriteTypes = StyledSpriteTypes {
+pub(super) const ALL_SPRITE_TYPES: StyledSpriteTypes = StyledSpriteTypes {
     primary: true,
     secondary: true,
     extra: true,
@@ -401,7 +401,7 @@ const ALL_SPRITE_TYPES: StyledSpriteTypes = StyledSpriteTypes {
 };
 
 /// A UFO, the icon with the most layers. Every layer has a colour and a size of its own.
-fn ufo_layers() -> [(&'static str, RgbaImage); 5] {
+pub(super) fn ufo_layers() -> [(&'static str, RgbaImage); 5] {
     [
         ("bird_01_001.png", soft_disc(40, [240, 240, 240])),
         (
@@ -790,7 +790,7 @@ fn a_run_reports_its_progress_to_the_end() {
     assert_eq!((last.sprites_completed, last.sprites_total), (12, 12));
 }
 
-fn decode_data_url(url: &str) -> RgbaImage {
+pub(super) fn decode_data_url(url: &str) -> RgbaImage {
     let encoded = url.strip_prefix("data:image/png;base64,").expect("png data url");
     let bytes = BASE64_STANDARD.decode(encoded).expect("base64");
     image::load_from_memory(&bytes).expect("png").to_rgba8()
@@ -1047,11 +1047,11 @@ fn options_from_before_the_toggles_are_read_with_the_new_defaults() {
 // ---------------------------------------------------------------------------------------------
 // Real packs
 
-const PACKS_DIR_ENV: &str = "TM_MASS_FX_PACKS_DIR";
+pub(super) const PACKS_DIR_ENV: &str = "TM_MASS_FX_PACKS_DIR";
 const REPORT_DIR_ENV: &str = "TM_MASS_FX_REPORT_DIR";
 
 /// Packs with an `icons` folder: the pack's folder, and the folder inside it that holds `icons`.
-const REAL_PACKS: [(&str, &str); 5] = [
+pub(super) const REAL_PACKS: [(&str, &str); 5] = [
     ("technical-emiika", ""),
     ("meikyu", "Resources"),
     ("sunix-thingy-2", "Sunix Thingy 2"),
@@ -1148,7 +1148,7 @@ fn single_effect_styles() -> Vec<(&'static str, MassFxStyle)> {
 }
 
 /// The effects together, as a pack author might stack them.
-fn combined_style() -> MassFxStyle {
+pub(super) fn combined_style() -> MassFxStyle {
     MassFxStyle {
         effects: vec![
             Effect::BevelEmboss(BevelEmbossEffect {
@@ -1180,7 +1180,7 @@ fn combined_style() -> MassFxStyle {
     }
 }
 
-fn sheet_stems(icons: &Path) -> Vec<String> {
+pub(super) fn sheet_stems(icons: &Path) -> Vec<String> {
     let mut stems: Vec<String> = fs::read_dir(icons)
         .expect("icons folder")
         .filter_map(|entry| {
@@ -1195,7 +1195,7 @@ fn sheet_stems(icons: &Path) -> Vec<String> {
 }
 
 /// Copies the sheets named in `stems` from a read-only pack to a folder a test may write to.
-fn copy_sheets(source_icons: &Path, stems: &[String], target_pack: &Path) {
+pub(super) fn copy_sheets(source_icons: &Path, stems: &[String], target_pack: &Path) {
     let icons = target_pack.join("icons");
     fs::create_dir_all(&icons).expect("copy folder");
     for stem in stems {
@@ -1551,14 +1551,14 @@ fn effects_around_a_pixel() -> Vec<(&'static str, Effect)> {
 }
 
 /// An icon in the middle of a frame with room around it.
-fn roomy_icon() -> RgbaImage {
+pub(super) fn roomy_icon() -> RgbaImage {
     let mut frame = RgbaImage::new(80, 72);
     image::imageops::replace(&mut frame, &soft_disc(30, [240, 200, 90]), 24, 20);
     frame
 }
 
 /// The same icon with loose pixels: one far from it, and a diagonal pair.
-fn with_loose_pixels(icon: &RgbaImage) -> RgbaImage {
+pub(super) fn with_loose_pixels(icon: &RgbaImage) -> RgbaImage {
     let mut frame = icon.clone();
     for (x, y, alpha) in [(4, 5, 255), (70, 60, 90), (71, 61, 255)] {
         assert_eq!(frame.get_pixel(x, y)[3], 0);
@@ -1829,7 +1829,7 @@ fn the_preview_keeps_the_icon_in_place_under_a_far_shadow() {
 }
 
 /// Shadows as far as they go towards every side: more than the memory limit allows.
-fn far_shadows_all_around() -> Vec<Effect> {
+pub(super) fn far_shadows_all_around() -> Vec<Effect> {
     [45, 135, -45, -135]
         .into_iter()
         .map(|angle| {

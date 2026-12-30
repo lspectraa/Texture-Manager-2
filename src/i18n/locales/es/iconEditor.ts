@@ -75,6 +75,7 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     framesTab: "Fotogramas",
     inspectorTab: "Inspector",
     colorsTab: "Colores",
+    iconFxTab: "Icon FX",
     colorsPanelAria: "Icon color tint options",
     colorsTargetsAria: "Tint layer",
     colorsPaletteAria: "Color palette",
@@ -155,6 +156,27 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     hint: "Rellena con el color 2 las partes transparentes de este componente y un píxel por debajo del dibujo que las rodea, para que no se vean huecos. Reemplaza el sprite secundario actual.",
     needsPrimary: "Añade primero un sprite primario para este componente.",
     nothingToFill: "Este componente no tiene ninguna zona transparente dentro de un contorno cerrado, así que el color 2 no se vería.",
+  },
+  iconFx: {
+    extraAndCapsule: "Extra y cápsula",
+    fitTitle: "Calidad y pixel art",
+    showPreview: "Mostrar vista previa",
+    apply: "Aplicar al icono",
+    applying: "Aplicando…",
+    applyHint:
+      "Añade estos efectos al icono en un solo paso que puedes deshacer. No se cambia ningún otro icono.",
+    generatedGlow:
+      "El brillo generado no recibe efectos. Se vuelve a dibujar alrededor del icono después de aplicarlos.",
+    notices: {
+      noIcon: "Abre una hoja de icono para usar Icon FX.",
+      noEffect: "Activa un efecto para verlo en este icono.",
+      noSprites: "Este icono no tiene sprites de los tipos activados.",
+      previewing: "Esto es una vista previa. Aplícala para conservar los efectos.",
+      previewOff: "La vista previa está desactivada. Aun así puedes aplicar los efectos.",
+      applied: "Efectos aplicados. Guarda el icono para conservarlos.",
+      iconChanged:
+        "El icono cambió antes de que los efectos estuvieran listos. Aplícalos de nuevo.",
+    },
   },
   dialogs: {
     selectPlistSheet: "Seleccionar hoja plist",
