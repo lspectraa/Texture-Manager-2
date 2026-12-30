@@ -255,6 +255,7 @@ fn try_tool(
         OperationOptions::GeodeButtons(_) => OperationKind::GeodeButtons,
         OperationOptions::Upscaler(_) => OperationKind::Upscaler,
         OperationOptions::MenuRecolor(_) => OperationKind::MenuRecolor,
+        OperationOptions::MassFx(_) => OperationKind::MassFx,
     };
     let plan = OperationPlan {
         kind,

@@ -10,6 +10,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
+use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview, MAX_PREVIEW_ICONS};
+use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
     bootstrap_game_files, invalidate_geometry_dash_detection_cache, refresh_game_files_layout,
@@ -1150,6 +1152,35 @@ async fn glow_maker_preview_cmd(
 }
 
 #[tauri::command]
+async fn mass_fx_preview_cmd(
+    input_dir: String,
+    options: MassFxOptions,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    refresh: Option<bool>,
+    game_files: tauri::State<'_, GameFilesState>,
+) -> Result<MassFxPreview, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        // The same checks a run makes on its input folder.
+        let input = crate::core::safe_fs::parse_user_absolute_path(&input_dir)
+            .map_err(|err| err.to_string())?;
+        crate::core::safe_fs::ensure_user_directory_path(&input).map_err(|err| err.to_string())?;
+        let options = normalize_mass_fx_options(options).map_err(|err| err.to_string())?;
+        mass_fx_preview(
+            &input,
+            &options,
+            offset.unwrap_or(0),
+            limit.unwrap_or(MAX_PREVIEW_ICONS),
+            refresh.unwrap_or(false),
+            &layout,
+        )
+        .map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 async fn particle_editor_preview_icon_cmd(
     refresh: Option<bool>,
     kind: Option<String>,
@@ -1279,6 +1310,7 @@ pub fn run() {
             menu_recolor_thumbs_cmd,
             generate_icon_glow_cmd,
             glow_maker_preview_cmd,
+            mass_fx_preview_cmd,
             particle_editor_preview_icon_cmd,
             particle_editor_sheet_frame_cmd,
             icon_editor_sheet_info,

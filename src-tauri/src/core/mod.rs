@@ -20,6 +20,7 @@ pub mod image_alpha;
 mod image_decode_tests;
 pub mod image_finish;
 pub mod image_io;
+pub mod mass_fx;
 pub mod menu_recolor;
 pub mod merger;
 pub mod mobile_fs;
