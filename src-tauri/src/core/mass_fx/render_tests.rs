@@ -1078,7 +1078,13 @@ fn every_effect_beside_a_far_shadow_is_drawn_as_on_even_padding() {
         })
     };
     let mut effects = vec![
-        Effect::InnerShadow(ShadowEffect { distance: 4, size: 9, ..ShadowEffect::default() }),
+        // Much wider than the shadow beside it, so its blur needs room of its own.
+        Effect::InnerShadow(ShadowEffect {
+            opacity: 100,
+            distance: 4,
+            size: 20,
+            ..ShadowEffect::default()
+        }),
         Effect::InnerGlow(GlowEffect { size: 9, ..GlowEffect::default() }),
         Effect::OuterGlow(GlowEffect {
             size: 9,
@@ -1125,7 +1131,7 @@ fn every_effect_beside_a_far_shadow_is_drawn_as_on_even_padding() {
                 soften: 3,
                 ..BevelEmbossEffect::default()
             }),
-            stroke(6, StrokePosition::Outside, GREY),
+            stroke(16, StrokePosition::Outside, GREY),
             shadow(90),
         ]);
         assert_draws_as_evenly("Stroke Emboss", sprite, &embossed, RenderOptions::default());

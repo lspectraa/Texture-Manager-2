@@ -275,27 +275,24 @@ pub fn mass_fx_preview(
     };
 
     let mut icons = Vec::with_capacity(samples.len());
-    let mut too_large = None;
+    let mut left_out = false;
     for sample in samples.iter() {
         let Some(frame) = shown_frame(&sample.sprites, options) else {
             continue;
         };
         let mut styled = sample.sprites.clone();
         let mut styled_plist = sample.plist_root.clone();
-        let pixel_art = match style_sheet_sprites(
+        let Ok((pixel_art, _)) = style_sheet_sprites(
             &mut styled,
             &mut styled_plist,
             &options.style,
             pixel_scale_for_stem(options, &sample.stem),
             options.pixel_art,
             |name| skips_frame(options, name),
-        ) {
-            Ok((pixel_art, _)) => pixel_art,
-            // A run leaves the sheet out too, and warns about it.
-            Err(error) => {
-                too_large = Some(error);
-                continue;
-            }
+        ) else {
+            // Too large with this style. A run leaves the sheet out too, and warns about it.
+            left_out = true;
+            continue;
         };
         let (Some(before), Some(after)) = (
             icon_picture(&sample.sprites, &sample.plist_root, &frame),
@@ -315,7 +312,7 @@ pub fn mass_fx_preview(
             block: pixel_art.block,
         });
     }
-    if let Some(StyleTooLarge) = too_large.filter(|_| icons.is_empty()) {
+    if left_out && icons.is_empty() {
         return Err(StyleTooLarge.into());
     }
     Ok(MassFxPreview {
