@@ -2,6 +2,7 @@
 // Usage: node scripts/perf/run-ui-bench.mjs --out <results.json> [--dist dist] [--runs 7]
 //        [--only substring,substring] [--shots <folder>] [--browser <chromium executable>]
 //        [--profile]  prints where the script time of each case goes (build with --minify false)
+//        [--icon <plist>]  a real icon sheet for the Icon FX and secondary color cases (only read)
 // Every run uses a new browser context. Main-thread time comes from the Chromium
 // `Performance.getMetrics` counters, so it excludes the raster and GPU work of other threads.
 // See docs/processes/performance-benchmarks.md.
@@ -21,6 +22,7 @@ const { values: args } = parseArgs({
     shots: { type: "string" },
     browser: { type: "string" },
     profile: { type: "boolean", default: false },
+    icon: { type: "string" },
   },
 });
 
@@ -52,7 +54,10 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://127.0.0.1:${server.address().port}/`;
 
-const data = mockData();
+const data = mockData({ realIconPlist: args.icon ? resolve(args.icon) : undefined });
+/** Frames of one slider drag, and the single changes a latency is the median of. */
+const FX_DRAG_FRAMES = 40;
+const FX_CHANGES = 5;
 const browser = await chromium.launch({
   args: ["--js-flags=--expose-gc"],
   executablePath: args.browser,
@@ -362,7 +367,372 @@ const cases = [
       };
     },
   },
+  {
+    name: "ui_massfx_open",
+    workload: "open Mass FX and pick a pack, until the preview of 5 icons is drawn",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await settle(session.page);
+      const values = await cost(session, () => openMassFx(session.page));
+      return { session, values: { ...values, ...(await traffic(session.page, "mass_fx_preview_cmd")) } };
+    },
+  },
+  {
+    name: "ui_massfx_change",
+    workload:
+      "Mass FX: one step of the stroke size, from the change to the 5 new preview pictures on screen (5 changes)",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openMassFx(session.page);
+      await addStroke(session.page, ".tm-fx-style-sec");
+      await previewSettled(session.page);
+      const before = await traffic(session.page, "mass_fx_preview_cmd");
+      const latencies = [];
+      for (let change = 0; change < FX_CHANGES; change += 1) {
+        latencies.push(await massFxChange(session.page, 4 + change));
+        await session.page.waitForTimeout(350);
+      }
+      const after = await traffic(session.page, "mass_fx_preview_cmd");
+      return {
+        session,
+        values: {
+          latencyMs: median(latencies),
+          worstLatencyMs: Math.max(...latencies),
+          previewCalls: after.calls - before.calls,
+          responseKbPerCall: (after.responseKb - before.responseKb) / (after.calls - before.calls),
+        },
+      };
+    },
+  },
+  {
+    name: "ui_massfx_drag",
+    workload: `Mass FX: drag the stroke size slider for ${FX_DRAG_FRAMES} frames with the preview visible`,
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openMassFx(session.page);
+      await addStroke(session.page, ".tm-fx-style-sec");
+      await previewSettled(session.page);
+      const before = await traffic(session.page, "mass_fx_preview_cmd");
+      await watchPictures(session.page, ".tm-fx-preview-tile img");
+      const values = await cost(session, async () => {
+        await dragFxSlider(session.page, ".tm-fx-style-sec", FX_DRAG_FRAMES);
+        await previewSettled(session.page);
+      });
+      const after = await traffic(session.page, "mass_fx_preview_cmd");
+      const shown = await picturesShown(session.page);
+      return {
+        session,
+        values: {
+          ...values,
+          previewCalls: after.calls - before.calls,
+          picturesShownDuringDrag: shown.duringDrag,
+          lastPictureAfterDragMs: shown.lastAfterDragMs,
+          responseKb: after.responseKb - before.responseKb,
+        },
+      };
+    },
+  },
+  {
+    name: "ui_iconfx_change",
+    workload:
+      "Icon FX: one step of the stroke size, from the change to the styled sprite on the stage (5 changes)",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openIconFx(session.page);
+      const before = await traffic(session.page, "icon_fx_render_cmd");
+      const latencies = [];
+      for (let change = 0; change < FX_CHANGES; change += 1) {
+        latencies.push(await iconFxChange(session.page, 4 + change));
+        await session.page.waitForTimeout(350);
+      }
+      const after = await traffic(session.page, "icon_fx_render_cmd");
+      const calls = after.calls - before.calls;
+      return {
+        session,
+        values: {
+          latencyMs: median(latencies),
+          worstLatencyMs: Math.max(...latencies),
+          renderCalls: calls,
+          requestKbPerCall: (after.requestKb - before.requestKb) / calls,
+          responseKbPerCall: (after.responseKb - before.responseKb) / calls,
+        },
+      };
+    },
+  },
+  {
+    name: "ui_iconfx_drag",
+    workload: `Icon FX: drag the stroke size slider for ${FX_DRAG_FRAMES} frames with the preview on the stage`,
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openIconFx(session.page);
+      const before = await traffic(session.page, "icon_fx_render_cmd");
+      await watchPictures(session.page, ".tm-icon-editor-layer-primary canvas");
+      const values = await cost(session, async () => {
+        await dragFxSlider(session.page, ".tm-icon-fx", FX_DRAG_FRAMES);
+        await iconFxSettled(session.page);
+      });
+      const after = await traffic(session.page, "icon_fx_render_cmd");
+      const shown = await picturesShown(session.page);
+      return {
+        session,
+        values: {
+          ...values,
+          renderCalls: after.calls - before.calls,
+          picturesShownDuringDrag: shown.duringDrag,
+          lastPictureAfterDragMs: shown.lastAfterDragMs,
+          requestKb: after.requestKb - before.requestKb,
+          responseKb: after.responseKb - before.responseKb,
+        },
+      };
+    },
+  },
+  {
+    name: "ui_iconfx_apply",
+    workload: "Icon FX: Apply with the preview up, until the effects are an edit of the icon",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openIconFx(session.page);
+      const before = await traffic(session.page, "icon_fx_render_cmd");
+      let latencyMs = 0;
+      const values = await cost(session, async () => {
+        latencyMs = await session.page.evaluate(
+          () =>
+            new Promise((done) => {
+              const started = performance.now();
+              const notice = document.querySelector(".tm-icon-fx-notice");
+              const check = () => {
+                if (notice.textContent.startsWith("Effects applied")) {
+                  observer.disconnect();
+                  requestAnimationFrame(() => done(performance.now() - started));
+                }
+              };
+              const observer = new MutationObserver(check);
+              observer.observe(notice, { subtree: true, childList: true, characterData: true });
+              document.querySelector(".tm-icon-fx-apply").click();
+            }),
+        );
+      });
+      const after = await traffic(session.page, "icon_fx_render_cmd");
+      return {
+        session,
+        values: {
+          ...values,
+          latencyMs,
+          renderCalls: after.calls - before.calls,
+          requestKb: after.requestKb - before.requestKb,
+          responseKb: after.responseKb - before.responseKb,
+        },
+      };
+    },
+  },
+  {
+    name: "ui_editor_secondary",
+    workload: "Icon Editor: Generate secondary for the open icon, until the new sprite is on the stage",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openTool(session.page, "iconEditor");
+      await openFxIcon(session.page);
+      await session.page.click(".tm-icon-editor-side-panel-tab-secondary");
+      await session.page.waitForSelector(".tm-icon-editor-generate-secondary-btn:not([disabled])");
+      await settle(session.page);
+      let clickMs = 0;
+      const values = await cost(session, async () => {
+        // The click handler generates the sprite before it returns.
+        clickMs = await session.page.evaluate(() => {
+          const started = performance.now();
+          document.querySelector(".tm-icon-editor-generate-secondary-btn").click();
+          return performance.now() - started;
+        });
+        // The new sprite is an edit of the icon: Undo becomes available with it.
+        await session.page.waitForFunction(
+          () => document.querySelector('button[aria-label="Undo (Ctrl+Z)"]')?.disabled === false,
+        );
+      });
+      return { session, values: { ...values, clickMs } };
+    },
+  },
 ];
+
+/** Calls of one backend command so far, and the JSON that crossed the boundary for it. */
+async function traffic(page, command) {
+  const sent = await page.evaluate((name) => window.__perf.traffic[name] ?? null, command);
+  return {
+    calls: sent?.calls ?? 0,
+    requestKb: (sent?.requestBytes ?? 0) / 1024,
+    responseKb: (sent?.responseBytes ?? 0) / 1024,
+  };
+}
+
+async function openMassFx(page) {
+  await openTool(page, "massFx");
+  await page.locator(".tm-fx-page .tm-fld-path input.tm-inp").first().fill("/fixture/pack");
+  await page.waitForFunction(
+    () => document.querySelectorAll(".tm-fx-preview-tile img").length >= 5,
+  );
+}
+
+/** Switches the Stroke effect on, which opens its page with the Size slider. */
+async function addStroke(page, scope) {
+  await page.locator(`${scope} .tm-fx-row-name`, { hasText: /^Stroke$/ }).click();
+  await page.waitForSelector(`${scope} .tm-fx-editor input[type=range][aria-label="Size"]`);
+}
+
+/** Waits until no preview is on its way: the pane is not loading and a pause has passed. */
+async function previewSettled(page) {
+  await page.waitForTimeout(300);
+  await page.waitForFunction(() => !document.querySelector(".tm-fx-preview.is-loading"));
+  await settle(page);
+}
+
+async function openFxIcon(page) {
+  await page.evaluate((path) => {
+    window.__perf.pickedPath = path;
+  }, data.fxIcon.plistPath);
+  await page.click('button[aria-label="Open sheet"]');
+  await page.waitForSelector(".tm-icon-editor-layer-primary canvas.tm-icon-editor-layer-canvas");
+  await settle(page);
+}
+
+/** The Icon Editor with the icon open, the Icon FX tab up and a stroke previewed on the stage. */
+async function openIconFx(page) {
+  await openTool(page, "iconEditor");
+  await openFxIcon(page);
+  await page.click("#tm-icon-editor-side-tab-iconFx");
+  await addStroke(page, ".tm-icon-fx");
+  await iconFxSettled(page);
+}
+
+async function iconFxSettled(page) {
+  await page.waitForTimeout(300);
+  await page.waitForFunction(() =>
+    document.querySelector(".tm-icon-fx-notice")?.textContent.startsWith("This is a preview"),
+  );
+  await settle(page);
+}
+
+/** Sets the Size slider of the open effect page to `value`, as a drag to that value does. */
+const setFxSlider = (scope, value) => {
+  const input = document.querySelector(`${scope} .tm-fx-editor input[type=range][aria-label="Size"]`);
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  setValue.call(input, String(value));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+/** Milliseconds from one change of the stroke size to all preview pictures being new and decoded. */
+function massFxChange(page, value) {
+  return page.evaluate(
+    ([source, size]) =>
+      new Promise((done) => {
+        const pictures = () => [...document.querySelectorAll(".tm-fx-preview-tile img")];
+        const before = pictures().map((img) => img.src);
+        const started = performance.now();
+        const check = async () => {
+          const now = pictures();
+          if (now.length !== before.length || now.some((img, index) => img.src === before[index])) {
+            return;
+          }
+          observer.disconnect();
+          await Promise.all(now.map((img) => img.decode().catch(() => undefined)));
+          requestAnimationFrame(() => done(performance.now() - started));
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(document.querySelector(".tm-fx-preview"), {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["src"],
+        });
+        new Function(`return (${source})`)()(".tm-fx-style-sec", size);
+      }),
+    [setFxSlider.toString(), value],
+  );
+}
+
+/** Milliseconds from one change of the stroke size to the styled primary sprite on the stage. */
+function iconFxChange(page, value) {
+  return page.evaluate(
+    ([source, size]) =>
+      new Promise((done) => {
+        const canvas = () => document.querySelector(".tm-icon-editor-layer-primary canvas");
+        const sizeOf = (node) => `${node.width}x${node.height}`;
+        const before = sizeOf(canvas());
+        const started = performance.now();
+        const observer = new MutationObserver(() => {
+          const now = canvas();
+          if (now && sizeOf(now) !== before) {
+            observer.disconnect();
+            requestAnimationFrame(() => done(performance.now() - started));
+          }
+        });
+        observer.observe(document.querySelector(".tm-icon-editor-layer-primary").parentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["width", "height"],
+        });
+        new Function(`return (${source})`)()(".tm-icon-fx", size);
+      }),
+    [setFxSlider.toString(), value],
+  );
+}
+
+/** Starts counting how often the pictures matched by `selector` change. */
+async function watchPictures(page, selector) {
+  await page.evaluate((watched) => {
+    const stateOf = () =>
+      [...document.querySelectorAll(watched)]
+        .map((node) => (node instanceof HTMLImageElement ? node.src.length + node.src.slice(-24) : `${node.width}x${node.height}`))
+        .join("|");
+    const record = { last: stateOf(), changes: [], dragEnd: null };
+    const observer = new MutationObserver(() => {
+      const now = stateOf();
+      if (now !== record.last) {
+        record.last = now;
+        record.changes.push(performance.now());
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["src", "width", "height"],
+    });
+    window.__perf.pictures = record;
+  }, selector);
+}
+
+/** One step of the stroke size per animation frame, up and down between 2 and 21 px. */
+async function dragFxSlider(page, scope, frames) {
+  await everyFrame(
+    page,
+    frames,
+    (index, [source, target]) => {
+      new Function(`return (${source})`)()(target, 2 + (index % 20));
+    },
+    [setFxSlider.toString(), scope],
+  );
+  await page.evaluate(() => {
+    window.__perf.pictures.dragEnd = performance.now();
+  });
+}
+
+async function picturesShown(page) {
+  return page.evaluate(() => {
+    const { changes, dragEnd } = window.__perf.pictures;
+    const last = changes.at(-1);
+    return {
+      duringDrag: changes.filter((at) => at <= dragEnd).length,
+      lastAfterDragMs: last === undefined ? 0 : Math.max(0, last - dragEnd),
+    };
+  });
+}
 
 async function openRecolor(page) {
   await openTool(page, "menuRecolor");

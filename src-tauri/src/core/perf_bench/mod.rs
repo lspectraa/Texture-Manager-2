@@ -15,6 +15,7 @@
 //! JSON bytes). Equal digests mean the faster code still writes the same result.
 
 mod fixtures;
+mod mass_fx;
 mod packs;
 
 use std::collections::BTreeMap;
@@ -102,6 +103,8 @@ struct Recorder {
     baseline_rss_kb: u64,
     peak_rss_kb: u64,
     digest: String,
+    /// Other numbers of a case, by name: bytes that cross the IPC boundary, counts.
+    notes: BTreeMap<&'static str, Vec<f64>>,
 }
 
 impl Recorder {
@@ -112,7 +115,14 @@ impl Recorder {
             baseline_rss_kb: 0,
             peak_rss_kb: 0,
             digest: String::new(),
+            notes: BTreeMap::new(),
         }
+    }
+
+    /// Records one value of a number the case reports beside its time. The runner prints the
+    /// median of all values under one name.
+    fn note(&mut self, name: &'static str, value: f64) {
+        self.notes.entry(name).or_default().push(value);
     }
 
     /// One JSON line that the runner script collects.
@@ -128,6 +138,7 @@ impl Recorder {
                 "peakRssMb": self.peak_rss_kb as f64 / 1024.0,
                 "peakGrowthMb": growth_kb as f64 / 1024.0,
                 "digest": self.digest,
+                "notes": self.notes,
             })
         );
     }
@@ -433,7 +444,7 @@ fn install_from(ctx: &Context, rec: &mut Recorder, source: &Path) {
 }
 
 fn cases() -> Vec<Case> {
-    vec![
+    let mut cases = vec![
         // ---- startup -------------------------------------------------------------------
         Case {
             name: "startup_backend",
@@ -947,7 +958,9 @@ fn cases() -> Vec<Case> {
                 }
             },
         },
-    ]
+    ];
+    cases.extend(mass_fx::cases());
+    cases
 }
 
 fn copy_tree(source: &Path, dest: &Path) {

@@ -100,6 +100,12 @@ for (const name of names) {
   }
   const samplesMs = runs.flatMap((run) => run.samplesMs);
   const digests = [...new Set(runs.map((run) => run.digest))];
+  // Other numbers a case reports, such as the bytes that cross the IPC boundary.
+  const noteNames = [...new Set(runs.flatMap((run) => Object.keys(run.notes ?? {})))];
+  const notes = Object.fromEntries(
+    noteNames.map((note) => [note, median(runs.flatMap((run) => run.notes?.[note] ?? []))]),
+  );
+  const noteText = noteNames.map((note) => `${note}=${notes[note].toFixed(1)}`).join(" ");
   if (samplesMs.length === 0) {
     results.push({ name, section: runs[0].section, workload: runs[0].workload, digests });
     console.log(`${name.padEnd(46)} ${digests.join(",")}`);
@@ -115,13 +121,15 @@ for (const name of names) {
     peakRssMb: median(runs.map((run) => run.peakRssMb)),
     peakGrowthMb: median(runs.map((run) => run.peakGrowthMb)),
     digests,
+    notes,
     samplesMs,
   };
   results.push(result);
   console.log(
     `${name.padEnd(46)} median ${result.medianMs.toFixed(2).padStart(10)} ms` +
       `  min ${result.minMs.toFixed(2).padStart(10)}  max ${result.maxMs.toFixed(2).padStart(10)}` +
-      `  peak ${result.peakRssMb.toFixed(0).padStart(5)} MB  n=${samplesMs.length}  ${digests.join(",")}`,
+      `  peak ${result.peakRssMb.toFixed(0).padStart(5)} MB  n=${samplesMs.length}  ${digests.join(",")}` +
+      (noteText ? `  ${noteText}` : ""),
   );
 }
 
