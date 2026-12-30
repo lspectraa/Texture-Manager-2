@@ -47,4 +47,8 @@ node scripts/perf/run-secondary-bench.mjs --out <results.json> [--packs <folder>
 
 `--source` measures another version of the generator, for example a copy of the file from before the change. Equal digests mean every generated secondary is pixel for pixel the same.
 
+## On a machine that other jobs use
+
+A pass of one build followed by a pass of the other measures the other jobs: in tm2-022 a case whose code had not changed came out twice as slow in the second pass. Run the two builds in turns instead, one process each per case (`--bin`, `--dist` or `--source` with `--runs 1 --only <case>`), start a process only while the machine is quiet, and report the fastest sample next to the median. Keep a few cases whose code did not change in the run: their "speedup" shows how much the numbers move by themselves.
+
 When you change a case, take new "before" numbers. Numbers from two versions of a case are not comparable.
