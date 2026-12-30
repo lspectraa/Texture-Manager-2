@@ -1,10 +1,11 @@
 //! The Mass FX run: every icon sheet of a pack is split, styled frame by frame and packed again.
 //!
 //! The pack that is read is never written to. The styled sheets go to `icons/MassFX` in the
-//! output folder, like Glow Maker's go to `icons/GeneratedGlow`.
+//! output folder, like Glow Maker's go to `icons/GeneratedGlow`, each in the folder it has below
+//! the pack's `icons`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -57,6 +58,23 @@ pub fn styled_dir_of(output_dir: &Path) -> PathBuf {
         output_dir.join(MASS_FX_OUTPUT_DIR)
     } else {
         output_dir.join("icons").join(MASS_FX_OUTPUT_DIR)
+    }
+}
+
+/// The folder below `styled_dir` the sheet of `pair` is written to: the one it lies in below the
+/// pack's `icons`, so that two sheets of one name in different folders stay two sheets.
+///
+/// A folder that is not made of plain names would leave `styled_dir`; such a sheet is written
+/// to `styled_dir` itself.
+fn sheet_output_dir(styled_dir: &Path, pair: &SheetCandidate) -> PathBuf {
+    let below = &pair.relative_dir;
+    let plain = below
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if plain && !below.as_os_str().is_empty() {
+        styled_dir.join(below)
+    } else {
+        styled_dir.to_path_buf()
     }
 }
 
@@ -197,7 +215,12 @@ where
             &mut |label| self.unit_done(label),
         )?;
         outcome.issues.extend(merge_issues);
-        save_sheet(self.styled_dir, stem.as_str(), &split.plist_root, &atlas)?;
+        save_sheet(
+            &sheet_output_dir(self.styled_dir, pair),
+            stem.as_str(),
+            &split.plist_root,
+            &atlas,
+        )?;
         outcome.sheets_written = 1;
         self.sheet_done(stem);
         Ok(outcome)

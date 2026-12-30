@@ -61,10 +61,47 @@ struct Sample {
     sprites: BTreeMap<String, RgbaImage>,
 }
 
+/// What of the game files decides which sheets a pack has: a sheet without a plist of its own
+/// takes the game's, so the folders the game is looked for in count, and whether it is there.
+#[derive(PartialEq, Eq)]
+struct GameFilesKey {
+    folders: [PathBuf; 7],
+    game_found: bool,
+}
+
+impl GameFilesKey {
+    fn of(layout: &GameFilesLayout) -> Self {
+        // Every folder of the layout, so that a folder added to it cannot be left out here.
+        let GameFilesLayout {
+            root,
+            geometry_dash_dir,
+            resources,
+            geode_resources,
+            geode_unzipped,
+            current_split,
+            legacy,
+        } = layout;
+        Self {
+            folders: [
+                root,
+                geometry_dash_dir,
+                resources,
+                geode_resources,
+                geode_unzipped,
+                current_split,
+                legacy,
+            ]
+            .map(Clone::clone),
+            game_found: layout.geometry_dash_found(),
+        }
+    }
+}
+
 /// The sheets the last preview decoded: a slider that is dragged asks for the same icons again
 /// and again.
 struct Cache {
     icons_dir: PathBuf,
+    game_files: GameFilesKey,
     offset: usize,
     limit: usize,
     sheet_count: usize,
@@ -164,6 +201,7 @@ fn aligned(
 fn load_samples(
     icons_dir: &Path,
     layout: &GameFilesLayout,
+    game_files: GameFilesKey,
     offset: usize,
     limit: usize,
 ) -> Result<Cache, AppError> {
@@ -187,6 +225,7 @@ fn load_samples(
     }
     Ok(Cache {
         icons_dir: icons_dir.to_path_buf(),
+        game_files,
         offset,
         limit,
         sheet_count,
@@ -196,7 +235,8 @@ fn load_samples(
 }
 
 /// Up to `limit` icons of the pack in `input_dir`, starting at sheet `offset`, with and without
-/// the style of `options`. `refresh` reads the sheets from disk again.
+/// the style of `options`. `refresh` reads the sheets from disk again; so does another pack,
+/// another page, or a change of where the game's files are.
 pub fn mass_fx_preview(
     input_dir: &Path,
     options: &MassFxOptions,
@@ -207,16 +247,18 @@ pub fn mass_fx_preview(
 ) -> Result<MassFxPreview, AppError> {
     let icons_dir = icons_dir_of(input_dir)?;
     let limit = limit.clamp(1, MAX_PREVIEW_ICONS);
+    let game_files = GameFilesKey::of(layout);
     let (samples, sheet_count, offset, quality) = {
         let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let reusable = cache.as_ref().is_some_and(|cache| {
             !refresh
                 && cache.icons_dir == icons_dir
+                && cache.game_files == game_files
                 && cache.limit == limit
                 && cache.offset == offset % cache.sheet_count.max(1)
         });
         if !reusable {
-            *cache = Some(load_samples(&icons_dir, layout, offset, limit)?);
+            *cache = Some(load_samples(&icons_dir, layout, game_files, offset, limit)?);
         }
         let cache = cache.as_ref().expect("the cache was just filled");
         (

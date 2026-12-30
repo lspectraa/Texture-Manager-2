@@ -34,7 +34,7 @@ use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::image_alpha::{clear_orthogonally_isolated_pixels, occupied_bounds};
 use crate::core::operations::build_operation_plan;
-use crate::core::pack_test_support::tree_bytes;
+use crate::core::pack_test_support::{tree_bytes, TestLibrary};
 use crate::core::report::{OperationReport, ReportLevel};
 use crate::core::splitter::split_sheet_candidate_memory;
 
@@ -514,6 +514,92 @@ fn the_preview_shows_what_a_run_writes() {
     assert_eq!(next.icons[0].sheet, "ship_02-uhd");
     let wrapped = mass_fx_preview(&pack.pack, &options, 5, 1, false, &layout).expect("wrap");
     assert_eq!(wrapped.offset, 1);
+}
+
+#[test]
+fn the_preview_follows_a_change_of_the_game_files_without_a_reload() {
+    // A sheet of the pack that has no plist of its own takes the game's plist of that name, so
+    // the pack has that sheet only while the game is found.
+    let library = TestLibrary::new("mass-fx-preview-game-files");
+    let stem = "player_01-uhd";
+    let game_icons = library.layout.resources.join("icons");
+    write_icon_sheet(&game_icons, stem, &[("player_01_001.png", soft_disc(24, [255, 180, 40]))]);
+    let pack = library.base().join("pack");
+    fs::create_dir_all(pack.join("icons")).expect("pack icons");
+    fs::copy(
+        game_icons.join(format!("{stem}.png")),
+        pack.join("icons").join(format!("{stem}.png")),
+    )
+    .expect("pack sheet");
+    let options = options_with(vec![stroke(4, [255, 0, 0])]);
+    let sheets = |layout: &GameFilesLayout, refresh: bool| -> Vec<String> {
+        let preview = mass_fx_preview(&pack, &options, 0, 12, refresh, layout).expect("preview");
+        assert_eq!(preview.sheet_count, preview.icons.len());
+        preview.icons.into_iter().map(|icon| icon.sheet).collect()
+    };
+
+    // The game folder is set to a place where no game is.
+    let no_game = layout_without_geometry_dash(library.base());
+    assert!(sheets(&no_game, true).is_empty());
+    // It is set to the game. Nothing asks for a reload, and the sheet is there.
+    assert_eq!(sheets(&library.layout, false), [stem]);
+    // And back.
+    assert!(sheets(&no_game, false).is_empty());
+
+    // The same holds when the folder stays what it was and the game turns up in it.
+    let later = library.base().join("installed-later");
+    let moved = GameFilesLayout {
+        geometry_dash_dir: later.clone(),
+        resources: later.join("Resources"),
+        ..no_game.clone()
+    };
+    assert!(sheets(&moved, false).is_empty());
+    write_icon_sheet(
+        &later.join("Resources").join("icons"),
+        stem,
+        &[("player_01_001.png", soft_disc(24, [255, 180, 40]))],
+    );
+    fs::write(later.join("GeometryDash.exe"), b"").expect("game");
+    assert_eq!(sheets(&moved, false), [stem]);
+}
+
+#[test]
+fn sheets_of_one_name_in_different_folders_are_each_written_to_their_own_folder() {
+    let scratch = Scratch::new("subfolders");
+    let pack = scratch.path().join("pack");
+    let icons = pack.join("icons");
+    let stem = "player_01-uhd";
+    // One sheet name in three folders, each with an icon of its own colour and size.
+    let places: [(&[&str], RgbaImage); 3] = [
+        (&[], soft_disc(40, [240, 40, 40])),
+        (&["alt"], soft_disc(32, [40, 240, 40])),
+        (&["alt", "deep"], soft_disc(24, [40, 40, 240])),
+    ];
+    let below = |root: &Path, parts: &[&str]| -> PathBuf {
+        parts.iter().fold(root.to_path_buf(), |dir, part| dir.join(part))
+    };
+    for (parts, sprite) in &places {
+        write_icon_sheet(&below(&icons, parts), stem, &[("player_01_001.png", sprite.clone())]);
+    }
+    let output = scratch.path().join("out");
+    let options = options_with(vec![stroke(4, [255, 255, 255])]);
+    let report = run(scratch.path(), &pack, &output, options.clone()).expect("run");
+    assert_eq!((report.files_seen, report.files_processed), (3, 3), "{report:?}");
+
+    let styled_dir = styled_dir_of(&output);
+    for (parts, sprite) in &places {
+        let folder = below(&styled_dir, parts);
+        let (_, sprites) = read_sheet(&folder, stem);
+        let expected = render_sprite(sprite, &options.style, 1.0, PixelArt::SMOOTH);
+        assert_same_picture(
+            &folder.to_string_lossy(),
+            &trimmed(&sprites["player_01_001.png"]),
+            &trimmed(&expected),
+        );
+    }
+    // Nothing else was written: three sheets, a plist and a picture each.
+    let files = tree_bytes(&styled_dir).into_values().flatten().count();
+    assert_eq!(files, 6);
 }
 
 #[test]
