@@ -716,6 +716,9 @@ pub struct StrokeEffect {
     pub position: StrokePosition,
     pub blend_mode: BlendMode,
     pub opacity: u8,
+    /// Off, as in Photoshop: the stroke takes the place of the icon's pixels it covers and is
+    /// blended with what lies behind the icon. On: it is blended with the icon. The two differ
+    /// only where the stroke lies on the icon and is not opaque or not Normal.
     pub overprint: bool,
     pub fill_type: StrokeFillType,
     pub color: Rgb,

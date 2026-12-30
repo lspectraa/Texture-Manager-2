@@ -608,6 +608,64 @@ struct BevelShading {
     shadow: Vec<f32>,
 }
 
+/// The width a chiselled bevel of `size` pixels rises over: never less than one pixel.
+fn chisel_size(size: f32) -> f32 {
+    size.max(1.0)
+}
+
+/// Width of the blur that rounds off a Chisel Soft bevel of `size` pixels.
+fn chisel_soft_width(size: f32) -> usize {
+    (chisel_size(size) / 4.0).round().max(2.0) as usize
+}
+
+/// Width of the blur a bevel's Soften spreads its highlights and shadows with; 0 without Soften.
+fn soften_width(soften: u8, pixel_scale: f32) -> usize {
+    if soften == 0 {
+        0
+    } else {
+        blur_width(f32::from(soften) * pixel_scale) + 1
+    }
+}
+
+/// How far from the icon's edge the surface of a bevel of `size` pixels comes down to the ground,
+/// for a bevel that lies around the icon; `None` for one that lies on it.
+fn bevel_band(effect: &BevelEmbossEffect, style: BevelStyle, size: f32) -> Option<f32> {
+    let size = if effect.technique == BevelTechnique::Smooth {
+        size
+    } else {
+        chisel_size(size)
+    };
+    let rise = match style {
+        BevelStyle::OuterBevel => size,
+        BevelStyle::Emboss | BevelStyle::PillowEmboss => size / 2.0,
+        BevelStyle::InnerBevel | BevelStyle::StrokeEmboss => return None,
+    };
+    let rounding = if effect.technique == BevelTechnique::ChiselSoft {
+        chisel_soft_width(size).saturating_sub(1)
+    } else {
+        0
+    };
+    Some(rise + rounding as f32)
+}
+
+/// How far past the icon's edge a bevel that lies around the icon can reach, in pixels.
+///
+/// The slope of the surface is measured one pixel to either side of where it comes down, and
+/// Soften then carries the shading on by one pixel less than the width of its blur.
+fn bevel_reach(effect: &BevelEmbossEffect, pixel_scale: f32) -> u32 {
+    let size = f32::from(effect.size) * pixel_scale;
+    let Some(band) = bevel_band(effect, effect.style, size) else {
+        return 0;
+    };
+    // An Emboss is given one pixel more than it needs, as it always was.
+    let slope = match effect.style {
+        BevelStyle::Emboss | BevelStyle::PillowEmboss => 2,
+        _ => 1,
+    };
+    let softening = soften_width(effect.soften, pixel_scale).saturating_sub(1);
+    ceil_px(band) + slope + softening as u32
+}
+
 /// Height of the bevel (0..1) and the slope a full rise over one pixel stands for.
 fn bevel_height(
     effect: &BevelEmbossEffect,
@@ -629,7 +687,7 @@ fn bevel_height(
             (tent_blur(shape, width, 0.0), width as f32)
         }
         BevelTechnique::ChiselHard | BevelTechnique::ChiselSoft => {
-            let size = size.max(1.0);
+            let size = chisel_size(size);
             let distance = signed();
             let height = distance.map(|d| match style {
                 BevelStyle::InnerBevel | BevelStyle::StrokeEmboss => (-d / size).clamp(0.0, 1.0),
@@ -637,7 +695,7 @@ fn bevel_height(
                 BevelStyle::Emboss | BevelStyle::PillowEmboss => (0.5 - d / size).clamp(0.0, 1.0),
             });
             let height = if effect.technique == BevelTechnique::ChiselSoft {
-                tent_blur(&height, (size / 4.0).round().max(2.0) as usize, 0.0)
+                tent_blur(&height, chisel_soft_width(size), 0.0)
             } else {
                 height
             };
@@ -660,6 +718,9 @@ fn bevel_shading(
     let (mut height, mut rise) = bevel_height(effect, style, shape, signed, size);
     let (w, h) = (height.width, height.height);
 
+    let around = bevel_band(effect, style, size).is_some();
+    // The height of the ground. Around the icon this is also what lies past the frame.
+    let mut ground = 0.0;
     if effect.contour_enabled {
         // The contour reshapes the bevel's profile over the Range nearest to the edge.
         let curve = ContourCurve::new(&effect.contour);
@@ -670,9 +731,15 @@ fn bevel_shading(
             BevelStyle::OuterBevel if smooth => (2.0, 0.0),
             _ => (1.0, 0.0),
         };
+        let reshaped = |value: f32| {
+            let position = ((value * scale + shift) * range).clamp(0.0, 1.0);
+            curve.apply(position, effect.contour_anti_aliased)
+        };
+        if around {
+            ground = reshaped(0.0);
+        }
         for value in &mut height.data {
-            let position = ((*value * scale + shift) * range).clamp(0.0, 1.0);
-            *value = curve.apply(position, effect.contour_anti_aliased);
+            *value = reshaped(*value);
         }
         rise /= scale * range;
     }
@@ -688,10 +755,12 @@ fn bevel_shading(
         if effect.texture_invert {
             amount = -amount;
         }
-        let mut plane = Plane::filled(w, h, 0.0);
-        for y in 0..h {
-            for x in 0..w {
-                plane.data[y * w + x] = sampler.at(x as f32, y as f32);
+        // One pixel more on every side: the pattern goes on past the frame, and the slope of a
+        // pixel at the rim is measured from there.
+        let mut plane = Plane::filled(w + 2, h + 2, 0.0);
+        for y in 0..h + 2 {
+            for x in 0..w + 2 {
+                plane.data[y * (w + 2) + x] = sampler.at(x as f32 - 1.0, y as f32 - 1.0);
             }
         }
         (plane, amount)
@@ -714,20 +783,34 @@ fn bevel_shading(
 
     let mut highlight = vec![0.0f32; w * h];
     let mut shadow = vec![0.0f32; w * h];
-    let gradient = |plane: &Plane, x: usize, y: usize| -> (f32, f32) {
+    let gradient = |plane: &Plane, x: usize, y: usize, edge: f32| -> (f32, f32) {
         let (xi, yi) = (x as isize, y as isize);
-        let edge = 0.0;
         (
             (plane.at_or(xi + 1, yi, edge) - plane.at_or(xi - 1, yi, edge)) / 2.0,
             (plane.at_or(xi, yi + 1, edge) - plane.at_or(xi, yi - 1, edge)) / 2.0,
         )
     };
+    // A gloss contour and a texture shade flat ground as well, and the ground around an icon has
+    // no end. They are kept to the band the bevel lies in: this far from the icon's edge.
+    let band_end = bevel_band(effect, style, size).filter(|_| texture.is_some() || !gloss.is_linear());
+    let in_band: Option<Vec<f32>> = band_end.map(|end| {
+        signed()
+            .data
+            .iter()
+            .map(|&distance| (end + 0.5 - distance).clamp(0.0, 1.0))
+            .collect()
+    });
+
     for y in 0..h {
         for x in 0..w {
-            let (hx, hy) = gradient(&height, x, y);
+            let share = in_band.as_ref().map_or(1.0, |band| band[y * w + x]);
+            if share <= 0.0 {
+                continue;
+            }
+            let (hx, hy) = gradient(&height, x, y, ground);
             let (mut gx, mut gy) = (hx * slope, hy * slope);
             if let Some((plane, amount)) = &texture {
-                let (tx, ty) = gradient(plane, x, y);
+                let (tx, ty) = gradient(plane, x + 1, y + 1, 0.0);
                 gx += tx * amount;
                 gy += ty * amount;
             }
@@ -750,13 +833,13 @@ fn bevel_shading(
                 value = gloss.apply(value, effect.gloss_anti_aliased);
             }
             let index = y * w + x;
-            highlight[index] = (2.0 * value - 1.0).max(0.0);
-            shadow[index] = (1.0 - 2.0 * value).max(0.0);
+            highlight[index] = (2.0 * value - 1.0).max(0.0) * share;
+            shadow[index] = (1.0 - 2.0 * value).max(0.0) * share;
         }
     }
 
-    if effect.soften > 0 {
-        let width = blur_width(f32::from(effect.soften) * context.options.pixel_scale) + 1;
+    let width = soften_width(effect.soften, context.options.pixel_scale);
+    if width > 0 {
         let soften = |data: Vec<f32>| {
             tent_blur(
                 &Plane {
@@ -816,6 +899,31 @@ struct Passes {
     interior: Vec<Pass>,
     /// On the icon, above the interior effects.
     inner: Vec<Pass>,
+    /// The strokes' share of the icon's own pixels, above everything in `inner`. Bottom first.
+    strokes: Vec<StrokePass>,
+    /// On the icon, above its strokes: the bevel of a Stroke Emboss.
+    top: Vec<Pass>,
+}
+
+/// The part of a stroke that lies on the icon's own pixels.
+struct StrokePass {
+    pass: Pass,
+    /// Without Overprint a stroke takes the place of the icon's pixels it covers, and is blended
+    /// with what lies behind the icon. With Overprint it is blended with the icon.
+    replaces: bool,
+}
+
+/// A stroke, measured and painted.
+struct StrokeLayer<'a> {
+    index: usize,
+    effect: &'a StrokeEffect,
+    draw: StrokeDraw,
+    paint: Paint,
+    /// What the stroke's fill covers of the icon's own pixels: its band, less whatever the
+    /// opacity stops of a gradient let through.
+    inside: Vec<f32>,
+    /// The same for the rest of each pixel.
+    beside: Vec<f32>,
 }
 
 fn build_passes(context: &Context) -> Passes {
@@ -831,23 +939,41 @@ fn build_passes(context: &Context) -> Passes {
     let bottom_up = || effects.iter().rev();
     let seed_of = |index: usize| 0x7F4A_7C15u32.wrapping_mul(index as u32 + 1);
 
-    let strokes: Vec<(usize, &StrokeEffect, StrokeDraw)> = bottom_up()
+    let strokes: Vec<StrokeLayer> = bottom_up()
         .filter_map(|(index, effect)| match effect {
-            Effect::Stroke(stroke) => Some((*index, stroke, stroke_draw(context, stroke))),
+            Effect::Stroke(stroke) => {
+                let draw = stroke_draw(context, stroke);
+                let (paint, fill_opacity) = stroke_paint(context, stroke, context.px(stroke.size));
+                let filled = |band: &[f32]| -> Vec<f32> {
+                    match &fill_opacity {
+                        Some(opacity) => band.iter().zip(opacity).map(|(&c, &o)| c * o).collect(),
+                        None => band.to_vec(),
+                    }
+                };
+                Some(StrokeLayer {
+                    index: *index,
+                    effect: stroke,
+                    inside: filled(&draw.inside),
+                    beside: filled(&draw.beside),
+                    draw,
+                    paint,
+                })
+            }
             _ => None,
         })
         .collect();
-    // What a stroke covers beside the icon also knocks a shadow out. The stroke is composited
-    // over the shadow afterwards and hides its own share of it, so the shadow only gives up what
-    // would still show through a stroke that is not opaque.
+    // What a stroke's fill covers beside the icon also knocks a shadow out, and a gradient that
+    // fades out covers less there. The stroke is composited over the shadow afterwards and hides
+    // its own share of it, so the shadow only gives up what would still show through a stroke
+    // that is not opaque.
     let stroke_cut: Option<Vec<f32>> = (!strokes.is_empty()).then(|| {
         let mut kept = vec![1.0f32; context.geometry.shape.data.len()];
-        for (_, stroke, draw) in &strokes {
-            let opacity = percent(stroke.opacity);
-            for (value, &beside) in kept.iter_mut().zip(&draw.beside) {
-                let shown = 1.0 - beside * opacity;
+        for stroke in &strokes {
+            let opacity = percent(stroke.effect.opacity);
+            for (value, &covered) in kept.iter_mut().zip(&stroke.beside) {
+                let shown = 1.0 - covered * opacity;
                 *value *= if shown > 1e-6 {
-                    ((1.0 - beside) / shown).min(1.0)
+                    ((1.0 - covered) / shown).min(1.0)
                 } else {
                     0.0
                 };
@@ -997,39 +1123,39 @@ fn build_passes(context: &Context) -> Passes {
         }
     }
 
-    for (index, stroke, draw) in &strokes {
-        let size = context.px(stroke.size);
-        let (paint_inside, fill_opacity) = stroke_paint(context, stroke, size);
-        let with_fill = |coverage: &[f32]| -> Vec<f32> {
-            match &fill_opacity {
-                Some(opacity) => coverage.iter().zip(opacity).map(|(&c, &o)| c * o).collect(),
-                None => coverage.to_vec(),
-            }
-        };
-        let paint_beside = match &paint_inside {
+    // The bevel of a Stroke Emboss is kept to the pixels of the topmost stroke.
+    let embossed = strokes
+        .last()
+        .map(|stroke| (stroke.draw.reach, stroke.draw.inside.clone(), stroke.draw.beside.clone()));
+
+    for stroke in strokes {
+        let effect = stroke.effect;
+        let paint_beside = match &stroke.paint {
             Paint::Solid(color) => Paint::Solid(*color),
             Paint::PerPixel(colors) => Paint::PerPixel(colors.clone()),
         };
-        passes.inner.push(Pass {
-            paint: paint_inside,
-            coverage: with_fill(&draw.inside),
-            mode: stroke.blend_mode,
-            opacity: percent(stroke.opacity),
-            seed: seed_of(*index),
+        passes.strokes.push(StrokePass {
+            pass: Pass {
+                paint: stroke.paint,
+                coverage: stroke.inside,
+                mode: effect.blend_mode,
+                opacity: percent(effect.opacity),
+                seed: seed_of(stroke.index),
+            },
+            replaces: !effect.overprint,
         });
         passes.outer.push(Pass {
             paint: paint_beside,
-            coverage: with_fill(&draw.beside),
-            mode: stroke.blend_mode,
-            opacity: percent(stroke.opacity),
-            seed: seed_of(*index),
+            coverage: stroke.beside,
+            mode: effect.blend_mode,
+            opacity: percent(effect.opacity),
+            seed: seed_of(stroke.index),
         });
     }
 
-    if let (Some((index, bevel)), Some((_, _, draw))) = (stroke_emboss, strokes.last()) {
-        // The bevel of the stroke's outline, kept to the pixels of the topmost stroke.
-        let outline = if draw.reach > 0.0 {
-            grown(context.geometry.outside(), draw.reach)
+    if let (Some((index, bevel)), Some((reach, inside, beside))) = (stroke_emboss, embossed) {
+        let outline = if reach > 0.0 {
+            grown(context.geometry.outside(), reach)
         } else {
             context.geometry.shape.clone()
         };
@@ -1045,11 +1171,11 @@ fn build_passes(context: &Context) -> Passes {
             shadow: shading.shadow.clone(),
         };
         passes
-            .inner
-            .extend(bevel_passes(shading, bevel, Some(&draw.inside), seed));
+            .top
+            .extend(bevel_passes(shading, bevel, Some(&inside), seed));
         passes
             .outer
-            .extend(bevel_passes(again, bevel, Some(&draw.beside), seed));
+            .extend(bevel_passes(again, bevel, Some(&beside), seed));
     }
     passes
 }
@@ -1165,6 +1291,33 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
                         on = composite_at(on, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
                     }
                 }
+                // What the pixel would hold without the icon's own pixels and the effects on
+                // them: this is what a stroke without Overprint is blended with.
+                let mut bare = under;
+                for stroke in &passes.strokes {
+                    let pass = &stroke.pass;
+                    let covered = pass.coverage[index].min(1.0);
+                    // A stroke with no opacity at all does nothing, not even replace the icon.
+                    if covered <= 0.0 || pass.opacity <= 0.0 {
+                        continue;
+                    }
+                    let paint = pass.paint.at(index);
+                    let alpha = covered * pass.opacity;
+                    if stroke.replaces {
+                        let replaced =
+                            composite_at(bare, paint, pass.opacity, pass.mode, px, py, pass.seed);
+                        on = lerp_premul(on, replaced, covered);
+                    } else {
+                        on = composite_at(on, paint, alpha, pass.mode, px, py, pass.seed);
+                    }
+                    bare = composite_at(bare, paint, alpha, pass.mode, px, py, pass.seed);
+                }
+                for pass in &passes.top {
+                    let alpha = pass.coverage[index] * pass.opacity;
+                    if alpha > 0.0 {
+                        on = composite_at(on, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
+                    }
+                }
                 if opacity < 1.0 {
                     on = lerp_premul(base, on, opacity);
                 }
@@ -1217,13 +1370,7 @@ pub fn style_extent(style: &MassFxStyle, pixel_scale: f32) -> u32 {
                 stroke_reach = stroke_reach.max(reach);
                 reach
             }
-            Effect::BevelEmboss(bevel) => match bevel.style {
-                BevelStyle::OuterBevel => ceil_px(px(bevel.size)) + 1,
-                BevelStyle::Emboss | BevelStyle::PillowEmboss => {
-                    ceil_px(px(bevel.size) / 2.0) + 2
-                }
-                BevelStyle::InnerBevel | BevelStyle::StrokeEmboss => 0,
-            },
+            Effect::BevelEmboss(bevel) => bevel_reach(bevel, pixel_scale),
             _ => 0,
         };
         extent = extent.max(reach);

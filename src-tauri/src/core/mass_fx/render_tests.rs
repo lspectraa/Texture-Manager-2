@@ -9,9 +9,10 @@ use super::render::{
     apply_style, composite_layer, style_extent, style_is_identity, Canvas, Layer, RenderOptions,
 };
 use super::style::{
-    BevelDirection, BevelEmbossEffect, BlendMode, BlendingOptions, Channels, ColorOverlayEffect,
-    Effect, GlobalLight, GlowEffect, GradientOverlayEffect, MassFxStyle, PatternOverlayEffect,
-    SatinEffect, ShadowEffect, StrokeEffect, StrokePosition,
+    BevelDirection, BevelEmbossEffect, BevelStyle, BevelTechnique, BlendMode, BlendingOptions,
+    Channels, ColorOverlayEffect, Contour, ContourPreset, Effect, GlobalLight, GlowEffect,
+    Gradient, GradientFill, GradientOverlayEffect, MassFxStyle, OpacityStop,
+    PatternOverlayEffect, SatinEffect, ShadowEffect, StrokeEffect, StrokeFillType, StrokePosition,
 };
 
 /// Side of the test sprites, and where the square on them starts and ends.
@@ -600,4 +601,348 @@ fn empty_and_tiny_sprites_are_drawn_without_trouble() {
     assert_eq!(p, style_extent(&everything, 1.0));
     assert_eq!(at(&drawn, p, 0, 0)[3], 255);
     assert_eq!(at(&drawn, p, -1, 0), opaque(RED));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review follow-up: a bevel around the icon is not cut off, a gradient stroke that fades out
+// leaves the shadow alone, and Overprint decides what a stroke is blended with.
+
+/// `sprite` with `room` transparent pixels added on every side.
+fn with_room(sprite: &RgbaImage, room: u32) -> RgbaImage {
+    let mut roomy = RgbaImage::new(sprite.width() + 2 * room, sprite.height() + 2 * room);
+    image::imageops::replace(&mut roomy, sprite, i64::from(room), i64::from(room));
+    roomy
+}
+
+#[test]
+fn a_bevel_around_the_icon_is_never_cut_off_at_the_frame() {
+    // An icon that fills its frame, and the same icon with room to spare around it. When a frame
+    // grows by all a style needs, the roomy picture shows nothing the tight one does not.
+    const ROOM: u32 = 56;
+    let tight = RgbaImage::from_pixel(14, 12, Rgba([200, 200, 200, 255]));
+    let roomy = with_room(&tight, ROOM);
+    let check = |case: &str, bevel: BevelEmbossEffect, options: RenderOptions| {
+        let bevel = style(vec![Effect::BevelEmboss(bevel)]);
+        let small = apply_style(&tight, &bevel, options);
+        let large = apply_style(&roomy, &bevel, options);
+        let p = pad(&tight, &small);
+        assert_eq!(p, pad(&roomy, &large), "{case}");
+        assert!(p < ROOM, "{case}: the test needs more room than {p}");
+        // Where the tight picture lies inside the roomy one.
+        let (left, top) = (ROOM, ROOM);
+        let mut shaded = false;
+        for (x, y, pixel) in large.enumerate_pixels() {
+            let within =
+                x >= left && y >= top && x < left + small.width() && y < top + small.height();
+            if !within {
+                assert_eq!(
+                    pixel[3], 0,
+                    "{case}: the bevel reaches {x},{y}, past the {p} pixels the frame grew by"
+                );
+                continue;
+            }
+            let tight_pixel = small.get_pixel(x - left, y - top);
+            for channel in 0..4 {
+                assert!(
+                    pixel[channel].abs_diff(tight_pixel[channel]) <= 1,
+                    "{case}: {x},{y} is {pixel:?} with room and {tight_pixel:?} without"
+                );
+            }
+            let on_icon = x >= left + p && y >= top + p && x < left + p + 14 && y < top + p + 12;
+            shaded |= !on_icon && pixel[3] > 0;
+        }
+        assert!(shaded, "{case}: nothing was drawn around the icon");
+    };
+    let smooth = RenderOptions::default();
+
+    for bevel_style in [
+        BevelStyle::OuterBevel,
+        BevelStyle::Emboss,
+        BevelStyle::PillowEmboss,
+    ] {
+        for technique in [
+            BevelTechnique::Smooth,
+            BevelTechnique::ChiselHard,
+            BevelTechnique::ChiselSoft,
+        ] {
+            let bevel = |size: u16, soften: u8| BevelEmbossEffect {
+                style: bevel_style,
+                technique,
+                size,
+                soften,
+                highlight_opacity: 100,
+                shadow_opacity: 100,
+                ..BevelEmbossEffect::default()
+            };
+            let name = format!("{bevel_style:?} {technique:?}");
+
+            // Size, Soften and the quality of the sheet, down to the smallest of each.
+            for (size, soften) in [(0, 0), (1, 16), (2, 1), (5, 0), (9, 3), (24, 16)] {
+                for pixel_scale in [1.0, 0.5, 0.25] {
+                    let options = RenderOptions {
+                        pixel_scale,
+                        hard_edges: false,
+                    };
+                    let case = format!("{name} size {size} soften {soften} scale {pixel_scale}");
+                    check(&case, bevel(size, soften), options);
+                }
+            }
+            // Pixel art, where a size is a whole number of blocks.
+            for (size, soften, pixel_scale) in [(3, 0, 0.25), (9, 2, 0.5), (5, 16, 1.0)] {
+                let options = RenderOptions {
+                    pixel_scale,
+                    hard_edges: true,
+                };
+                let case = format!("{name} size {size} soften {soften} scale {pixel_scale}, pixel art");
+                check(&case, bevel(size, soften), options);
+            }
+
+            // A gloss contour, a contour or a texture shades the bevel and nothing past it: they
+            // have something to say about flat ground too, and the ground has no end.
+            for soften in [0, 2] {
+                for preset in [
+                    ContourPreset::Ring,
+                    ContourPreset::ConeInverted,
+                    ContourPreset::Gaussian,
+                ] {
+                    let glossy = BevelEmbossEffect {
+                        gloss_contour: Contour::preset(preset),
+                        ..bevel(9, soften)
+                    };
+                    check(&format!("{name} soften {soften} gloss {preset:?}"), glossy, smooth);
+                }
+                for preset in [
+                    ContourPreset::Ring,
+                    ContourPreset::ConeInverted,
+                    ContourPreset::RollingSlopeDescending,
+                ] {
+                    for contour_range in [100, 30] {
+                        let shaped = BevelEmbossEffect {
+                            contour_enabled: true,
+                            contour: Contour::preset(preset),
+                            contour_range,
+                            ..bevel(9, soften)
+                        };
+                        let case = format!("{name} soften {soften} contour {preset:?} range {contour_range}");
+                        check(&case, shaped, smooth);
+                    }
+                }
+                let textured = BevelEmbossEffect {
+                    texture_enabled: true,
+                    ..bevel(9, soften)
+                };
+                check(&format!("{name} soften {soften} texture"), textured, smooth);
+            }
+        }
+    }
+}
+
+/// An outside stroke of one colour whose gradient, running from left to right, has these
+/// opacities at these places along it.
+fn fading_stroke(size: u16, color: [u8; 3], opacity: u8, stops: &[(u8, u8)]) -> Effect {
+    let mut gradient = Gradient::two_colors(color, color);
+    gradient.opacity_stops = stops
+        .iter()
+        .map(|&(location, opacity)| OpacityStop {
+            location,
+            opacity,
+            ..OpacityStop::default()
+        })
+        .collect();
+    Effect::Stroke(StrokeEffect {
+        size,
+        position: StrokePosition::Outside,
+        opacity,
+        fill_type: StrokeFillType::Gradient,
+        gradient: GradientFill {
+            gradient,
+            angle: 0,
+            ..GradientFill::default()
+        },
+        ..StrokeEffect::default()
+    })
+}
+
+/// A black shadow at full strength that lies under all of a 6 pixel outside stroke.
+fn wide_hard_shadow() -> Effect {
+    Effect::DropShadow(ShadowEffect {
+        spread: 100,
+        size: 12,
+        ..hard_shadow(90, 0)
+    })
+}
+
+#[test]
+fn a_gradient_stroke_knocks_the_shadow_out_only_where_its_gradient_is_opaque() {
+    let sprite = square(GREY);
+    let shadow_only = draw(&sprite, &style(vec![wide_hard_shadow()]));
+    let p = pad(&sprite, &shadow_only);
+    let (left, right, row) = (NEAR as i32 - 3, FAR as i32 + 2, MIDDLE as i32);
+    assert_eq!(at(&shadow_only, p, left, row), [0, 0, 0, 255]);
+
+    // A stroke whose gradient is clear from end to end takes nothing away: the picture is the
+    // shadow's.
+    for opacity in [100, 50] {
+        let invisible = fading_stroke(6, RED, opacity, &[(0, 0), (100, 0)]);
+        let drawn = draw(&sprite, &style(vec![invisible, wide_hard_shadow()]));
+        assert!(drawn == shadow_only, "stroke opacity {opacity}");
+    }
+
+    // A gradient that is opaque from end to end knocks the shadow out as a plain colour does,
+    // even when the stroke itself is half transparent: the stroke shows what is behind the icon.
+    let half_red = |pixel: [u8; 4]| {
+        assert_eq!([pixel[0], pixel[1], pixel[2]], RED, "{pixel:?}");
+        assert!((127..=128).contains(&pixel[3]), "{pixel:?}");
+    };
+    let solid = fading_stroke(6, RED, 50, &[(0, 100), (100, 100)]);
+    let drawn = draw(&sprite, &style(vec![solid, wide_hard_shadow()]));
+    half_red(at(&drawn, p, left, row));
+    half_red(at(&drawn, p, right, row));
+    let plain = Effect::Stroke(StrokeEffect {
+        opacity: 50,
+        ..match stroke(6, StrokePosition::Outside, RED) {
+            Effect::Stroke(stroke) => stroke,
+            _ => unreachable!(),
+        }
+    });
+    assert!(drawn == draw(&sprite, &style(vec![plain, wide_hard_shadow()])));
+
+    // A gradient that is opaque on the left and clear on the right: the shadow is gone on the
+    // left and whole on the right.
+    let fading = fading_stroke(6, RED, 50, &[(0, 100), (40, 100), (60, 0), (100, 0)]);
+    let drawn = draw(&sprite, &style(vec![fading, wide_hard_shadow()]));
+    half_red(at(&drawn, p, left, row));
+    assert_eq!(at(&drawn, p, right, row), [0, 0, 0, 255]);
+    // Above and below the icon the stroke runs through the fade, and the shadow comes back with
+    // it: more of it at every step to the right.
+    let above = NEAR as i32 - 3;
+    let shadow_at = |x: i32| at(&drawn, p, x, above)[3];
+    assert!(shadow_at(14) < shadow_at(20) && shadow_at(20) < shadow_at(26));
+    assert!((127..=128).contains(&shadow_at(14)) && shadow_at(26) == 255);
+}
+
+/// A 40 x 40 orange square in the middle of a grey backdrop, drawn with `style`.
+fn orange_on_grey(style: &MassFxStyle) -> RgbaImage {
+    const CANVAS: usize = 80;
+    const START: usize = 20;
+    const END: usize = 60;
+    let mut alpha = Plane::filled(CANVAS, CANVAS, 0.0);
+    for y in START..END {
+        for x in START..END {
+            alpha.data[y * CANVAS + x] = 1.0;
+        }
+    }
+    let layer = Layer {
+        color: vec![rgb_from_u8([255, 128, 0]); CANVAS * CANVAS],
+        alpha,
+        bounds: (START as f32, START as f32, END as f32, END as f32),
+        frame: (0.0, 0.0, CANVAS as f32, CANVAS as f32),
+    };
+    let mut canvas = Canvas::filled(CANVAS, CANVAS, rgb_from_u8(GREY));
+    composite_layer(&mut canvas, &layer, style, RenderOptions::default());
+    canvas.to_image()
+}
+
+fn blue_stroke(position: StrokePosition, blend_mode: BlendMode, opacity: u8, overprint: bool) -> MassFxStyle {
+    style(vec![Effect::Stroke(StrokeEffect {
+        size: 10,
+        position,
+        blend_mode,
+        opacity,
+        overprint,
+        color: BLUE,
+        ..StrokeEffect::default()
+    })])
+}
+
+fn assert_near(pixel: [u8; 4], expected: [u8; 3], what: &str) {
+    for channel in 0..3 {
+        assert!(
+            pixel[channel].abs_diff(expected[channel]) <= 1,
+            "{what}: {pixel:?}, expected {expected:?}"
+        );
+    }
+    assert_eq!(pixel[3], 255, "{what}: {pixel:?}");
+}
+
+/// The values Photoshop gives for this picture, as published with photocraft's issue 15000:
+/// an orange layer on grey with a blue stroke of 10 pixels.
+#[test]
+fn a_stroke_replaces_the_icon_under_it_unless_overprint_is_on() {
+    const ORANGE: [u8; 3] = [255, 128, 0];
+    // Rows of the picture: just outside the square, in the stroke on the square, and its middle.
+    let (column, outside_row, band_row, middle_row) = (40u32, 17u32, 22u32, 40u32);
+    let look = |style: &MassFxStyle, row: u32| orange_on_grey(style).get_pixel(column, row).0;
+
+    // Inside, half transparent: the grey behind the layer shows, not the orange of the layer.
+    let off = blue_stroke(StrokePosition::Inside, BlendMode::Normal, 50, false);
+    let on = blue_stroke(StrokePosition::Inside, BlendMode::Normal, 50, true);
+    assert_near(look(&off, band_row), [64, 64, 192], "inside 50%");
+    assert_near(look(&on, band_row), [127, 64, 128], "inside 50% overprint");
+    assert_near(look(&off, middle_row), ORANGE, "the middle");
+    assert_near(look(&off, outside_row), GREY, "outside an inside stroke");
+
+    // Inside, Multiply: with the grey behind the layer, or with the layer.
+    let off = blue_stroke(StrokePosition::Inside, BlendMode::Multiply, 100, false);
+    let on = blue_stroke(StrokePosition::Inside, BlendMode::Multiply, 100, true);
+    assert_near(look(&off, band_row), [0, 0, 128], "inside multiply");
+    assert_near(look(&on, band_row), [0, 0, 0], "inside multiply overprint");
+
+    // Center: the half outside the layer is the same either way.
+    let off = blue_stroke(StrokePosition::Center, BlendMode::Normal, 50, false);
+    let on = blue_stroke(StrokePosition::Center, BlendMode::Normal, 50, true);
+    assert_near(look(&off, outside_row), [64, 64, 192], "center 50%, outer half");
+    assert_near(look(&on, outside_row), [64, 64, 192], "center 50% overprint, outer half");
+    assert_near(look(&off, band_row), [64, 64, 192], "center 50%, inner half");
+    assert_near(look(&on, band_row), [127, 64, 128], "center 50% overprint, inner half");
+
+    // Outside: Overprint changes nothing.
+    for (blend_mode, opacity, expected) in [
+        (BlendMode::Normal, 50, [64, 64, 192]),
+        (BlendMode::Multiply, 100, [0, 0, 128]),
+    ] {
+        let off = blue_stroke(StrokePosition::Outside, blend_mode, opacity, false);
+        let on = blue_stroke(StrokePosition::Outside, blend_mode, opacity, true);
+        assert_near(look(&off, outside_row), expected, "outside");
+        assert_eq!(orange_on_grey(&off), orange_on_grey(&on));
+        assert_near(look(&off, band_row), ORANGE, "the layer under an outside stroke");
+    }
+
+    // An opaque Normal stroke hides what is under it, so Overprint cannot be told there.
+    let off = blue_stroke(StrokePosition::Inside, BlendMode::Normal, 100, false);
+    let on = blue_stroke(StrokePosition::Inside, BlendMode::Normal, 100, true);
+    assert_eq!(orange_on_grey(&off), orange_on_grey(&on));
+    assert_near(look(&off, band_row), BLUE, "inside 100%");
+
+    // A stroke with no opacity at all does nothing: the layer stays whole.
+    let nothing = blue_stroke(StrokePosition::Inside, BlendMode::Normal, 0, false);
+    assert_near(look(&nothing, band_row), ORANGE, "inside 0%");
+}
+
+#[test]
+fn a_see_through_inside_stroke_makes_a_sprite_see_through_unless_overprint_is_on() {
+    // A sprite has nothing behind it, so a stroke that replaces the icon lets the game show
+    // through; with Overprint the icon stays whole.
+    let sprite = square(GREY);
+    let inside = |overprint: bool| {
+        style(vec![Effect::Stroke(StrokeEffect {
+            size: 4,
+            position: StrokePosition::Inside,
+            opacity: 50,
+            overprint,
+            color: RED,
+            ..StrokeEffect::default()
+        })])
+    };
+    let (band, middle) = (NEAR as i32 + 1, MIDDLE as i32);
+    let replaced = draw(&sprite, &inside(false));
+    let pixel = at(&replaced, 0, band, middle);
+    assert_eq!([pixel[0], pixel[1], pixel[2]], RED, "{pixel:?}");
+    assert!((127..=128).contains(&pixel[3]), "{pixel:?}");
+    assert_eq!(at(&replaced, 0, middle, middle), opaque(GREY));
+
+    let blended = draw(&sprite, &inside(true));
+    let pixel = at(&blended, 0, band, middle);
+    assert_eq!(pixel[3], 255, "{pixel:?}");
+    assert!(pixel[0] > 180 && (60..=68).contains(&pixel[1]), "{pixel:?}");
 }
