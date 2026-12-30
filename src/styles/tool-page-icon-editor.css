@@ -122,7 +122,7 @@
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-top-bar-track .tm-icon-editor-rename .tm-folder-input button.tm-icon-editor-viewport-hud-save--unsaved:not(:disabled) {
   background: var(--acc-fill);
-  color: var(--acc-ink, #04131a);
+  color: #0a1a16;
   box-shadow: 0 0 18px color-mix(in srgb, var(--acc-fill) 35%, transparent);
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-zoom-row {
