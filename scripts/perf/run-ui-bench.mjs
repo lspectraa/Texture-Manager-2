@@ -436,6 +436,51 @@ const cases = [
     },
   },
   {
+    name: "ui_massfx_view_both",
+    workload:
+      "Mass FX: switch the preview from After to Both, until the 10 pictures of the 5 icons are on screen",
+    async run() {
+      const session = await openPage();
+      await openHome(session);
+      await openMassFx(session.page);
+      await addStroke(session.page, ".tm-fx-style-sec");
+      await previewSettled(session.page);
+      const before = await traffic(session.page, "mass_fx_preview_cmd");
+      const latencyMs = await session.page.evaluate(
+        () =>
+          new Promise((done) => {
+            const pictures = () => [...document.querySelectorAll(".tm-fx-preview-tile img")];
+            const wanted = 2 * document.querySelectorAll(".tm-fx-preview-tile").length;
+            const started = performance.now();
+            const check = async () => {
+              const now = pictures();
+              if (now.length !== wanted) {
+                return;
+              }
+              observer.disconnect();
+              await Promise.all(now.map((img) => img.decode().catch(() => undefined)));
+              requestAnimationFrame(() => done(performance.now() - started));
+            };
+            const observer = new MutationObserver(check);
+            observer.observe(document.querySelector(".tm-fx-preview"), { subtree: true, childList: true });
+            [...document.querySelectorAll(".tm-fx-preview-bar button")]
+              .find((button) => button.textContent.trim() === "Both")
+              .click();
+          }),
+      );
+      await previewSettled(session.page);
+      const after = await traffic(session.page, "mass_fx_preview_cmd");
+      return {
+        session,
+        values: {
+          latencyMs,
+          previewCalls: after.calls - before.calls,
+          responseKb: after.responseKb - before.responseKb,
+        },
+      };
+    },
+  },
+  {
     name: "ui_iconfx_change",
     workload:
       "Icon FX: one step of the stroke size, from the change to the styled sprite on the stage (5 changes)",
