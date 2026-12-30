@@ -523,13 +523,17 @@ describe("Icon FX in the Icon Editor", () => {
     await pause(1000);
     expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
 
-    // The answer is shown while the next question is out, and that one is about the last change.
+    // The answer is shown, and once the page has painted it the next question goes out. That
+    // one is about the last change.
     await answers[0]();
     expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
+    await pause();
     expect(requests().map(({ options }) => strokeSize(options))).toEqual([3, 5]);
     await setStrokeSize(8);
     await answers[1]();
     expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 5));
+    await pause();
     await answers[2]();
     expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 8));
     await pause(1000);

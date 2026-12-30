@@ -5,6 +5,10 @@
  * `onBusy(true)` is called once a single job has run for `busyAfterMs`, and `onBusy(false)` when
  * no job runs or waits any more. A row of quick jobs is never busy.
  *
+ * After every job the queue waits for `rest()` before it starts another. A queue that feeds the
+ * screen rests until the page has painted, so the result of one job is seen before the work for
+ * the next begins and the page keeps frames for everything else.
+ *
  * ADR (tm2-022): the previews of Mass FX and Icon FX waited 200 ms after every change before they
  * asked the engine, so no picture was faster than that and none came while a slider was dragged.
  * Asking at once with never more than one question out shows the first picture sooner and keeps
@@ -17,7 +21,11 @@ export type LatestOnly = {
   drop: () => void;
 };
 
-export function latestOnly(busyAfterMs: number, onBusy: (busy: boolean) => void): LatestOnly {
+export function latestOnly(
+  busyAfterMs: number,
+  onBusy: (busy: boolean) => void,
+  rest: () => Promise<void> = () => Promise.resolve(),
+): LatestOnly {
   let running = false;
   let waiting: (() => Promise<void>) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,16 +41,20 @@ export function latestOnly(busyAfterMs: number, onBusy: (busy: boolean) => void)
   const run = (job: () => Promise<void>): void => {
     running = true;
     timer = setTimeout(() => setBusy(true), busyAfterMs);
-    const done = (): void => {
-      clearTimeout(timer);
+    const next = (): void => {
       running = false;
-      const next = waiting;
+      const job = waiting;
       waiting = null;
-      if (next) {
-        run(next);
+      if (job) {
+        run(job);
       } else {
         setBusy(false);
       }
+    };
+    const done = (): void => {
+      clearTimeout(timer);
+      // A job asked for during the rest waits like one asked for during the job.
+      rest().then(next, next);
     };
     // A job says itself what went wrong. One that throws must still not hold up the next.
     new Promise<void>((resolve) => resolve(job())).then(done, done);

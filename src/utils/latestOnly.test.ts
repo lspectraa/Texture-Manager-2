@@ -81,6 +81,37 @@ describe("latestOnly", () => {
     expect(started).toEqual(["after"]);
   });
 
+  it("rests after every job before it starts the next", async () => {
+    const started: string[] = [];
+    let rested = (): void => undefined;
+    const rest = (): Promise<void> =>
+      new Promise((resolve) => {
+        rested = resolve;
+      });
+    const queue = latestOnly(200, () => undefined, rest);
+    const [a, b, c] = ["a", "b", "c"].map((name) => held(started, name));
+    queue.ask(a.job);
+    queue.ask(b.job);
+    a.end();
+    await settle();
+    expect(started).toEqual(["a"]);
+    // A job asked for during the rest waits like one asked for during a job.
+    queue.ask(c.job);
+    expect(started).toEqual(["a"]);
+    rested();
+    await settle();
+    expect(started).toEqual(["a", "c"]);
+
+    // With nothing waiting, the rest is still taken before a new job starts.
+    c.end();
+    await settle();
+    queue.ask(b.job);
+    expect(started).toEqual(["a", "c"]);
+    rested();
+    await settle();
+    expect(started).toEqual(["a", "c", "b"]);
+  });
+
   it("is busy only once a single job takes long, and until nothing is left to run", async () => {
     const busy: boolean[] = [];
     const queue = latestOnly(200, (next) => busy.push(next));

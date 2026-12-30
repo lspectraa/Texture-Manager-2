@@ -428,6 +428,8 @@ const cases = [
         values: {
           ...values,
           previewCalls: after.calls - before.calls,
+          dragMs: shown.dragMs,
+          msPerDragFrame: shown.dragMs / FX_DRAG_FRAMES,
           picturesShownDuringDrag: shown.duringDrag,
           lastPictureAfterDragMs: shown.lastAfterDragMs,
           responseKb: after.responseKb - before.responseKb,
@@ -528,6 +530,8 @@ const cases = [
         values: {
           ...values,
           renderCalls: after.calls - before.calls,
+          dragMs: shown.dragMs,
+          msPerDragFrame: shown.dragMs / FX_DRAG_FRAMES,
           picturesShownDuringDrag: shown.duringDrag,
           lastPictureAfterDragMs: shown.lastAfterDragMs,
           requestKb: after.requestKb - before.requestKb,
@@ -770,6 +774,9 @@ async function watchPictures(page, selector) {
 
 /** One step of the stroke size per animation frame, up and down between 2 and 21 px. */
 async function dragFxSlider(page, scope, frames) {
+  await page.evaluate(() => {
+    window.__perf.pictures.dragStart = performance.now();
+  });
   await everyFrame(
     page,
     frames,
@@ -785,9 +792,11 @@ async function dragFxSlider(page, scope, frames) {
 
 async function picturesShown(page) {
   return page.evaluate(() => {
-    const { changes, dragEnd } = window.__perf.pictures;
+    const { changes, dragStart, dragEnd } = window.__perf.pictures;
     const last = changes.at(-1);
     return {
+      // How long the frames of the drag took, without the wait for the last picture after it.
+      dragMs: dragEnd - dragStart,
       duringDrag: changes.filter((at) => at <= dragEnd).length,
       lastAfterDragMs: last === undefined ? 0 : Math.max(0, last - dragEnd),
     };

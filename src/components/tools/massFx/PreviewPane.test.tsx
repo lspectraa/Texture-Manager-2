@@ -47,7 +47,8 @@ vi.mock("../../../services/tauriMassFx", () => ({
         await act(async () => {
           if (fail) reject(new Error("no answer"));
           else resolve({ preview });
-          await vi.advanceTimersByTimeAsync(0);
+          // The answer is shown and painted, and the question that waited for that goes out.
+          await vi.advanceTimersByTimeAsync(FRAME_MS);
         });
       });
     });
@@ -56,6 +57,8 @@ vi.mock("../../../services/tauriMassFx", () => ({
 
 /** How long one answer may take before the pane says that it is busy. */
 const BUSY_AFTER_MS = 200;
+/** Long enough for the page to paint once: the pane waits for that between two questions. */
+const FRAME_MS = 20;
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -64,6 +67,12 @@ async function show(options: MassFxOptions): Promise<void> {
   await act(async () => {
     root?.render(<PreviewPane inputDir="/pack" options={options} />);
   });
+}
+
+/** A change of the options, and the frame the page paints after it. */
+async function change(options: MassFxOptions): Promise<void> {
+  await show(options);
+  await wait(FRAME_MS);
 }
 
 async function wait(ms: number): Promise<void> {
@@ -131,12 +140,14 @@ describe("Mass FX preview", () => {
     await show(withOpacity(100));
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ inputDir: "/pack", refresh: false });
+    await wait(FRAME_MS);
 
     await act(async () => {
       reloadButton().click();
     });
     expect(requests).toHaveLength(2);
     expect(requests[1].refresh).toBe(true);
+    await wait(FRAME_MS);
 
     // The reload is spent: the next change of the style reads nothing from disk again.
     await show(withOpacity(90));
@@ -149,10 +160,10 @@ describe("Mass FX preview", () => {
 
   it("asks for a new picture when a sprite type is switched on or off", async () => {
     const options = defaultMassFxOptions();
-    await show(options);
+    await change(options);
     for (const [index, type] of MASS_FX_SPRITE_TYPES.entries()) {
       const spriteTypes = { ...options.spriteTypes, [type]: !options.spriteTypes[type] };
-      await show({ ...options, spriteTypes });
+      await change({ ...options, spriteTypes });
       expect(requests).toHaveLength(index + 2);
       expect(requests[index + 1].options.spriteTypes).toEqual(spriteTypes);
     }
@@ -164,7 +175,7 @@ describe("Mass FX preview", () => {
       ["ship_01-uhd", "uhd"],
     ];
     const note = (): string => document.querySelector(".tm-fx-preview-note")?.textContent ?? "";
-    await show(withOpacity(100));
+    await change(withOpacity(100));
     const names = [...document.querySelectorAll(".tm-fx-preview-name")];
     expect(names.map((node) => node.textContent)).toEqual(["player_01-uhd", "ship_01-uhd"]);
     expect(note()).toBe("First icon of each type · UHD");
@@ -172,7 +183,7 @@ describe("Mass FX preview", () => {
 
     // A type that is only there in a lower quality.
     sheets.push(["swing_01-hd", "hd"]);
-    await show(withOpacity(90));
+    await change(withOpacity(90));
     expect(note()).toBe("First icon of each type · UHD, HD");
   });
 
@@ -195,6 +206,18 @@ describe("Mass FX preview", () => {
     expect(pictures()).toEqual(["after 40"]);
     await wait(1000);
     expect(requests).toHaveLength(2);
+  });
+
+  it("lets the page paint an answer before it asks again", async () => {
+    await show(withOpacity(100));
+    expect(pictures()).toEqual(["after 100"]);
+    // The answer is in, but not on screen yet: these changes wait for the frame.
+    await show(withOpacity(90));
+    await show(withOpacity(80));
+    expect(requests).toHaveLength(1);
+    await wait(FRAME_MS);
+    expect(requests.map(({ options }) => options.style.blending.opacity)).toEqual([100, 80]);
+    expect(pictures()).toEqual(["after 80"]);
   });
 
   it("keeps a Reload for the next request that goes out", async () => {
@@ -221,12 +244,13 @@ describe("Mass FX preview", () => {
   });
 
   it("asks for the pictures without the style only in a view that shows them", async () => {
-    await show(withOpacity(100));
+    await change(withOpacity(100));
     expect(requests.map(({ includeBefore }) => includeBefore)).toEqual([false]);
     expect(pictures()).toEqual(["after 100"]);
 
     // The view needs pictures the last answer is without.
     await showView("Both");
+    await wait(FRAME_MS);
     expect(requests.map(({ includeBefore }) => includeBefore)).toEqual([false, true]);
     expect(pictures()).toEqual(["before", "after 100"]);
 
@@ -235,12 +259,13 @@ describe("Mass FX preview", () => {
     expect(pictures()).toEqual(["before"]);
     await showView("After");
     await showView("Both");
+    await wait(FRAME_MS);
     expect(requests).toHaveLength(2);
 
-    await show(withOpacity(90));
+    await change(withOpacity(90));
     expect(requests[2].includeBefore).toBe(true);
     await showView("After");
-    await show(withOpacity(80));
+    await change(withOpacity(80));
     expect(requests.map(({ includeBefore }) => includeBefore)).toEqual([false, true, true, false]);
 
     // Until the answer with the missing pictures is here, the tile shows the one it has.
@@ -268,7 +293,7 @@ describe("Mass FX preview", () => {
     // Quick answers in a row: the pictures change and nothing blinks.
     for (const [index, opacity] of [90, 80, 70].entries()) {
       await show(withOpacity(opacity));
-      await wait(BUSY_AFTER_MS / 2);
+      await wait(BUSY_AFTER_MS - FRAME_MS - 1);
       await answers[index + 1]();
       expect(isBusy()).toBe(false);
       expect(pictures()).toEqual([`after ${opacity}`]);
@@ -297,7 +322,7 @@ describe("Mass FX preview", () => {
       "Preview unavailable",
     );
     held = false;
-    await show(withOpacity(90));
+    await change(withOpacity(90));
     expect(pictures()).toEqual(["after 90"]);
   });
 });
