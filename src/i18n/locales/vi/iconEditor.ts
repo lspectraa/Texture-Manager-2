@@ -136,6 +136,13 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
     needsPrimary: "Hãy thêm sprite chính cho thành phần này trước.",
     offsetLockedHint: "Tạo glow đặt offset này từ thành phần. Không chỉnh được.",
   },
+  generatedSecondary: {
+    title: "Lớp phụ tạo tự động",
+    generate: "Tạo lớp phụ",
+    hint: "Tô màu 2 bên trong thành phần này, đến sát đường viền. Thay thế sprite phụ hiện tại.",
+    needsPrimary: "Hãy thêm sprite chính cho thành phần này trước.",
+    nothingToFill: "Thành phần này không có đường viền khép kín để tô.",
+  },
   dialogs: {
     selectPlistSheet: "Chọn sheet plist",
     selectReplacementTexture: "Chọn texture thay thế cho {{role}}",

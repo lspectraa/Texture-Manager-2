@@ -137,6 +137,13 @@ const iconEditor = {
     needsPrimary: "Ajoutez d’abord un sprite primaire pour ce composant.",
     offsetLockedHint: "Le Créateur de glow définit ce décalage à partir du composant. Il ne peut pas être modifié.",
   },
+  generatedSecondary: {
+    title: "Secondaire généré",
+    generate: "Générer le secondaire",
+    hint: "Remplit l’intérieur de ce composant avec la couleur 2, jusqu’au contour. Remplace le sprite secondaire actuel.",
+    needsPrimary: "Ajoutez d’abord un sprite primaire pour ce composant.",
+    nothingToFill: "Ce composant n’a pas de contour fermé à remplir.",
+  },
   dialogs: {
     selectPlistSheet: "Sélectionner une sheet plist",
     selectReplacementTexture: "Sélectionner une texture de remplacement pour {{role}}",

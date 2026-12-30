@@ -136,6 +136,13 @@ const iconEditor = {
     needsPrimary: "Lege zuerst ein Primär-Sprite für diese Komponente fest.",
     offsetLockedHint: "Der Glow-Maker setzt diesen Offset aus der Komponente. Er lässt sich nicht bearbeiten.",
   },
+  generatedSecondary: {
+    title: "Generiertes Sekundär-Sprite",
+    generate: "Sekundär erzeugen",
+    hint: "Füllt diese Komponente innen bis zur Kontur mit Farbe 2. Ersetzt das aktuelle Sekundär-Sprite.",
+    needsPrimary: "Lege zuerst ein Primär-Sprite für diese Komponente fest.",
+    nothingToFill: "Diese Komponente hat keine geschlossene Kontur zum Füllen.",
+  },
   dialogs: {
     selectPlistSheet: "Plist-Sheet auswählen",
     selectReplacementTexture: "Ersatztextur für {{role}} auswählen",

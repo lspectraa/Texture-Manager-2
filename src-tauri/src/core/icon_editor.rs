@@ -322,19 +322,7 @@ pub fn icon_editor_save_plist(
         )?;
         save_rgba_png_fast(&atlas_path, &merged_atlas)?;
     } else {
-        let texture_rotated_snapshot = {
-            let root_dict = plist_root.as_dictionary().ok_or_else(|| {
-                AppError::ParseError("plist root must be a dictionary".to_string())
-            })?;
-            let frames = frames_dictionary(root_dict)?;
-            snapshot_texture_rotated_flags(frames)
-        };
-        finalize_merged_atlas_preserving_texture_rotated(
-            plist_path,
-            &mut plist_root,
-            &mut sprites,
-            &texture_rotated_snapshot,
-        )?;
+        merge_sheet_to_atlas(plist_path, &mut plist_root, &mut sprites)?;
     }
 
     write_plist_atomically(plist_path, &plist_root)
@@ -410,19 +398,7 @@ pub fn icon_editor_create_sheet(
         }
     }
 
-    let texture_rotated_snapshot = {
-        let root_dict = plist_root
-            .as_dictionary()
-            .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
-        let frames = frames_dictionary(root_dict)?;
-        snapshot_texture_rotated_flags(frames)
-    };
-    finalize_merged_atlas_preserving_texture_rotated(
-        plist_path,
-        &mut plist_root,
-        &mut sprites,
-        &texture_rotated_snapshot,
-    )?;
+    merge_sheet_to_atlas(plist_path, &mut plist_root, &mut sprites)?;
     write_plist_atomically(plist_path, &plist_root)?;
 
     Ok(IconEditorRenameResult {
@@ -1188,19 +1164,7 @@ pub fn icon_editor_copy_sheet(
         sprites
     };
     if !frame_texture_updates.is_empty() {
-        let texture_rotated_snapshot = {
-            let root_dict = plist_root.as_dictionary().ok_or_else(|| {
-                AppError::ParseError("plist root must be a dictionary".to_string())
-            })?;
-            let frames = frames_dictionary(root_dict)?;
-            snapshot_texture_rotated_flags(frames)
-        };
-        finalize_merged_atlas_preserving_texture_rotated(
-            &copied_plist_path,
-            &mut plist_root,
-            &mut remerge_sprites,
-            &texture_rotated_snapshot,
-        )?;
+        merge_sheet_to_atlas(&copied_plist_path, &mut plist_root, &mut remerge_sprites)?;
     } else {
         let merger_options = MergerOptions {
             include_outside_plist_files: false,
@@ -1605,6 +1569,9 @@ fn merge_sprites_into_atlas(
     Ok(merged_atlas)
 }
 
+/// Repacks every sprite upright and writes the atlas. The merge clears `textureRotated`, which has
+/// to stay cleared: a rotated sprite takes a slot of the opposite shape and would spill over its
+/// neighbors.
 fn merge_sheet_to_atlas(
     plist_path: &Path,
     plist_root: &mut Value,
@@ -2123,15 +2090,17 @@ fn strip_graphics_tier_suffix(stem: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        icon_editor_create_sheet, icon_editor_rename_sheet, icon_editor_rotate_frame,
-        icon_editor_save_plist, icon_editor_sheet_info, icon_editor_swap_rename_sheet,
-        IconEditorFrameTextureUpdate, IconEditorPoint, IconEditorSize,
+        icon_editor_copy_sheet, icon_editor_create_sheet, icon_editor_rename_sheet,
+        icon_editor_rotate_frame, icon_editor_save_plist, icon_editor_sheet_info,
+        icon_editor_swap_rename_sheet, IconEditorFrameTextureUpdate, IconEditorPoint,
+        IconEditorSize,
     };
     use crate::core::errors::AppError;
     use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
     use base64::Engine as _;
     use image::{ImageFormat, Rgba, RgbaImage};
     use plist::Value;
+    use std::collections::BTreeMap;
     use std::fs;
     use std::io::Cursor;
 
@@ -2519,6 +2488,142 @@ mod tests {
         assert_eq!(info.frames[0].name, "ship_23_001.png");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Every visible pixel of a saved sheet by frame, keyed by its position in half pixels from
+    /// the icon's center (X right, Y down).
+    fn placed_pixels(
+        plist_path: &std::path::Path,
+    ) -> BTreeMap<String, BTreeMap<(i32, i32), [u8; 4]>> {
+        let (_, sprites) = super::icon_editor_load_sheet_sprites(plist_path).expect("sprites");
+        let info = icon_editor_sheet_info(plist_path).expect("sheet info");
+        info.frames
+            .iter()
+            .map(|frame| {
+                let pixels = place(&sprites[&frame.name], &frame.sprite_offset);
+                (frame.name.clone(), pixels)
+            })
+            .collect()
+    }
+
+    fn place(sprite: &RgbaImage, offset: &IconEditorPoint) -> BTreeMap<(i32, i32), [u8; 4]> {
+        let left = (offset.x * 2.0).round() as i32 - sprite.width() as i32;
+        let top = (-offset.y * 2.0).round() as i32 - sprite.height() as i32;
+        sprite
+            .enumerate_pixels()
+            .filter(|(_, _, pixel)| pixel.0[3] > 0)
+            .map(|(x, y, pixel)| ((left + x as i32 * 2, top + y as i32 * 2), pixel.0))
+            .collect()
+    }
+
+    /// A sheet laid out the way packs ship them: a rotated frame is stored turned 90° clockwise.
+    fn write_packed_sheet(
+        plist_path: &std::path::Path,
+        frames: &[(&str, &RgbaImage, &IconEditorPoint, bool)],
+    ) {
+        let mut atlas = RgbaImage::new(16, 16 * frames.len() as u32);
+        let mut entries = String::new();
+        for (slot, (name, sprite, offset, rotated)) in frames.iter().enumerate() {
+            let y = 16 * slot as u32;
+            let (width, height) = sprite.dimensions();
+            let stored = if *rotated {
+                image::imageops::rotate90(*sprite)
+            } else {
+                (*sprite).clone()
+            };
+            image::imageops::replace(&mut atlas, &stored, 0, i64::from(y));
+            entries.push_str(&format!(
+                "<key>{name}</key><dict>
+                <key>spriteOffset</key><string>{{{},{}}}</string>
+                <key>spriteSize</key><string>{{{width},{height}}}</string>
+                <key>spriteSourceSize</key><string>{{{width},{height}}}</string>
+                <key>textureRect</key><string>{{{{0,{y}}},{{{width},{height}}}}}</string>
+                <key>textureRotated</key><{rotated}/></dict>",
+                offset.x, offset.y
+            ));
+        }
+        let atlas_path = plist_path.with_extension("png");
+        let atlas_name = atlas_path.file_name().unwrap().to_string_lossy();
+        fs::write(
+            plist_path,
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>
+                <key>frames</key><dict>{entries}</dict><key>metadata</key><dict>
+                <key>format</key><integer>3</integer>
+                <key>textureFileName</key><string>{atlas_name}</string></dict></dict></plist>"
+            ),
+        )
+        .expect("plist");
+        atlas.save(&atlas_path).expect("atlas png");
+    }
+
+    /// Generate secondary saves a sprite as large as the primary with empty edges, as a new frame
+    /// or over an existing one. It has to land on the primary, and every other sprite, including
+    /// one the pack stored rotated, has to keep its pixels and position.
+    #[test]
+    fn saving_a_generated_secondary_keeps_every_sprite_in_place() {
+        const PRIMARY: &str = "player_01_001.png";
+        const SECONDARY: &str = "player_01_2_001.png";
+        const GLOW: &str = "player_01_glow_001.png";
+        let art = |width, height| {
+            RgbaImage::from_fn(width, height, |x, y| {
+                Rgba([x as u8 * 20, y as u8 * 30, 200, 255])
+            })
+        };
+        let (primary, glow, old_secondary) = (art(9, 6), art(11, 4), art(7, 3));
+        // Lopsided on purpose, so a wrong trim correction moves it.
+        let secondary = RgbaImage::from_fn(9, 6, |x, y| {
+            let filled = (1..6).contains(&x) && (1..5).contains(&y);
+            Rgba(if filled { [255; 4] } else { [0; 4] })
+        });
+        let offset = IconEditorPoint { x: 2.5, y: -3.0 };
+        let size = IconEditorSize {
+            width: 9,
+            height: 6,
+        };
+
+        for (label, existing) in [
+            ("new", None),
+            ("upright", Some(false)),
+            ("rotated", Some(true)),
+        ] {
+            let dir = fresh_root(&format!("generated-secondary-{label}"));
+            let plist_path = dir.join("player_01-uhd.plist");
+            let mut frames = vec![
+                (PRIMARY, &primary, &offset, false),
+                (GLOW, &glow, &offset, true),
+            ];
+            if let Some(rotated) = existing {
+                frames.push((SECONDARY, &old_secondary, &offset, rotated));
+            }
+            write_packed_sheet(&plist_path, &frames);
+            let before = placed_pixels(&plist_path);
+            assert_eq!(before[GLOW], place(&glow, &offset), "{label}");
+
+            let update = [IconEditorFrameTextureUpdate {
+                name: SECONDARY.to_string(),
+                png_data_url: png_data_url(&secondary),
+                sprite_size: size,
+                sprite_source_size: size,
+                sprite_offset: offset.clone(),
+                texture_rotated: existing.unwrap_or(false),
+                is_new_frame: existing.is_none(),
+            }];
+            let copy_dir = dir.join("copy");
+            fs::create_dir_all(&copy_dir).expect("copy dir");
+            let copy_path = copy_dir.join("player_01-uhd.plist");
+            icon_editor_copy_sheet(&plist_path, &copy_path, &[], &[], &update).expect("save copy");
+            icon_editor_save_plist(&plist_path, &[], &[], &update).expect("save");
+
+            for saved_path in [&plist_path, &copy_path] {
+                let saved = placed_pixels(saved_path);
+                assert_eq!(saved.len(), 3, "{label}");
+                assert_eq!(saved[SECONDARY], place(&secondary, &offset), "{label}");
+                assert_eq!(saved[PRIMARY], before[PRIMARY], "{label}");
+                assert_eq!(saved[GLOW], before[GLOW], "{label}");
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
