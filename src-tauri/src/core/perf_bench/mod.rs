@@ -1057,3 +1057,14 @@ fn clear_scratch(ctx: &Context) {
         fs::create_dir_all(dir).expect("scratch");
     }
 }
+
+/// The styles of the Mass FX sweep, each once: between them they reach every option of the Layer
+/// Style dialog. The renderer's own tests draw them to show that it still draws the same pixels.
+pub(crate) fn sweep_styles() -> Vec<crate::core::mass_fx::style::MassFxStyle> {
+    let mut styles: Vec<_> = mass_fx::sweep_options()
+        .into_iter()
+        .map(|options| options.style)
+        .collect();
+    styles.dedup();
+    styles
+}

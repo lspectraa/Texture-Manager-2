@@ -3,6 +3,10 @@
 //! A curve is a list of points as in Photoshop's Contour Editor. Corner points join straight
 //! segments; the points between two corners lie on a smooth curve through all of them.
 
+use std::sync::Arc;
+
+use super::raster::round_half_up;
+use super::recent::Recent;
 use super::style::{Contour, ContourPoint, ContourPreset};
 
 /// Entries of a curve's lookup table, one more than its steps.
@@ -12,8 +16,11 @@ const TABLE_STEPS: usize = 1024;
 #[derive(Debug, Clone)]
 pub struct ContourCurve {
     /// `None` for the Linear contour, which changes nothing.
-    table: Option<Vec<f32>>,
+    table: Option<Arc<Vec<f32>>>,
 }
+
+/// The tables of the contours last drawn: every sprite of a run draws the same few.
+static CURVES: Recent<Contour, Vec<f32>> = Recent::new();
 
 const fn corner(x: u8, y: u8) -> ContourPoint {
     ContourPoint { x, y, corner: true }
@@ -191,13 +198,14 @@ impl ContourCurve {
         if contour.is_linear() {
             return Self { table: None };
         }
-        let points = match contour.preset {
-            ContourPreset::Custom => contour.points.clone(),
-            preset => preset_points(preset),
-        };
-        Self {
-            table: Some(build_table(&points)),
-        }
+        let table = CURVES.get_or_build(contour, || {
+            let points = match contour.preset {
+                ContourPreset::Custom => contour.points.clone(),
+                preset => preset_points(preset),
+            };
+            build_table(&points)
+        });
+        Self { table: Some(table) }
     }
 
     pub fn is_linear(&self) -> bool {
@@ -217,10 +225,11 @@ impl ContourCurve {
         let value = if anti_aliased {
             value
         } else {
-            (value * 255.0).round() / 255.0
+            round_half_up(value * 255.0) / 255.0
         };
         let position = value * TABLE_STEPS as f32;
-        let index = (position.floor() as usize).min(TABLE_STEPS - 1);
+        // Never negative, so cutting the fraction off rounds down.
+        let index = (position as usize).min(TABLE_STEPS - 1);
         let fraction = position - index as f32;
         table[index] + (table[index + 1] - table[index]) * fraction
     }

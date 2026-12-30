@@ -4,7 +4,10 @@
 //! Linear and Smooth interpolation methods follow what Photoshop renders, as the psd-tools
 //! project measured it on Photoshop's own output.
 
+use std::sync::Arc;
+
 use super::blend::{hash01, Color};
+use super::recent::Recent;
 use super::style::{Gradient, GradientFill, GradientMethod, GradientStyle};
 
 /// Entries of a ramp's lookup table, one more than its steps.
@@ -284,11 +287,23 @@ fn lookup_smooth(table: &[(f32, Color)], z: f32) -> Color {
 #[derive(Debug, Clone)]
 pub struct GradientRamp {
     /// Straight RGB and opacity at `RAMP_STEPS + 1` positions from 0 to 1.
-    table: Vec<[f32; 4]>,
+    table: Arc<Vec<[f32; 4]>>,
 }
+
+/// The ramps of the gradients last drawn. Every sprite of a run draws the same few gradients,
+/// and a ramp takes as long to build as a small sprite takes to draw.
+static RAMPS: Recent<(Gradient, GradientMethod), Vec<[f32; 4]>> = Recent::new();
 
 impl GradientRamp {
     pub fn new(gradient: &Gradient, method: GradientMethod) -> Self {
+        let key = (gradient.clone(), method);
+        Self {
+            table: RAMPS.get_or_build(&key, || Self::build(gradient, method)),
+        }
+    }
+
+    /// The table of a gradient, from its settings alone.
+    fn build(gradient: &Gradient, method: GradientMethod) -> Vec<[f32; 4]> {
         let mut color_stops = gradient.color_stops.clone();
         color_stops.sort_by_key(|stop| stop.location);
         let mut opacity_stops = gradient.opacity_stops.clone();
@@ -331,7 +346,7 @@ impl GradientRamp {
         let opacity_of = |index: usize| f32::from(opacity_stops[index].opacity.min(100)) / 100.0;
         let opacity_after = |index: usize| (index + 2).min(opacity_stops.len() - 1);
 
-        let table = (0..=RAMP_STEPS)
+        let table: Vec<[f32; 4]> = (0..=RAMP_STEPS)
             .map(|step| {
                 let z = step as f32 / RAMP_STEPS as f32;
                 let color = if let Some(table) = &smooth {
@@ -384,14 +399,15 @@ impl GradientRamp {
                 [color[0], color[1], color[2], opacity]
             })
             .collect();
-        Self { table }
+        table
     }
 
     /// Straight RGB and opacity at `z` (0..1).
     #[inline]
     pub fn at(&self, z: f32) -> [f32; 4] {
         let position = z.clamp(0.0, 1.0) * RAMP_STEPS as f32;
-        let index = (position.floor() as usize).min(RAMP_STEPS - 1);
+        // Never negative, so cutting the fraction off rounds down.
+        let index = (position as usize).min(RAMP_STEPS - 1);
         let fraction = position - index as f32;
         let (a, b) = (self.table[index], self.table[index + 1]);
         [
