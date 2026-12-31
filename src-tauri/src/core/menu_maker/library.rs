@@ -189,7 +189,7 @@ pub struct AssetUpdate {
 /// A picture of the library, ready to be drawn.
 pub enum AssetArt {
     Raster(RgbaImage),
-    Vector(SvgImage),
+    Vector(Box<SvgImage>),
 }
 
 impl AssetArt {
@@ -498,7 +498,7 @@ impl Library {
             AssetFormat::Svg => {
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|_| AppError::InvalidOperation(NOT_A_PICTURE_MESSAGE))?;
-                AssetArt::Vector(SvgImage::parse(text, TEMPLATE_LIMITS)?)
+                AssetArt::Vector(Box::new(SvgImage::parse(text, TEMPLATE_LIMITS)?))
             }
         };
         let asset = Arc::new(LoadedAsset { record, art });

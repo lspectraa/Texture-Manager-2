@@ -1,0 +1,676 @@
+//! Generates a pack's menu sheets from a project.
+//!
+//! For every sheet of the source that has a button to generate: the sheet is split in memory,
+//! each such button is drawn ([`super::compose`]) and takes the place of the source's sprite,
+//! and the sheet is packed again and written. Every other sprite of the sheet goes back pixel
+//! for pixel. A generated sprite keeps the canvas the game gives the button, so the button has
+//! the same size in the game; what a style draws outside the canvas makes the sprite larger than
+//! its canvas, which the game places correctly.
+//!
+//! **Nothing is ever written to the source.** The pack goes to a new folder: by default one
+//! under `{game files}/menu-maker/output`, or a folder the user names, which must be empty, not
+//! exist yet, or hold an earlier output of the same project. A folder that is, holds or is inside
+//! the source, the game install or the library is refused.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use plist::Value;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::catalog::catalog;
+use super::compose::{compose, ComposeContext, Composed, Note, NoteLevel, Used};
+use super::credits::{
+    credits_text, provenance, GeneratedSprite, PackFacts, CREDITS_FILE, PROVENANCE_FILE,
+};
+use super::geode::{discover_geode, geode_dirs, GeodeSheet};
+use super::library::Library;
+use super::project::{write_whole, Project, MENU_MAKER_DIR};
+use super::resolver::{resolve, resolve_catalog, ResolvedButton};
+use super::source::{discover_source, source_dir, vanilla_dir};
+use super::text::Fonts;
+use super::{now_rfc3339, Quality};
+use crate::core::contracts::{MergerOptions, SplitterOptions};
+use crate::core::discovery::SheetCandidate;
+use crate::core::errors::AppError;
+use crate::core::game_files::GameFilesLayout;
+use crate::core::mass_fx::memory::{MAX_STYLED_SHEET_PIXELS, STYLE_TOO_LARGE_MESSAGE};
+use crate::core::merger::{merge_plist_from_memory_keeping, shift_sprite_offset};
+use crate::core::plist::{frame_canvas_size, set_frame_canvas_size};
+use crate::core::safe_fs::parse_user_absolute_path;
+use crate::core::sheet_jobs::run_sheet_jobs;
+use crate::core::sheet_output::save_sheet;
+use crate::core::splitter::split_sheet_candidate_memory;
+
+pub const OUTPUT_DIR: &str = "output";
+/// Sheets worked on at once. An open UHD sheet is 64 MiB, and drawing uses every core anyway.
+const SHEETS_AT_ONCE: u32 = 2;
+
+const NOTHING_TO_GENERATE_MESSAGE: &str = "Nothing would be generated. \
+     Choose a template for at least one button shape, or switch a kind of button on.";
+const NO_SHEETS_MESSAGE: &str =
+    "The source has none of the game's menu sheets at the chosen quality.";
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateRequest {
+    pub project: Project,
+    /// The qualities to generate. Empty: every quality the source has.
+    #[serde(default)]
+    pub qualities: Vec<Quality>,
+    /// Where the pack goes. Left out: a new folder under `{game files}/menu-maker/output`.
+    #[serde(default)]
+    pub output_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetReport {
+    /// The path of the sheet in the pack, without extension: `GJ_GameSheet03-uhd`,
+    /// `geode.loader/BlankSheet-uhd`.
+    pub sheet: String,
+    pub quality: Quality,
+    pub generated: usize,
+    /// Sprites of the sheet that went back as they were.
+    pub kept: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateReport {
+    pub output_dir: String,
+    pub sheets: Vec<SheetReport>,
+    /// Buttons that were generated, counted once whatever the number of qualities.
+    pub generated: usize,
+    /// Sprites of the written sheets that were kept, at the highest quality written.
+    pub kept: usize,
+    /// One note per button and cause, whatever the number of qualities.
+    pub notes: Vec<Note>,
+    pub credits_file: String,
+    pub provenance_file: String,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateProgress {
+    pub sheets_done: usize,
+    pub sheets_total: usize,
+    /// The sheet that was just finished.
+    pub sheet: String,
+}
+
+/// What a run needs from the app around it.
+pub struct GenerateEnv<'a> {
+    /// The game files folder: the library, the default output folder and Mass FX's patterns.
+    pub game_files_root: &'a Path,
+    /// The game install the app found, if any.
+    pub layout: Option<&'a GameFilesLayout>,
+    pub fonts: &'a Fonts,
+    pub cancel: &'a AtomicBool,
+}
+
+/// One sheet to work on.
+struct Job {
+    candidate: SheetCandidate,
+    /// The stem without a quality suffix.
+    base: String,
+    quality: Quality,
+    /// The folder of the sheet in the pack, relative to its root.
+    folder: PathBuf,
+    /// The buttons of the sheet that are generated, by frame name.
+    buttons: HashMap<String, ResolvedButton>,
+}
+
+struct Drawn {
+    name: String,
+    kind: String,
+    mode: String,
+    used: Used,
+    hash: String,
+}
+
+/// A button of a sheet after drawing: its frame name, its settings, its canvas and the picture,
+/// or the note that says why it is kept.
+type DrawnButton<'a> = (
+    &'a String,
+    &'a ResolvedButton,
+    (u32, u32),
+    Result<Composed, Box<Note>>,
+);
+
+/// What a run will do.
+struct Plan {
+    /// Each sheet with a button to generate, with its size in pixels for scheduling.
+    jobs: Vec<(u64, Job)>,
+    /// Folders the pack must not be written into.
+    protected: Vec<PathBuf>,
+    /// Whether the source has any sheet at all at the qualities asked for.
+    found_sheets: bool,
+}
+
+struct SheetOutcome {
+    sheet: String,
+    base: String,
+    quality: Quality,
+    drawn: Vec<Drawn>,
+    kept: usize,
+    notes: Vec<Note>,
+}
+
+/// `path` with every part that exists resolved, so two spellings of one folder compare equal.
+fn real_path(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(real) = existing.canonicalize() {
+            return rest.iter().rev().fold(real, |path, part| path.join(part));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+fn overlaps(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// A folder name from a date: `20261231-190400`.
+fn stamp(rfc3339: &str) -> String {
+    rfc3339
+        .chars()
+        .filter(char::is_ascii_digit)
+        .enumerate()
+        .flat_map(|(index, digit)| (index == 8).then_some('-').into_iter().chain([digit]))
+        .collect()
+}
+
+/// The earlier output of this project in `dir`, when that is what the folder holds.
+fn is_own_output(dir: &Path, project: &Project) -> bool {
+    let Ok(text) = fs::read_to_string(dir.join(PROVENANCE_FILE)) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|value| value["project"]["id"].as_str().map(|id| id == project.id))
+        .unwrap_or(false)
+}
+
+/// Decides where the pack goes, and refuses a folder where it could damage something.
+fn output_folder(
+    env: &GenerateEnv,
+    request: &GenerateRequest,
+    protected: &[PathBuf],
+    created_at: &str,
+) -> Result<PathBuf, AppError> {
+    let dir = match &request.output_dir {
+        Some(dir) => parse_user_absolute_path(dir)?,
+        None => {
+            let parent = env.game_files_root.join(MENU_MAKER_DIR).join(OUTPUT_DIR);
+            let name = format!("{}-{}", request.project.id, stamp(created_at));
+            // Two runs in one second get two folders.
+            (1..1000)
+                .map(|count| match count {
+                    1 => parent.join(&name),
+                    more => parent.join(format!("{name}-{more}")),
+                })
+                .find(|dir| !dir.exists())
+                .ok_or(AppError::InvalidOperation(
+                    "no free output folder was found",
+                ))?
+        }
+    };
+    let real = real_path(&dir);
+    // The folders of the app's own data are never a pack, and the default output folder's
+    // parent may hold packs but is not one.
+    let own = env.game_files_root.join(MENU_MAKER_DIR);
+    let mut guarded: Vec<PathBuf> = protected.iter().map(|path| real_path(path)).collect();
+    for inner in ["library", "projects", "presets"] {
+        guarded.push(real_path(&own.join(inner)));
+    }
+    if guarded.iter().any(|path| overlaps(&real, path)) {
+        return Err(AppError::InvalidPath(
+            "the pack cannot be written into the source, the game, or the app's own folders; choose another folder",
+        ));
+    }
+    if dir.exists() {
+        if !dir.is_dir() {
+            return Err(AppError::InvalidPath("the output is not a folder"));
+        }
+        let empty = fs::read_dir(&dir)?.next().is_none();
+        if !empty && !is_own_output(&dir, &request.project) {
+            return Err(AppError::InvalidPath(
+                "the output folder already has files in it; choose an empty folder or a new one",
+            ));
+        }
+    }
+    Ok(dir)
+}
+
+fn frame_dict_mut<'a>(plist_root: &'a mut Value, name: &str) -> Option<&'a mut plist::Dictionary> {
+    plist_root
+        .as_dictionary_mut()?
+        .get_mut("frames")?
+        .as_dictionary_mut()?
+        .get_mut(name)?
+        .as_dictionary_mut()
+}
+
+fn frame_dict<'a>(plist_root: &'a Value, name: &str) -> Option<&'a plist::Dictionary> {
+    plist_root
+        .as_dictionary()?
+        .get("frames")?
+        .as_dictionary()?
+        .get(name)?
+        .as_dictionary()
+}
+
+fn mode_word(button: &ResolvedButton) -> String {
+    serde_json::to_value(button.mode())
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Generates one sheet into `out`. `Ok(None)` when none of its buttons could be drawn: the sheet
+/// is not written, and the notes say why.
+fn generate_sheet(
+    context: &ComposeContext,
+    job: &Job,
+    out: &Path,
+    cancel: &AtomicBool,
+) -> Result<(Option<SheetOutcome>, Vec<Note>), AppError> {
+    let split = split_sheet_candidate_memory(
+        &job.candidate,
+        &SplitterOptions {
+            sheet_concurrency: 1,
+            skip_icons: false,
+        },
+        || {},
+    )?;
+    let mut plist_root = split.plist_root;
+    let mut sprites = split.sprites;
+    let catalog = catalog();
+
+    // The canvas of each button: the game's own for a sprite of the catalog, whatever the
+    // source's plist says (packs made with older tools have trimmed canvases), and the sheet's
+    // for a sprite of a mod.
+    let targets: Vec<(&String, &ResolvedButton, (u32, u32))> = job
+        .buttons
+        .iter()
+        .filter_map(|(name, button)| {
+            let sprite = sprites.get(name)?;
+            let canvas = match catalog.sprite(name) {
+                Some(known) => known.sizes.at(job.quality),
+                None => frame_dict(&plist_root, name)
+                    .and_then(frame_canvas_size)
+                    .unwrap_or_else(|| sprite.dimensions()),
+            };
+            Some((name, button, canvas))
+        })
+        .collect();
+
+    let drawn: Vec<DrawnButton> = targets
+        .into_par_iter()
+        .map(|(name, button, canvas)| {
+            let result = if cancel.load(Ordering::Relaxed) {
+                Err(Box::new(Note {
+                    code: super::compose::NoteCode::NotDrawn,
+                    level: NoteLevel::Warning,
+                    sprite: name.clone(),
+                    message: "Cancelled.".to_string(),
+                    subject: None,
+                }))
+            } else {
+                compose(context, button, canvas, job.quality)
+            };
+            (name, button, canvas, result)
+        })
+        .collect();
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AppError::Cancelled);
+    }
+
+    let mut notes = Vec::new();
+    let mut made: Vec<Drawn> = Vec::new();
+    let mut generated: HashSet<String> = HashSet::new();
+    let mut pixels = 0u64;
+    for (name, button, canvas, result) in drawn {
+        let composed = match result {
+            Ok(composed) => composed,
+            Err(note) => {
+                notes.push(*note);
+                continue;
+            }
+        };
+        notes.extend(composed.notes);
+        let Some(frame) = frame_dict_mut(&mut plist_root, name) else {
+            continue;
+        };
+        // The sprite is the canvas plus the padding: its middle is off the canvas's middle by
+        // half the difference of the paddings.
+        set_frame_canvas_size(frame, canvas);
+        frame.insert(
+            "spriteOffset".to_string(),
+            Value::String("{0,0}".to_string()),
+        );
+        let padding = composed.padding;
+        shift_sprite_offset(
+            frame,
+            -(padding.left as f32),
+            -(padding.top as f32),
+            -(padding.right as f32),
+            -(padding.bottom as f32),
+        );
+        let (width, height) = composed.image.dimensions();
+        pixels += u64::from(width) * u64::from(height);
+        let mut hasher = Sha256::new();
+        hasher.update(width.to_le_bytes());
+        hasher.update(height.to_le_bytes());
+        hasher.update(composed.image.as_raw());
+        let hash: String = hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        made.push(Drawn {
+            name: name.clone(),
+            kind: button.button.kind.clone(),
+            mode: mode_word(button),
+            used: composed.used,
+            hash: format!("sha256:{hash}"),
+        });
+        generated.insert(name.clone());
+        sprites.insert(name.clone(), composed.image);
+    }
+    if made.is_empty() {
+        return Ok((None, notes));
+    }
+    if pixels > MAX_STYLED_SHEET_PIXELS {
+        return Err(AppError::InvalidOperation(STYLE_TOO_LARGE_MESSAGE));
+    }
+
+    let total = sprites.len();
+    let (atlas, _, _, _, merge_issues) = merge_plist_from_memory_keeping(
+        &mut plist_root,
+        &mut sprites,
+        &job.candidate.stem,
+        &MergerOptions {
+            include_outside_plist_files: false,
+            dimensions: None,
+            sheet_concurrency: 1,
+        },
+        &|name| !generated.contains(name),
+        &mut |_| {},
+    )?;
+    drop(merge_issues);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AppError::Cancelled);
+    }
+    save_sheet(
+        &out.join(&job.folder),
+        &job.candidate.stem,
+        &plist_root,
+        &atlas,
+    )?;
+
+    made.sort_by(|a, b| a.name.cmp(&b.name));
+    let sheet = job
+        .folder
+        .join(&job.candidate.stem)
+        .to_string_lossy()
+        .replace('\\', "/");
+    Ok((
+        Some(SheetOutcome {
+            sheet,
+            base: job.base.clone(),
+            quality: job.quality,
+            kept: total - made.len(),
+            drawn: made,
+            notes: Vec::new(),
+        }),
+        notes,
+    ))
+}
+
+/// The jobs of a project: every source sheet that has a button to generate.
+fn plan_jobs(env: &GenerateEnv, request: &GenerateRequest) -> Result<Plan, AppError> {
+    let project = &request.project;
+    let source = source_dir(&project.source, env.layout)?;
+    let vanilla = vanilla_dir(env.layout);
+    let sheets = discover_source(&source, vanilla.as_deref(), &request.qualities);
+    let found_any = !sheets.is_empty();
+
+    let mut protected = vec![source.clone()];
+    if let Some(layout) = env.layout.filter(|layout| layout.geometry_dash_found()) {
+        protected.push(layout.geometry_dash_dir.clone());
+        protected.push(layout.resources.clone());
+    }
+
+    let catalog = catalog();
+    let resolved: HashMap<String, ResolvedButton> = resolve_catalog(project)
+        .into_iter()
+        .filter(ResolvedButton::generates)
+        .map(|button| (button.button.name.clone(), button))
+        .collect();
+    let mut jobs = Vec::new();
+    for sheet in sheets {
+        let buttons: HashMap<String, ResolvedButton> = catalog
+            .sprites
+            .iter()
+            .filter(|sprite| sprite.sheet == sheet.base)
+            .filter_map(|sprite| Some((sprite.name.clone(), resolved.get(&sprite.name)?.clone())))
+            .collect();
+        if buttons.is_empty() {
+            continue;
+        }
+        jobs.push((
+            sheet.pixels,
+            Job {
+                candidate: sheet.candidate,
+                base: sheet.base,
+                quality: sheet.quality,
+                folder: PathBuf::new(),
+                buttons,
+            },
+        ));
+    }
+
+    let mut found_geode = false;
+    if project.geode.enabled {
+        let dirs = geode_dirs(project.geode.dir.as_deref(), env.layout)?;
+        protected.extend(dirs.iter().cloned());
+        let sheets: Vec<GeodeSheet> = discover_geode(&dirs, &request.qualities)?;
+        found_geode = !sheets.is_empty();
+        for sheet in sheets {
+            let buttons: HashMap<String, ResolvedButton> = sheet
+                .frames
+                .iter()
+                .map(|frame| resolve(project, &frame.button))
+                .filter(ResolvedButton::generates)
+                .map(|button| (button.button.name.clone(), button))
+                .collect();
+            if buttons.is_empty() {
+                continue;
+            }
+            let pixels = image::image_dimensions(&sheet.candidate.png_path)
+                .map_or(0, |(width, height)| u64::from(width) * u64::from(height));
+            jobs.push((
+                pixels,
+                Job {
+                    folder: PathBuf::from(&sheet.mod_id),
+                    base: format!("{}/{}", sheet.mod_id, sheet.base),
+                    quality: sheet.quality,
+                    candidate: sheet.candidate,
+                    buttons,
+                },
+            ));
+        }
+    }
+    Ok(Plan {
+        jobs,
+        protected,
+        found_sheets: found_any || found_geode,
+    })
+}
+
+/// Generates the pack of `request.project` into a new folder.
+pub fn generate(
+    env: &GenerateEnv,
+    request: &GenerateRequest,
+    on_progress: &(dyn Fn(GenerateProgress) + Sync),
+) -> Result<GenerateReport, AppError> {
+    let started = Instant::now();
+    let project = &request.project;
+    project.check()?;
+    let created_at = now_rfc3339();
+
+    let Plan {
+        jobs,
+        protected,
+        found_sheets,
+    } = plan_jobs(env, request)?;
+    if !found_sheets {
+        return Err(AppError::InvalidOperation(NO_SHEETS_MESSAGE));
+    }
+    if jobs.is_empty() {
+        return Err(AppError::InvalidOperation(NOTHING_TO_GENERATE_MESSAGE));
+    }
+    let out = output_folder(env, request, &protected, &created_at)?;
+    let existed = out.exists();
+    fs::create_dir_all(&out)?;
+
+    let library = Library::open(env.game_files_root);
+    let context = ComposeContext {
+        library: &library,
+        fonts: env.fonts,
+        game_files_root: env.game_files_root,
+    };
+    let total = jobs.len();
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let results = run_sheet_jobs(jobs, SHEETS_AT_ONCE, env.cancel, |job| {
+        let result = generate_sheet(&context, &job, &out, env.cancel);
+        on_progress(GenerateProgress {
+            sheets_done: done.fetch_add(1, Ordering::Relaxed) + 1,
+            sheets_total: total,
+            sheet: job.candidate.stem.clone(),
+        });
+        result
+    });
+    let finished: Result<Vec<_>, AppError> =
+        results.and_then(|results| results.into_iter().collect());
+    let finished = match finished {
+        Ok(finished) => finished,
+        Err(err) => {
+            // A folder this run made holds half a pack: take it away again.
+            if !existed {
+                let _ = fs::remove_dir_all(&out);
+            }
+            return Err(err);
+        }
+    };
+
+    let mut outcomes: Vec<SheetOutcome> = Vec::new();
+    let mut seen: HashSet<(super::compose::NoteCode, String, Option<String>)> = HashSet::new();
+    let mut notes: Vec<Note> = Vec::new();
+    for (outcome, sheet_notes) in finished {
+        for note in sheet_notes {
+            if seen.insert((note.code, note.sprite.clone(), note.subject.clone())) {
+                notes.push(note);
+            }
+        }
+        outcomes.extend(outcome);
+    }
+    if outcomes.is_empty() {
+        if !existed {
+            let _ = fs::remove_dir_all(&out);
+        }
+        // Every button failed: the first reason is the most useful thing to say.
+        return Err(match notes.first() {
+            Some(note) => AppError::ParseError(format!("nothing was generated. {}", note.message)),
+            None => AppError::InvalidOperation(NOTHING_TO_GENERATE_MESSAGE),
+        });
+    }
+    outcomes.sort_by(|a, b| (&a.sheet, a.quality).cmp(&(&b.sheet, b.quality)));
+    notes.sort_by(|a, b| {
+        (b.level, a.code, &a.sprite, &a.subject).cmp(&(a.level, b.code, &b.sprite, &b.subject))
+    });
+
+    // One record per sprite over all qualities, with what the highest quality was made of.
+    let mut by_name: BTreeMap<String, GeneratedSprite> = BTreeMap::new();
+    let mut by_quality: Vec<&SheetOutcome> = outcomes.iter().collect();
+    by_quality.sort_by_key(|outcome| std::cmp::Reverse(outcome.quality));
+    for outcome in by_quality {
+        for drawn in &outcome.drawn {
+            by_name
+                .entry(drawn.name.clone())
+                .or_insert_with(|| GeneratedSprite {
+                    name: drawn.name.clone(),
+                    sheet: outcome.base.clone(),
+                    kind: drawn.kind.clone(),
+                    mode: drawn.mode.clone(),
+                    used: drawn.used.clone(),
+                    output_hash: BTreeMap::new(),
+                })
+                .output_hash
+                .insert(outcome.quality, drawn.hash.clone());
+        }
+    }
+    let sprites: Vec<GeneratedSprite> = by_name.into_values().collect();
+    let mut qualities: Vec<Quality> = outcomes.iter().map(|outcome| outcome.quality).collect();
+    qualities.sort();
+    qualities.dedup();
+    let top = *qualities.last().expect("there is an outcome");
+    let kept: usize = outcomes
+        .iter()
+        .filter(|outcome| outcome.quality == top)
+        .map(|outcome| outcome.kept)
+        .sum();
+
+    let facts = PackFacts {
+        project,
+        app_version: env!("CARGO_PKG_VERSION"),
+        created_at: &created_at,
+        qualities: &qualities,
+        sprites: &sprites,
+        kept,
+        notes: &notes,
+    };
+    write_whole(
+        &out.join(CREDITS_FILE),
+        credits_text(&facts, &library).as_bytes(),
+    )?;
+    let mut record = serde_json::to_vec_pretty(&provenance(&facts, &library))
+        .map_err(|err| AppError::ParseError(format!("the provenance cannot be written: {err}")))?;
+    record.push(b'\n');
+    write_whole(&out.join(PROVENANCE_FILE), &record)?;
+
+    Ok(GenerateReport {
+        output_dir: out.to_string_lossy().to_string(),
+        sheets: outcomes
+            .iter()
+            .map(|outcome| SheetReport {
+                sheet: outcome.sheet.clone(),
+                quality: outcome.quality,
+                generated: outcome.drawn.len(),
+                kept: outcome.kept,
+            })
+            .collect(),
+        generated: sprites.len(),
+        kept,
+        notes,
+        credits_file: CREDITS_FILE.to_string(),
+        provenance_file: PROVENANCE_FILE.to_string(),
+        elapsed_ms: started.elapsed().as_millis(),
+    })
+}

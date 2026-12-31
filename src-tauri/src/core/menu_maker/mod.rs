@@ -16,18 +16,24 @@
 
 pub mod catalog;
 pub mod compose;
+pub mod credits;
+pub mod generate;
+pub mod geode;
 pub mod icons;
 pub mod library;
 pub mod project;
 pub mod raster;
 pub mod resolver;
 pub mod settings;
+pub mod source;
 pub mod svg;
 pub mod template;
 pub mod text;
 
 #[cfg(test)]
 mod compose_tests;
+#[cfg(test)]
+mod generate_tests;
 #[cfg(test)]
 mod resolver_tests;
 #[cfg(test)]

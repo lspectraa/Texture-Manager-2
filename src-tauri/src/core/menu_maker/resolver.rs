@@ -295,7 +295,7 @@ fn pick<'a, T: Clone + 'a>(
             .settings
             .states
             .get(&state)
-            .and_then(|block| get(block))
+            .and_then(&get)
             .map(|value| (value, Some(state)));
         let stated = for_state.or_else(|| get(layer.settings).map(|value| (value, None)));
         if let Some((value, state)) = stated {
@@ -364,7 +364,7 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
     }
     let mut groups = Vec::new();
     for group in &project.groups {
-        if group.members.iter().any(|member| *member == button.name) {
+        if group.members.contains(&button.name) {
             groups.push(group.id.clone());
             layers.push(Layer {
                 settings: &group.settings,

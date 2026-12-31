@@ -56,7 +56,7 @@ pub struct GeodeButtonsTargetGroup {
     pub preview_png_data_url: Option<String>,
 }
 
-fn frame_base_type(frame_name: &str) -> Option<&'static str> {
+pub(crate) fn frame_base_type(frame_name: &str) -> Option<&'static str> {
     if frame_name.starts_with("geode.loader/baseTab_Normal_") {
         return Some("tabs");
     }

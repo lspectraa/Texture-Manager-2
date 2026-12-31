@@ -1,0 +1,842 @@
+//! Generating a pack: what is written, where, and what is left alone.
+//!
+//! The tests write their own source sheets with the frame names and canvases of the game's, and
+//! draw with templates made in code. Two tests at the end read the game's own sheets and a pack
+//! with Geode's sheets; both are outside the repository and only read, and each test returns at
+//! once without the environment variable that names its folder.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use serde_json::{json, Value};
+
+use super::catalog::{catalog, Shape};
+use super::compose::NoteCode;
+use super::credits::{CREDITS_FILE, PROVENANCE_FILE};
+use super::generate::{generate, GenerateEnv, GenerateReport, GenerateRequest, OUTPUT_DIR};
+use super::library::{AssetKind, AssetOrigin};
+use super::project::{Project, MENU_MAKER_DIR};
+use super::test_support::{
+    bounds_of_color, canvas_in, open_sheet, png_bytes, project_of, round_button, same_picture,
+    snapshot, write_sheet, SheetFrame, Studio, DISC_SVG, SQUARE_SVG,
+};
+use super::text::system_fonts;
+use super::Quality;
+use crate::core::errors::AppError;
+
+const INFO: &str = "GJ_infoBtn_001.png";
+const DELETE: &str = "GJ_deleteBtn_001.png";
+const PLAIN: &str = "GJ_plainBtn_001.png";
+const LONG: &str = "GJ_longBtn01_001.png";
+const YOUTUBE: &str = "gj_ytIcon_001.png";
+const OTHER: &str = "notAButton_001.png";
+const SHEET: &str = "GJ_GameSheet03";
+const GREEN: [u8; 3] = [0, 160, 80];
+
+/// A source folder with one of the game's sheets at each of `qualities`: three circles, a long
+/// button, a logo and a sprite the catalog does not know.
+fn source(studio: &Studio, qualities: &[Quality]) -> PathBuf {
+    let dir = studio.dir.path().join("my pack");
+    for quality in qualities {
+        let mut frames: Vec<SheetFrame> = [INFO, DELETE, PLAIN, LONG, YOUTUBE]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| SheetFrame::of_catalog(name, *quality, 10 + index as u8 * 20))
+            .collect();
+        frames.push(SheetFrame::new(OTHER, (30, 20), 3, 200));
+        write_sheet(&dir, &format!("{SHEET}{}", quality.suffix()), &frames);
+    }
+    dir
+}
+
+fn folder_source(dir: &Path) -> Value {
+    json!({ "kind": "folder", "path": dir.to_string_lossy() })
+}
+
+/// A project that draws every circle on a green disc.
+fn disc_project(studio: &Studio, dir: &Path, more: Value) -> Project {
+    let disc = studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle);
+    let mut layers = json!({
+        "source": folder_source(dir),
+        "global": { "template": { "shapes": { "circle": disc } } }
+    });
+    for (key, value) in more.as_object().expect("layers") {
+        if key == "global" {
+            for (inner, value) in value.as_object().expect("global") {
+                layers["global"][inner] = value.clone();
+            }
+        } else {
+            layers[key] = value.clone();
+        }
+    }
+    project_of(layers)
+}
+
+fn request(project: Project) -> GenerateRequest {
+    GenerateRequest {
+        project,
+        qualities: Vec::new(),
+        output_dir: None,
+    }
+}
+
+fn run(studio: &Studio, request: &GenerateRequest) -> Result<GenerateReport, AppError> {
+    let cancel = AtomicBool::new(false);
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel: &cancel,
+    };
+    generate(&env, request, &|_| {})
+}
+
+fn provenance_of(report: &GenerateReport) -> Value {
+    let text =
+        fs::read_to_string(Path::new(&report.output_dir).join(PROVENANCE_FILE)).expect("record");
+    serde_json::from_str(&text).expect("json")
+}
+
+fn credits_of(report: &GenerateReport) -> String {
+    fs::read_to_string(Path::new(&report.output_dir).join(CREDITS_FILE)).expect("credits")
+}
+
+fn message_of(result: Result<GenerateReport, AppError>) -> String {
+    result.expect_err("refused").to_string()
+}
+
+#[test]
+fn the_pack_goes_to_a_new_folder_and_the_source_is_not_touched() {
+    let studio = Studio::new("generate-new-folder");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let before = snapshot(&dir);
+    let project = disc_project(&studio, &dir, json!({}));
+    let report = run(&studio, &request(project.clone())).expect("generated");
+
+    // A folder of its own under the app's output folder, named after the project.
+    let out = PathBuf::from(&report.output_dir);
+    let parent = studio.dir.path().join(MENU_MAKER_DIR).join(OUTPUT_DIR);
+    assert_eq!(out.parent(), Some(parent.as_path()));
+    let name = out.file_name().unwrap().to_string_lossy().to_string();
+    assert!(name.starts_with(&format!("{}-20", project.id)), "{name}");
+    assert_eq!(snapshot(&dir), before, "the source changed");
+
+    // The three circles are generated. The long button has no template, the logo is kept by
+    // default and the catalog does not know the last sprite: those three are kept.
+    assert_eq!((report.generated, report.kept), (3, 3));
+    assert_eq!(report.sheets.len(), 1);
+    assert_eq!(report.sheets[0].sheet, format!("{SHEET}-uhd"));
+    assert_eq!((report.sheets[0].generated, report.sheets[0].kept), (3, 3));
+
+    let source_sheet = open_sheet(&dir, &format!("{SHEET}-uhd"));
+    let made = open_sheet(&out, &format!("{SHEET}-uhd"));
+    assert_eq!(made.sprites.len(), source_sheet.sprites.len());
+    for name in [INFO, DELETE, PLAIN] {
+        // The button is as large in the game as before.
+        let canvas = catalog().sprite(name).unwrap().sizes.at(Quality::Uhd);
+        assert_eq!(canvas_in(&made, name), canvas, "{name}");
+        assert!(
+            bounds_of_color(&made.sprites[name], GREEN).is_some(),
+            "{name} is not on the template"
+        );
+        assert!(
+            !same_picture(&made.sprites[name], &source_sheet.sprites[name]),
+            "{name}"
+        );
+    }
+    for name in [LONG, YOUTUBE, OTHER] {
+        assert_eq!(
+            canvas_in(&made, name),
+            canvas_in(&source_sheet, name),
+            "{name}"
+        );
+        assert!(
+            same_picture(&made.sprites[name], &source_sheet.sprites[name]),
+            "{name} changed"
+        );
+    }
+
+    // Only the sheet, the credits and the record are in the pack.
+    let mut files: Vec<String> = snapshot(&out)
+        .keys()
+        .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "CREDITS.txt",
+            "GJ_GameSheet03-uhd.plist",
+            "GJ_GameSheet03-uhd.png",
+            "menu-maker-provenance.json"
+        ]
+    );
+}
+
+#[test]
+fn a_second_run_gets_a_folder_of_its_own() {
+    let studio = Studio::new("generate-twice");
+    let dir = source(&studio, &[Quality::Sd]);
+    let project = disc_project(&studio, &dir, json!({}));
+    let first = run(&studio, &request(project.clone())).expect("first");
+    let second = run(&studio, &request(project)).expect("second");
+    assert_ne!(first.output_dir, second.output_dir);
+    assert!(Path::new(&first.output_dir).join(CREDITS_FILE).is_file());
+    assert!(Path::new(&second.output_dir).join(CREDITS_FILE).is_file());
+}
+
+#[test]
+fn a_folder_where_the_pack_could_damage_something_is_refused() {
+    let studio = Studio::new("generate-refused");
+    let dir = source(&studio, &[Quality::Sd]);
+    let before = snapshot(&dir);
+    let project = disc_project(&studio, &dir, json!({}));
+    let into = |folder: &Path| {
+        let mut request = request(project.clone());
+        request.output_dir = Some(folder.to_string_lossy().to_string());
+        run(&studio, &request)
+    };
+
+    // The source itself, a folder in it, and a folder that holds it.
+    for folder in [
+        dir.clone(),
+        dir.join("out"),
+        studio.dir.path().to_path_buf(),
+    ] {
+        let message = message_of(into(&folder));
+        assert!(message.contains("cannot be written into"), "{message}");
+    }
+    // The app's own folders.
+    for inner in ["library", "projects", "presets"] {
+        let folder = studio.dir.path().join(MENU_MAKER_DIR).join(inner);
+        let message = message_of(into(&folder));
+        assert!(message.contains("cannot be written into"), "{message}");
+    }
+    // The same folder spelled another way: `..` is not taken at all, and a link is followed.
+    assert!(into(&dir.join("..").join("my pack").join("out")).is_err());
+    #[cfg(unix)]
+    {
+        let link = studio.dir.path().join("link to the pack");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let message = message_of(into(&link.join("out")));
+        assert!(message.contains("cannot be written into"), "{message}");
+    }
+    // A folder with someone else's files in it.
+    let theirs = studio.dir.path().join("theirs");
+    fs::create_dir_all(&theirs).unwrap();
+    fs::write(theirs.join("notes.txt"), "mine").unwrap();
+    let message = message_of(into(&theirs));
+    assert!(message.contains("already has files"), "{message}");
+    assert_eq!(
+        fs::read_to_string(theirs.join("notes.txt")).unwrap(),
+        "mine"
+    );
+    // A file.
+    assert!(message_of(into(&theirs.join("notes.txt"))).contains("not a folder"));
+    // A relative path.
+    let mut relative = request(project.clone());
+    relative.output_dir = Some("packs/out".to_string());
+    assert!(run(&studio, &relative).is_err());
+
+    assert_eq!(snapshot(&dir), before, "the source changed");
+    assert!(!dir.join("out").exists());
+
+    // An empty folder, a folder that does not exist yet, and the folder of an earlier run of
+    // the same project are fine.
+    let empty = studio.dir.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let report = into(&empty).expect("into an empty folder");
+    assert_eq!(PathBuf::from(&report.output_dir), empty);
+    let fresh = studio.dir.path().join("made").join("here");
+    into(&fresh).expect("into a new folder");
+    assert!(fresh.join(format!("{SHEET}.png")).is_file());
+    into(&empty).expect("over the project's own earlier output");
+
+    // Another project's output is someone else's files.
+    let mut other = project.clone();
+    other.id = "another-menu".to_string();
+    let mut request = request(other);
+    request.output_dir = Some(empty.to_string_lossy().to_string());
+    assert!(message_of(run(&studio, &request)).contains("already has files"));
+}
+
+#[test]
+fn what_a_style_draws_past_the_canvas_does_not_move_the_button() {
+    let studio = Studio::new("generate-style");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let plain = disc_project(&studio, &dir, json!({}));
+    let styled = disc_project(
+        &studio,
+        &dir,
+        json!({ "global": { "massFx": { "button": {
+            "effects": [{ "type": "stroke", "size": 12, "color": [255, 0, 255] }]
+        } } } }),
+    );
+    let plain_out = run(&studio, &request(plain)).expect("plain");
+    let styled_out = run(&studio, &request(styled)).expect("styled");
+    let stem = format!("{SHEET}-uhd");
+    let plain_sheet = open_sheet(Path::new(&plain_out.output_dir), &stem);
+    let styled_sheet = open_sheet(Path::new(&styled_out.output_dir), &stem);
+
+    let canvas = catalog().sprite(PLAIN).unwrap().sizes.at(Quality::Uhd);
+    assert_eq!(canvas_in(&styled_sheet, PLAIN), canvas);
+    let before = &plain_sheet.sprites[PLAIN];
+    let after = &styled_sheet.sprites[PLAIN];
+    // The outline needs room past the canvas on every side.
+    assert!(
+        after.width() > canvas.0 && after.height() > canvas.1,
+        "{:?} for a canvas of {canvas:?}",
+        after.dimensions()
+    );
+    assert!(bounds_of_color(after, [255, 0, 255]).is_some());
+    // The face is where it was, measured from the middle of the canvas: a split sprite has that
+    // in the middle of its picture.
+    let from_middle = |image: &image::RgbaImage| {
+        let (x, y, width, height) = bounds_of_color(image, GREEN).expect("face");
+        (
+            x as f32 + width as f32 / 2.0 - image.width() as f32 / 2.0,
+            y as f32 + height as f32 / 2.0 - image.height() as f32 / 2.0,
+            width,
+            height,
+        )
+    };
+    let (ax, ay, aw, ah) = from_middle(before);
+    let (bx, by, bw, bh) = from_middle(after);
+    assert!(
+        (ax - bx).abs() <= 1.0 && (ay - by).abs() <= 1.0,
+        "{ax},{ay} became {bx},{by}"
+    );
+    assert!(aw.abs_diff(bw) <= 2 && ah.abs_diff(bh) <= 2);
+    // The sprites that are not generated are as they were.
+    assert!(same_picture(
+        &styled_sheet.sprites[OTHER],
+        &plain_sheet.sprites[OTHER]
+    ));
+}
+
+#[test]
+fn every_quality_of_the_source_is_generated_at_its_own_size() {
+    let studio = Studio::new("generate-qualities");
+    let dir = source(&studio, &Quality::ALL);
+    // A template whose source is not known: one note for each button, not one for each quality.
+    let found = studio.asset(
+        &png_bytes(&round_button(400, [200, 40, 40])),
+        "found.png",
+        AssetKind::Template,
+        AssetOrigin::Unknown,
+    );
+    let project = project_of(json!({
+        "source": folder_source(&dir),
+        "global": { "template": { "shapes": { "circle": found } } }
+    }));
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!(report.sheets.len(), 3);
+    assert_eq!(report.generated, 3);
+    let out = PathBuf::from(&report.output_dir);
+    for quality in Quality::ALL {
+        let sheet = open_sheet(&out, &format!("{SHEET}{}", quality.suffix()));
+        for name in [INFO, DELETE, PLAIN] {
+            assert_eq!(
+                canvas_in(&sheet, name),
+                catalog().sprite(name).unwrap().sizes.at(quality),
+                "{name} at {quality:?}"
+            );
+        }
+    }
+    let unknown: Vec<&str> = report
+        .notes
+        .iter()
+        .filter(|note| note.code == NoteCode::UnknownSource)
+        .map(|note| note.sprite.as_str())
+        .collect();
+    assert_eq!(unknown.len(), 3, "{unknown:?}");
+
+    let record = provenance_of(&report);
+    assert_eq!(record["qualities"], json!(["sd", "hd", "uhd"]));
+    let hashes = record["sprites"][INFO]["outputHash"]
+        .as_object()
+        .expect("hashes");
+    assert_eq!(hashes.len(), 3);
+    assert!(hashes.values().all(|hash| hash
+        .as_str()
+        .is_some_and(|hash| hash.starts_with("sha256:") && hash.len() == 71)));
+
+    // Only the qualities asked for.
+    let mut only_hd = request(project);
+    only_hd.qualities = vec![Quality::Hd];
+    let report = run(&studio, &only_hd).expect("hd");
+    assert_eq!(report.sheets.len(), 1);
+    assert_eq!(report.sheets[0].quality, Quality::Hd);
+    assert!(!Path::new(&report.output_dir)
+        .join(format!("{SHEET}-uhd.png"))
+        .exists());
+}
+
+#[test]
+fn a_run_that_would_write_nothing_fails_and_leaves_no_folder() {
+    let studio = Studio::new("generate-nothing");
+    let dir = source(&studio, &[Quality::Sd]);
+    let output = studio.dir.path().join(MENU_MAKER_DIR).join(OUTPUT_DIR);
+
+    // No template for any shape in the sheet.
+    let bare = project_of(json!({ "source": folder_source(&dir) }));
+    let message = message_of(run(&studio, &request(bare)));
+    assert!(message.contains("Nothing would be generated"), "{message}");
+
+    // A source without any of the game's menu sheets.
+    let empty = studio.dir.path().join("empty pack");
+    fs::create_dir_all(&empty).unwrap();
+    let project = disc_project(&studio, &empty, json!({}));
+    let message = message_of(run(&studio, &request(project)));
+    assert!(
+        message.contains("none of the game's menu sheets"),
+        "{message}"
+    );
+
+    // A source folder that is not there.
+    let gone = disc_project(&studio, &studio.dir.path().join("gone"), json!({}));
+    assert!(message_of(run(&studio, &request(gone))).contains("does not exist"));
+
+    // The game's own art without a game install or a folder.
+    let no_game = project_of(json!({}));
+    assert!(run(&studio, &request(no_game)).is_err());
+
+    // Every button fails to draw: the template is gone from the library.
+    let disc = studio.template(SQUARE_SVG.as_bytes(), "gone.svg", Shape::Circle);
+    let project = project_of(json!({
+        "source": folder_source(&dir),
+        "global": { "template": { "shapes": { "circle": disc } } }
+    }));
+    studio.library.remove(&disc).expect("removed");
+    let message = message_of(run(&studio, &request(project)));
+    assert!(message.contains("nothing was generated"), "{message}");
+
+    assert!(
+        !output.exists() || fs::read_dir(&output).unwrap().next().is_none(),
+        "a folder was left behind"
+    );
+}
+
+#[test]
+fn a_cancelled_run_stops_and_takes_its_folder_away() {
+    let studio = Studio::new("generate-cancel");
+    let dir = source(&studio, &[Quality::Sd]);
+    let project = disc_project(&studio, &dir, json!({}));
+    let cancel = AtomicBool::new(true);
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel: &cancel,
+    };
+    let out = studio.dir.path().join("cancelled");
+    let mut request = request(project);
+    request.output_dir = Some(out.to_string_lossy().to_string());
+    let result = generate(&env, &request, &|_| {});
+    assert!(matches!(result, Err(AppError::Cancelled)), "{result:?}");
+    assert!(!out.exists());
+}
+
+#[test]
+fn progress_counts_the_sheets() {
+    let studio = Studio::new("generate-progress");
+    let dir = source(&studio, &Quality::ALL);
+    let project = disc_project(&studio, &dir, json!({}));
+    let cancel = AtomicBool::new(false);
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel: &cancel,
+    };
+    let seen = std::sync::Mutex::new(Vec::new());
+    generate(&env, &request(project), &|progress| {
+        seen.lock().unwrap().push(progress);
+    })
+    .expect("generated");
+    let mut seen = seen.into_inner().unwrap();
+    seen.sort_by_key(|progress| progress.sheets_done);
+    assert_eq!(
+        seen.iter()
+            .map(|progress| (progress.sheets_done, progress.sheets_total))
+            .collect::<Vec<_>>(),
+        [(1, 3), (2, 3), (3, 3)]
+    );
+}
+
+#[test]
+fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
+    let studio = Studio::new("generate-credits");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let found = studio.asset(
+        SQUARE_SVG.as_bytes(),
+        "found icon.svg",
+        AssetKind::Icon,
+        AssetOrigin::Unknown,
+    );
+    let game_icon = super::icons::icon_library()
+        .manifest
+        .icons
+        .iter()
+        .find(|icon| icon.set == "game-icons")
+        .expect("a game-icons icon")
+        .clone();
+    let font = system_fonts().default_family().expect("a font").to_string();
+    let project = disc_project(
+        &studio,
+        &dir,
+        json!({
+            "buttons": {
+                DELETE: { "icon": { "ref": game_icon.id } },
+                PLAIN: { "mode": "compose", "icon": { "ref": format!("user:{found}") }, "label": { "text": "Go" } },
+                YOUTUBE: { "mode": "iconOnly", "icon": { "ref": "lucide:heart" } }
+            }
+        }),
+    );
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!(report.generated, 4);
+    let credits = credits_of(&report);
+    let record = provenance_of(&report);
+
+    // Phosphor (the preset icon of the info button), under its own license, with its text.
+    assert!(credits.contains("Phosphor Icons"), "{credits}");
+    assert!(credits.contains("License: MIT License"));
+    assert!(credits.contains("Permission is hereby granted, free of charge"));
+    assert!(credits.contains("Changes: the icons were resized, recolored"));
+    // game-icons.net: the icon's own author, the license with its link, what was changed, and
+    // the license's text.
+    let short_name = game_icon.name.rsplit('/').next().unwrap();
+    assert!(
+        credits.contains(&format!("\"{short_name}\" by {}", game_icon.author)),
+        "{credits}"
+    );
+    assert!(credits.contains(
+        "License: Creative Commons Attribution 3.0 Unported (CC BY 3.0) - https://creativecommons.org/licenses/by/3.0/"
+    ));
+    assert!(credits.contains("the square background of each icon was removed"));
+    assert!(credits.contains("Source: https://github.com/game-icons/icons"));
+    assert!(
+        credits.contains("Icons provided under the Creative Commons 3.0 BY"),
+        "the set's own license file"
+    );
+    // Lucide, with the ISC text.
+    assert!(credits.contains("Lucide"));
+    assert!(credits.contains("ISC License"));
+    // A set that is not used is not credited.
+    assert!(!credits.contains("Tabler"));
+    assert!(!credits.contains("Font Awesome"));
+    // The user's art, with what they said about it.
+    assert!(credits.contains("\"disc\" (template): the pack author's own work"));
+    assert!(credits.contains("\"found icon\" (icon): SOURCE NOT KNOWN"));
+    assert!(credits.contains("Labels are set in: "));
+    assert!(credits.contains(&font), "{credits}");
+    assert!(credits.contains("2 sprites in the sheets of this pack were not generated"));
+    assert!(credits.contains("trademarks of their owners"));
+    assert!(credits.contains("The source of some art in this pack is not known"));
+
+    assert_eq!(record["schema"], 1);
+    assert_eq!(
+        record["generator"],
+        format!("Texture Manager 2 {}", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(record["project"]["id"], project.id.as_str());
+    assert_eq!(record["source"], "folder");
+    assert_eq!(record["catalogVersion"], catalog().catalog_version.as_str());
+    assert_eq!(
+        (record["generated"].as_u64(), record["kept"].as_u64()),
+        (Some(4), Some(2))
+    );
+    let sets: Vec<&str> = record["iconSets"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(sets, ["game-icons", "lucide", "phosphor"]);
+    assert_eq!(record["iconSets"]["game-icons"]["license"], "CC-BY-3.0");
+    assert_eq!(
+        record["iconSets"]["game-icons"]["licenseUrl"],
+        "https://creativecommons.org/licenses/by/3.0/"
+    );
+    assert_eq!(record["iconSets"]["game-icons"]["modified"], true);
+
+    let info = &record["sprites"][INFO];
+    assert_eq!(info["sheet"], SHEET);
+    assert_eq!(info["kind"], "round.icon");
+    assert_eq!(info["mode"], "compose");
+    assert_eq!(info["icon"]["set"], "phosphor");
+    assert_eq!(info["icon"]["fromPreset"], true);
+    assert_eq!(info["icon"]["license"], "MIT");
+    assert!(info["icon"]["source"]
+        .as_str()
+        .is_some_and(|url| url.starts_with("https://")));
+    assert!(info["template"]["asset"].is_string());
+    assert!(info.get("label").is_none());
+
+    let delete = &record["sprites"][DELETE];
+    assert_eq!(delete["icon"]["id"], game_icon.id.as_str());
+    assert_eq!(delete["icon"]["fromPreset"], false);
+    assert_eq!(delete["icon"]["author"], game_icon.author.as_str());
+    assert_eq!(delete["icon"]["license"], "CC-BY-3.0");
+    assert_eq!(delete["icon"]["sha256"], game_icon.sha256.as_str());
+
+    let plain = &record["sprites"][PLAIN];
+    assert_eq!(plain["icon"]["asset"], found.as_str());
+    assert_eq!(plain["label"]["text"], "Go");
+    assert_eq!(plain["label"]["font"], font.as_str());
+    assert_eq!(record["assets"][&found]["origin"], "unknown");
+    assert_eq!(record["assets"][&found]["kind"], "icon");
+
+    assert_eq!(record["sprites"][YOUTUBE]["icon"]["id"], "lucide:heart");
+    let codes: Vec<&str> = record["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|note| note["code"].as_str())
+        .collect();
+    assert!(
+        codes.contains(&"unknownSource") && codes.contains(&"trademark"),
+        "{codes:?}"
+    );
+    // A kept sprite has no record.
+    assert!(record["sprites"].get(LONG).is_none());
+    assert!(record["sprites"].get(OTHER).is_none());
+
+    // A pack is shared in public: no folder of this machine is in either file.
+    let root = studio.dir.path().to_string_lossy().to_string();
+    let home = std::env::temp_dir().to_string_lossy().to_string();
+    for text in [&credits, &record.to_string()] {
+        assert!(!text.contains(&root) && !text.contains(&home));
+        assert!(!text.contains("my pack"));
+    }
+}
+
+/// A folder with a sheet named and laid out as Geode's blank bases are: frames named
+/// `geode.loader/…`.
+fn geode_source(studio: &Studio) -> PathBuf {
+    let dir = studio.dir.path().join("mods");
+    let frames = [
+        SheetFrame::new("geode.loader/baseCircle_Medium_Green.png", (98, 100), 2, 20),
+        SheetFrame::new("geode.loader/baseCircle_Big_Pink.png", (120, 124), 3, 40),
+        SheetFrame::new("geode.loader/baseTab_Normal_Selected.png", (200, 60), 2, 60),
+        SheetFrame::new(
+            "geode.loader/baseTab_Normal_Unselected.png",
+            (200, 60),
+            2,
+            80,
+        ),
+        SheetFrame::new("geode.loader/logo.png", (64, 64), 0, 100),
+    ];
+    write_sheet(&dir.join("geode.loader"), "BlankSheet-uhd", &frames);
+    dir
+}
+
+#[test]
+fn the_buttons_of_geode_go_through_the_same_layers_into_the_mods_folder() {
+    let studio = Studio::new("generate-geode");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let mods = geode_source(&studio);
+    let before = snapshot(&mods);
+    const CIRCLE: &str = "geode.loader/baseCircle_Medium_Green.png";
+    const BIG: &str = "geode.loader/baseCircle_Big_Pink.png";
+    const TAB_ON: &str = "geode.loader/baseTab_Normal_Selected.png";
+    const TAB_OFF: &str = "geode.loader/baseTab_Normal_Unselected.png";
+    const LOGO: &str = "geode.loader/logo.png";
+    let tab = studio.template(SQUARE_SVG.as_bytes(), "tab.svg", Shape::Tab);
+    let project = disc_project(
+        &studio,
+        &dir,
+        json!({
+            "geode": { "enabled": true, "dir": mods.to_string_lossy() },
+            "kinds": { "geode.tab": { "template": { "id": tab }, "states": {
+                "off": { "massFx": { "button": { "blending": { "opacity": 50 } } } }
+            } } },
+            "buttons": {
+                BIG: { "mode": "compose", "icon": { "ref": "lucide:heart" }, "tint": "#ff0000" }
+            }
+        }),
+    );
+    let report = run(&studio, &request(project)).expect("generated");
+    assert_eq!(snapshot(&mods), before, "the mod's folder changed");
+
+    let out = PathBuf::from(&report.output_dir);
+    let sheets: Vec<&str> = report
+        .sheets
+        .iter()
+        .map(|sheet| sheet.sheet.as_str())
+        .collect();
+    assert_eq!(
+        sheets,
+        ["GJ_GameSheet03-uhd", "geode.loader/BlankSheet-uhd"]
+    );
+    assert_eq!((report.sheets[1].generated, report.sheets[1].kept), (4, 1));
+    let source_sheet = open_sheet(&mods.join("geode.loader"), "BlankSheet-uhd");
+    let made = open_sheet(&out.join("geode.loader"), "BlankSheet-uhd");
+
+    // A blank base is the template alone, on the canvas the mod's sheet gives it.
+    assert_eq!(canvas_in(&made, CIRCLE), (98, 100));
+    assert!(bounds_of_color(&made.sprites[CIRCLE], GREEN).is_some());
+    assert!(bounds_of_color(&made.sprites[CIRCLE], [255, 0, 0]).is_none());
+    // One button of the mod with an icon of its own.
+    assert_eq!(canvas_in(&made, BIG), (120, 124));
+    assert!(bounds_of_color(&made.sprites[BIG], [255, 0, 0]).is_some());
+    // The kind's template, and the settings of a state.
+    let blue = [0x20, 0x40, 0xc0];
+    assert!(bounds_of_color(&made.sprites[TAB_ON], blue).is_some());
+    let solid = |name: &str| made.sprites[name].pixels().map(|pixel| pixel[3]).max();
+    assert_eq!(solid(TAB_ON), Some(255));
+    assert!(solid(TAB_OFF).is_some_and(|alpha| (120..=135).contains(&alpha)));
+    // Any other sprite of a mod is kept.
+    assert!(same_picture(
+        &made.sprites[LOGO],
+        &source_sheet.sprites[LOGO]
+    ));
+
+    let record = provenance_of(&report);
+    assert_eq!(record["sprites"][BIG]["sheet"], "geode.loader/BlankSheet");
+    assert_eq!(record["sprites"][BIG]["kind"], "geode.circle");
+    assert_eq!(record["sprites"][BIG]["icon"]["id"], "lucide:heart");
+    assert_eq!(record["sprites"][CIRCLE]["mode"], "baseOnly");
+
+    // The mods' folder is as protected as the source.
+    let mut inside = request(disc_project(
+        &studio,
+        &dir,
+        json!({ "geode": { "enabled": true, "dir": mods.to_string_lossy() } }),
+    ));
+    inside.output_dir = Some(mods.join("out").to_string_lossy().to_string());
+    assert!(message_of(run(&studio, &inside)).contains("cannot be written into"));
+}
+
+#[test]
+fn a_pack_that_has_only_geode_sheets_is_generated_from_those() {
+    let studio = Studio::new("generate-geode-only");
+    let empty = studio.dir.path().join("no menu sheets");
+    fs::create_dir_all(&empty).unwrap();
+    let mods = geode_source(&studio);
+    let project = disc_project(
+        &studio,
+        &empty,
+        json!({ "geode": { "enabled": true, "dir": mods.to_string_lossy() } }),
+    );
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!(report.sheets.len(), 1);
+    assert_eq!(report.generated, 2);
+
+    // Switched off, the mods are not looked at.
+    let mut off = project;
+    off.geode.enabled = false;
+    assert!(message_of(run(&studio, &request(off))).contains("none of the game's menu sheets"));
+}
+
+/// The folder an environment variable names, when it is set and there.
+fn folder_from(variable: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os(variable)?);
+    dir.is_dir().then_some(dir)
+}
+
+/// Templates made in code for every shape the catalog draws on.
+pub(super) fn all_shape_templates(studio: &Studio) -> Value {
+    let disc = studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle);
+    let square = |name: &str, shape: Shape| studio.template(SQUARE_SVG.as_bytes(), name, shape);
+    json!({ "shapes": {
+        "circle": disc,
+        "roundedSquare": square("square.svg", Shape::RoundedSquare),
+        "card": square("card.svg", Shape::Card),
+        "cross": square("cross.svg", Shape::Cross),
+        "long": square("long.svg", Shape::Long),
+        "tab": square("tab.svg", Shape::Tab)
+    } })
+}
+
+/// The whole menu from the game's own sheets. `TM2_VANILLA_RESOURCES_DIR` names the game's
+/// `Resources` folder, which is only read.
+#[test]
+fn the_games_own_sheets_generate_every_button_of_the_catalog_that_is_on() {
+    let Some(resources) = folder_from("TM2_VANILLA_RESOURCES_DIR") else {
+        return;
+    };
+    let studio = Studio::new("generate-vanilla");
+    let project = project_of(json!({
+        "source": { "kind": "gameInstall", "resourcesDir": resources.to_string_lossy() },
+        "global": { "template": all_shape_templates(&studio) }
+    }));
+    let expected: Vec<String> = super::resolver::resolve_catalog(&project)
+        .into_iter()
+        .filter(|button| button.generates())
+        .map(|button| button.button.name)
+        .collect();
+    let mut request = request(project);
+    request.qualities = vec![Quality::Uhd];
+    let report = run(&studio, &request).expect("generated");
+    let record = provenance_of(&report);
+    let made = record["sprites"].as_object().expect("sprites");
+    let missing: Vec<&String> = expected
+        .iter()
+        .filter(|name| !made.contains_key(*name))
+        .collect();
+    assert!(missing.is_empty(), "not generated: {missing:?}");
+    assert_eq!(report.generated, expected.len());
+    // Nothing that is off in this version is generated.
+    for name in made.keys() {
+        let kind = catalog().kind_of(catalog().sprite(name).unwrap());
+        assert!(kind.enabled_in_v1, "{name}");
+    }
+
+    // One sheet in full: every generated sprite on the game's canvas, every other sprite as it
+    // is in the game.
+    let stem = "GJ_GameSheet04-uhd";
+    let theirs = open_sheet(&resources, stem);
+    let ours = open_sheet(Path::new(&report.output_dir), stem);
+    assert_eq!(ours.sprites.len(), theirs.sprites.len());
+    let (mut generated, mut kept) = (0, 0);
+    for (name, sprite) in &theirs.sprites {
+        if made.contains_key(name) {
+            generated += 1;
+            assert_eq!(
+                canvas_in(&ours, name),
+                catalog().sprite(name).unwrap().sizes.at(Quality::Uhd),
+                "{name}"
+            );
+        } else {
+            kept += 1;
+            assert_eq!(canvas_in(&ours, name), canvas_in(&theirs, name), "{name}");
+            assert!(same_picture(&ours.sprites[name], sprite), "{name} changed");
+        }
+    }
+    assert!(
+        generated > 50 && kept > 0,
+        "{generated} generated, {kept} kept"
+    );
+}
+
+/// Geode's own sheets from a pack. `TM2_GEODE_SHEETS_DIR` names a folder with a `geode.loader`
+/// folder in it, which is only read.
+#[test]
+fn geodes_own_blank_bases_are_found_and_generated() {
+    let Some(mods) = folder_from("TM2_GEODE_SHEETS_DIR") else {
+        return;
+    };
+    let studio = Studio::new("generate-geode-real");
+    let empty = studio.dir.path().join("no menu sheets");
+    fs::create_dir_all(&empty).unwrap();
+    let project = project_of(json!({
+        "source": folder_source(&empty),
+        "geode": { "enabled": true, "dir": mods.to_string_lossy() },
+        "global": { "template": all_shape_templates(&studio) }
+    }));
+    let report = run(&studio, &request(project)).expect("generated");
+    let blank = report
+        .sheets
+        .iter()
+        .find(|sheet| sheet.sheet.starts_with("geode.loader/BlankSheet"))
+        .expect("the blank bases");
+    assert!(blank.generated >= 70, "{blank:?}");
+    let stem = blank.sheet.rsplit('/').next().unwrap();
+    let theirs = open_sheet(&mods.join("geode.loader"), stem);
+    let ours = open_sheet(&Path::new(&report.output_dir).join("geode.loader"), stem);
+    for name in theirs.sprites.keys() {
+        assert_eq!(canvas_in(&ours, name), canvas_in(&theirs, name), "{name}");
+    }
+}

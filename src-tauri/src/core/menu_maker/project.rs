@@ -203,8 +203,10 @@ impl Project {
         let name = if name.is_empty() { "New menu" } else { name };
         let name: String = name.chars().take(MAX_NAME_CHARS).collect();
         let now = now_rfc3339();
-        let mut global = LayerSettings::default();
-        global.tint = Setting::Set(Rgb::WHITE);
+        let mut global = LayerSettings {
+            tint: Setting::Set(Rgb::WHITE),
+            ..LayerSettings::default()
+        };
         global.mass_fx.icon = Setting::Set(default_icon_style());
         Self {
             schema: PROJECT_SCHEMA,
