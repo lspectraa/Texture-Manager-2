@@ -203,6 +203,12 @@ describe("custom patterns", () => {
     mocks.pickUserFile.mockResolvedValue("/pictures/huge.png");
     await press("Add pattern…");
     expect(alert()).toBe("A pattern can be at most 1024 x 1024 pixels.");
+    // The hint of the button that was just pressed opens below it and would cover the message.
+    const message = document.querySelector(".tm-fx-pattern [role=alert]")!;
+    expect(
+      message.compareDocumentPosition(buttons("Add pattern…")[0]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(fill()).toMatchObject({ pattern: "checker", customId: "" });
     expect(buttons("Add pattern…")[0].disabled).toBe(false);
 

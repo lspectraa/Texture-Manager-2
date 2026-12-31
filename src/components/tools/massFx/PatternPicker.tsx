@@ -127,6 +127,12 @@ export function PatternPicker({ value, onChange }: PatternPickerProps) {
         onChange={select}
         menuClassName="tm-fx-menu"
       />
+      {/* Above the buttons: the hint of the one that was pressed opens below it. */}
+      {error ? (
+        <p className="tm-tool-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
       {/* Without an engine there is nothing to keep a pattern. */}
       {patterns === null ? null : selected && removing === selected.id ? (
         <div
@@ -167,11 +173,6 @@ export function PatternPicker({ value, onChange }: PatternPickerProps) {
           ) : null}
         </div>
       )}
-      {error ? (
-        <p className="tm-tool-inline-error" role="alert">
-          {error}
-        </p>
-      ) : null}
     </div>
   );
 }
