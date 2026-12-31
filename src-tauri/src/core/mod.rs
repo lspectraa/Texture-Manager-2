@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod canvas_tests;
 pub mod color;
 pub mod contracts;
 pub mod convert_to_new_version;

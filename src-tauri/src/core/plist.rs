@@ -56,6 +56,38 @@ pub fn scale_pair_floor(value: PointF32, divisor: f32) -> Result<PointF32, AppEr
     })
 }
 
+/// Frame key of a sprite's canvas: its size before transparent edges were trimmed.
+pub const CANVAS_KEY: &str = "spriteSourceSize";
+
+/// The canvas of a frame, when its `spriteSourceSize` holds one: two whole numbers of at least 1.
+///
+/// In cocos2d-x the canvas is the content size of a sprite, and so the size of the menu button
+/// made from it. A frame without a usable one (missing, empty, `{0,0}`) has no canvas to keep.
+pub fn frame_canvas_size(frame: &Dictionary) -> Option<(u32, u32)> {
+    let size = parse_pair(frame.get(CANVAS_KEY)?.as_string()?).ok()?;
+    let side = |value: f32| {
+        let rounded = value.round();
+        (value.is_finite() && rounded >= 1.0 && rounded <= u32::MAX as f32)
+            .then_some(rounded as u32)
+    };
+    Some((side(size.x)?, side(size.y)?))
+}
+
+/// Writes the canvas of a frame.
+pub fn set_frame_canvas_size(frame: &mut Dictionary, (width, height): (u32, u32)) {
+    frame.insert(
+        CANVAS_KEY.to_string(),
+        Value::String(format!("{{{width},{height}}}")),
+    );
+}
+
+/// A canvas side at another quality level: half up, as the game's own sheets are rounded. Every
+/// frame of the 2.2 sheets has an HD canvas of UHD / 2 and a low canvas of UHD / 4 rounded this way.
+pub fn scale_canvas_side(side: u32, scale: f64) -> u32 {
+    let scaled = (f64::from(side) * scale + 0.5).floor();
+    scaled.clamp(1.0, f64::from(u32::MAX)) as u32
+}
+
 /// Top-level `frames` section of a gamesheet plist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlistFrames {

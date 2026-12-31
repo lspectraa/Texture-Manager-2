@@ -10,7 +10,10 @@ use crate::core::contracts::SplitterOptions;
 use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::image_io::save_rgba_png_fast;
-use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
+use crate::core::plist::{
+    denormalize_plist_if_format2, frame_canvas_size, normalize_plist_frames_to_format3,
+    set_frame_canvas_size,
+};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
 use crate::core::sheet_output::write_plist_xml;
@@ -307,6 +310,11 @@ impl FramePlan {
 }
 
 /// Reads a frame's geometry and rewrites it for the extracted sprite: upright, no offset.
+///
+/// The canvas (`spriteSourceSize`) is left as the sheet has it. The extracted sprite is centered
+/// on the middle of that canvas, but is only as large as its drawing needs, so the canvas is the
+/// one thing a repack cannot work out from the sprite again. A frame without a usable canvas gets
+/// the size of the extracted sprite.
 fn plan_frame(frame_dict: &mut Dictionary, img_w: u32, img_h: u32) -> Result<FramePlan, AppError> {
     let rotated = get_bool(frame_dict, "textureRotated").unwrap_or(false);
     let crop = atlas_frame_crop(frame_dict, img_w, img_h)?;
@@ -328,8 +336,9 @@ fn plan_frame(frame_dict: &mut Dictionary, img_w: u32, img_h: u32) -> Result<Fra
         "spriteOffset".to_string(),
         Value::String("{0,0}".to_string()),
     );
-    frame_dict.insert("spriteSize".to_string(), Value::String(size.clone()));
-    frame_dict.insert("spriteSourceSize".to_string(), Value::String(size));
+    frame_dict.insert("spriteSize".to_string(), Value::String(size));
+    let canvas = frame_canvas_size(frame_dict).unwrap_or((width, height));
+    set_frame_canvas_size(frame_dict, canvas);
     Ok(plan)
 }
 
