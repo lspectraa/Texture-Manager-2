@@ -1,16 +1,16 @@
-//! Menu Maker: generates a pack's menu buttons from a template, an icon or a label, with layer
+//! Menu Maker: generates a pack's menu buttons from a template, a symbol or a label, with layer
 //! effects on each (Menu FX) (tm2-026). Desktop only.
 //!
 //! This is the engine. It has no screen of its own yet: the Tauri commands in `lib.rs` and the
 //! types in `src/domain/menuMaker.ts` are what a screen will call.
 //!
 //! - [`catalog`]: the game's menu buttons as data: 13 families, 52 kinds, 732 sprites.
-//! - [`icons`]: the five bundled icon sets and the preset icon of every button.
+//! - [`symbols`]: the five bundled symbol sets and the preset symbol of every button.
 //! - [`settings`] and [`resolver`]: what the user set, layer by layer, and what a button gets.
-//! - [`menu_fx`]: the layer effects on a button's template and on its icon, each effect a
+//! - [`menu_fx`]: the layer effects on a button's template and on its symbol, each effect a
 //!   setting of its own. [`styles`]: saved sets of effects, with JSON export and import.
 //! - [`project`]: a menu's settings as a file.
-//! - [`library`]: the templates, icons and art a user added.
+//! - [`library`]: the templates, symbols and art a user added.
 //! - [`svg`], [`template`], [`text`], [`compose`]: drawing one button.
 //! - [`source`], [`geode`], [`generate`], [`credits`]: reading sheets and writing a pack folder.
 //!
@@ -22,7 +22,6 @@ pub mod compose;
 pub mod credits;
 pub mod generate;
 pub mod geode;
-pub mod icons;
 pub mod library;
 pub mod menu_fx;
 pub mod project;
@@ -32,6 +31,7 @@ pub mod settings;
 pub mod source;
 pub mod styles;
 pub mod svg;
+pub mod symbols;
 pub mod template;
 pub mod text;
 

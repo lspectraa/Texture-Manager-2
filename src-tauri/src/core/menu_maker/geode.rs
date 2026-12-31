@@ -81,7 +81,7 @@ pub const GEODE_KINDS: [(&str, GeodeKind); 9] = [
         "iconSelect",
         GeodeKind {
             id: "geode.iconSelect",
-            name: "Geode icon button",
+            name: "Geode icon select button",
             shape: Shape::RoundedSquare,
             default_mode: ButtonMode::BaseOnly,
         },
@@ -132,7 +132,7 @@ fn kind_of(frame_name: &str) -> &'static GeodeKind {
         .map_or(&GEODE_KINDS[GEODE_KINDS.len() - 1].1, |(_, kind)| kind)
 }
 
-/// The state a Geode base shows, from the last word of its name: tabs and icon buttons come as
+/// The state a Geode base shows, from the last word of its name: tabs and icon select buttons come as
 /// `Selected` and `Unselected`.
 fn state_of(frame_name: &str) -> ButtonState {
     let last = frame_name
@@ -170,7 +170,7 @@ pub fn geode_button(frame_name: &str) -> ButtonInfo {
         not_in_v1_reason: None,
         brand: false,
         label: None,
-        no_icon: false,
+        no_symbol: false,
         cataloged: false,
     }
 }

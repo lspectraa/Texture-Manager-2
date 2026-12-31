@@ -78,27 +78,27 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Setting<T> {
     }
 }
 
-/// Which icon a button has.
+/// Which symbol a button has.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IconChoice {
-    /// The preset icon of the button: the icon of its meaning in the chosen icon set.
+pub enum SymbolChoice {
+    /// The preset symbol of the button: the symbol of its meaning in the chosen symbol set.
     Preset,
-    /// A bundled icon, as `set:name`.
+    /// A bundled symbol, as `set:name`.
     Bundled(String),
-    /// An icon the user added, by its id in the library.
+    /// A symbol the user added, by its id in the library.
     User(String),
 }
 
 const PRESET_CHOICE: &str = "preset";
 const USER_PREFIX: &str = "user:";
 
-impl IconChoice {
+impl SymbolChoice {
     pub fn parse(text: &str) -> Option<Self> {
         if text == PRESET_CHOICE {
-            return Some(IconChoice::Preset);
+            return Some(SymbolChoice::Preset);
         }
         if let Some(id) = text.strip_prefix(USER_PREFIX) {
-            return is_asset_id(id).then(|| IconChoice::User(id.to_string()));
+            return is_asset_id(id).then(|| SymbolChoice::User(id.to_string()));
         }
         let (set, name) = text.split_once(':')?;
         let plain = |part: &str, more: &str| {
@@ -108,29 +108,29 @@ impl IconChoice {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || more.as_bytes().contains(&byte))
         };
-        (plain(set, "-") && plain(name, "-_/")).then(|| IconChoice::Bundled(text.to_string()))
+        (plain(set, "-") && plain(name, "-_/")).then(|| SymbolChoice::Bundled(text.to_string()))
     }
 
     pub fn to_text(&self) -> String {
         match self {
-            IconChoice::Preset => PRESET_CHOICE.to_string(),
-            IconChoice::Bundled(id) => id.clone(),
-            IconChoice::User(id) => format!("{USER_PREFIX}{id}"),
+            SymbolChoice::Preset => PRESET_CHOICE.to_string(),
+            SymbolChoice::Bundled(id) => id.clone(),
+            SymbolChoice::User(id) => format!("{USER_PREFIX}{id}"),
         }
     }
 }
 
-impl Serialize for IconChoice {
+impl Serialize for SymbolChoice {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_text())
     }
 }
 
-impl<'de> Deserialize<'de> for IconChoice {
+impl<'de> Deserialize<'de> for SymbolChoice {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        IconChoice::parse(&text)
-            .ok_or_else(|| serde::de::Error::custom(format!("`{text}` does not name an icon")))
+        SymbolChoice::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom(format!("`{text}` does not name a symbol")))
     }
 }
 
@@ -200,17 +200,17 @@ pub struct TemplateSettings {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct IconSettings {
-    /// The icon set a preset icon is taken from.
+pub struct SymbolSettings {
+    /// The symbol set a preset symbol is taken from.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub set: Setting<String>,
-    /// The icon. None: the button has no icon.
+    /// The symbol. None: the button has no symbol.
     #[serde(rename = "ref", skip_serializing_if = "Setting::is_inherit")]
-    pub choice: Setting<IconChoice>,
-    /// 1 fills the template's icon box. 0.1 to 4.
+    pub choice: Setting<SymbolChoice>,
+    /// 1 fills the template's symbol box. 0.1 to 4.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub scale: Setting<f32>,
-    /// Room kept free on every side of the icon box, as a share of the box. 0 to 0.45.
+    /// Room kept free on every side of the symbol box, as a share of the box. 0 to 0.45.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub padding: Setting<f32>,
     /// Right and down from the box's own place, as shares of the template's face. Each -1 to 1.
@@ -265,14 +265,15 @@ pub struct LayerSettings {
     pub mode: Setting<ButtonMode>,
     #[serde(skip_serializing_if = "is_default")]
     pub template: TemplateSettings,
-    #[serde(skip_serializing_if = "is_default")]
-    pub icon: IconSettings,
-    /// The color of the icon. None: the icon keeps its own colors.
+    /// Written as `icon` before symbols had this name; that key is still read.
+    #[serde(alias = "icon", skip_serializing_if = "is_default")]
+    pub symbol: SymbolSettings,
+    /// The color of the symbol. None: the symbol keeps its own colors.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub tint: Setting<Rgb>,
     #[serde(skip_serializing_if = "is_default")]
     pub label: LabelSettings,
-    /// The layer effects on the template and on the icon, each effect a setting of its own.
+    /// The layer effects on the template and on the symbol, each effect a setting of its own.
     #[serde(skip_serializing_if = "is_default")]
     pub menu_fx: MenuFxSettings,
     /// A finished picture of the user's that is the button, for the `customArt` mode.
@@ -358,18 +359,18 @@ impl LayerSettings {
             check_asset("a shape's template", id)?;
         }
         check_asset("the custom art", &self.art)?;
-        if let Setting::Set(set) = &self.icon.set {
+        if let Setting::Set(set) = &self.symbol.set {
             if set.is_empty() || set.len() > 64 {
-                return Err("the icon set has no usable name".to_string());
+                return Err("the symbol set has no usable name".to_string());
             }
         }
         check_number("the template scale", &self.template.scale)?;
-        check_number("the icon scale", &self.icon.scale)?;
-        check_number("the icon padding", &self.icon.padding)?;
-        check_number("the icon rotation", &self.icon.rotation)?;
-        if let Setting::Set(offset) = &self.icon.offset {
+        check_number("the symbol scale", &self.symbol.scale)?;
+        check_number("the symbol padding", &self.symbol.padding)?;
+        check_number("the symbol rotation", &self.symbol.rotation)?;
+        if let Setting::Set(offset) = &self.symbol.offset {
             if offset.iter().any(|value| !value.is_finite()) {
-                return Err("the icon offset is not a number".to_string());
+                return Err("the symbol offset is not a number".to_string());
             }
         }
         check_text("the label", &self.label.text, MAX_LABEL_CHARS)?;
@@ -415,20 +416,20 @@ mod tests {
     fn a_setting_is_absent_a_value_or_none_in_a_file() {
         let layer: LayerSettings = serde_json::from_value(json!({
             "tint": "#FF4D4D",
-            "icon": { "ref": { "none": true }, "scale": 1.25 },
+            "symbol": { "ref": { "none": true }, "scale": 1.25 },
             "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } },
             "label": { "text": null }
         }))
         .expect("layer");
         assert_eq!(layer.tint, Setting::Set(Rgb([255, 77, 77])));
-        assert_eq!(layer.icon.choice, Setting::Clear);
-        assert_eq!(layer.icon.scale, Setting::Set(1.25));
-        assert_eq!(layer.icon.set, Setting::Inherit);
+        assert_eq!(layer.symbol.choice, Setting::Clear);
+        assert_eq!(layer.symbol.scale, Setting::Set(1.25));
+        assert_eq!(layer.symbol.set, Setting::Inherit);
         assert_eq!(
             layer.menu_fx.template.effects[&EffectSlot::first(EffectKind::DropShadow)],
             Setting::Clear
         );
-        assert_eq!(layer.menu_fx.icon, FxStack::default());
+        assert_eq!(layer.menu_fx.symbol, FxStack::default());
         assert_eq!(layer.label.text, Setting::Inherit);
         assert_eq!(layer.mode, Setting::Inherit);
 
@@ -437,7 +438,7 @@ mod tests {
             serde_json::to_value(&layer).expect("json"),
             json!({
                 "tint": "#FF4D4D",
-                "icon": { "ref": { "none": true }, "scale": 1.25 },
+                "symbol": { "ref": { "none": true }, "scale": 1.25 },
                 "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } }
             })
         );
@@ -469,21 +470,21 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_is_named_as_preset_a_bundled_icon_or_a_file_of_the_user() {
+    fn a_symbol_is_named_as_preset_a_bundled_symbol_or_a_file_of_the_user() {
         let user = "ab".repeat(32);
         for (text, choice) in [
-            ("preset", IconChoice::Preset),
+            ("preset", SymbolChoice::Preset),
             (
                 "lucide:rocket",
-                IconChoice::Bundled("lucide:rocket".to_string()),
+                SymbolChoice::Bundled("lucide:rocket".to_string()),
             ),
             (
                 "game-icons:lorc/daemon-skull",
-                IconChoice::Bundled("game-icons:lorc/daemon-skull".to_string()),
+                SymbolChoice::Bundled("game-icons:lorc/daemon-skull".to_string()),
             ),
-            (&format!("user:{user}"), IconChoice::User(user.clone())),
+            (&format!("user:{user}"), SymbolChoice::User(user.clone())),
         ] {
-            assert_eq!(IconChoice::parse(text), Some(choice.clone()), "{text}");
+            assert_eq!(SymbolChoice::parse(text), Some(choice.clone()), "{text}");
             assert_eq!(choice.to_text(), text);
         }
         for wrong in [
@@ -496,9 +497,9 @@ mod tests {
             "a:../b",
             "user:ABCD",
         ] {
-            assert_eq!(IconChoice::parse(wrong), None, "{wrong}");
+            assert_eq!(SymbolChoice::parse(wrong), None, "{wrong}");
         }
-        assert!(serde_json::from_value::<IconChoice>(json!("a:../b")).is_err());
+        assert!(serde_json::from_value::<SymbolChoice>(json!("a:../b")).is_err());
     }
 
     #[test]
@@ -506,10 +507,10 @@ mod tests {
         let file = json!({
             "tint": "#000000",
             "futureSetting": { "a": [1, 2] },
-            "icon": { "set": "lucide", "glow": true },
+            "symbol": { "set": "lucide", "glow": true },
             "template": { "id": "cd".repeat(32), "blend": "screen" },
             "label": { "font": "Pusab", "kerning": 0.1 },
-            "menuFx": { "badge": "ring", "icon": { "later": [1] } },
+            "menuFx": { "badge": "ring", "symbol": { "later": [1] } },
             "states": { "off": { "tint": "#808080", "later": 1 } }
         });
         let layer: LayerSettings = serde_json::from_value(file.clone()).expect("layer");
@@ -546,9 +547,9 @@ mod tests {
 
         // An effect the app does not have, or one under another effect's name, is not read.
         for wrong in [
-            json!({ "menuFx": { "icon": { "effects": { "sparkle": {} } } } }),
-            json!({ "menuFx": { "icon": { "effects": { "stroke": { "type": "satin" } } } } }),
-            json!({ "menuFx": { "icon": { "effects": { "stroke#11": {} } } } }),
+            json!({ "menuFx": { "symbol": { "effects": { "sparkle": {} } } } }),
+            json!({ "menuFx": { "symbol": { "effects": { "stroke": { "type": "satin" } } } } }),
+            json!({ "menuFx": { "symbol": { "effects": { "stroke#11": {} } } } }),
         ] {
             assert!(serde_json::from_value::<LayerSettings>(wrong).is_err());
         }
@@ -558,7 +559,7 @@ mod tests {
     fn tidying_drops_what_says_nothing() {
         let mut layer: LayerSettings = serde_json::from_value(json!({
             "template": { "shapes": { "circle": null, "long": { "none": true } } },
-            "menuFx": { "icon": { "effects": { "stroke": null } } },
+            "menuFx": { "symbol": { "effects": { "stroke": null } } },
             "states": { "off": {}, "on": { "tint": "#111111" } }
         }))
         .expect("layer");

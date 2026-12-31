@@ -1,4 +1,4 @@
-//! Reading and drawing SVG files: bundled icons, a user's icons and templates, and label text.
+//! Reading and drawing SVG files: bundled symbols, a user's symbols and templates, and label text.
 //!
 //! An SVG can come from anywhere, so one is only read within limits, and it can never reach a
 //! file. `usvg` opens a path it finds in an `<image>` link unless it is told not to: here every
@@ -23,8 +23,8 @@ pub struct SvgLimits {
     pub max_depth: u32,
 }
 
-/// For an icon: the largest bundled one is under 10 KiB and has a handful of paths.
-pub const ICON_LIMITS: SvgLimits = SvgLimits {
+/// For a symbol: the largest bundled one is under 10 KiB and has a handful of paths.
+pub const SYMBOL_LIMITS: SvgLimits = SvgLimits {
     max_bytes: 512 * 1024,
     max_elements: 5_000,
     max_depth: 32,
@@ -126,7 +126,7 @@ impl SvgImage {
     /// The box around everything the file draws, strokes and effects included, in its own units.
     /// `None` when it draws nothing.
     ///
-    /// Only what is painted counts. Some sets put an invisible square over the whole icon
+    /// Only what is painted counts. Some sets put an invisible square over the whole symbol
     /// (Tabler does), and `usvg`'s own bounding boxes include it.
     pub fn drawn_bounds(&self) -> Option<Bounds> {
         let (left, top, right, bottom) = painted_bounds(self.tree.root())?;
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn an_svg_is_drawn_at_the_size_asked_for_with_plain_alpha() {
-        let svg = SvgImage::parse(SQUARE, ICON_LIMITS).expect("parse");
+        let svg = SvgImage::parse(SQUARE, SYMBOL_LIMITS).expect("parse");
         assert_eq!(svg.size(), (10.0, 10.0));
         assert_eq!(
             svg.drawn_bounds(),
@@ -358,7 +358,7 @@ mod tests {
             let text = format!(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2">{body}</svg>"##
             );
-            SvgImage::parse(&text, ICON_LIMITS)
+            SvgImage::parse(&text, SYMBOL_LIMITS)
                 .expect("parse")
                 .drawn_bounds()
                 .map(|b| (b.x, b.y, b.width, b.height))
@@ -366,7 +366,7 @@ mod tests {
         let line = r#"<path d="M6 12h12"/>"#;
         // The stroke counts: a 12 unit line, 2 units thick, with flat ends.
         assert_eq!(bounds(line), Some((6.0, 11.0, 12.0, 2.0)));
-        // An unpainted square over the whole icon, as Tabler's files have, does not.
+        // An unpainted square over the whole symbol, as Tabler's files have, does not.
         let square = r#"<path stroke="none" fill="none" d="M0 0h24v24H0z"/>"#;
         assert_eq!(bounds(&format!("{square}{line}")), bounds(line));
         // Nor does a hidden shape, or a group that is fully clear.
@@ -390,7 +390,7 @@ mod tests {
         let svg = SvgImage::parse(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4">
             <rect width="4" height="4" fill="#ffffff" fill-opacity="0.5"/></svg>"##,
-            ICON_LIMITS,
+            SYMBOL_LIMITS,
         )
         .expect("parse");
         let pixel = svg
@@ -430,7 +430,7 @@ mod tests {
                 r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 4 4">
                 <image width="4" height="4" href="{href}" xlink:href="{href}"/></svg>"#
             );
-            let svg = SvgImage::parse(&text, ICON_LIMITS).expect("parse");
+            let svg = SvgImage::parse(&text, SYMBOL_LIMITS).expect("parse");
             let image = svg.render_stretched(4, 4).expect("render");
             assert!(
                 image.pixels().all(|pixel| pixel.0 == [0, 0, 0, 0]),
@@ -511,26 +511,26 @@ mod tests {
         let bomb = r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]>
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><text>&b;</text></svg>"#;
         assert_eq!(
-            error_of(bomb, ICON_LIMITS),
+            error_of(bomb, SYMBOL_LIMITS),
             format!("parse error: {ENTITY_MESSAGE}")
         );
 
         let with_doctype = format!(
             r#"<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">{SQUARE}"#
         );
-        assert!(SvgImage::parse(&with_doctype, ICON_LIMITS).is_ok());
+        assert!(SvgImage::parse(&with_doctype, SYMBOL_LIMITS).is_ok());
     }
 
     #[test]
     fn what_is_not_an_svg_is_refused_and_sizes_out_of_range_are_not_drawn() {
         for text in ["", "not xml", "<html></html>", "<svg"] {
             assert_eq!(
-                error_of(text, ICON_LIMITS),
+                error_of(text, SYMBOL_LIMITS),
                 format!("parse error: {NOT_SVG_MESSAGE}"),
                 "{text:?}"
             );
         }
-        let svg = SvgImage::parse(SQUARE, ICON_LIMITS).expect("parse");
+        let svg = SvgImage::parse(SQUARE, SYMBOL_LIMITS).expect("parse");
         assert!(svg.render_stretched(0, 4).is_err());
         assert!(svg.render_stretched(MAX_RENDER_SIDE + 1, 4).is_err());
     }

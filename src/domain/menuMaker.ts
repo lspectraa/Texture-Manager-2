@@ -21,7 +21,7 @@ export type MenuMakerQuality = "sd" | "hd" | "uhd";
 export const MENU_MAKER_QUALITIES: readonly MenuMakerQuality[] = ["sd", "hd", "uhd"];
 
 /** What is drawn for a button. */
-export type MenuMakerButtonMode = "compose" | "baseOnly" | "iconOnly" | "keepOriginal" | "customArt";
+export type MenuMakerButtonMode = "compose" | "baseOnly" | "symbolOnly" | "keepOriginal" | "customArt";
 export type MenuMakerButtonState = "normal" | "on" | "off" | "disabled" | "mod";
 export type MenuMakerShape =
   | "circle"
@@ -32,7 +32,7 @@ export type MenuMakerShape =
   | "tab"
   | "none"
   | "art";
-export type MenuMakerContents = "icon" | "text" | "iconText" | "none" | "art";
+export type MenuMakerContents = "symbol" | "text" | "symbolText" | "none" | "art";
 export type MenuMakerNotInV1Reason = "editorGlyph" | "gameMode";
 
 export interface MenuMakerFamily {
@@ -50,11 +50,11 @@ export interface MenuMakerSlot {
 
 export interface MenuMakerShapeSlots {
   name: string;
-  icon: MenuMakerSlot;
-  iconWithLabel: MenuMakerSlot;
+  symbol: MenuMakerSlot;
+  symbolWithLabel: MenuMakerSlot;
   label: MenuMakerSlot;
   labelOnly: MenuMakerSlot;
-  iconBoxFromHeight: boolean;
+  symbolBoxFromHeight: boolean;
 }
 
 export interface MenuMakerKind {
@@ -84,7 +84,7 @@ export interface MenuMakerCatalogSprite {
   brand?: boolean;
   /** The words the game's own button says. */
   label?: string;
-  noIcon?: boolean;
+  noSymbol?: boolean;
 }
 
 export interface MenuMakerCatalog {
@@ -105,9 +105,9 @@ export interface MenuMakerGeodeKind {
   defaultMode: MenuMakerButtonMode;
 }
 
-// ---- Bundled icons and the preset ----------------------------------------------------------
+// ---- Bundled symbols and the preset ----------------------------------------------------------
 
-export interface MenuMakerIconSet {
+export interface MenuMakerSymbolSet {
   id: string;
   name: string;
   style: string;
@@ -124,10 +124,10 @@ export interface MenuMakerIconSet {
   archive: { url: string; sha256: string };
   attributionRequired: boolean;
   background: "none" | "firstPath";
-  icons: number;
+  symbols: number;
 }
 
-export interface MenuMakerIconRecord {
+export interface MenuMakerSymbolRecord {
   /** `set:name`. */
   id: string;
   set: string;
@@ -139,29 +139,29 @@ export interface MenuMakerIconRecord {
   author: string;
   authorUrl?: string;
   sha256: string;
-  /** The meanings this icon is the icon of in its set. */
+  /** The meanings this symbol is the symbol of in its set. */
   meanings: string[];
-  /** The buttons whose preset icon this is in its set. */
+  /** The buttons whose preset symbol this is in its set. */
   sprites: string[];
 }
 
-export interface MenuMakerIconManifest {
+export interface MenuMakerSymbolManifest {
   schema: number;
-  sets: MenuMakerIconSet[];
-  icons: MenuMakerIconRecord[];
+  sets: MenuMakerSymbolSet[];
+  symbols: MenuMakerSymbolRecord[];
 }
 
 export type MenuMakerMatchQuality = "strong" | "fair" | "weak";
 export type MenuMakerPresetLevel = "sprite" | "kind" | "family";
 
-/** What a button means ("delete", "settings"), with its icon in each set. */
+/** What a button means ("delete", "settings"), with its symbol in each set. */
 export interface MenuMakerMeaning {
   id: string;
   name: string;
-  /** The preset icon, `set:name`. */
+  /** The preset symbol, `set:name`. */
   preset: string;
-  /** Set id to icon name, for the sets that have an icon for this meaning. */
-  icons: Record<string, string>;
+  /** Set id to symbol name, for the sets that have a symbol for this meaning. */
+  symbols: Record<string, string>;
   match: MenuMakerMatchQuality;
   trademark?: boolean;
 }
@@ -177,23 +177,23 @@ export interface MenuMakerPresetData {
   families: Record<string, string>;
 }
 
-/** The preset icon of one button. */
-export interface MenuMakerPresetIcon {
+/** The preset symbol of one button. */
+export interface MenuMakerPresetSymbol {
   sprite: string;
   meaning: string;
   meaningName: string;
   /** Whether the meaning is the button's own or falls back to its kind or family. */
   level: MenuMakerPresetLevel;
   /** `set:name`. */
-  icon: string;
+  symbol: string;
   set: string;
-  /** The set asked for has no icon for this meaning; the preset's own set is used. */
+  /** The set asked for has no symbol for this meaning; the preset's own set is used. */
   setFallback: boolean;
   match: MenuMakerMatchQuality;
   trademark: boolean;
 }
 
-export interface MenuMakerIconSvg {
+export interface MenuMakerSymbolSvg {
   id: string;
   svg: string;
 }
@@ -232,9 +232,9 @@ export function isMenuMakerNone(setting: unknown): setting is MenuMakerNone {
 
 /** `#RRGGBB`. */
 export type MenuMakerColor = string;
-/** `"preset"`, a bundled icon as `set:name`, or a library icon as `user:<id>`. */
-export type MenuMakerIconRef = string;
-export const MENU_MAKER_PRESET_ICON: MenuMakerIconRef = "preset";
+/** `"preset"`, a bundled symbol as `set:name`, or a library symbol as `user:<id>`. */
+export type MenuMakerSymbolRef = string;
+export const MENU_MAKER_PRESET_SYMBOL: MenuMakerSymbolRef = "preset";
 export type MenuMakerFlip = "none" | "horizontal" | "vertical" | "both";
 
 export interface MenuMakerTemplateSettings {
@@ -246,9 +246,9 @@ export interface MenuMakerTemplateSettings {
   scale?: MenuMakerSetting<number>;
 }
 
-export interface MenuMakerIconSettings {
+export interface MenuMakerSymbolSettings {
   set?: MenuMakerSetting<string>;
-  ref?: MenuMakerSetting<MenuMakerIconRef>;
+  ref?: MenuMakerSetting<MenuMakerSymbolRef>;
   scale?: MenuMakerSetting<number>;
   padding?: MenuMakerSetting<number>;
   /** In fractions of the template's face. */
@@ -285,9 +285,9 @@ export interface MenuMakerLabelSettings {
 
 // ---- Menu FX -------------------------------------------------------------------------------
 
-/** The part of a button a stack of effects is on. The icon's stack is on the label too. */
-export type MenuFxTarget = "template" | "icon";
-export const MENU_FX_TARGETS: readonly MenuFxTarget[] = ["template", "icon"];
+/** The part of a button a stack of effects is on. The symbol's stack is on the label too. */
+export type MenuFxTarget = "template" | "symbol";
+export const MENU_FX_TARGETS: readonly MenuFxTarget[] = ["template", "symbol"];
 
 /**
  * Which effect of a stack: the kind, and a number past the first of a kind. `stroke`,
@@ -331,10 +331,10 @@ export interface MenuFxStack {
 
 export interface MenuFxSettings {
   template?: MenuFxStack;
-  icon?: MenuFxStack;
+  symbol?: MenuFxStack;
 }
 
-/** How many settings a layer has in a stack: the number beside "Template" or "Icon". */
+/** How many settings a layer has in a stack: the number beside "Template" or "Symbol". */
 export function countMenuFxChanges(stack: MenuFxStack | undefined): number {
   if (!stack) {
     return 0;
@@ -361,8 +361,8 @@ export interface MenuFxSavedStyle {
 export interface MenuMakerLayerSettings {
   mode?: MenuMakerSetting<MenuMakerButtonMode>;
   template?: MenuMakerTemplateSettings;
-  icon?: MenuMakerIconSettings;
-  /** The icon's color. None: a picture of the user's keeps its own colors. */
+  symbol?: MenuMakerSymbolSettings;
+  /** The symbol's color. None: a picture of the user's keeps its own colors. */
   tint?: MenuMakerSetting<MenuMakerColor>;
   label?: MenuMakerLabelSettings;
   menuFx?: MenuFxSettings;
@@ -434,7 +434,7 @@ export interface MenuMakerButtonInfo {
   notInV1Reason: MenuMakerNotInV1Reason | null;
   brand: boolean;
   label: string | null;
-  noIcon: boolean;
+  noSymbol: boolean;
   /** False for a frame of a Geode mod. */
   cataloged: boolean;
 }
@@ -472,7 +472,7 @@ export interface MenuFxResolved {
   effects: MenuFxResolvedEffect[];
 }
 
-export type MenuMakerIconPick =
+export type MenuMakerSymbolPick =
   | { kind: "none" }
   | { kind: "bundled"; id: string; set: string; fromPreset: boolean; setFallback: boolean; trademark: boolean }
   | { kind: "user"; asset: string }
@@ -489,13 +489,13 @@ export interface MenuMakerResolvedButton {
   template: MenuMakerResolved<string>;
   templateVariant: MenuMakerResolved<MenuMakerButtonState>;
   templateScale: MenuMakerResolved<number>;
-  iconSet: MenuMakerResolved<string>;
-  icon: MenuMakerResolved<MenuMakerIconRef>;
-  iconScale: MenuMakerResolved<number>;
-  iconPadding: MenuMakerResolved<number>;
-  iconOffset: MenuMakerResolved<[number, number]>;
-  iconRotation: MenuMakerResolved<number>;
-  iconFlip: MenuMakerResolved<MenuMakerFlip>;
+  symbolSet: MenuMakerResolved<string>;
+  symbol: MenuMakerResolved<MenuMakerSymbolRef>;
+  symbolScale: MenuMakerResolved<number>;
+  symbolPadding: MenuMakerResolved<number>;
+  symbolOffset: MenuMakerResolved<[number, number]>;
+  symbolRotation: MenuMakerResolved<number>;
+  symbolFlip: MenuMakerResolved<MenuMakerFlip>;
   tint: MenuMakerResolved<MenuMakerColor>;
   labelText: MenuMakerResolved<string>;
   labelFont: MenuMakerResolved<string>;
@@ -506,18 +506,18 @@ export interface MenuMakerResolvedButton {
   labelStroke: MenuMakerResolved<MenuMakerLabelStroke>;
   labelShadow: MenuMakerResolved<MenuMakerLabelShadow>;
   menuFxTemplate: MenuFxResolved;
-  menuFxIcon: MenuFxResolved;
+  menuFxSymbol: MenuFxResolved;
   art: MenuMakerResolved<string>;
-  /** The button's preset icon in the resolved set, whatever icon it has now. */
-  preset: MenuMakerPresetIcon | null;
-  /** The icon that is drawn. */
-  iconPick: MenuMakerIconPick;
+  /** The button's preset symbol in the resolved set, whatever symbol it has now. */
+  preset: MenuMakerPresetSymbol | null;
+  /** The symbol that is drawn. */
+  symbolPick: MenuMakerSymbolPick;
   outcome: MenuMakerOutcome;
 }
 
 // ---- The user's library --------------------------------------------------------------------
 
-export type MenuMakerAssetKind = "template" | "icon" | "art";
+export type MenuMakerAssetKind = "template" | "symbol" | "art";
 /** Where a picture comes from. `unknown` is used and reported, never refused. */
 export type MenuMakerAssetOrigin = "ownWork" | "freeLicense" | "permission" | "unknown";
 
@@ -551,8 +551,8 @@ export interface MenuMakerTemplateManifest {
   face: MenuMakerRect;
   nineSlice?: { left: number; top: number; right: number; bottom: number };
   slots?: {
-    icon?: MenuMakerTemplateSlot;
-    iconWithLabel?: MenuMakerTemplateSlot;
+    symbol?: MenuMakerTemplateSlot;
+    symbolWithLabel?: MenuMakerTemplateSlot;
     label?: MenuMakerTemplateSlot;
     labelOnly?: MenuMakerTemplateSlot;
   };
@@ -596,11 +596,11 @@ export type MenuMakerNoteCode =
   | "unknownSource"
   | "trademark"
   | "missingAsset"
-  | "missingIcon"
+  | "missingSymbol"
   | "fontNotInstalled"
   | "noFonts"
   | "templateUpscaled"
-  | "iconSetFallback"
+  | "symbolSetFallback"
   | "styleTooLarge"
   | "patternMissing"
   | "shapeMismatch"
@@ -612,22 +612,22 @@ export interface MenuMakerNote {
   level: "info" | "warning";
   sprite: string;
   message: string;
-  /** The library id or icon id the note is about. */
+  /** The library id or symbol id the note is about. */
   subject: string | null;
 }
 
-export type MenuMakerUsedIcon =
+export type MenuMakerUsedSymbol =
   | { kind: "bundled"; id: string; fromPreset: boolean }
   | { kind: "user"; asset: string };
 
 export interface MenuMakerUsed {
   template: string | null;
-  icon: MenuMakerUsedIcon | null;
+  symbol: MenuMakerUsedSymbol | null;
   art: string | null;
   font: string | null;
   label: string | null;
   menuFxTemplate: boolean;
-  menuFxIcon: boolean;
+  menuFxSymbol: boolean;
 }
 
 export interface MenuMakerPreviewRequest {

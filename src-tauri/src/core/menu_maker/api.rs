@@ -3,7 +3,7 @@
 //! The Tauri commands in `menu_maker_commands.rs` are thin: each reads its arguments, finds the
 //! game files folder and calls one function, here or in the module the function belongs to. What
 //! is here needs a little more than one call: the picture of a button for a preview, the buttons
-//! of a project by name, the SVG text of bundled icons.
+//! of a project by name, the SVG text of bundled symbols.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use super::catalog::catalog;
 use super::compose::{compose, ComposeContext, Note, Used};
 use super::geode::geode_button;
-use super::icons::icon_library;
 use super::library::Library;
 use super::project::Project;
 use super::resolver::{resolve, ButtonInfo, Outcome, ResolvedButton};
 use super::svg::MAX_RENDER_SIDE;
+use super::symbols::symbol_library;
 use super::text::{system_fonts, FontFamily};
 use super::Quality;
 use crate::core::errors::AppError;
@@ -27,8 +27,8 @@ use crate::core::image_io::rgba_png_data_url;
 
 /// Buttons one preview call draws at most. A screen asks for what it shows.
 pub const MAX_PREVIEW_BUTTONS: usize = 96;
-/// Icons one call gives the SVG text of at most.
-pub const MAX_ICON_SVGS: usize = 600;
+/// Symbols one call gives the SVG text of at most.
+pub const MAX_SYMBOL_SVGS: usize = 600;
 
 /// What the app keeps for Menu Maker while it runs.
 #[derive(Default)]
@@ -209,28 +209,28 @@ pub fn preview_buttons(
         .collect()
 }
 
-/// A bundled icon as SVG text a screen can show.
+/// A bundled symbol as SVG text a screen can show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct IconSvg {
+pub struct SymbolSvg {
     pub id: String,
-    /// The icon as it is drawn on a button: without the square behind game-icons.net's icons.
+    /// The symbol as it is drawn on a button: without the square behind game-icons.net's symbols.
     pub svg: String,
 }
 
-/// The SVG text of the bundled icons in `ids`. An id the app does not have is left out.
-pub fn icon_svgs(ids: &[String]) -> Result<Vec<IconSvg>, AppError> {
-    if ids.len() > MAX_ICON_SVGS {
+/// The SVG text of the bundled symbols in `ids`. An id the app does not have is left out.
+pub fn symbol_svgs(ids: &[String]) -> Result<Vec<SymbolSvg>, AppError> {
+    if ids.len() > MAX_SYMBOL_SVGS {
         return Err(AppError::InvalidOperation(
-            "too many icons were asked for at once",
+            "too many symbols were asked for at once",
         ));
     }
-    let library = icon_library();
+    let library = symbol_library();
     Ok(ids
         .iter()
         .filter_map(|id| {
-            let svg = library.svg_to_draw(library.icon(id)?)?;
-            Some(IconSvg {
+            let svg = library.svg_to_draw(library.symbol(id)?)?;
+            Some(SymbolSvg {
                 id: id.clone(),
                 svg: svg.into_owned(),
             })
@@ -238,9 +238,9 @@ pub fn icon_svgs(ids: &[String]) -> Result<Vec<IconSvg>, AppError> {
         .collect())
 }
 
-/// The full license text of a bundled icon set, as its authors publish it.
-pub fn icon_license(set: &str) -> Option<&'static str> {
-    let library = icon_library();
+/// The full license text of a bundled symbol set, as its authors publish it.
+pub fn symbol_license(set: &str) -> Option<&'static str> {
+    let library = symbol_library();
     library.set(set).map(|set| library.license_text(set))
 }
 
@@ -284,7 +284,7 @@ mod tests {
         let some = resolve_buttons(&project, Some(&names));
         assert_eq!(some[0].button.kind, "geode.circle");
         assert!(!some[0].button.cataloged);
-        assert_eq!(some[1].button.kind, "round.icon");
+        assert_eq!(some[1].button.kind, "round.symbol");
         assert!(some[1].button.cataloged && some[1].preset.is_some());
     }
 
@@ -367,32 +367,32 @@ mod tests {
     }
 
     #[test]
-    fn bundled_icons_are_given_as_svg_text_with_their_license() {
+    fn bundled_symbols_are_given_as_svg_text_with_their_license() {
         let ids = [
             "phosphor:info".to_string(),
             "no-such-set:icon".to_string(),
             "lucide:heart".to_string(),
         ];
-        let svgs = icon_svgs(&ids).expect("svgs");
-        let found: Vec<&str> = svgs.iter().map(|icon| icon.id.as_str()).collect();
+        let svgs = symbol_svgs(&ids).expect("svgs");
+        let found: Vec<&str> = svgs.iter().map(|symbol| symbol.id.as_str()).collect();
         assert_eq!(found, ["phosphor:info", "lucide:heart"]);
-        assert!(svgs.iter().all(|icon| icon.svg.contains("<svg")));
+        assert!(svgs.iter().all(|symbol| symbol.svg.contains("<svg")));
         // game-icons.net's square is not in what a screen shows either.
-        let game_icon = icon_library()
+        let game_symbol = symbol_library()
             .manifest
-            .icons
+            .symbols
             .iter()
-            .find(|icon| icon.set == "game-icons")
-            .expect("icon");
-        let svg = &icon_svgs(std::slice::from_ref(&game_icon.id)).expect("svg")[0].svg;
+            .find(|symbol| symbol.set == "game-icons")
+            .expect("symbol");
+        let svg = &symbol_svgs(std::slice::from_ref(&game_symbol.id)).expect("svg")[0].svg;
         assert!(!svg.contains("M0 0h512v512H0z"));
-        assert!(icon_svgs(&vec![ids[0].clone(); MAX_ICON_SVGS + 1]).is_err());
+        assert!(symbol_svgs(&vec![ids[0].clone(); MAX_SYMBOL_SVGS + 1]).is_err());
 
-        for set in &icon_library().manifest.sets {
-            let text = icon_license(&set.id).expect("license");
+        for set in &symbol_library().manifest.sets {
+            let text = symbol_license(&set.id).expect("license");
             assert!(text.len() > 200, "{}", set.id);
         }
-        assert_eq!(icon_license("nothing"), None);
+        assert_eq!(symbol_license("nothing"), None);
     }
 
     #[test]

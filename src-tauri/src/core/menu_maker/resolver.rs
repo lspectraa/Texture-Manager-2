@@ -7,16 +7,16 @@
 //! 3. its kind;
 //! 4. its family;
 //! 5. the catalog's defaults: "a logo keeps its original art", "a glyph is kept unless the user
-//!    asks for it", "a text button has no icon", the words a text button says;
+//!    asks for it", "a text button has no symbol", the words a text button says;
 //! 6. the whole menu (global);
-//! 7. what is built in: for the icon the preset icon of the button, and for the mode what the
+//! 7. what is built in: for the symbol the preset symbol of the button, and for the mode what the
 //!    catalog says the button's kind is made of.
 //!
-//! Every setting is decided on its own: a button can take its tint from a group, its icon from
+//! Every setting is decided on its own: a button can take its tint from a group, its symbol from
 //! itself and its template from its family. In one layer, what is set for the button's state
 //! beats what is set for every state; a stronger layer beats both.
 //!
-//! Menu FX goes one step further: every effect of the template's stack and of the icon's stack
+//! Menu FX goes one step further: every effect of the template's stack and of the symbol's stack
 //! is a setting ([`super::menu_fx`]). A button that sets its own Stroke keeps the Drop Shadow a
 //! weaker layer gives it, and "none" removes one effect and leaves the others.
 //!
@@ -30,14 +30,14 @@ use serde::Serialize;
 use super::catalog::{
     catalog, ButtonMode, ButtonState, Catalog, CatalogSprite, Contents, NotInV1Reason, Shape,
 };
-use super::icons::{icon_library, preset_icons, PresetIcon, PresetLevel};
 use super::menu_fx::{EffectSlot, FxTarget, ResolvedEffect, ResolvedFx};
 use super::project::Project;
-use super::settings::{Flip, IconChoice, LabelShadow, LabelStroke, LayerSettings, Setting};
+use super::settings::{Flip, LabelShadow, LabelStroke, LayerSettings, Setting, SymbolChoice};
+use super::symbols::{preset_symbols, symbol_library, PresetLevel, PresetSymbol};
 use super::Rgb;
 
-/// The icon set a preset icon is taken from when no layer chooses one.
-pub const DEFAULT_ICON_SET: &str = "phosphor";
+/// The symbol set a preset symbol is taken from when no layer chooses one.
+pub const DEFAULT_SYMBOL_SET: &str = "phosphor";
 pub const DEFAULT_LABEL_WEIGHT: u16 = 700;
 
 /// What the resolver has to know about a button: a sprite of the catalog, or a sprite of a Geode
@@ -58,8 +58,8 @@ pub struct ButtonInfo {
     pub brand: bool,
     /// The words the game's own sprite says.
     pub label: Option<String>,
-    pub no_icon: bool,
-    /// A sprite of the catalog. Only these have a preset icon.
+    pub no_symbol: bool,
+    /// A sprite of the catalog. Only these have a preset symbol.
     pub cataloged: bool,
 }
 
@@ -78,7 +78,7 @@ impl ButtonInfo {
             not_in_v1_reason: kind.not_in_v1_reason,
             brand: sprite.brand,
             label: sprite.label.clone(),
-            no_icon: sprite.no_icon,
+            no_symbol: sprite.no_symbol,
             cataloged: true,
         }
     }
@@ -115,7 +115,7 @@ pub enum Source {
         level: CatalogLevel,
     },
     Global,
-    /// The preset icon, from the sprite's own meaning or its kind's or family's.
+    /// The preset symbol, from the sprite's own meaning or its kind's or family's.
     #[serde(rename_all = "camelCase")]
     Preset {
         level: PresetLevel,
@@ -136,10 +136,10 @@ pub struct Resolved<T> {
     pub cleared: bool,
 }
 
-/// The icon a button is drawn with.
+/// The symbol a button is drawn with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum IconPick {
+pub enum SymbolPick {
     None,
     #[serde(rename_all = "camelCase")]
     Bundled {
@@ -147,16 +147,16 @@ pub enum IconPick {
         id: String,
         set: String,
         from_preset: bool,
-        /// The chosen set has no icon for the button's meaning; the preset's set is used.
+        /// The chosen set has no symbol for the button's meaning; the preset's set is used.
         set_fallback: bool,
-        /// The icon is a company's logo.
+        /// The symbol is a company's logo.
         trademark: bool,
     },
     #[serde(rename_all = "camelCase")]
     User {
         asset: String,
     },
-    /// The project names a bundled icon this version of the app does not have.
+    /// The project names a bundled symbol this version of the app does not have.
     #[serde(rename_all = "camelCase")]
     Missing {
         id: String,
@@ -175,7 +175,7 @@ pub enum KeepReason {
     NoTemplate,
     /// The mode is custom art and no layer gives the art.
     NoArt,
-    /// There is no template, no icon and no label to draw.
+    /// There is no template, no symbol and no label to draw.
     NothingToDraw,
 }
 
@@ -200,13 +200,13 @@ pub struct ResolvedButton {
     pub template: Resolved<String>,
     pub template_variant: Resolved<ButtonState>,
     pub template_scale: Resolved<f32>,
-    pub icon_set: Resolved<String>,
-    pub icon: Resolved<IconChoice>,
-    pub icon_scale: Resolved<f32>,
-    pub icon_padding: Resolved<f32>,
-    pub icon_offset: Resolved<[f32; 2]>,
-    pub icon_rotation: Resolved<f32>,
-    pub icon_flip: Resolved<Flip>,
+    pub symbol_set: Resolved<String>,
+    pub symbol: Resolved<SymbolChoice>,
+    pub symbol_scale: Resolved<f32>,
+    pub symbol_padding: Resolved<f32>,
+    pub symbol_offset: Resolved<[f32; 2]>,
+    pub symbol_rotation: Resolved<f32>,
+    pub symbol_flip: Resolved<Flip>,
     pub tint: Resolved<Rgb>,
     pub label_text: Resolved<String>,
     pub label_font: Resolved<String>,
@@ -218,14 +218,14 @@ pub struct ResolvedButton {
     pub label_shadow: Resolved<LabelShadow>,
     /// The effects on the template, or on the custom art that takes its place.
     pub menu_fx_template: ResolvedFx,
-    /// The effects on the icon and the label.
-    pub menu_fx_icon: ResolvedFx,
+    /// The effects on the symbol and the label.
+    pub menu_fx_symbol: ResolvedFx,
     pub art: Resolved<String>,
-    /// The button's preset icon in the resolved icon set, whatever icon it has now: what
+    /// The button's preset symbol in the resolved symbol set, whatever symbol it has now: what
     /// "reset to preset" gives. `None` for a sprite that is not in the catalog.
-    pub preset: Option<PresetIcon>,
-    /// The icon that is drawn.
-    pub icon_pick: IconPick,
+    pub preset: Option<PresetSymbol>,
+    /// The symbol that is drawn.
+    pub symbol_pick: SymbolPick,
     pub outcome: Outcome,
 }
 
@@ -243,24 +243,24 @@ impl ResolvedButton {
         self.template_scale.value.unwrap_or(1.0)
     }
 
-    pub fn icon_scale(&self) -> f32 {
-        self.icon_scale.value.unwrap_or(1.0)
+    pub fn symbol_scale(&self) -> f32 {
+        self.symbol_scale.value.unwrap_or(1.0)
     }
 
-    pub fn icon_padding(&self) -> f32 {
-        self.icon_padding.value.unwrap_or(0.0)
+    pub fn symbol_padding(&self) -> f32 {
+        self.symbol_padding.value.unwrap_or(0.0)
     }
 
-    pub fn icon_offset(&self) -> [f32; 2] {
-        self.icon_offset.value.unwrap_or([0.0, 0.0])
+    pub fn symbol_offset(&self) -> [f32; 2] {
+        self.symbol_offset.value.unwrap_or([0.0, 0.0])
     }
 
-    pub fn icon_rotation(&self) -> f32 {
-        self.icon_rotation.value.unwrap_or(0.0)
+    pub fn symbol_rotation(&self) -> f32 {
+        self.symbol_rotation.value.unwrap_or(0.0)
     }
 
-    pub fn icon_flip(&self) -> Flip {
-        self.icon_flip.value.unwrap_or_default()
+    pub fn symbol_flip(&self) -> Flip {
+        self.symbol_flip.value.unwrap_or_default()
     }
 
     pub fn label_weight(&self) -> u16 {
@@ -378,8 +378,8 @@ fn catalog_defaults(button: &ButtonInfo) -> (LayerSettings, LayerSettings) {
     if let Some(label) = &button.label {
         sprite.label.text = Setting::Set(label.clone());
     }
-    if button.no_icon {
-        sprite.icon.choice = Setting::Clear;
+    if button.no_symbol {
+        sprite.symbol.choice = Setting::Clear;
     }
 
     // A kind that is generated by default takes its mode from the built-in values, below the
@@ -389,8 +389,8 @@ fn catalog_defaults(button: &ButtonInfo) -> (LayerSettings, LayerSettings) {
     if button.default_mode == ButtonMode::KeepOriginal {
         kind.mode = Setting::Set(ButtonMode::KeepOriginal);
     }
-    if !matches!(button.contents, Contents::Icon | Contents::IconText) {
-        kind.icon.choice = Setting::Clear;
+    if !matches!(button.contents, Contents::Symbol | Contents::SymbolText) {
+        kind.symbol.choice = Setting::Clear;
     }
     (sprite, kind)
 }
@@ -466,56 +466,58 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
     let template_variant = pick(layers, state, |layer| layer.template.variant.stated())
         .unwrap_or_else(|| built_in(None));
 
-    let icon_set = pick(layers, state, |layer| layer.icon.set.stated())
-        .unwrap_or_else(|| built_in(Some(DEFAULT_ICON_SET.to_string())));
-    let chosen_set = icon_set.value.as_deref();
+    let symbol_set = pick(layers, state, |layer| layer.symbol.set.stated())
+        .unwrap_or_else(|| built_in(Some(DEFAULT_SYMBOL_SET.to_string())));
+    let chosen_set = symbol_set.value.as_deref();
     let preset = if button.cataloged {
         let catalog = catalog();
         catalog
             .sprite(&button.name)
-            .and_then(|sprite| preset_icons().icon_of(catalog, sprite, chosen_set))
+            .and_then(|sprite| preset_symbols().symbol_of(catalog, sprite, chosen_set))
     } else {
         None
     };
-    let icon =
-        pick(layers, state, |layer| layer.icon.choice.stated()).unwrap_or_else(|| match &preset {
-            Some(preset) => Resolved {
-                value: Some(IconChoice::Preset),
-                source: Source::Preset {
-                    level: preset.level,
+    let symbol =
+        pick(layers, state, |layer| layer.symbol.choice.stated()).unwrap_or_else(
+            || match &preset {
+                Some(preset) => Resolved {
+                    value: Some(SymbolChoice::Preset),
+                    source: Source::Preset {
+                        level: preset.level,
+                    },
+                    state: None,
+                    cleared: false,
                 },
-                state: None,
-                cleared: false,
+                None => built_in(None),
             },
-            None => built_in(None),
-        });
-    let icon_pick = match &icon.value {
-        None => IconPick::None,
-        Some(IconChoice::Preset) => match &preset {
-            Some(preset) => IconPick::Bundled {
-                id: preset.icon.clone(),
+        );
+    let symbol_pick = match &symbol.value {
+        None => SymbolPick::None,
+        Some(SymbolChoice::Preset) => match &preset {
+            Some(preset) => SymbolPick::Bundled {
+                id: preset.symbol.clone(),
                 set: preset.set.clone(),
                 from_preset: true,
                 set_fallback: preset.set_fallback,
                 trademark: preset.trademark,
             },
-            None => IconPick::None,
+            None => SymbolPick::None,
         },
-        Some(IconChoice::Bundled(id)) => match icon_library().icon(id) {
-            Some(record) => IconPick::Bundled {
+        Some(SymbolChoice::Bundled(id)) => match symbol_library().symbol(id) {
+            Some(record) => SymbolPick::Bundled {
                 id: id.clone(),
                 set: record.set.clone(),
                 from_preset: false,
                 set_fallback: false,
                 trademark: record.meanings.iter().any(|meaning| {
-                    preset_icons()
+                    preset_symbols()
                         .meaning(meaning)
                         .is_some_and(|meaning| meaning.trademark)
                 }),
             },
-            None => IconPick::Missing { id: id.clone() },
+            None => SymbolPick::Missing { id: id.clone() },
         },
-        Some(IconChoice::User(asset)) => IconPick::User {
+        Some(SymbolChoice::User(asset)) => SymbolPick::User {
             asset: asset.clone(),
         },
     };
@@ -528,17 +530,17 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         )
     };
     let template_scale = number(|layer| &layer.template.scale, 0.1, 2.0);
-    let icon_scale = number(|layer| &layer.icon.scale, 0.1, 4.0);
-    let icon_padding = number(|layer| &layer.icon.padding, 0.0, 0.45);
-    let icon_rotation = number(|layer| &layer.icon.rotation, -360.0, 360.0);
+    let symbol_scale = number(|layer| &layer.symbol.scale, 0.1, 4.0);
+    let symbol_padding = number(|layer| &layer.symbol.padding, 0.0, 0.45);
+    let symbol_rotation = number(|layer| &layer.symbol.rotation, -360.0, 360.0);
     let label_scale = number(|layer| &layer.label.scale, 0.1, 4.0);
-    let mut icon_offset =
-        pick(layers, state, |layer| layer.icon.offset.stated()).unwrap_or_else(|| built_in(None));
-    icon_offset.value = icon_offset
+    let mut symbol_offset =
+        pick(layers, state, |layer| layer.symbol.offset.stated()).unwrap_or_else(|| built_in(None));
+    symbol_offset.value = symbol_offset
         .value
         .map(|[x, y]| [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)]);
-    let icon_flip =
-        pick(layers, state, |layer| layer.icon.flip.stated()).unwrap_or_else(|| built_in(None));
+    let symbol_flip =
+        pick(layers, state, |layer| layer.symbol.flip.stated()).unwrap_or_else(|| built_in(None));
 
     let tint = pick(layers, state, |layer| layer.tint.stated())
         .unwrap_or_else(|| built_in(Some(Rgb::WHITE)));
@@ -573,10 +575,10 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
     });
 
     let menu_fx_template = resolve_fx(layers, state, FxTarget::Template);
-    let menu_fx_icon = resolve_fx(layers, state, FxTarget::Icon);
+    let menu_fx_symbol = resolve_fx(layers, state, FxTarget::Symbol);
     let art = pick(layers, state, |layer| layer.art.stated()).unwrap_or_else(|| built_in(None));
 
-    let has_icon = icon_pick != IconPick::None;
+    let has_symbol = symbol_pick != SymbolPick::None;
     let has_label = label_text
         .value
         .as_deref()
@@ -592,16 +594,16 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
             ButtonMode::BaseOnly if template.value.is_some() => Outcome::Generate,
             ButtonMode::BaseOnly if template.cleared => keep(KeepReason::NothingToDraw),
             ButtonMode::BaseOnly => keep(KeepReason::NoTemplate),
-            // Without a template for its shape a button is kept, not drawn as a bare icon.
-            // "None" for the template is the user asking for exactly that bare icon.
+            // Without a template for its shape a button is kept, not drawn as a bare symbol.
+            // "None" for the template is the user asking for exactly that bare symbol.
             ButtonMode::Compose if template.value.is_none() && !template.cleared => {
                 keep(KeepReason::NoTemplate)
             }
             ButtonMode::Compose if template.value.is_some() => Outcome::Generate,
-            ButtonMode::Compose | ButtonMode::IconOnly if has_icon || has_label => {
+            ButtonMode::Compose | ButtonMode::SymbolOnly if has_symbol || has_label => {
                 Outcome::Generate
             }
-            ButtonMode::Compose | ButtonMode::IconOnly => keep(KeepReason::NothingToDraw),
+            ButtonMode::Compose | ButtonMode::SymbolOnly => keep(KeepReason::NothingToDraw),
         }
     };
 
@@ -612,13 +614,13 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         template,
         template_variant,
         template_scale,
-        icon_set,
-        icon,
-        icon_scale,
-        icon_padding,
-        icon_offset,
-        icon_rotation,
-        icon_flip,
+        symbol_set,
+        symbol,
+        symbol_scale,
+        symbol_padding,
+        symbol_offset,
+        symbol_rotation,
+        symbol_flip,
         tint,
         label_text,
         label_font,
@@ -629,10 +631,10 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         label_stroke,
         label_shadow,
         menu_fx_template,
-        menu_fx_icon,
+        menu_fx_symbol,
         art,
         preset,
-        icon_pick,
+        symbol_pick,
         outcome,
     }
 }

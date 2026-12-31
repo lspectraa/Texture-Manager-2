@@ -23,12 +23,14 @@ pub const CATALOG_SCHEMA: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ButtonMode {
-    /// A template with an icon, a label, or both on it.
+    /// A template with a symbol, a label, or both on it.
     Compose,
     /// The template alone.
     BaseOnly,
-    /// An icon or a label on an empty canvas: for sprites the game draws on a button of its own.
-    IconOnly,
+    /// A symbol or a label on an empty canvas: for sprites the game draws on a button of its own.
+    /// Written as `iconOnly` at first; that name is still read.
+    #[serde(alias = "iconOnly")]
+    SymbolOnly,
     /// The sprite stays as it is in the source sheet.
     KeepOriginal,
     /// A finished picture of the user's is the button. Never a default: the user picks it.
@@ -57,7 +59,7 @@ pub enum Shape {
     Cross,
     Long,
     Tab,
-    /// The sprite is an icon or a text with no button under it.
+    /// The sprite is a symbol or a text with no button under it.
     None,
     /// The sprite is a drawing, not a button with something on it.
     Art,
@@ -67,9 +69,9 @@ pub enum Shape {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Contents {
-    Icon,
+    Symbol,
     Text,
-    IconText,
+    SymbolText,
     None,
     Art,
 }
@@ -99,23 +101,23 @@ pub struct Slot {
     pub h: f32,
 }
 
-/// Where an icon and a label go on a button of one shape, unless a template says otherwise.
+/// Where a symbol and a label go on a button of one shape, unless a template says otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShapeSlots {
     pub name: String,
-    /// The icon when there is no label.
-    pub icon: Slot,
-    /// The icon when there is a label too.
-    pub icon_with_label: Slot,
-    /// The label when there is an icon too.
+    /// The symbol when there is no label.
+    pub symbol: Slot,
+    /// The symbol when there is a label too.
+    pub symbol_with_label: Slot,
+    /// The label when there is a symbol too.
     pub label: Slot,
-    /// The label when there is no icon.
+    /// The label when there is no symbol.
     pub label_only: Slot,
-    /// The icon box is a square whose side is `icon.h` of the face's height, for shapes that are
+    /// The symbol box is a square whose side is `symbol.h` of the face's height, for shapes that are
     /// much wider than high.
     #[serde(default)]
-    pub icon_box_from_height: bool,
+    pub symbol_box_from_height: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,7 +133,7 @@ pub struct Kind {
     /// What to switch to when the user wants a kind that is kept by default to be generated.
     pub opt_in_mode: ButtonMode,
     /// False for editor glyphs and game-mode buttons: they are in the catalog and have preset
-    /// icons, and the first version does not generate them whatever the settings say.
+    /// symbols, and the first version does not generate them whatever the settings say.
     pub enabled_in_v1: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_in_v1_reason: Option<NotInV1Reason>,
@@ -176,7 +178,7 @@ pub struct CatalogSprite {
     pub label: Option<String>,
     /// The sprite is its kind's base with nothing on it, such as the empty check box.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub no_icon: bool,
+    pub no_symbol: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -386,7 +388,7 @@ mod tests {
         let catalog = catalog();
         for sprite in &catalog.sprites {
             let kind = catalog.kind_of(sprite);
-            if matches!(kind.contents, Contents::Text | Contents::IconText) {
+            if matches!(kind.contents, Contents::Text | Contents::SymbolText) {
                 let label = sprite.label.as_deref().unwrap_or("");
                 assert!(!label.trim().is_empty(), "{} has no label", sprite.name);
             }

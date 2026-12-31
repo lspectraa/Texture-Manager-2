@@ -1,4 +1,4 @@
-//! Templates: the blank button art a user supplies, and where an icon and a label go on it.
+//! Templates: the blank button art a user supplies, and where a symbol and a label go on it.
 //!
 //! No template is bundled. A template is a picture in the user's library (an SVG, or a PNG made
 //! at UHD size) with a manifest:
@@ -7,7 +7,7 @@
 //! - its **face**: the part that is the button itself, without its shadow or glow, as fractions
 //!   of the picture;
 //! - how the face is **fitted** to a button of another size: `contain`, `stretch` or `nineSlice`;
-//! - **slots** for the icon and the label, as fractions of the face, so one manifest serves every
+//! - **slots** for the symbol and the label, as fractions of the face, so one manifest serves every
 //!   size and quality;
 //! - optional art for the `off`, `disabled`, `on` and `mod` states, and hand-made smaller
 //!   pictures for HD and low.
@@ -103,7 +103,7 @@ pub enum AlignY {
     Bottom,
 }
 
-/// Where an icon or a label goes, as fractions of the face.
+/// Where a symbol or a label goes, as fractions of the face.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateSlot {
@@ -115,7 +115,7 @@ pub struct TemplateSlot {
     /// Room kept free on every side, as a share of the box. 0 to 0.45.
     #[serde(default)]
     pub padding: f32,
-    /// Where the icon or label sits in the box when it does not fill it.
+    /// Where the symbol or label sits in the box when it does not fill it.
     #[serde(default)]
     pub align_x: AlignX,
     #[serde(default)]
@@ -172,13 +172,13 @@ impl TemplateSlot {
 /// What a slot is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotUse {
-    /// The icon of a button without a label.
-    Icon,
-    /// The icon of a button that has a label too.
-    IconWithLabel,
-    /// The label of a button that has an icon too.
+    /// The symbol of a button without a label.
+    Symbol,
+    /// The symbol of a button that has a label too.
+    SymbolWithLabel,
+    /// The label of a button that has a symbol too.
     Label,
-    /// The label of a button without an icon.
+    /// The label of a button without a symbol.
     LabelOnly,
 }
 
@@ -186,10 +186,11 @@ pub enum SlotUse {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TemplateSlots {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<TemplateSlot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon_with_label: Option<TemplateSlot>,
+    /// Written as `icon` and `iconWithLabel` at first; those keys are still read.
+    #[serde(alias = "icon", skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<TemplateSlot>,
+    #[serde(alias = "iconWithLabel", skip_serializing_if = "Option::is_none")]
+    pub symbol_with_label: Option<TemplateSlot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<TemplateSlot>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -199,13 +200,13 @@ pub struct TemplateSlots {
 /// The slot the catalog gives a shape.
 pub fn catalog_slot(shape: Shape, which: SlotUse) -> TemplateSlot {
     let slots = catalog().slots(shape);
-    let (slot, is_icon) = match which {
-        SlotUse::Icon => (slots.icon, true),
-        SlotUse::IconWithLabel => (slots.icon_with_label, true),
+    let (slot, is_symbol) = match which {
+        SlotUse::Symbol => (slots.symbol, true),
+        SlotUse::SymbolWithLabel => (slots.symbol_with_label, true),
         SlotUse::Label => (slots.label, false),
         SlotUse::LabelOnly => (slots.label_only, false),
     };
-    TemplateSlot::of_catalog(slot, is_icon && slots.icon_box_from_height)
+    TemplateSlot::of_catalog(slot, is_symbol && slots.symbol_box_from_height)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -268,8 +269,8 @@ impl TemplateManifest {
             }
         }
         let slots = [
-            &self.slots.icon,
-            &self.slots.icon_with_label,
+            &self.slots.symbol,
+            &self.slots.symbol_with_label,
             &self.slots.label,
             &self.slots.label_only,
         ];
@@ -288,8 +289,8 @@ impl TemplateManifest {
 
     pub fn slot(&self, which: SlotUse) -> TemplateSlot {
         let own = match which {
-            SlotUse::Icon => self.slots.icon,
-            SlotUse::IconWithLabel => self.slots.icon_with_label,
+            SlotUse::Symbol => self.slots.symbol,
+            SlotUse::SymbolWithLabel => self.slots.symbol_with_label,
             SlotUse::Label => self.slots.label,
             SlotUse::LabelOnly => self.slots.label_only,
         };

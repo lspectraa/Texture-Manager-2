@@ -6,7 +6,7 @@
 //! set and draws with the same code ([`crate::core::mass_fx`]).
 //!
 //! A button has two stacks of effects that know nothing of each other: one on its **template**
-//! and one on its **icon** (the icon and the label, which are what is put on the template).
+//! and one on its **symbol** (the symbol and the label, which are what is put on the template).
 //!
 //! **Every effect is a setting of its own.** A layer (the whole menu, a family, a kind, a group,
 //! one button) says nothing about an effect, sets it, or says the button has none of it, and
@@ -32,7 +32,8 @@ use crate::core::mass_fx::style::{BlendingOptions, Effect, EffectKind, GlobalLig
 #[serde(rename_all = "camelCase")]
 pub enum FxTarget {
     Template,
-    Icon,
+    #[serde(alias = "icon")]
+    Symbol,
 }
 
 /// Which effect of a stack: the kind, and which of that kind counting from 1.
@@ -223,9 +224,9 @@ pub struct MenuFxSettings {
     /// On the template, or on the custom art that takes its place.
     #[serde(skip_serializing_if = "is_default_stack")]
     pub template: FxStack,
-    /// On the icon and the label.
-    #[serde(skip_serializing_if = "is_default_stack")]
-    pub icon: FxStack,
+    /// On the symbol and the label. Written as `icon` at first; that key is still read.
+    #[serde(alias = "icon", skip_serializing_if = "is_default_stack")]
+    pub symbol: FxStack,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -238,18 +239,18 @@ impl MenuFxSettings {
     pub fn stack(&self, target: FxTarget) -> &FxStack {
         match target {
             FxTarget::Template => &self.template,
-            FxTarget::Icon => &self.icon,
+            FxTarget::Symbol => &self.symbol,
         }
     }
 
     pub fn tidy(&mut self) {
         self.template.tidy();
-        self.icon.tidy();
+        self.symbol.tidy();
     }
 
     #[cfg(test)]
     pub fn local_changes(&self) -> usize {
-        self.template.local_changes() + self.icon.local_changes()
+        self.template.local_changes() + self.symbol.local_changes()
     }
 }
 

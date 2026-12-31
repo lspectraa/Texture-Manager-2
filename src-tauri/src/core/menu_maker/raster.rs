@@ -1,7 +1,7 @@
 //! Pictures as layers: scaling, tinting and putting one over another.
 //!
 //! A layer has a place on the button's canvas and may reach past it: a template's shadow, a glow
-//! around an icon. Colors are kept with plain alpha, as everywhere in the app, and are multiplied
+//! around a symbol. Colors are kept with plain alpha, as everywhere in the app, and are multiplied
 //! by their alpha only while they are scaled or mixed, so a clear pixel never darkens an edge.
 
 use image::imageops::FilterType;
@@ -125,7 +125,7 @@ pub fn visible_bounds(image: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
 }
 
 /// Gives every pixel the color `tint` and leaves its alpha: the picture becomes a shape in one
-/// color. This is how a one-color icon is colored, whatever color its file draws it in.
+/// color. This is how a one-color symbol is colored, whatever color its file draws it in.
 pub fn tint(image: &mut RgbaImage, tint: Rgb) {
     for pixel in image.pixels_mut() {
         if pixel[3] != 0 {

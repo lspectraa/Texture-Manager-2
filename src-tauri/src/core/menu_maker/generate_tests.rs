@@ -471,16 +471,16 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
     let dir = source(&studio, &[Quality::Uhd]);
     let found = studio.asset(
         SQUARE_SVG.as_bytes(),
-        "found icon.svg",
-        AssetKind::Icon,
+        "found symbol.svg",
+        AssetKind::Symbol,
         AssetOrigin::Unknown,
     );
-    let game_icon = super::icons::icon_library()
+    let game_symbol = super::symbols::symbol_library()
         .manifest
-        .icons
+        .symbols
         .iter()
-        .find(|icon| icon.set == "game-icons")
-        .expect("a game-icons icon")
+        .find(|symbol| symbol.set == "game-icons")
+        .expect("a game-icons symbol")
         .clone();
     let font = system_fonts().default_family().expect("a font").to_string();
     let project = disc_project(
@@ -488,9 +488,9 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
         &dir,
         json!({
             "buttons": {
-                DELETE: { "icon": { "ref": game_icon.id } },
-                PLAIN: { "mode": "compose", "icon": { "ref": format!("user:{found}") }, "label": { "text": "Go" } },
-                YOUTUBE: { "mode": "iconOnly", "icon": { "ref": "lucide:heart" } }
+                DELETE: { "symbol": { "ref": game_symbol.id } },
+                PLAIN: { "mode": "compose", "symbol": { "ref": format!("user:{found}") }, "label": { "text": "Go" } },
+                YOUTUBE: { "mode": "symbolOnly", "symbol": { "ref": "lucide:heart" } }
             }
         }),
     );
@@ -499,22 +499,22 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
     let credits = credits_of(&report);
     let record = provenance_of(&report);
 
-    // Phosphor (the preset icon of the info button), under its own license, with its text.
+    // Phosphor (the preset symbol of the info button), under its own license, with its text.
     assert!(credits.contains("Phosphor Icons"), "{credits}");
     assert!(credits.contains("License: MIT License"));
     assert!(credits.contains("Permission is hereby granted, free of charge"));
-    assert!(credits.contains("Changes: the icons were resized, recolored"));
-    // game-icons.net: the icon's own author, the license with its link, what was changed, and
+    assert!(credits.contains("Changes: the symbols were resized, recolored"));
+    // game-icons.net: the symbol's own author, the license with its link, what was changed, and
     // the license's text.
-    let short_name = game_icon.name.rsplit('/').next().unwrap();
+    let short_name = game_symbol.name.rsplit('/').next().unwrap();
     assert!(
-        credits.contains(&format!("\"{short_name}\" by {}", game_icon.author)),
+        credits.contains(&format!("\"{short_name}\" by {}", game_symbol.author)),
         "{credits}"
     );
     assert!(credits.contains(
         "License: Creative Commons Attribution 3.0 Unported (CC BY 3.0) - https://creativecommons.org/licenses/by/3.0/"
     ));
-    assert!(credits.contains("the square background of each icon was removed"));
+    assert!(credits.contains("the square background of each symbol was removed"));
     assert!(credits.contains("Source: https://github.com/game-icons/icons"));
     assert!(
         credits.contains("Icons provided under the Creative Commons 3.0 BY"),
@@ -528,7 +528,7 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
     assert!(!credits.contains("Font Awesome"));
     // The user's art, with what they said about it.
     assert!(credits.contains("\"disc\" (template): the pack author's own work"));
-    assert!(credits.contains("\"found icon\" (icon): SOURCE NOT KNOWN"));
+    assert!(credits.contains("\"found symbol\" (symbol): SOURCE NOT KNOWN"));
     assert!(credits.contains("Labels are set in: "));
     assert!(credits.contains(&font), "{credits}");
     assert!(credits.contains("2 sprites in the sheets of this pack were not generated"));
@@ -547,48 +547,48 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
         (record["generated"].as_u64(), record["kept"].as_u64()),
         (Some(4), Some(2))
     );
-    let sets: Vec<&str> = record["iconSets"]
+    let sets: Vec<&str> = record["symbolSets"]
         .as_object()
         .unwrap()
         .keys()
         .map(String::as_str)
         .collect();
     assert_eq!(sets, ["game-icons", "lucide", "phosphor"]);
-    assert_eq!(record["iconSets"]["game-icons"]["license"], "CC-BY-3.0");
+    assert_eq!(record["symbolSets"]["game-icons"]["license"], "CC-BY-3.0");
     assert_eq!(
-        record["iconSets"]["game-icons"]["licenseUrl"],
+        record["symbolSets"]["game-icons"]["licenseUrl"],
         "https://creativecommons.org/licenses/by/3.0/"
     );
-    assert_eq!(record["iconSets"]["game-icons"]["modified"], true);
+    assert_eq!(record["symbolSets"]["game-icons"]["modified"], true);
 
     let info = &record["sprites"][INFO];
     assert_eq!(info["sheet"], SHEET);
-    assert_eq!(info["kind"], "round.icon");
+    assert_eq!(info["kind"], "round.symbol");
     assert_eq!(info["mode"], "compose");
-    assert_eq!(info["icon"]["set"], "phosphor");
-    assert_eq!(info["icon"]["fromPreset"], true);
-    assert_eq!(info["icon"]["license"], "MIT");
-    assert!(info["icon"]["source"]
+    assert_eq!(info["symbol"]["set"], "phosphor");
+    assert_eq!(info["symbol"]["fromPreset"], true);
+    assert_eq!(info["symbol"]["license"], "MIT");
+    assert!(info["symbol"]["source"]
         .as_str()
         .is_some_and(|url| url.starts_with("https://")));
     assert!(info["template"]["asset"].is_string());
     assert!(info.get("label").is_none());
 
     let delete = &record["sprites"][DELETE];
-    assert_eq!(delete["icon"]["id"], game_icon.id.as_str());
-    assert_eq!(delete["icon"]["fromPreset"], false);
-    assert_eq!(delete["icon"]["author"], game_icon.author.as_str());
-    assert_eq!(delete["icon"]["license"], "CC-BY-3.0");
-    assert_eq!(delete["icon"]["sha256"], game_icon.sha256.as_str());
+    assert_eq!(delete["symbol"]["id"], game_symbol.id.as_str());
+    assert_eq!(delete["symbol"]["fromPreset"], false);
+    assert_eq!(delete["symbol"]["author"], game_symbol.author.as_str());
+    assert_eq!(delete["symbol"]["license"], "CC-BY-3.0");
+    assert_eq!(delete["symbol"]["sha256"], game_symbol.sha256.as_str());
 
     let plain = &record["sprites"][PLAIN];
-    assert_eq!(plain["icon"]["asset"], found.as_str());
+    assert_eq!(plain["symbol"]["asset"], found.as_str());
     assert_eq!(plain["label"]["text"], "Go");
     assert_eq!(plain["label"]["font"], font.as_str());
     assert_eq!(record["assets"][&found]["origin"], "unknown");
-    assert_eq!(record["assets"][&found]["kind"], "icon");
+    assert_eq!(record["assets"][&found]["kind"], "symbol");
 
-    assert_eq!(record["sprites"][YOUTUBE]["icon"]["id"], "lucide:heart");
+    assert_eq!(record["sprites"][YOUTUBE]["symbol"]["id"], "lucide:heart");
     let codes: Vec<&str> = record["notes"]
         .as_array()
         .unwrap()
@@ -653,7 +653,7 @@ fn the_buttons_of_geode_go_through_the_same_layers_into_the_mods_folder() {
                 "off": { "menuFx": { "template": { "blending": { "opacity": 50 } } } }
             } } },
             "buttons": {
-                BIG: { "mode": "compose", "icon": { "ref": "lucide:heart" }, "tint": "#ff0000" }
+                BIG: { "mode": "compose", "symbol": { "ref": "lucide:heart" }, "tint": "#ff0000" }
             }
         }),
     );
@@ -678,7 +678,7 @@ fn the_buttons_of_geode_go_through_the_same_layers_into_the_mods_folder() {
     assert_eq!(canvas_in(&made, CIRCLE), (98, 100));
     assert!(bounds_of_color(&made.sprites[CIRCLE], GREEN).is_some());
     assert!(bounds_of_color(&made.sprites[CIRCLE], [255, 0, 0]).is_none());
-    // One button of the mod with an icon of its own.
+    // One button of the mod with a symbol of its own.
     assert_eq!(canvas_in(&made, BIG), (120, 124));
     assert!(bounds_of_color(&made.sprites[BIG], [255, 0, 0]).is_some());
     // The kind's template, and the settings of a state.
@@ -696,7 +696,7 @@ fn the_buttons_of_geode_go_through_the_same_layers_into_the_mods_folder() {
     let record = provenance_of(&report);
     assert_eq!(record["sprites"][BIG]["sheet"], "geode.loader/BlankSheet");
     assert_eq!(record["sprites"][BIG]["kind"], "geode.circle");
-    assert_eq!(record["sprites"][BIG]["icon"]["id"], "lucide:heart");
+    assert_eq!(record["sprites"][BIG]["symbol"]["id"], "lucide:heart");
     assert_eq!(record["sprites"][CIRCLE]["mode"], "baseOnly");
 
     // The mods' folder is as protected as the source.

@@ -24,8 +24,8 @@ mod desktop {
     use crate::core::image_io::rgba_png_data_url;
     use crate::core::mass_fx::style::MassFxStyle;
     use crate::core::menu_maker::api::{
-        fonts_info, icon_license, icon_svgs, preview_buttons, resolve_buttons, ButtonPreview,
-        FontsInfo, IconSvg, MenuMakerSession, PreviewRequest,
+        fonts_info, preview_buttons, resolve_buttons, symbol_license, symbol_svgs, ButtonPreview,
+        FontsInfo, MenuMakerSession, PreviewRequest, SymbolSvg,
     };
     use crate::core::menu_maker::catalog::{catalog, Catalog};
     use crate::core::menu_maker::compose::ComposeContext;
@@ -34,9 +34,6 @@ mod desktop {
     };
     use crate::core::menu_maker::geode::{
         discover_geode, geode_dirs, GeodeKind, GeodeSheetInfo, GEODE_KINDS,
-    };
-    use crate::core::menu_maker::icons::{
-        icon_library, preset_icons, preset_table, IconManifest, PresetIcon, PresetIcons,
     };
     use crate::core::menu_maker::library::{AssetRecord, AssetUpdate, ImportRequest};
     use crate::core::menu_maker::menu_fx::{EffectSlot, FxStack};
@@ -48,6 +45,9 @@ mod desktop {
     use crate::core::menu_maker::source::{describe_source, source_dir, vanilla_dir, SourceInfo};
     use crate::core::menu_maker::styles::{
         delete_style, export_style, import_style, list_styles, save_style, SavedStyle,
+    };
+    use crate::core::menu_maker::symbols::{
+        preset_symbols, preset_table, symbol_library, PresetSymbol, PresetSymbols, SymbolManifest,
     };
     use crate::core::menu_maker::text::system_fonts;
     use crate::core::safe_fs::parse_user_absolute_path;
@@ -76,37 +76,39 @@ mod desktop {
         GEODE_KINDS.iter().map(|(_, kind)| kind.clone()).collect()
     }
 
-    /// The five bundled icon sets and every icon, with license, author and source.
+    /// The five bundled symbol sets and every symbol, with license, author and source.
     #[tauri::command]
-    pub async fn menu_maker_icon_library() -> Answer<IconManifest> {
-        run_blocking(|| Ok(icon_library().manifest.clone())).await
+    pub async fn menu_maker_symbol_library() -> Answer<SymbolManifest> {
+        run_blocking(|| Ok(symbol_library().manifest.clone())).await
     }
 
-    /// The preset: every meaning with its icon in each set, and which button has which meaning.
+    /// The preset: every meaning with its symbol in each set, and which button has which meaning.
     #[tauri::command]
-    pub async fn menu_maker_preset_data() -> Answer<PresetIcons> {
-        run_blocking(|| Ok(preset_icons().clone())).await
+    pub async fn menu_maker_preset_data() -> Answer<PresetSymbols> {
+        run_blocking(|| Ok(preset_symbols().clone())).await
     }
 
-    /// The preset icon of every button of the catalog in `icon_set` (the default set when left
+    /// The preset symbol of every button of the catalog in `symbol_set` (the default set when left
     /// out), with how good the match is.
     #[tauri::command]
-    pub async fn menu_maker_preset_icons(icon_set: Option<String>) -> Answer<Vec<PresetIcon>> {
-        run_blocking(move || Ok(preset_table(icon_set.as_deref()))).await
+    pub async fn menu_maker_preset_symbols(
+        symbol_set: Option<String>,
+    ) -> Answer<Vec<PresetSymbol>> {
+        run_blocking(move || Ok(preset_table(symbol_set.as_deref()))).await
     }
 
-    /// Bundled icons as SVG text, to show them.
+    /// Bundled symbols as SVG text, to show them.
     #[tauri::command]
-    pub async fn menu_maker_icon_svgs(ids: Vec<String>) -> Answer<Vec<IconSvg>> {
-        run_blocking(move || icon_svgs(&ids).map_err(text)).await
+    pub async fn menu_maker_symbol_svgs(ids: Vec<String>) -> Answer<Vec<SymbolSvg>> {
+        run_blocking(move || symbol_svgs(&ids).map_err(text)).await
     }
 
-    /// The license text of a bundled icon set.
+    /// The license text of a bundled symbol set.
     #[tauri::command]
-    pub fn menu_maker_icon_license(set: String) -> Answer<String> {
-        icon_license(&set)
+    pub fn menu_maker_symbol_license(set: String) -> Answer<String> {
+        symbol_license(&set)
             .map(str::to_string)
-            .ok_or_else(|| "there is no icon set with this id".to_string())
+            .ok_or_else(|| "there is no symbol set with this id".to_string())
     }
 
     /// The fonts installed on the computer. The first call reads them, which takes a moment.
@@ -117,8 +119,8 @@ mod desktop {
 
     // ---- Projects and presets ---------------------------------------------------------------
 
-    /// A new menu: the game's own art, a preset icon on every button, a white tint and a dark
-    /// line around icons. It is not saved yet.
+    /// A new menu: the game's own art, a preset symbol on every button, a white tint and a dark
+    /// line around symbols. It is not saved yet.
     #[tauri::command]
     pub fn menu_maker_new_project(name: String) -> Project {
         Project::new(&name)
@@ -179,22 +181,22 @@ mod desktop {
         .await
     }
 
-    /// `project` with the icon the buttons in `sprites` set for themselves taken away, so each
-    /// has its preset icon again unless a wider layer says otherwise. With `force` each is set
-    /// to its preset icon whatever the wider layers say.
+    /// `project` with the symbol the buttons in `sprites` set for themselves taken away, so each
+    /// has its preset symbol again unless a wider layer says otherwise. With `force` each is set
+    /// to its preset symbol whatever the wider layers say.
     #[tauri::command]
-    pub fn menu_maker_reset_icons(
+    pub fn menu_maker_reset_symbols(
         mut project: Project,
         sprites: Vec<String>,
         force: bool,
     ) -> Project {
-        project.reset_icons_to_preset(&sprites, force);
+        project.reset_symbols_to_preset(&sprites, force);
         project
     }
 
     // ---- What a button gets, and how it looks -----------------------------------------------
 
-    /// Every setting of the buttons in `sprites` with the layer it comes from, the preset icon
+    /// Every setting of the buttons in `sprites` with the layer it comes from, the preset symbol
     /// of each, and whether it is generated. Without `sprites`: the whole catalog.
     #[tauri::command]
     pub async fn menu_maker_resolve(
@@ -225,7 +227,7 @@ mod desktop {
         .await
     }
 
-    // ---- The user's templates, icons and art ------------------------------------------------
+    // ---- The user's templates, symbols and art ------------------------------------------------
 
     #[tauri::command]
     pub async fn menu_maker_library_list(
@@ -236,7 +238,7 @@ mod desktop {
         run_blocking(move || Ok(library.list())).await
     }
 
-    /// Adds the PNG or SVG file at `path` as a template, an icon or finished art, with what the
+    /// Adds the PNG or SVG file at `path` as a template, a symbol or finished art, with what the
     /// user says about where it comes from.
     #[tauri::command]
     pub async fn menu_maker_library_import(
@@ -444,11 +446,11 @@ mod not_desktop {
     desktop_only!(
         menu_maker_catalog,
         menu_maker_geode_kinds,
-        menu_maker_icon_library,
+        menu_maker_symbol_library,
         menu_maker_preset_data,
-        menu_maker_preset_icons,
-        menu_maker_icon_svgs,
-        menu_maker_icon_license,
+        menu_maker_preset_symbols,
+        menu_maker_symbol_svgs,
+        menu_maker_symbol_license,
         menu_maker_fonts,
         menu_maker_new_project,
         menu_maker_list_projects,
@@ -456,7 +458,7 @@ mod not_desktop {
         menu_maker_save_project,
         menu_maker_delete_project,
         menu_maker_apply_preset,
-        menu_maker_reset_icons,
+        menu_maker_reset_symbols,
         menu_maker_resolve,
         menu_maker_preview,
         menu_maker_library_list,

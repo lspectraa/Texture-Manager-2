@@ -12,10 +12,10 @@ vi.mock("./tauriOperations", () => ({ isTauriRuntime: () => runtime.tauri }));
 import {
   MENU_MAKER_PROGRESS_EVENT,
   generateMenuMakerPack,
-  getMenuMakerPresetIcons,
+  getMenuMakerPresetSymbols,
   menuFxStackOfStyle,
   previewMenuMakerButtons,
-  resetMenuMakerIcons,
+  resetMenuMakerSymbols,
   resolveMenuMakerButtons,
   saveMenuFxStyle,
   saveMenuMakerProject,
@@ -33,10 +33,10 @@ describe("Menu Maker commands", () => {
 
   it("sends each command the arguments the engine reads", async () => {
     invoke.mockResolvedValue([]);
-    await getMenuMakerPresetIcons();
-    expect(invoke).toHaveBeenLastCalledWith("menu_maker_preset_icons", { iconSet: null });
-    await getMenuMakerPresetIcons("lucide");
-    expect(invoke).toHaveBeenLastCalledWith("menu_maker_preset_icons", { iconSet: "lucide" });
+    await getMenuMakerPresetSymbols();
+    expect(invoke).toHaveBeenLastCalledWith("menu_maker_preset_symbols", { symbolSet: null });
+    await getMenuMakerPresetSymbols("lucide");
+    expect(invoke).toHaveBeenLastCalledWith("menu_maker_preset_symbols", { symbolSet: "lucide" });
 
     await resolveMenuMakerButtons(project);
     expect(invoke).toHaveBeenLastCalledWith("menu_maker_resolve", { project, sprites: null });
@@ -50,8 +50,8 @@ describe("Menu Maker commands", () => {
     await previewMenuMakerButtons(project, request);
     expect(invoke).toHaveBeenLastCalledWith("menu_maker_preview", { project, request });
 
-    await resetMenuMakerIcons(project, ["GJ_infoBtn_001.png"]);
-    expect(invoke).toHaveBeenLastCalledWith("menu_maker_reset_icons", {
+    await resetMenuMakerSymbols(project, ["GJ_infoBtn_001.png"]);
+    expect(invoke).toHaveBeenLastCalledWith("menu_maker_reset_symbols", {
       project,
       sprites: ["GJ_infoBtn_001.png"],
       force: false,
@@ -75,7 +75,7 @@ describe("Menu Maker commands", () => {
 
   it("gives the value, or the engine's message without the error kind in front of it", async () => {
     invoke.mockResolvedValueOnce([{ sprite: "a" }]);
-    expect(await getMenuMakerPresetIcons()).toEqual({ ok: true, value: [{ sprite: "a" }] });
+    expect(await getMenuMakerPresetSymbols()).toEqual({ ok: true, value: [{ sprite: "a" }] });
     invoke.mockRejectedValueOnce("invalid path: the output folder already has files in it");
     expect(await saveMenuMakerProject("project", project)).toEqual({
       ok: false,

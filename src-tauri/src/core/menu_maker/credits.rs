@@ -1,6 +1,6 @@
 //! The credits and the provenance record that go into every generated pack.
 //!
-//! `CREDITS.txt` is for people: which icon sets and whose art the pack uses, under which
+//! `CREDITS.txt` is for people: which symbol sets and whose art the pack uses, under which
 //! license, with the link and the note of changes the Creative Commons licenses ask for, and
 //! the full text of every license that applies.
 //!
@@ -16,10 +16,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::compose::{Note, NoteCode, Used, UsedIcon};
-use super::icons::{icon_library, IconRecord, IconSet};
+use super::compose::{Note, NoteCode, Used, UsedSymbol};
 use super::library::{AssetKind, AssetOrigin, AssetRecord, Library};
 use super::project::{Project, ProjectSource};
+use super::symbols::{symbol_library, SymbolRecord, SymbolSet};
 use super::Quality;
 
 pub const CREDITS_FILE: &str = "CREDITS.txt";
@@ -53,16 +53,16 @@ pub struct PackFacts<'a> {
 }
 
 struct UsedThings<'a> {
-    /// Bundled icons by set, each with the sprites it is on.
-    icons: BTreeMap<&'a str, BTreeMap<&'a str, &'a IconRecord>>,
+    /// Bundled symbols by set, each with the sprites it is on.
+    symbols: BTreeMap<&'a str, BTreeMap<&'a str, &'a SymbolRecord>>,
     assets: BTreeMap<String, AssetRecord>,
     fonts: BTreeSet<&'a str>,
 }
 
 fn used_things<'a>(facts: &'a PackFacts, library: &Library) -> UsedThings<'a> {
-    let bundled = icon_library();
+    let bundled = symbol_library();
     let mut things = UsedThings {
-        icons: BTreeMap::new(),
+        symbols: BTreeMap::new(),
         assets: BTreeMap::new(),
         fonts: BTreeSet::new(),
     };
@@ -74,17 +74,17 @@ fn used_things<'a>(facts: &'a PackFacts, library: &Library) -> UsedThings<'a> {
         };
         asset(&sprite.used.template);
         asset(&sprite.used.art);
-        match &sprite.used.icon {
-            Some(UsedIcon::Bundled { id, .. }) => {
-                if let Some(record) = bundled.icon(id) {
+        match &sprite.used.symbol {
+            Some(UsedSymbol::Bundled { id, .. }) => {
+                if let Some(record) = bundled.symbol(id) {
                     things
-                        .icons
+                        .symbols
                         .entry(record.set.as_str())
                         .or_default()
                         .insert(record.name.as_str(), record);
                 }
             }
-            Some(UsedIcon::User { asset: id }) => asset(&Some(id.clone())),
+            Some(UsedSymbol::User { asset: id }) => asset(&Some(id.clone())),
             None => {}
         }
         if let Some(font) = &sprite.used.font {
@@ -94,15 +94,15 @@ fn used_things<'a>(facts: &'a PackFacts, library: &Library) -> UsedThings<'a> {
     things
 }
 
-/// What was done to a set's icons, as the Creative Commons licenses ask to be told.
-fn changes_made(set: &IconSet) -> &'static str {
+/// What was done to a set's symbols, as the Creative Commons licenses ask to be told.
+fn changes_made(set: &SymbolSet) -> &'static str {
     match set.background {
-        super::icons::IconBackground::FirstPath => {
-            "Changes: the square background of each icon was removed, and the icons were resized, \
+        super::symbols::SymbolBackground::FirstPath => {
+            "Changes: the square background of each symbol was removed, and the symbols were resized, \
              recolored and given outlines or other effects to fit the buttons of this pack."
         }
-        super::icons::IconBackground::None => {
-            "Changes: the icons were resized, recolored and given outlines or other effects to fit \
+        super::symbols::SymbolBackground::None => {
+            "Changes: the symbols were resized, recolored and given outlines or other effects to fit \
              the buttons of this pack."
         }
     }
@@ -153,7 +153,7 @@ fn origin_words(record: &AssetRecord) -> String {
 fn kind_word(kind: AssetKind) -> &'static str {
     match kind {
         AssetKind::Template => "template",
-        AssetKind::Icon => "icon",
+        AssetKind::Symbol => "symbol",
         AssetKind::Art => "button art",
     }
 }
@@ -168,7 +168,7 @@ fn heading(out: &mut String, title: &str) {
 
 /// The text of `CREDITS.txt`.
 pub fn credits_text(facts: &PackFacts, library: &Library) -> String {
-    let bundled = icon_library();
+    let bundled = symbol_library();
     let things = used_things(facts, library);
     let mut out = String::new();
     out.push_str("CREDITS\n=======\n\n");
@@ -182,13 +182,13 @@ pub fn credits_text(facts: &PackFacts, library: &Library) -> String {
         facts.created_at.get(..10).unwrap_or(facts.created_at)
     ));
 
-    heading(&mut out, "Icons");
-    if things.icons.is_empty() {
-        out.push_str("No bundled icon is used.\n");
+    heading(&mut out, "Symbols");
+    if things.symbols.is_empty() {
+        out.push_str("No bundled symbol is used.\n");
     }
     // In the order the app lists the sets.
     for set in &bundled.manifest.sets {
-        let Some(icons) = things.icons.get(set.id.as_str()) else {
+        let Some(symbols) = things.symbols.get(set.id.as_str()) else {
             continue;
         };
         out.push_str(&format!("\n{} ({})\n", set.name, set.style));
@@ -204,30 +204,30 @@ pub fn credits_text(facts: &PackFacts, library: &Library) -> String {
         }
         out.push_str("  The full license text is at the end of this file.\n");
         out.push_str(&format!("  {}\n", changes_made(set)));
-        // A set with one author lists its icons on one line; game-icons.net credits each
-        // icon to the person who drew it.
-        let per_icon = icons.values().any(|icon| icon.author != set.author);
-        if per_icon {
+        // A set with one author lists its symbols on one line; game-icons.net credits each
+        // symbol to the person who drew it.
+        let per_symbol = symbols.values().any(|symbol| symbol.author != set.author);
+        if per_symbol {
             out.push_str(&format!(
-                "  Icons used ({}), each by its author:\n",
-                icons.len()
+                "  Symbols used ({}), each by its author:\n",
+                symbols.len()
             ));
-            for icon in icons.values() {
-                let name = icon.name.rsplit('/').next().unwrap_or(&icon.name);
-                let link = icon
+            for symbol in symbols.values() {
+                let name = symbol.name.rsplit('/').next().unwrap_or(&symbol.name);
+                let link = symbol
                     .author_url
                     .as_deref()
                     .map_or_else(String::new, |url| format!(" ({url})"));
                 out.push_str(&format!(
                     "    \"{name}\" by {}{link}, {}\n",
-                    icon.author,
-                    license_name(&icon.license)
+                    symbol.author,
+                    license_name(&symbol.license)
                 ));
             }
         } else {
-            let names: Vec<&str> = icons.keys().copied().collect();
+            let names: Vec<&str> = symbols.keys().copied().collect();
             out.push_str(&format!(
-                "  Icons used ({}): {}\n",
+                "  Symbols used ({}): {}\n",
                 names.len(),
                 names.join(", ")
             ));
@@ -294,10 +294,10 @@ pub fn credits_text(facts: &PackFacts, library: &Library) -> String {
         }
     }
 
-    if !things.icons.is_empty() {
+    if !things.symbols.is_empty() {
         heading(&mut out, "License texts");
         for set in &bundled.manifest.sets {
-            if !things.icons.contains_key(set.id.as_str()) {
+            if !things.symbols.contains_key(set.id.as_str()) {
                 continue;
             }
             out.push_str(&format!(
@@ -328,14 +328,14 @@ fn asset_value(record: &AssetRecord) -> Value {
 
 /// The content of `menu-maker-provenance.json`.
 pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
-    let bundled = icon_library();
+    let bundled = symbol_library();
     let things = used_things(facts, library);
 
-    let icon_sets: BTreeMap<&str, Value> = bundled
+    let symbol_sets: BTreeMap<&str, Value> = bundled
         .manifest
         .sets
         .iter()
-        .filter(|set| things.icons.contains_key(set.id.as_str()))
+        .filter(|set| things.symbols.contains_key(set.id.as_str()))
         .map(|set| {
             (
                 set.id.as_str(),
@@ -365,30 +365,30 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
                 "sheet": sprite.sheet,
                 "kind": sprite.kind,
                 "mode": sprite.mode,
-                "menuFx": { "template": sprite.used.menu_fx_template, "icon": sprite.used.menu_fx_icon },
+                "menuFx": { "template": sprite.used.menu_fx_template, "symbol": sprite.used.menu_fx_symbol },
                 "outputHash": sprite.output_hash,
             });
-            match &sprite.used.icon {
-                Some(UsedIcon::Bundled { id, from_preset }) => {
-                    if let Some(icon) = bundled.icon(id) {
-                        let set = bundled.set(&icon.set);
-                        record["icon"] = json!({
-                            "id": icon.id,
-                            "set": icon.set,
-                            "name": icon.name,
+            match &sprite.used.symbol {
+                Some(UsedSymbol::Bundled { id, from_preset }) => {
+                    if let Some(symbol) = bundled.symbol(id) {
+                        let set = bundled.set(&symbol.set);
+                        record["symbol"] = json!({
+                            "id": symbol.id,
+                            "set": symbol.set,
+                            "name": symbol.name,
                             "version": set.map(|set| set.version.as_str()),
-                            "license": icon.license,
-                            "author": icon.author,
-                            "authorUrl": icon.author_url,
-                            "source": icon.source,
-                            "sha256": icon.sha256,
+                            "license": symbol.license,
+                            "author": symbol.author,
+                            "authorUrl": symbol.author_url,
+                            "source": symbol.source,
+                            "sha256": symbol.sha256,
                             "fromPreset": from_preset,
                             "modified": true,
                         });
                     }
                 }
-                Some(UsedIcon::User { asset }) => {
-                    record["icon"] = json!({ "asset": asset });
+                Some(UsedSymbol::User { asset }) => {
+                    record["symbol"] = json!({ "asset": asset });
                 }
                 None => {}
             }
@@ -426,7 +426,7 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
         "qualities": facts.qualities,
         "generated": facts.sprites.len(),
         "kept": facts.kept,
-        "iconSets": icon_sets,
+        "symbolSets": symbol_sets,
         "assets": assets,
         "sprites": sprites,
         "notes": facts.notes,

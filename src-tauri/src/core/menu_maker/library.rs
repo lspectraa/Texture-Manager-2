@@ -1,4 +1,4 @@
-//! The pictures a user added: templates, icons and finished art.
+//! The pictures a user added: templates, symbols and finished art.
 //!
 //! Each is a file in `{game files}/menu-maker/library`, named after the SHA-256 of what it is
 //! used as and its content, with a record beside it: what it is, who made it, and for a template
@@ -54,7 +54,9 @@ const UNKNOWN_ID_MESSAGE: &str = "This is not the id of a picture in the library
 #[serde(rename_all = "camelCase")]
 pub enum AssetKind {
     Template,
-    Icon,
+    /// Written as `icon` at first; that name is still read.
+    #[serde(alias = "icon")]
+    Symbol,
     /// A finished picture that is a button as it is.
     Art,
 }
@@ -63,7 +65,9 @@ impl AssetKind {
     fn tag(self) -> &'static str {
         match self {
             AssetKind::Template => "template",
-            AssetKind::Icon => "icon",
+            // The tag is part of a picture's id, so it keeps the word symbols had at first:
+            // the ids of pictures already in a library, and the projects naming them, stay good.
+            AssetKind::Symbol => "icon",
             AssetKind::Art => "art",
         }
     }
@@ -540,7 +544,7 @@ mod tests {
         }
     }
 
-    const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="#f00"/></svg>"##;
+    const SYMBOL_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="#f00"/></svg>"##;
 
     #[test]
     fn a_picture_is_stored_by_its_content_with_a_record_beside_it() {
@@ -576,13 +580,33 @@ mod tests {
         );
         assert_eq!(again.name, "other name");
         assert_eq!(library.list().len(), 1);
-        // The same picture as an icon is another entry.
-        let icon = library
-            .import_bytes(&png, "a.png", &request(AssetKind::Icon))
+        // The same picture as a symbol is another entry.
+        let symbol = library
+            .import_bytes(&png, "a.png", &request(AssetKind::Symbol))
             .expect("import");
-        assert_ne!(icon.id, record.id);
-        assert_eq!(icon.template, None);
+        assert_ne!(symbol.id, record.id);
+        assert_eq!(symbol.template, None);
         assert_eq!(library.list().len(), 2);
+
+        // A symbol's id is what it was when symbols were called icons, so a picture added then
+        // and the projects that name it are still good. Its record from then is still read.
+        assert_eq!(
+            symbol.id,
+            sha256_hex(format!("icon:{}", symbol.sha256).as_bytes())
+        );
+        let file = folder.join(format!("{}.json", symbol.id));
+        let text = fs::read_to_string(&file).expect("record");
+        assert!(text.contains("\"kind\": \"symbol\""), "{text}");
+        fs::write(
+            &file,
+            text.replace("\"kind\": \"symbol\"", "\"kind\": \"icon\""),
+        )
+        .expect("old record");
+        let reopened = Library::open(dir.path());
+        assert_eq!(
+            reopened.record(&symbol.id).map(|record| record.kind),
+            Some(AssetKind::Symbol)
+        );
     }
 
     #[test]
@@ -590,7 +614,11 @@ mod tests {
         let dir = TempDir::new("library-formats");
         let library = Library::open(dir.path());
         let svg = library
-            .import_bytes(ICON_SVG.as_bytes(), "square.svg", &request(AssetKind::Icon))
+            .import_bytes(
+                SYMBOL_SVG.as_bytes(),
+                "square.svg",
+                &request(AssetKind::Symbol),
+            )
             .expect("svg");
         assert_eq!(
             (svg.format, svg.width, svg.height),
@@ -599,7 +627,7 @@ mod tests {
         let folder = dir.path().join("menu-maker/library");
         assert_eq!(
             fs::read(folder.join(format!("{}.svg", svg.id))).expect("file"),
-            ICON_SVG.as_bytes()
+            SYMBOL_SVG.as_bytes()
         );
         assert!(matches!(
             library.load(&svg.id).expect("load").art,
@@ -640,7 +668,7 @@ mod tests {
     fn what_is_not_a_usable_picture_is_refused() {
         let dir = TempDir::new("library-refuse");
         let library = Library::open(dir.path());
-        let icon = request(AssetKind::Icon);
+        let symbol = request(AssetKind::Symbol);
         for (bytes, why) in [
             (b"hello".to_vec(), "not a picture"),
             (Vec::new(), "empty file"),
@@ -649,7 +677,7 @@ mod tests {
             (br#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "b">]><svg xmlns="http://www.w3.org/2000/svg"/>"#.to_vec(), "entities"),
             (png_bytes(&RgbaImage::from_pixel(4097, 2, Rgba([1, 1, 1, 255]))), "too wide"),
         ] {
-            assert!(library.import_bytes(&bytes, "x", &icon).is_err(), "{why}");
+            assert!(library.import_bytes(&bytes, "x", &symbol).is_err(), "{why}");
         }
         assert!(library.list().is_empty());
         assert!(
@@ -660,10 +688,10 @@ mod tests {
                     .is_none()
         );
         // A manifest on something that is not a template.
-        let mut wrong = request(AssetKind::Icon);
+        let mut wrong = request(AssetKind::Symbol);
         wrong.template = Some(TemplateManifest::whole(Shape::Circle));
         assert!(library
-            .import_bytes(ICON_SVG.as_bytes(), "x.svg", &wrong)
+            .import_bytes(SYMBOL_SVG.as_bytes(), "x.svg", &wrong)
             .is_err());
     }
 
@@ -693,16 +721,16 @@ mod tests {
 
         let dir = TempDir::new("library-credit");
         let library = Library::open(dir.path());
-        let mut unsure = request(AssetKind::Icon);
+        let mut unsure = request(AssetKind::Symbol);
         unsure.credit = AssetCredit::default();
         let record = library
-            .import_bytes(ICON_SVG.as_bytes(), "found.svg", &unsure)
+            .import_bytes(SYMBOL_SVG.as_bytes(), "found.svg", &unsure)
             .expect("not blocked");
         assert_eq!(record.credit.origin, AssetOrigin::Unknown);
-        let mut incomplete = request(AssetKind::Icon);
+        let mut incomplete = request(AssetKind::Symbol);
         incomplete.credit.origin = AssetOrigin::FreeLicense;
         assert!(library
-            .import_bytes(ICON_SVG.as_bytes(), "found.svg", &incomplete)
+            .import_bytes(SYMBOL_SVG.as_bytes(), "found.svg", &incomplete)
             .is_err());
     }
 
@@ -759,12 +787,12 @@ mod tests {
             library.record(&record.id).expect("record").template,
             Some(changed)
         );
-        let icon = library
-            .import_bytes(ICON_SVG.as_bytes(), "i.svg", &request(AssetKind::Icon))
-            .expect("icon");
+        let symbol = library
+            .import_bytes(SYMBOL_SVG.as_bytes(), "i.svg", &request(AssetKind::Symbol))
+            .expect("symbol");
         assert!(library
             .update(
-                &icon.id,
+                &symbol.id,
                 &AssetUpdate {
                     template: Some(manifest),
                     ..AssetUpdate::default()
@@ -781,13 +809,13 @@ mod tests {
         let dir = TempDir::new("library-remove");
         let library = Library::open(dir.path());
         let record = library
-            .import_bytes(ICON_SVG.as_bytes(), "i.svg", &request(AssetKind::Icon))
-            .expect("icon");
+            .import_bytes(SYMBOL_SVG.as_bytes(), "i.svg", &request(AssetKind::Symbol))
+            .expect("symbol");
         let other = library
             .import_bytes(
                 &png_bytes(&round_button(32, [1, 2, 3])),
                 "p.png",
-                &request(AssetKind::Icon),
+                &request(AssetKind::Symbol),
             )
             .expect("png");
         library.load(&record.id).expect("load");
@@ -825,12 +853,12 @@ mod tests {
         let outside = TempDir::new("library-link-outside");
         let library = Library::open(dir.path());
         let record = library
-            .import_bytes(ICON_SVG.as_bytes(), "i.svg", &request(AssetKind::Icon))
-            .expect("icon");
+            .import_bytes(SYMBOL_SVG.as_bytes(), "i.svg", &request(AssetKind::Symbol))
+            .expect("symbol");
         let folder = dir.path().join("menu-maker/library");
         let file = folder.join(format!("{}.svg", record.id));
         let secret = outside.path().join("secret.svg");
-        fs::write(&secret, ICON_SVG).expect("secret");
+        fs::write(&secret, SYMBOL_SVG).expect("secret");
         fs::remove_file(&file).expect("remove");
         std::os::unix::fs::symlink(&secret, &file).expect("link");
         assert!(Library::open(dir.path()).load(&record.id).is_err());

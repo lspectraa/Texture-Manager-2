@@ -2,15 +2,15 @@
 //!
 //! 1. The template, with its face in the middle of the canvas (or the user's custom art in its
 //!    place), and on it the template's Menu FX.
-//! 2. The icon, scaled so that what it draws fills the template's icon box. Icon sets leave
-//!    different margins around their drawings, so fitting the whole file would make icons of
+//! 2. The symbol, scaled so that what it draws fills the template's symbol box. Symbol sets leave
+//!    different margins around their drawings, so fitting the whole file would make symbols of
 //!    different sets different sizes. Then the tint.
 //! 3. The label.
-//! 4. The icon's Menu FX, on the icon and the label together: they are one layer over the
+//! 4. The symbol's Menu FX, on the symbol and the label together: they are one layer over the
 //!    template, so a shadow or an outline goes around both.
 //!
 //! The two Menu FX stacks do not touch each other's part: an overlay on the template leaves the
-//! icon alone ([`super::menu_fx`]).
+//! symbol alone ([`super::menu_fx`]).
 //!
 //! The result is the canvas plus whatever was drawn outside it (a shadow, a glow), and how much
 //! that is on each side. The canvas itself never changes: it is the button's size in the game.
@@ -24,13 +24,13 @@ use resvg::tiny_skia::Transform;
 use serde::Serialize;
 
 use super::catalog::ButtonMode;
-use super::icons::icon_library;
 use super::library::{AssetArt, AssetKind, AssetOrigin, AssetRecord, Library};
 use super::menu_fx::FxTarget;
 use super::raster::{flatten, merged, resize, tint, turned, visible_bounds, BoxF, Layer};
-use super::resolver::{IconPick, ResolvedButton};
+use super::resolver::{ResolvedButton, SymbolPick};
 use super::settings::Flip;
-use super::svg::{SvgImage, ICON_LIMITS, MAX_RENDER_SIDE};
+use super::svg::{SvgImage, MAX_RENDER_SIDE, SYMBOL_LIMITS};
+use super::symbols::symbol_library;
 use super::template::{
     bare_face, catalog_slot, place_template, AlignX, AlignY, SlotUse, TemplateManifest,
     TemplateSlot,
@@ -46,7 +46,7 @@ use crate::core::mass_fx::render::{
 };
 use crate::core::mass_fx::style::{normalize_options, MassFxOptions, MassFxStyle};
 
-/// Most pixels one styled button or icon may have. A 4096 x 4096 texture is the largest sheet.
+/// Most pixels one styled button or symbol may have. A 4096 x 4096 texture is the largest sheet.
 const MAX_STYLED_PIXELS: u64 = 4096 * 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -62,20 +62,20 @@ pub enum NoteLevel {
 pub enum NoteCode {
     /// A picture of the user's is in use whose source they said they are not sure of.
     UnknownSource,
-    /// A company's logo was replaced, or a logo icon is in use.
+    /// A company's logo was replaced, or a logo symbol is in use.
     Trademark,
     /// The project names a library picture that is gone. The button is kept as it is.
     MissingAsset,
-    /// The project names a bundled icon this version does not have. The button is kept.
-    MissingIcon,
+    /// The project names a bundled symbol this version does not have. The button is kept.
+    MissingSymbol,
     /// The font asked for is not installed; another was used.
     FontNotInstalled,
     /// No font is installed at all, so a label could not be drawn. The button is kept.
     NoFonts,
     /// A PNG template is smaller than the button and was enlarged.
     TemplateUpscaled,
-    /// The chosen icon set has no icon for the button's meaning; the preset's set was used.
-    IconSetFallback,
+    /// The chosen symbol set has no symbol for the button's meaning; the preset's set was used.
+    SymbolSetFallback,
     /// The Menu FX of a part needs too much memory on this button and was left off.
     StyleTooLarge,
     /// A custom pattern of a Pattern Overlay was removed; that effect was left off.
@@ -95,14 +95,14 @@ pub struct Note {
     /// The frame name of the button.
     pub sprite: String,
     pub message: String,
-    /// The library id or icon id the note is about.
+    /// The library id or symbol id the note is about.
     pub subject: Option<String>,
 }
 
-/// An icon that was drawn.
+/// A symbol that was drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub enum UsedIcon {
+pub enum UsedSymbol {
     #[serde(rename_all = "camelCase")]
     Bundled { id: String, from_preset: bool },
     #[serde(rename_all = "camelCase")]
@@ -114,15 +114,15 @@ pub enum UsedIcon {
 #[serde(rename_all = "camelCase")]
 pub struct Used {
     pub template: Option<String>,
-    pub icon: Option<UsedIcon>,
+    pub symbol: Option<UsedSymbol>,
     pub art: Option<String>,
     /// The font family of the label.
     pub font: Option<String>,
     pub label: Option<String>,
     /// Whether the template's Menu FX drew anything.
     pub menu_fx_template: bool,
-    /// Whether the icon's Menu FX drew anything.
-    pub menu_fx_icon: bool,
+    /// Whether the symbol's Menu FX drew anything.
+    pub menu_fx_symbol: bool,
 }
 
 /// A drawn button.
@@ -253,7 +253,7 @@ fn with_menu_fx(
     };
     let (fx, part) = match target {
         FxTarget::Template => (&button.menu_fx_template, "template"),
-        FxTarget::Icon => (&button.menu_fx_icon, "icon"),
+        FxTarget::Symbol => (&button.menu_fx_symbol, "symbol"),
     };
     let Some(style) = fx.style() else {
         return (Some(layer), false);
@@ -406,7 +406,7 @@ pub fn compose(
     };
     let mode = button.mode();
     let mut used = Used::default();
-    // What the template's Menu FX is on, and what the icon's is on.
+    // What the template's Menu FX is on, and what the symbol's is on.
     let mut base: Vec<Layer> = Vec::new();
     let mut contents: Vec<Layer> = Vec::new();
 
@@ -488,56 +488,56 @@ pub fn compose(
             .value
             .as_deref()
             .filter(|text| draws_contents && !text.trim().is_empty());
-        let icon_pick = if draws_contents {
-            &button.icon_pick
+        let symbol_pick = if draws_contents {
+            &button.symbol_pick
         } else {
-            &IconPick::None
+            &SymbolPick::None
         };
 
-        // The icon.
-        let icon_slot = slot(if label_text.is_some() {
-            SlotUse::IconWithLabel
+        // The symbol.
+        let symbol_slot = slot(if label_text.is_some() {
+            SlotUse::SymbolWithLabel
         } else {
-            SlotUse::Icon
+            SlotUse::Symbol
         });
-        let offset = button.icon_offset();
-        let icon_area = icon_slot
+        let offset = button.symbol_offset();
+        let symbol_area = symbol_slot
             .on_face(face)
-            .inset(button.icon_padding())
-            .scaled(button.icon_scale())
+            .inset(button.symbol_padding())
+            .scaled(button.symbol_scale())
             .moved(offset[0] * face.w, offset[1] * face.h);
-        let icon_align = (icon_slot.align_x, icon_slot.align_y);
-        // A bundled icon is one color, so it always takes the tint. A picture of the user's
+        let symbol_align = (symbol_slot.align_x, symbol_slot.align_y);
+        // A bundled symbol is one color, so it always takes the tint. A picture of the user's
         // keeps its colors unless a layer asks for a tint.
-        let (icon_layer, tinted) = match icon_pick {
-            IconPick::None => (None, false),
-            IconPick::Missing { id } => {
+        let (symbol_layer, tinted) = match symbol_pick {
+            SymbolPick::None => (None, false),
+            SymbolPick::Missing { id } => {
                 return Err(Box::new(notes.make(
-                    NoteCode::MissingIcon,
-                    format!("This version of the app has no icon called {id}, so the button is kept as it is."),
+                    NoteCode::MissingSymbol,
+                    format!("This version of the app has no symbol called {id}, so the button is kept as it is."),
                     Some(id),
                 )));
             }
-            IconPick::Bundled {
+            SymbolPick::Bundled {
                 id,
                 from_preset,
                 set_fallback,
                 trademark,
                 ..
             } => {
-                let library = icon_library();
+                let library = symbol_library();
                 let svg = library
-                    .icon(id)
+                    .symbol(id)
                     .and_then(|record| library.svg_to_draw(record))
-                    .ok_or_else(|| missing(&notes, "icon", id))?;
+                    .ok_or_else(|| missing(&notes, "symbol", id))?;
                 let svg =
-                    SvgImage::parse(&svg, ICON_LIMITS).map_err(|err| not_drawn(&notes, err))?;
+                    SvgImage::parse(&svg, SYMBOL_LIMITS).map_err(|err| not_drawn(&notes, err))?;
                 if *set_fallback {
                     notes.add(
-                        NoteCode::IconSetFallback,
+                        NoteCode::SymbolSetFallback,
                         NoteLevel::Info,
                         format!(
-                            "The chosen icon set has no icon for this button, so {id} is used."
+                            "The chosen symbol set has no symbol for this button, so {id} is used."
                         ),
                         Some(id),
                     );
@@ -546,31 +546,31 @@ pub fn compose(
                     notes.add(
                         NoteCode::Trademark,
                         NoteLevel::Warning,
-                        format!("The icon {id} is a company's logo. A logo is a trademark, and its owner decides how it may be shown."),
+                        format!("The symbol {id} is a company's logo. A logo is a trademark, and its owner decides how it may be shown."),
                         Some(id),
                     );
                 }
-                used.icon = Some(UsedIcon::Bundled {
+                used.symbol = Some(UsedSymbol::Bundled {
                     id: id.clone(),
                     from_preset: *from_preset,
                 });
-                let layer =
-                    draw_svg(&svg, icon_area, icon_align).map_err(|err| not_drawn(&notes, err))?;
+                let layer = draw_svg(&svg, symbol_area, symbol_align)
+                    .map_err(|err| not_drawn(&notes, err))?;
                 (layer, true)
             }
-            IconPick::User { asset } => {
+            SymbolPick::User { asset } => {
                 let loaded = context
                     .library
                     .load(asset)
-                    .map_err(|_| missing(&notes, "icon", asset))?;
+                    .map_err(|_| missing(&notes, "symbol", asset))?;
                 if loaded.record.kind == AssetKind::Template {
-                    return Err(missing(&notes, "icon", asset));
+                    return Err(missing(&notes, "symbol", asset));
                 }
                 notes.credit(&loaded.record);
-                used.icon = Some(UsedIcon::User {
+                used.symbol = Some(UsedSymbol::User {
                     asset: asset.clone(),
                 });
-                let layer = draw_art(&loaded.art, icon_area, icon_align)
+                let layer = draw_art(&loaded.art, symbol_area, symbol_align)
                     .map_err(|err| not_drawn(&notes, err))?;
                 (
                     layer,
@@ -578,14 +578,14 @@ pub fn compose(
                 )
             }
         };
-        if let Some(mut layer) = icon_layer {
+        if let Some(mut layer) = symbol_layer {
             if let Some(color) = button.tint.value.filter(|_| tinted) {
                 tint(&mut layer.image, color);
             }
-            let flip = button.icon_flip();
+            let flip = button.symbol_flip();
             let (image, dx, dy) = turned(
                 &layer.image,
-                button.icon_rotation(),
+                button.symbol_rotation(),
                 matches!(flip, Flip::Horizontal | Flip::Both),
                 matches!(flip, Flip::Vertical | Flip::Both),
             );
@@ -599,7 +599,7 @@ pub fn compose(
 
         // The label.
         if let Some(text) = label_text {
-            let label_slot = slot(if used.icon.is_some() {
+            let label_slot = slot(if used.symbol.is_some() {
                 SlotUse::Label
             } else {
                 SlotUse::LabelOnly
@@ -655,16 +655,16 @@ pub fn compose(
         quality,
         &mut notes,
     );
-    let (contents, fx_on_icon) = with_menu_fx(
+    let (contents, fx_on_symbol) = with_menu_fx(
         context,
         button,
-        FxTarget::Icon,
+        FxTarget::Symbol,
         &contents,
         quality,
         &mut notes,
     );
     used.menu_fx_template = fx_on_template;
-    used.menu_fx_icon = fx_on_icon;
+    used.menu_fx_symbol = fx_on_symbol;
     let layers: Vec<Layer> = base.into_iter().chain(contents).collect();
     if layers.is_empty() {
         return Err(Box::new(notes.make(

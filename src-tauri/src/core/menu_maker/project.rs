@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::catalog::catalog;
-use super::icons::preset_icons;
 use super::menu_fx::EffectSlot;
-use super::settings::{IconChoice, LayerSettings, Setting};
+use super::settings::{LayerSettings, Setting, SymbolChoice};
+use super::symbols::preset_symbols;
 use super::{now_rfc3339, Rgb};
 use crate::core::errors::AppError;
 use crate::core::mass_fx::style::{Effect, EffectKind, StrokeEffect};
@@ -95,7 +95,7 @@ pub struct Project {
     pub name: String,
     /// The catalog the project was made with.
     pub catalog_version: String,
-    /// The preset icons the project was made with.
+    /// The preset symbols the project was made with.
     #[serde(default)]
     pub preset_version: String,
     #[serde(default)]
@@ -184,10 +184,10 @@ pub(super) fn new_id(name: &str) -> String {
     format!("{slug}-{:08x}", rand::random::<u32>())
 }
 
-/// The look most of the game's own buttons have: a white icon with a dark line around it. It is
-/// the Stroke of the icon's Menu FX in a new project's global layer, where the user sees it and
+/// The look most of the game's own buttons have: a white symbol with a dark line around it. It is
+/// the Stroke of the symbol's Menu FX in a new project's global layer, where the user sees it and
 /// can change or remove it.
-pub fn default_icon_stroke() -> Effect {
+pub fn default_symbol_stroke() -> Effect {
     Effect::Stroke(StrokeEffect {
         size: 6,
         color: [0, 0, 0],
@@ -195,9 +195,20 @@ pub fn default_icon_stroke() -> Effect {
     })
 }
 
+/// The kinds whose ids had `icon` in them before symbols had their name. A project written then
+/// names its kinds by the old ids, and they are read as the new ones.
+const OLD_KIND_IDS: [(&str, &str); 6] = [
+    ("round.icon", "round.symbol"),
+    ("round.iconText", "round.symbolText"),
+    ("square.threadIcon", "square.threadSymbol"),
+    ("long.icon", "long.symbol"),
+    ("editor.squareIcon", "editor.squareSymbol"),
+    ("object.icon", "object.symbol"),
+];
+
 impl Project {
-    /// A new menu. It starts from the game's own art, every button has its preset icon, and the
-    /// global layer has a white tint and the outline of [`default_icon_stroke`].
+    /// A new menu. It starts from the game's own art, every button has its preset symbol, and the
+    /// global layer has a white tint and the outline of [`default_symbol_stroke`].
     pub fn new(name: &str) -> Self {
         let name = name.trim();
         let name = if name.is_empty() { "New menu" } else { name };
@@ -207,16 +218,16 @@ impl Project {
             tint: Setting::Set(Rgb::WHITE),
             ..LayerSettings::default()
         };
-        global.menu_fx.icon.effects.insert(
+        global.menu_fx.symbol.effects.insert(
             EffectSlot::first(EffectKind::Stroke),
-            Setting::Set(default_icon_stroke()),
+            Setting::Set(default_symbol_stroke()),
         );
         Self {
             schema: PROJECT_SCHEMA,
             id: new_id(&name),
             name,
             catalog_version: catalog().catalog_version.clone(),
-            preset_version: preset_icons().preset_version.clone(),
+            preset_version: preset_symbols().preset_version.clone(),
             created_at: now.clone(),
             updated_at: now,
             source: ProjectSource::default(),
@@ -243,8 +254,13 @@ impl Project {
             }
             _ => return Err(invalid("this is not a Menu Maker project")),
         }
-        let project: Project = serde_json::from_value(header)
+        let mut project: Project = serde_json::from_value(header)
             .map_err(|err| invalid(format!("this project cannot be read: {err}")))?;
+        for (old, new) in OLD_KIND_IDS {
+            if let Some(settings) = project.kinds.remove(old) {
+                project.kinds.entry(new.to_string()).or_insert(settings);
+            }
+        }
         project.check()?;
         Ok(project)
     }
@@ -319,22 +335,22 @@ impl Project {
         }
     }
 
-    /// Takes the buttons' own icons away, so each shows the icon the layers below give it: the
-    /// preset icon, unless a group, the kind, the family or the menu says otherwise.
+    /// Takes the buttons' own symbols away, so each shows the symbol the layers below give it: the
+    /// preset symbol, unless a group, the kind, the family or the menu says otherwise.
     ///
-    /// With `force`, each button is instead set to its preset icon, whatever those layers say.
-    pub fn reset_icons_to_preset(&mut self, sprites: &[String], force: bool) {
+    /// With `force`, each button is instead set to its preset symbol, whatever those layers say.
+    pub fn reset_symbols_to_preset(&mut self, sprites: &[String], force: bool) {
         for name in sprites {
             if force {
                 let own = self.buttons.entry(name.clone()).or_default();
-                own.icon.choice = Setting::Set(IconChoice::Preset);
+                own.symbol.choice = Setting::Set(SymbolChoice::Preset);
                 for block in own.states.values_mut() {
-                    block.icon.choice = Setting::Inherit;
+                    block.symbol.choice = Setting::Inherit;
                 }
             } else if let Some(own) = self.buttons.get_mut(name) {
-                own.icon.choice = Setting::Inherit;
+                own.symbol.choice = Setting::Inherit;
                 for block in own.states.values_mut() {
-                    block.icon.choice = Setting::Inherit;
+                    block.symbol.choice = Setting::Inherit;
                 }
             }
         }
@@ -505,18 +521,20 @@ pub fn delete_project(root: &Path, kind: StoreKind, id: &str) -> Result<(), AppE
 mod tests {
     use serde_json::json;
 
+    use crate::core::menu_maker::catalog::ButtonMode;
+
     use super::*;
     use crate::core::menu_maker::test_support::TempDir;
 
     #[test]
-    fn a_new_project_starts_from_the_game_with_preset_icons() {
+    fn a_new_project_starts_from_the_game_with_preset_symbols() {
         let project = Project::new("  My Menu!  ");
         assert_eq!(project.name, "My Menu!");
         assert!(project.id.starts_with("my-menu-"), "{}", project.id);
         assert!(is_project_id(&project.id));
         assert_eq!(project.schema, PROJECT_SCHEMA);
         assert_eq!(project.catalog_version, "gd-2.2-1");
-        assert_eq!(project.preset_version, preset_icons().preset_version);
+        assert_eq!(project.preset_version, preset_symbols().preset_version);
         assert_eq!(
             project.source,
             ProjectSource::GameInstall {
@@ -526,12 +544,12 @@ mod tests {
         assert!(!project.geode.enabled);
         assert_eq!(project.global.tint, Setting::Set(Rgb::WHITE));
         assert_eq!(
-            project.global.menu_fx.icon.effects[&EffectSlot::first(EffectKind::Stroke)],
-            Setting::Set(default_icon_stroke())
+            project.global.menu_fx.symbol.effects[&EffectSlot::first(EffectKind::Stroke)],
+            Setting::Set(default_symbol_stroke())
         );
         assert_eq!(project.global.menu_fx.local_changes(), 1);
-        // The preset icons are not copied into the project: no layer names an icon.
-        assert_eq!(project.global.icon.choice, Setting::Inherit);
+        // The preset symbols are not copied into the project: no layer names a symbol.
+        assert_eq!(project.global.symbol.choice, Setting::Inherit);
         assert!(project.buttons.is_empty() && project.kinds.is_empty());
         project.check().expect("a new project is usable");
 
@@ -561,7 +579,7 @@ mod tests {
             "fromTheFuture": { "a": 1 },
             "global": {
                 "template": { "shapes": { "circle": "ab".repeat(32) } },
-                "icon": { "set": "phosphor", "scale": 1.0 },
+                "symbol": { "set": "phosphor", "scale": 1.0 },
                 "tint": "#FFFFFF",
                 "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } }
             },
@@ -570,9 +588,9 @@ mod tests {
             "groups": [
                 { "id": "g1", "name": "Danger", "color": "red",
                   "members": ["GJ_deleteBtn_001.png", "GJ_trashBtn_001.png"],
-                  "set": { "tint": "#FF4D4D", "menuFx": { "icon": { "effects": { "stroke": { "none": true } } } } } }
+                  "set": { "tint": "#FF4D4D", "menuFx": { "symbol": { "effects": { "stroke": { "none": true } } } } } }
             ],
-            "buttons": { "GJ_deleteBtn_001.png": { "icon": { "ref": "lucide:trash" } } }
+            "buttons": { "GJ_deleteBtn_001.png": { "symbol": { "ref": "lucide:trash" } } }
         });
         let project = Project::from_json(&file.to_string()).expect("project");
         assert_eq!(project.groups[0].extra["color"], json!("red"));
@@ -820,6 +838,84 @@ mod tests {
                 &project.created_at
             ),
             (&before.id, &before.name, &before.source, &before.created_at)
+        );
+    }
+    #[test]
+    fn a_project_from_when_symbols_were_called_icons_is_read_and_written_with_the_new_names() {
+        let head = |settings: Value, kinds: Value, button: Value| {
+            json!({
+                "schema": 1, "id": "old-names", "name": "Old names",
+                "catalogVersion": "gd-2.2-1", "presetVersion": "2026.12-1",
+                "global": settings,
+                "kinds": kinds,
+                "buttons": { "GJ_deleteBtn_001.png": button }
+            })
+        };
+        let old = head(
+            json!({
+                "mode": "iconOnly",
+                "icon": { "set": "lucide", "scale": 0.8 },
+                "menuFx": { "icon": { "effects": { "stroke": { "none": true } } } },
+                "states": { "off": { "icon": { "ref": "lucide:trash" } } }
+            }),
+            json!({
+                "round.icon": { "tint": "#112233" },
+                "round.iconText": { "tint": "#223344" },
+                "square.threadIcon": { "tint": "#334455" },
+                "long.icon": { "tint": "#445566" },
+                "editor.squareIcon": { "tint": "#556677" },
+                "object.icon": { "tint": "#667788" }
+            }),
+            json!({ "icon": { "ref": "lucide:trash" } }),
+        );
+        let new = head(
+            json!({
+                "mode": "symbolOnly",
+                "symbol": { "set": "lucide", "scale": 0.8 },
+                "menuFx": { "symbol": { "effects": { "stroke": { "none": true } } } },
+                "states": { "off": { "symbol": { "ref": "lucide:trash" } } }
+            }),
+            json!({
+                "round.symbol": { "tint": "#112233" },
+                "round.symbolText": { "tint": "#223344" },
+                "square.threadSymbol": { "tint": "#334455" },
+                "long.symbol": { "tint": "#445566" },
+                "editor.squareSymbol": { "tint": "#556677" },
+                "object.symbol": { "tint": "#667788" }
+            }),
+            json!({ "symbol": { "ref": "lucide:trash" } }),
+        );
+        let read = Project::from_json(&old.to_string()).expect("old names");
+        assert_eq!(
+            read,
+            Project::from_json(&new.to_string()).expect("new names")
+        );
+        // What was read is real: the settings are there, and every kind is one of the catalog.
+        assert_eq!(read.global.mode, Setting::Set(ButtonMode::SymbolOnly));
+        assert_eq!(read.global.symbol.set, Setting::Set("lucide".to_string()));
+        assert_eq!(read.global.menu_fx.symbol.effects.len(), 1);
+        assert_eq!(read.kinds.len(), 6);
+        for id in read.kinds.keys() {
+            assert!(catalog().kind(id).is_some(), "{id}");
+        }
+        // It is written with the new names only.
+        let written = read.to_json().expect("json");
+        assert!(written.contains("\"symbolOnly\"") && written.contains("\"round.symbol\""));
+        assert!(
+            !written.contains("icon") && !written.contains("Icon"),
+            "{written}"
+        );
+        // A kind given by both names keeps what the new name says.
+        let both = head(
+            json!({}),
+            json!({ "round.icon": { "tint": "#111111" }, "round.symbol": { "tint": "#222222" } }),
+            json!({}),
+        );
+        let both = Project::from_json(&both.to_string()).expect("both");
+        assert_eq!(both.kinds.len(), 1);
+        assert_eq!(
+            both.kinds["round.symbol"].tint,
+            Setting::Set(Rgb::parse("#222222").expect("color"))
         );
     }
 }

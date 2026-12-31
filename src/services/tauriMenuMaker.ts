@@ -26,11 +26,11 @@ import type {
   MenuMakerGenerateRequest,
   MenuMakerGeodeKind,
   MenuMakerGeodeSheet,
-  MenuMakerIconManifest,
-  MenuMakerIconSvg,
+  MenuMakerSymbolManifest,
+  MenuMakerSymbolSvg,
   MenuMakerImportRequest,
   MenuMakerPresetData,
-  MenuMakerPresetIcon,
+  MenuMakerPresetSymbol,
   MenuMakerPreviewRequest,
   MenuMakerProject,
   MenuMakerProjectSummary,
@@ -71,22 +71,22 @@ export const getMenuMakerCatalog = () => ask<MenuMakerCatalog>("menu_maker_catal
 
 export const getMenuMakerGeodeKinds = () => ask<MenuMakerGeodeKind[]>("menu_maker_geode_kinds");
 
-/** The five bundled icon sets and every icon with its license, author and source. */
-export const getMenuMakerIconLibrary = () => ask<MenuMakerIconManifest>("menu_maker_icon_library");
+/** The five bundled symbol sets and every symbol with its license, author and source. */
+export const getMenuMakerSymbolLibrary = () => ask<MenuMakerSymbolManifest>("menu_maker_symbol_library");
 
-/** The preset: every meaning with its icon in each set, and which button has which meaning. */
+/** The preset: every meaning with its symbol in each set, and which button has which meaning. */
 export const getMenuMakerPresetData = () => ask<MenuMakerPresetData>("menu_maker_preset_data");
 
-/** The preset icon of every button in `iconSet`, or in the default set. */
-export const getMenuMakerPresetIcons = (iconSet?: string) =>
-  ask<MenuMakerPresetIcon[]>("menu_maker_preset_icons", { iconSet: iconSet ?? null });
+/** The preset symbol of every button in `symbolSet`, or in the default set. */
+export const getMenuMakerPresetSymbols = (symbolSet?: string) =>
+  ask<MenuMakerPresetSymbol[]>("menu_maker_preset_symbols", { symbolSet: symbolSet ?? null });
 
-/** Bundled icons as SVG text, to show them. Up to 600 at once. */
-export const getMenuMakerIconSvgs = (ids: string[]) =>
-  ask<MenuMakerIconSvg[]>("menu_maker_icon_svgs", { ids });
+/** Bundled symbols as SVG text, to show them. Up to 600 at once. */
+export const getMenuMakerSymbolSvgs = (ids: string[]) =>
+  ask<MenuMakerSymbolSvg[]>("menu_maker_symbol_svgs", { ids });
 
-export const getMenuMakerIconLicense = (set: string) =>
-  ask<string>("menu_maker_icon_license", { set });
+export const getMenuMakerSymbolLicense = (set: string) =>
+  ask<string>("menu_maker_symbol_license", { set });
 
 /** The fonts installed on the computer. */
 export const getMenuMakerFonts = () => ask<MenuMakerFonts>("menu_maker_fonts");
@@ -114,11 +114,11 @@ export const applyMenuMakerPreset = (project: MenuMakerProject, presetId: string
   ask<MenuMakerProject>("menu_maker_apply_preset", { project, presetId });
 
 /**
- * `project` with the buttons in `sprites` back on their preset icon. With `force` each is set to
- * its preset icon whatever a group, its kind, its family or the menu says.
+ * `project` with the buttons in `sprites` back on their preset symbol. With `force` each is set to
+ * its preset symbol whatever a group, its kind, its family or the menu says.
  */
-export const resetMenuMakerIcons = (project: MenuMakerProject, sprites: string[], force = false) =>
-  ask<MenuMakerProject>("menu_maker_reset_icons", { project, sprites, force });
+export const resetMenuMakerSymbols = (project: MenuMakerProject, sprites: string[], force = false) =>
+  ask<MenuMakerProject>("menu_maker_reset_symbols", { project, sprites, force });
 
 // ---- What a button gets, and how it looks ---------------------------------------------------
 
@@ -130,7 +130,7 @@ export const resolveMenuMakerButtons = (project: MenuMakerProject, sprites?: str
 export const previewMenuMakerButtons = (project: MenuMakerProject, request: MenuMakerPreviewRequest) =>
   ask<MenuMakerButtonPreview[]>("menu_maker_preview", { project, request });
 
-// ---- The user's templates, icons and art ----------------------------------------------------
+// ---- The user's templates, symbols and art ----------------------------------------------------
 
 export const listMenuMakerLibrary = () => ask<MenuMakerAssetRecord[]>("menu_maker_library_list");
 

@@ -5,7 +5,7 @@
 //
 // Reads, under src-tauri/resources/menu-maker:
 //   icons/sources.json   the five sets, pinned by version and archive SHA-256
-//   preset-icons.json    every icon a preset meaning names
+//   preset-symbols.json  every icon a preset meaning names
 //   icons/extras.json    more icons to bundle
 // and writes, under icons/:
 //   <set>/<license file>  the set's own license file, unchanged
@@ -122,7 +122,7 @@ function wantedIcons(sets, preset, extras) {
     }
   }
   for (const meaning of preset.meanings) {
-    for (const [setId, name] of Object.entries(meaning.icons)) {
+    for (const [setId, name] of Object.entries(meaning.symbols)) {
       want(setId, name, meaning.id)
     }
   }
@@ -169,7 +169,7 @@ function removeStaleFiles(setDir, keep) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const sources = readJson(path.join(iconsDir, 'sources.json'))
-  const preset = readJson(path.join(dataDir, 'preset-icons.json'))
+  const preset = readJson(path.join(dataDir, 'preset-symbols.json'))
   const extras = readJson(path.join(iconsDir, 'extras.json'))
   const wanted = wantedIcons(sources.sets, preset, extras)
   const sprites = spritesByMeaning(preset)

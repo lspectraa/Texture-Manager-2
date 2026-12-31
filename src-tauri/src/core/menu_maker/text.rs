@@ -1,7 +1,7 @@
 //! Labels: words on a button, set in any font installed on the computer.
 //!
 //! The fonts come from the system (`fontdb`) and the letters are laid out and drawn by the same
-//! `usvg`/`resvg` that draws the icons, so a preview and a generated pack agree. A label is
+//! `usvg`/`resvg` that draws the symbols, so a preview and a generated pack agree. A label is
 //! measured by what it draws, stroke included, and scaled to fill the template's label box
 //! without changing its proportions.
 
@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use super::raster::{BoxF, Layer};
 use super::settings::{LabelShadow, LabelStroke, MAX_LABEL_LINES};
-use super::svg::{SvgImage, ICON_LIMITS};
+use super::svg::{SvgImage, SYMBOL_LIMITS};
 use super::template::{AlignX, AlignY};
 use super::Rgb;
 use crate::core::errors::AppError;
@@ -266,7 +266,7 @@ pub fn draw_label(
     let parse = |paint: Rgb, as_shadow: bool| {
         SvgImage::parse_with_fonts(
             &label_svg(style, family, paint, as_shadow),
-            ICON_LIMITS,
+            SYMBOL_LIMITS,
             &fonts.resolver,
         )
     };

@@ -1,10 +1,10 @@
-//! Drawing a button: where the template, the icon and the label land, and what is reported.
+//! Drawing a button: where the template, the symbol and the label land, and what is reported.
 
 use image::{Rgba, RgbaImage};
 use serde_json::{json, Value};
 
 use super::catalog::{catalog, ButtonState, Shape};
-use super::compose::{NoteCode, NoteLevel, UsedIcon};
+use super::compose::{NoteCode, NoteLevel, UsedSymbol};
 use super::library::{AssetKind, AssetOrigin};
 use super::raster::visible_bounds;
 use super::template::{
@@ -16,13 +16,13 @@ use super::text::system_fonts;
 use super::Quality;
 use crate::core::mass_fx::render::Padding;
 
-const INFO: &str = "GJ_infoBtn_001.png"; // round.icon, circle
+const INFO: &str = "GJ_infoBtn_001.png"; // round.symbol, circle
 const PLAIN: &str = "GJ_plainBtn_001.png"; // round.blank: base only, canvas 184 x 188 at UHD
 const FRIENDS: &str = "accountBtn_friends_001.png"; // square.account
 const DISCORD: &str = "gj_discordIcon_001.png"; // a brand
 const LONG: &str = "GJ_longBtn01_001.png"; // long.blank
 const FREE_LEVELS: &str = "GJ_freeLevelsBtn_001.png"; // text only, on a cross
-const CATEGORY: &str = "GJ_bonusBtn_001.png"; // main.category: icon and text, on a card
+const CATEGORY: &str = "GJ_bonusBtn_001.png"; // main.category: symbol and text, on a card
 
 const RED: [u8; 3] = [255, 0, 0];
 const GREEN: [u8; 3] = [0, 160, 80];
@@ -31,7 +31,7 @@ fn canvas_of(name: &str, quality: Quality) -> (u32, u32) {
     catalog().sprite(name).expect(name).sizes.at(quality)
 }
 
-/// Layers that put the disc template on every circle, with red icons and no outline.
+/// Layers that put the disc template on every circle, with red symbols and no outline.
 fn disc_project(studio: &Studio, more: Value) -> super::project::Project {
     let disc = studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle);
     let square = studio.template(SQUARE_SVG.as_bytes(), "square.svg", Shape::RoundedSquare);
@@ -90,7 +90,7 @@ fn the_templates_face_is_centered_on_the_canvas_and_covers_what_the_games_button
             .flatten()
             .map(String::as_str)
     );
-    assert_eq!(drawn.used.icon, None, "a blank base has no icon");
+    assert_eq!(drawn.used.symbol, None, "a blank base has no symbol");
     assert!(drawn.notes.is_empty(), "{:?}", drawn.notes);
 }
 
@@ -265,12 +265,12 @@ fn a_button_is_drawn_for_each_quality_at_that_qualitys_canvas() {
         let canvas = canvas_of(INFO, quality);
         assert_eq!(drawn.image.dimensions(), canvas, "{quality:?}");
         let face = bounds_of_color(&drawn.image, GREEN).expect("face");
-        let icon = bounds_of_color(&drawn.image, RED).expect("icon");
+        let symbol = bounds_of_color(&drawn.image, RED).expect("symbol");
         shares.push((
             face.2 as f32 / canvas.0 as f32,
-            icon.2.max(icon.3) as f32 / face.2 as f32,
+            symbol.2.max(symbol.3) as f32 / face.2 as f32,
         ));
-        let (cx, cy) = center_of(icon);
+        let (cx, cy) = center_of(symbol);
         assert!(
             close(cx, canvas.0 as f32 / 2.0, 1.0) && close(cy, canvas.1 as f32 / 2.0, 1.0),
             "{quality:?}"
@@ -283,9 +283,9 @@ fn a_button_is_drawn_for_each_quality_at_that_qualitys_canvas() {
     );
     assert!(sd.0 < hd.0 && hd.0 < uhd.0);
     // The same share of the canvas and of the face at every quality, to within a pixel.
-    for (face_share, icon_share) in &shares {
+    for (face_share, symbol_share) in &shares {
         assert!(close(*face_share, FACE_OF_CANVAS, 0.04), "{shares:?}");
-        assert!(close(*icon_share, 0.6, 0.05), "{shares:?}");
+        assert!(close(*symbol_share, 0.6, 0.05), "{shares:?}");
     }
 
     // A PNG template made for UHD is scaled down, and is not reported; one that is too small
@@ -331,7 +331,7 @@ fn a_template_can_have_art_for_a_state_and_a_picture_for_a_quality() {
     manifest.qualities.insert(Quality::Hd, hd);
     let id = studio.template_with(DISC_SVG.as_bytes(), "disc.svg", manifest);
     let project = project_of(json!({
-        "global": { "template": { "shapes": { "circle": id } }, "icon": { "ref": { "none": true } } }
+        "global": { "template": { "shapes": { "circle": id } }, "symbol": { "ref": { "none": true } } }
     }));
     const GRAY: [u8; 3] = [128, 128, 128];
     const YELLOW: [u8; 3] = [255, 255, 0];
@@ -349,7 +349,7 @@ fn a_template_can_have_art_for_a_state_and_a_picture_for_a_quality() {
 
     // The variant setting picks a state's art for a button in another state.
     let forced = project_of(json!({
-        "global": { "template": { "shapes": { "circle": id }, "variant": "off" }, "icon": { "ref": { "none": true } } }
+        "global": { "template": { "shapes": { "circle": id }, "variant": "off" }, "symbol": { "ref": { "none": true } } }
     }));
     let drawn = studio
         .draw(&forced, "GJ_audioOnBtn_001.png")
@@ -358,8 +358,8 @@ fn a_template_can_have_art_for_a_state_and_a_picture_for_a_quality() {
 }
 
 #[test]
-fn icons_of_every_set_are_drawn_the_same_size_in_the_middle_of_the_icon_box() {
-    let studio = Studio::new("compose-icon-fit");
+fn symbols_of_every_set_are_drawn_the_same_size_in_the_middle_of_the_symbol_box() {
+    let studio = Studio::new("compose-symbol-fit");
     let (width, height) = canvas_of(INFO, Quality::Uhd);
     let face = FACE_OF_CANVAS * width.min(height) as f32;
     let box_side = 0.6 * face;
@@ -367,29 +367,30 @@ fn icons_of_every_set_are_drawn_the_same_size_in_the_middle_of_the_icon_box() {
     for set in ["phosphor", "lucide", "tabler", "fontawesome", "game-icons"] {
         let project = disc_project(
             &studio,
-            json!({ "buttons": { INFO: { "icon": { "set": set } } } }),
+            json!({ "buttons": { INFO: { "symbol": { "set": set } } } }),
         );
         let button = resolved(&project, INFO);
         let drawn = studio.draw(&project, INFO).expect("drawn");
-        let Some(UsedIcon::Bundled {
+        let Some(UsedSymbol::Bundled {
             id,
             from_preset: true,
-        }) = &drawn.used.icon
+        }) = &drawn.used.symbol
         else {
-            panic!("{set}: {:?}", drawn.used.icon);
+            panic!("{set}: {:?}", drawn.used.symbol);
         };
         assert!(
             id.starts_with(&format!("{set}:")),
             "{set} gives {id} ({:?})",
-            button.icon_pick
+            button.symbol_pick
         );
-        let icon = bounds_of_color(&drawn.image, RED).unwrap_or_else(|| panic!("{set}: no icon"));
-        // The larger side of what the icon draws fills the box.
+        let symbol =
+            bounds_of_color(&drawn.image, RED).unwrap_or_else(|| panic!("{set}: no symbol"));
+        // The larger side of what the symbol draws fills the box.
         assert!(
-            close(icon.2.max(icon.3) as f32, box_side, 2.5),
-            "{set}: {icon:?} in a box of {box_side}"
+            close(symbol.2.max(symbol.3) as f32, box_side, 2.5),
+            "{set}: {symbol:?} in a box of {box_side}"
         );
-        let (cx, cy) = center_of(icon);
+        let (cx, cy) = center_of(symbol);
         assert!(
             close(cx, width as f32 / 2.0, 1.5) && close(cy, height as f32 / 2.0, 1.5),
             "{set}: {cx},{cy}"
@@ -404,7 +405,7 @@ fn icons_of_every_set_are_drawn_the_same_size_in_the_middle_of_the_icon_box() {
 }
 
 #[test]
-fn the_tint_colors_a_bundled_icon_and_leaves_a_users_picture_alone_unless_asked() {
+fn the_tint_colors_a_bundled_symbol_and_leaves_a_users_picture_alone_unless_asked() {
     let studio = Studio::new("compose-tint");
     // A two-color picture of the user's.
     let mut picture = RgbaImage::from_pixel(40, 40, Rgba([0, 0, 255, 255]));
@@ -416,10 +417,10 @@ fn the_tint_colors_a_bundled_icon_and_leaves_a_users_picture_alone_unless_asked(
     let own = studio.asset(
         &png_bytes(&picture),
         "own.png",
-        AssetKind::Icon,
+        AssetKind::Symbol,
         AssetOrigin::OwnWork,
     );
-    let user_icon = json!({ "icon": { "ref": format!("user:{own}") } });
+    let user_symbol = json!({ "symbol": { "ref": format!("user:{own}") } });
     const BLUE: [u8; 3] = [0, 0, 255];
     const YELLOW: [u8; 3] = [255, 255, 0];
     let colors = |project: &super::project::Project| {
@@ -436,10 +437,10 @@ fn the_tint_colors_a_bundled_icon_and_leaves_a_users_picture_alone_unless_asked(
         project_of(layers)
     };
 
-    // No tint set anywhere: a bundled icon is white, the user's picture keeps both colors.
+    // No tint set anywhere: a bundled symbol is white, the user's picture keeps both colors.
     assert_eq!(colors(&base(json!({}))), [false, false, false, false, true]);
     assert_eq!(
-        colors(&base(json!({ "buttons": { INFO: user_icon } }))),
+        colors(&base(json!({ "buttons": { INFO: user_symbol } }))),
         [false, true, true, false, false]
     );
     // A tint from any layer colors both.
@@ -449,9 +450,9 @@ fn the_tint_colors_a_bundled_icon_and_leaves_a_users_picture_alone_unless_asked(
         [true, false, false, false, false]
     );
     let mut both = tinted;
-    both["buttons"] = json!({ INFO: user_icon });
+    both["buttons"] = json!({ INFO: user_symbol });
     assert_eq!(colors(&base(both)), [true, false, false, false, false]);
-    // "None" for the tint: the icon's own color, which for a bundled icon is black.
+    // "None" for the tint: the symbol's own color, which for a bundled symbol is black.
     let cleared = json!({ "global": { "template": { "id": disc }, "tint": "#FF0000" }, "buttons": { INFO: { "tint": { "none": true } } } });
     assert_eq!(
         colors(&project_of(cleared)),
@@ -460,16 +461,16 @@ fn the_tint_colors_a_bundled_icon_and_leaves_a_users_picture_alone_unless_asked(
 }
 
 #[test]
-fn scale_padding_offset_rotation_and_flip_move_the_icon_as_they_say() {
-    let studio = Studio::new("compose-icon-settings");
-    let icon = |settings: Value| {
+fn scale_padding_offset_rotation_and_flip_move_the_symbol_as_they_say() {
+    let studio = Studio::new("compose-symbol-settings");
+    let symbol = |settings: Value| {
         let project = disc_project(
             &studio,
-            json!({ "buttons": { INFO: { "icon": settings } } }),
+            json!({ "buttons": { INFO: { "symbol": settings } } }),
         );
         let drawn = studio.draw(&project, INFO).expect("drawn");
         (
-            bounds_of_color(&drawn.image, RED).expect("icon"),
+            bounds_of_color(&drawn.image, RED).expect("symbol"),
             drawn.image,
         )
     };
@@ -477,25 +478,25 @@ fn scale_padding_offset_rotation_and_flip_move_the_icon_as_they_say() {
     let face = FACE_OF_CANVAS * width.min(height) as f32;
     // An arrow: wider than high, and not the same mirrored.
     let arrow = "phosphor:arrow-left";
-    let (plain, plain_image) = icon(json!({ "ref": arrow }));
+    let (plain, plain_image) = symbol(json!({ "ref": arrow }));
     let plain_side = plain.2.max(plain.3) as f32;
     assert!(close(plain_side, 0.6 * face, 2.5), "{plain:?}");
 
-    let (half, _) = icon(json!({ "ref": arrow, "scale": 0.5 }));
+    let (half, _) = symbol(json!({ "ref": arrow, "scale": 0.5 }));
     assert!(
         close(half.2.max(half.3) as f32, plain_side / 2.0, 2.0),
         "{half:?}"
     );
     assert!(close(center_of(half).0, center_of(plain).0, 1.0));
 
-    let (padded, _) = icon(json!({ "ref": arrow, "padding": 0.25 }));
+    let (padded, _) = symbol(json!({ "ref": arrow, "padding": 0.25 }));
     assert!(
         close(padded.2.max(padded.3) as f32, plain_side / 2.0, 2.0),
         "{padded:?}"
     );
 
     // A tenth of the face to the right and a twentieth up.
-    let (moved, _) = icon(json!({ "ref": arrow, "offset": [0.1, -0.05] }));
+    let (moved, _) = symbol(json!({ "ref": arrow, "offset": [0.1, -0.05] }));
     assert!(close(
         center_of(moved).0 - center_of(plain).0,
         0.1 * face,
@@ -512,7 +513,7 @@ fn scale_padding_offset_rotation_and_flip_move_the_icon_as_they_say() {
     );
 
     // A quarter turn swaps width and height around the same middle.
-    let (turned, _) = icon(json!({ "ref": arrow, "rotation": 90 }));
+    let (turned, _) = symbol(json!({ "ref": arrow, "rotation": 90 }));
     assert!(
         close(turned.2 as f32, plain.3 as f32, 2.0) && close(turned.3 as f32, plain.2 as f32, 2.0),
         "{turned:?} from {plain:?}"
@@ -523,7 +524,7 @@ fn scale_padding_offset_rotation_and_flip_move_the_icon_as_they_say() {
     );
 
     // Mirrored left to right: the same box, and the picture is the mirror image inside it.
-    let (flipped, flipped_image) = icon(json!({ "ref": arrow, "flip": "horizontal" }));
+    let (flipped, flipped_image) = symbol(json!({ "ref": arrow, "flip": "horizontal" }));
     assert!(
         close(flipped.0 as f32, plain.0 as f32, 1.5) && flipped.2.abs_diff(plain.2) <= 2,
         "{flipped:?} from {plain:?}"
@@ -558,7 +559,7 @@ fn scale_padding_offset_rotation_and_flip_move_the_icon_as_they_say() {
 }
 
 #[test]
-fn a_label_and_an_icon_share_the_face_and_a_text_button_has_its_words() {
+fn a_label_and_a_symbol_share_the_face_and_a_text_button_has_its_words() {
     if system_fonts().default_family().is_none() {
         eprintln!("no font is installed: nothing to check");
         return;
@@ -574,26 +575,26 @@ fn a_label_and_an_icon_share_the_face_and_a_text_button_has_its_words() {
     } }),
     );
 
-    // Icon and words: the icon above, the words below, neither over the other.
+    // Symbol and words: the symbol above, the words below, neither over the other.
     let both = studio.draw(&project, CATEGORY).expect("drawn");
-    let icon = bounds_of_color(&both.image, RED).expect("icon");
+    let symbol = bounds_of_color(&both.image, RED).expect("symbol");
     let label = bounds_of_color(&both.image, YELLOW).expect("label");
     assert!(
-        icon.1 + icon.3 <= label.1 + 1,
-        "icon {icon:?} above label {label:?}"
+        symbol.1 + symbol.3 <= label.1 + 1,
+        "symbol {symbol:?} above label {label:?}"
     );
     assert_eq!(
         both.used.label.as_deref(),
         resolved(&project, CATEGORY).label_text.value.as_deref()
     );
-    assert!(both.used.font.is_some() && both.used.icon.is_some());
+    assert!(both.used.font.is_some() && both.used.symbol.is_some());
     let (width, height) = canvas_of(CATEGORY, Quality::Uhd);
     assert!(close(center_of(label).0, width as f32 / 2.0, 2.0));
     assert!(label.0 + label.2 <= width && label.1 + label.3 <= height);
 
-    // Words only: in the middle, larger than they are under an icon.
+    // Words only: in the middle, larger than they are under a symbol.
     let words = studio.draw(&project, FREE_LEVELS).expect("drawn");
-    assert_eq!(words.used.icon, None);
+    assert_eq!(words.used.symbol, None);
     assert!(bounds_of_color(&words.image, RED).is_none());
     let text = bounds_of_color(&words.image, YELLOW).expect("label");
     let (width, height) = canvas_of(FREE_LEVELS, Quality::Uhd);
@@ -635,7 +636,7 @@ fn a_label_and_an_icon_share_the_face_and_a_text_button_has_its_words() {
 }
 
 #[test]
-fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
+fn menu_fx_on_the_symbol_stays_on_the_canvas_and_on_the_template_grows_past_it() {
     let studio = Studio::new("compose-menu-fx");
     let stroke = json!({ "effects": { "stroke": { "size": 8, "color": [0, 0, 0] } } });
     let (width, height) = canvas_of(INFO, Quality::Uhd);
@@ -643,16 +644,16 @@ fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
     let plain = studio
         .draw(&disc_project(&studio, json!({})), INFO)
         .expect("drawn");
-    let plain_icon = bounds_of_color(&plain.image, RED).expect("icon");
+    let plain_symbol = bounds_of_color(&plain.image, RED).expect("symbol");
     assert!(bounds_of_color(&plain.image, [0, 0, 0]).is_none());
-    assert!(!plain.used.menu_fx_icon && !plain.used.menu_fx_template);
+    assert!(!plain.used.menu_fx_symbol && !plain.used.menu_fx_template);
 
-    // On the icon: a black line around the red icon, inside the button.
-    let on_icon = disc_project(
+    // On the symbol: a black line around the red symbol, inside the button.
+    let on_symbol = disc_project(
         &studio,
-        json!({ "kinds": { "round.icon": { "menuFx": { "icon": stroke } } } }),
+        json!({ "kinds": { "round.symbol": { "menuFx": { "symbol": stroke } } } }),
     );
-    let drawn = studio.draw(&on_icon, INFO).expect("drawn");
+    let drawn = studio.draw(&on_symbol, INFO).expect("drawn");
     assert_eq!(
         (drawn.image.dimensions(), drawn.padding),
         ((width, height), Padding::default())
@@ -660,21 +661,21 @@ fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
     let line = bounds_of_color(&drawn.image, [0, 0, 0]).expect("stroke");
     assert_eq!(
         bounds_of_color(&drawn.image, RED),
-        Some(plain_icon),
-        "the icon itself does not move"
+        Some(plain_symbol),
+        "the symbol itself does not move"
     );
     assert!(
-        line.0 + 6 <= plain_icon.0 && line.0 + line.2 >= plain_icon.0 + plain_icon.2 + 6,
-        "{line:?} around {plain_icon:?}"
+        line.0 + 6 <= plain_symbol.0 && line.0 + line.2 >= plain_symbol.0 + plain_symbol.2 + 6,
+        "{line:?} around {plain_symbol:?}"
     );
-    assert!(drawn.used.menu_fx_icon && !drawn.used.menu_fx_template);
+    assert!(drawn.used.menu_fx_symbol && !drawn.used.menu_fx_template);
 
     // On the template: the line is around the disc, outside the canvas, which keeps its size.
     // The canvas is higher than wide, so the disc has room above and below and none beside it:
     // the picture grows by what the line needs past the canvas, and no more.
     let on_template = disc_project(
         &studio,
-        json!({ "kinds": { "round.icon": { "menuFx": { "template": stroke } } } }),
+        json!({ "kinds": { "round.symbol": { "menuFx": { "template": stroke } } } }),
     );
     let drawn = studio.draw(&on_template, INFO).expect("drawn");
     assert!(
@@ -692,32 +693,32 @@ fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
             height + drawn.padding.top + drawn.padding.bottom
         )
     );
-    // Without the padding the button is where it was: the same icon at the same place.
-    let icon = bounds_of_color(&drawn.image, RED).expect("icon");
+    // Without the padding the button is where it was: the same symbol at the same place.
+    let symbol = bounds_of_color(&drawn.image, RED).expect("symbol");
     assert_eq!(
         (
-            icon.0 - drawn.padding.left,
-            icon.1 - drawn.padding.top,
-            icon.2,
-            icon.3
+            symbol.0 - drawn.padding.left,
+            symbol.1 - drawn.padding.top,
+            symbol.2,
+            symbol.3
         ),
-        plain_icon
+        plain_symbol
     );
-    assert!(drawn.used.menu_fx_template && !drawn.used.menu_fx_icon);
-    // The template's line is around the template only: right beside the icon is the disc.
+    assert!(drawn.used.menu_fx_template && !drawn.used.menu_fx_symbol);
+    // The template's line is around the template only: right beside the symbol is the disc.
     let beside = drawn
         .image
-        .get_pixel(icon.0 - 3, icon.1 + icon.3 / 2 - icon.3 / 4);
-    let around_icon = (icon.0.saturating_sub(4)..icon.0 + icon.2 + 4)
-        .flat_map(|x| (icon.1.saturating_sub(4)..icon.1 + icon.3 + 4).map(move |y| (x, y)))
+        .get_pixel(symbol.0 - 3, symbol.1 + symbol.3 / 2 - symbol.3 / 4);
+    let around_symbol = (symbol.0.saturating_sub(4)..symbol.0 + symbol.2 + 4)
+        .flat_map(|x| (symbol.1.saturating_sub(4)..symbol.1 + symbol.3 + 4).map(move |y| (x, y)))
         .filter(|(x, y)| {
             let pixel = drawn.image.get_pixel(*x, *y);
             pixel[3] > 200 && pixel[0] < 30 && pixel[1] < 30 && pixel[2] < 30
         })
         .count();
     assert_eq!(
-        around_icon, 0,
-        "a line around the icon; beside it: {beside:?}"
+        around_symbol, 0,
+        "a line around the symbol; beside it: {beside:?}"
     );
 
     // The same effect is half as thick at HD: a pixel value of an effect is for UHD.
@@ -751,7 +752,7 @@ fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
 }
 
 #[test]
-fn the_two_stacks_draw_on_their_own_part_and_the_icons_covers_the_label() {
+fn the_two_stacks_draw_on_their_own_part_and_the_symbols_covers_the_label() {
     if system_fonts().default_family().is_none() {
         eprintln!("no font is installed: nothing to check");
         return;
@@ -777,44 +778,44 @@ fn the_two_stacks_draw_on_their_own_part_and_the_icons_covers_the_label() {
     let has = |image: &RgbaImage, color: [u8; 3]| bounds_of_color(image, color).is_some();
     let template_blue = [0x20, 0x40, 0xc0];
 
-    // An overlay on the template recolors the template and leaves the icon and the label.
+    // An overlay on the template recolors the template and leaves the symbol and the label.
     let drawn = studio
         .draw(&project(json!({ "template": overlay(WHITE) })), CATEGORY)
         .expect("drawn");
     assert!(has(&drawn.image, WHITE) && !has(&drawn.image, template_blue));
     assert!(has(&drawn.image, RED) && has(&drawn.image, YELLOW));
 
-    // An overlay on the icon recolors the icon and the label, and leaves the template.
+    // An overlay on the symbol recolors the symbol and the label, and leaves the template.
     let drawn = studio
-        .draw(&project(json!({ "icon": overlay(BLUE) })), CATEGORY)
+        .draw(&project(json!({ "symbol": overlay(BLUE) })), CATEGORY)
         .expect("drawn");
     assert!(has(&drawn.image, template_blue));
     assert!(has(&drawn.image, BLUE) && !has(&drawn.image, RED) && !has(&drawn.image, YELLOW));
-    assert!(drawn.used.menu_fx_icon && !drawn.used.menu_fx_template);
+    assert!(drawn.used.menu_fx_symbol && !drawn.used.menu_fx_template);
 
-    // A button with words only: the icon's effects are on the words.
+    // A button with words only: the symbol's effects are on the words.
     let words = studio
-        .draw(&project(json!({ "icon": overlay(BLUE) })), FREE_LEVELS)
+        .draw(&project(json!({ "symbol": overlay(BLUE) })), FREE_LEVELS)
         .expect("drawn");
     assert!(has(&words.image, BLUE) && !has(&words.image, YELLOW));
-    assert!(words.used.menu_fx_icon);
+    assert!(words.used.menu_fx_symbol);
 
     // Both at once, each with its own color.
     let drawn = studio
         .draw(
-            &project(json!({ "template": overlay(WHITE), "icon": overlay(BLUE) })),
+            &project(json!({ "template": overlay(WHITE), "symbol": overlay(BLUE) })),
             CATEGORY,
         )
         .expect("drawn");
     assert!(has(&drawn.image, WHITE) && has(&drawn.image, BLUE));
     assert!(!has(&drawn.image, RED) && !has(&drawn.image, template_blue));
-    assert!(drawn.used.menu_fx_icon && drawn.used.menu_fx_template);
+    assert!(drawn.used.menu_fx_symbol && drawn.used.menu_fx_template);
 
-    // A template alone has nothing for the icon's effects to be on.
+    // A template alone has nothing for the symbol's effects to be on.
     let base = studio
-        .draw(&project(json!({ "icon": overlay(BLUE) })), PLAIN)
+        .draw(&project(json!({ "symbol": overlay(BLUE) })), PLAIN)
         .expect("drawn");
-    assert!(!has(&base.image, BLUE) && !base.used.menu_fx_icon);
+    assert!(!has(&base.image, BLUE) && !base.used.menu_fx_symbol);
 
     // Custom art takes the template's place, and the template's effects with it.
     let art = studio.asset(
@@ -823,14 +824,14 @@ fn the_two_stacks_draw_on_their_own_part_and_the_icons_covers_the_label() {
         AssetKind::Art,
         AssetOrigin::OwnWork,
     );
-    let mut with_art = project(json!({ "template": overlay(WHITE), "icon": overlay(BLUE) }));
+    let mut with_art = project(json!({ "template": overlay(WHITE), "symbol": overlay(BLUE) }));
     with_art.buttons.insert(
         DISCORD.to_string(),
         serde_json::from_value(json!({ "mode": "customArt", "art": art })).expect("layer"),
     );
     let custom = studio.draw(&with_art, DISCORD).expect("drawn");
     assert!(has(&custom.image, WHITE) && !has(&custom.image, [255, 0, 255]));
-    assert!(custom.used.menu_fx_template && !custom.used.menu_fx_icon);
+    assert!(custom.used.menu_fx_template && !custom.used.menu_fx_symbol);
 }
 
 #[test]
@@ -853,17 +854,20 @@ fn the_mode_decides_what_is_drawn() {
 
     let base_only = draw(json!({ "mode": "baseOnly" }), INFO);
     assert!(has(&base_only.image, GREEN) && !has(&base_only.image, RED));
-    assert_eq!(base_only.used.icon, None);
+    assert_eq!(base_only.used.symbol, None);
 
-    // Icon only: no template, and the icon fills nearly the whole canvas.
-    let icon_only = draw(json!({ "mode": "iconOnly" }), INFO);
-    assert!(!has(&icon_only.image, GREEN) && has(&icon_only.image, RED));
-    assert_eq!(icon_only.used.template, None);
+    // Symbol only: no template, and the symbol fills nearly the whole canvas.
+    let symbol_only = draw(json!({ "mode": "symbolOnly" }), INFO);
+    assert!(!has(&symbol_only.image, GREEN) && has(&symbol_only.image, RED));
+    assert_eq!(symbol_only.used.template, None);
     let (width, _) = canvas_of(INFO, Quality::Uhd);
-    let icon = bounds_of_color(&icon_only.image, RED).expect("icon");
-    assert!(icon.2.max(icon.3) as f32 > 0.55 * width as f32, "{icon:?}");
+    let symbol = bounds_of_color(&symbol_only.image, RED).expect("symbol");
+    assert!(
+        symbol.2.max(symbol.3) as f32 > 0.55 * width as f32,
+        "{symbol:?}"
+    );
 
-    // "None" for the template in compose mode is the same bare icon, in the shape's own box.
+    // "None" for the template in compose mode is the same bare symbol, in the shape's own box.
     let no_base = draw(json!({ "template": { "id": { "none": true } } }), INFO);
     assert!(!has(&no_base.image, GREEN) && has(&no_base.image, RED));
 
@@ -879,7 +883,7 @@ fn the_mode_decides_what_is_drawn() {
     );
     assert!(close(center_of(picture).1, height as f32 / 2.0, 1.0));
     assert_eq!(custom.used.art.as_deref(), Some(art.as_str()));
-    assert!(custom.used.template.is_none() && custom.used.icon.is_none());
+    assert!(custom.used.template.is_none() && custom.used.symbol.is_none());
     assert!(!has(&custom.image, RED) && !has(&custom.image, [32, 64, 192]));
 }
 
@@ -892,23 +896,23 @@ fn art_of_unknown_source_is_used_and_reported() {
         AssetKind::Template,
         AssetOrigin::Unknown,
     );
-    let found_icon = studio.asset(
+    let found_symbol = studio.asset(
         &png_bytes(&round_button(48, [200, 0, 0])),
-        "found icon.png",
-        AssetKind::Icon,
+        "found symbol.png",
+        AssetKind::Symbol,
         AssetOrigin::Unknown,
     );
-    let own_icon = studio.asset(
+    let own_symbol = studio.asset(
         &png_bytes(&round_button(48, [0, 0, 200])),
-        "own icon.png",
-        AssetKind::Icon,
+        "own symbol.png",
+        AssetKind::Symbol,
         AssetOrigin::OwnWork,
     );
     let project = project_of(json!({
         "global": { "template": { "id": found_template } },
         "buttons": {
-            INFO: { "icon": { "ref": format!("user:{found_icon}") } },
-            FRIENDS: { "icon": { "ref": format!("user:{own_icon}") } }
+            INFO: { "symbol": { "ref": format!("user:{found_symbol}") } },
+            FRIENDS: { "symbol": { "ref": format!("user:{own_symbol}") } }
         }
     }));
     // Not blocked: the button is drawn.
@@ -926,13 +930,20 @@ fn art_of_unknown_source_is_used_and_reported() {
         .iter()
         .filter_map(|note| note.subject.as_deref())
         .collect();
-    assert!(subjects.contains(&found_template.as_str()) && subjects.contains(&found_icon.as_str()));
+    assert!(
+        subjects.contains(&found_template.as_str()) && subjects.contains(&found_symbol.as_str())
+    );
     assert!(unknown
         .iter()
-        .any(|note| note.message.contains("found icon")));
-    assert_eq!(drawn.used.icon, Some(UsedIcon::User { asset: found_icon }));
+        .any(|note| note.message.contains("found symbol")));
+    assert_eq!(
+        drawn.used.symbol,
+        Some(UsedSymbol::User {
+            asset: found_symbol
+        })
+    );
 
-    // The user's own icon on the same template: only the template is reported.
+    // The user's own symbol on the same template: only the template is reported.
     let drawn = studio.draw(&project, FRIENDS).expect("drawn");
     let unknown: Vec<_> = drawn
         .notes
@@ -944,7 +955,7 @@ fn art_of_unknown_source_is_used_and_reported() {
 }
 
 #[test]
-fn replacing_a_logo_or_using_a_logo_icon_is_reported_with_a_trademark_notice() {
+fn replacing_a_logo_or_using_a_logo_symbol_is_reported_with_a_trademark_notice() {
     let studio = Studio::new("compose-trademark");
     // By default a logo is kept, so there is nothing to draw and nothing to report.
     let default = disc_project(&studio, json!({}));
@@ -953,7 +964,7 @@ fn replacing_a_logo_or_using_a_logo_icon_is_reported_with_a_trademark_notice() {
     // Replaced with a button of the user's making: one notice, however it is replaced.
     for settings in [
         json!({ "mode": "compose" }),
-        json!({ "mode": "compose", "icon": { "ref": "lucide:message-circle" } }),
+        json!({ "mode": "compose", "symbol": { "ref": "lucide:message-circle" } }),
         json!({ "mode": "baseOnly" }),
     ] {
         let project = disc_project(&studio, json!({ "buttons": { DISCORD: settings.clone() } }));
@@ -967,10 +978,10 @@ fn replacing_a_logo_or_using_a_logo_icon_is_reported_with_a_trademark_notice() {
         assert_eq!(notices[0].level, NoteLevel::Warning);
         assert!(notices[0].message.contains("trademark"));
     }
-    // A logo icon on a button that is no logo is reported too, and an ordinary icon is not.
+    // A logo symbol on a button that is no logo is reported too, and an ordinary symbol is not.
     let logo = disc_project(
         &studio,
-        json!({ "buttons": { INFO: { "icon": { "ref": "phosphor:youtube-logo" } } } }),
+        json!({ "buttons": { INFO: { "symbol": { "ref": "phosphor:youtube-logo" } } } }),
     );
     let drawn = studio.draw(&logo, INFO).expect("drawn");
     let notice = drawn
@@ -993,9 +1004,9 @@ fn a_button_that_cannot_be_drawn_says_why_and_is_left_to_be_kept() {
             "template",
         ),
         (
-            json!({ "icon": { "ref": format!("user:{gone}") } }),
+            json!({ "symbol": { "ref": format!("user:{gone}") } }),
             NoteCode::MissingAsset,
-            "icon",
+            "symbol",
         ),
         (
             json!({ "mode": "customArt", "art": gone }),
@@ -1003,8 +1014,8 @@ fn a_button_that_cannot_be_drawn_says_why_and_is_left_to_be_kept() {
             "custom art",
         ),
         (
-            json!({ "icon": { "ref": "phosphor:not-an-icon" } }),
-            NoteCode::MissingIcon,
+            json!({ "symbol": { "ref": "phosphor:not-an-icon" } }),
+            NoteCode::MissingSymbol,
             "not-an-icon",
         ),
     ];
@@ -1023,11 +1034,11 @@ fn a_button_that_cannot_be_drawn_says_why_and_is_left_to_be_kept() {
         assert!(note.message.contains(word), "{}", note.message);
         assert!(note.message.contains("kept as it is"), "{}", note.message);
     }
-    // A template is not an icon.
+    // A template is not a symbol.
     let template = studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle);
     let wrong_kind = disc_project(
         &studio,
-        json!({ "buttons": { INFO: { "icon": { "ref": format!("user:{template}") } } } }),
+        json!({ "buttons": { INFO: { "symbol": { "ref": format!("user:{template}") } } } }),
     );
     assert!(studio.draw(&wrong_kind, INFO).is_err());
 
@@ -1046,16 +1057,16 @@ fn a_button_that_cannot_be_drawn_says_why_and_is_left_to_be_kept() {
         .expect("note");
     assert_eq!(note.level, NoteLevel::Info);
 
-    // A set without the meaning: the preset's icon, mentioned.
+    // A set without the meaning: the preset's symbol, mentioned.
     let fallback = disc_project(
         &studio,
-        json!({ "buttons": { DISCORD: { "mode": "compose", "icon": { "set": "lucide" } } } }),
+        json!({ "buttons": { DISCORD: { "mode": "compose", "symbol": { "set": "lucide" } } } }),
     );
     let drawn = studio.draw(&fallback, DISCORD).expect("drawn");
     assert!(drawn
         .notes
         .iter()
-        .any(|note| note.code == NoteCode::IconSetFallback && note.level == NoteLevel::Info));
+        .any(|note| note.code == NoteCode::SymbolSetFallback && note.level == NoteLevel::Info));
 }
 
 #[test]
@@ -1067,7 +1078,7 @@ fn the_same_settings_always_give_the_same_pixels() {
         "template": { "id": studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle) },
         "tint": "#FF0000",
         "label": { "text": "Info" },
-        "menuFx": { "icon": { "effects": { "stroke": { "size": 6 } } }, "template": { "effects": { "dropShadow": {} } } }
+        "menuFx": { "symbol": { "effects": { "stroke": { "size": 6 } } }, "template": { "effects": { "dropShadow": {} } } }
     } }),
     );
     let first = studio.draw(&project, INFO).expect("drawn");
@@ -1095,8 +1106,8 @@ fn the_same_settings_always_give_the_same_pixels() {
 fn a_templates_own_slots_replace_the_catalogs() {
     let studio = Studio::new("compose-slots");
     let mut manifest = TemplateManifest::whole(Shape::Circle);
-    // The icon in the top left quarter of the face, a third of its size.
-    manifest.slots.icon = Some(TemplateSlot {
+    // The symbol in the top left quarter of the face, a third of its size.
+    manifest.slots.symbol = Some(TemplateSlot {
         cx: 0.3,
         cy: 0.3,
         w: 0.3,
@@ -1117,14 +1128,14 @@ fn a_templates_own_slots_replace_the_catalogs() {
     let drawn = studio.draw(&project, INFO).expect("drawn");
     let (width, height) = canvas_of(INFO, Quality::Uhd);
     let face = FACE_OF_CANVAS * width.min(height) as f32;
-    let icon = bounds_of_color(&drawn.image, RED).expect("icon");
+    let symbol = bounds_of_color(&drawn.image, RED).expect("symbol");
     assert!(
-        close(icon.2.max(icon.3) as f32, 0.3 * face, 2.0),
-        "{icon:?}"
+        close(symbol.2.max(symbol.3) as f32, 0.3 * face, 2.0),
+        "{symbol:?}"
     );
     let face_left = (width as f32 - face) / 2.0;
     let face_top = (height as f32 - face) / 2.0;
-    let (cx, cy) = center_of(icon);
+    let (cx, cy) = center_of(symbol);
     assert!(
         close(cx, face_left + 0.3 * face, 1.5) && close(cy, face_top + 0.3 * face, 1.5),
         "{cx},{cy}"
@@ -1138,10 +1149,10 @@ fn a_templates_own_slots_replace_the_catalogs() {
     let disc = bounds_of_color(&drawn.image, GREEN).expect("disc");
     assert!(close(disc.2 as f32, face / 2.0, 2.0), "{disc:?}");
     assert!(close(center_of(disc).0, width as f32 / 2.0, 1.0));
-    let icon = bounds_of_color(&drawn.image, RED).expect("icon");
+    let symbol = bounds_of_color(&drawn.image, RED).expect("symbol");
     assert!(
-        close(icon.2.max(icon.3) as f32, 0.15 * face, 2.0),
-        "{icon:?}"
+        close(symbol.2.max(symbol.3) as f32, 0.15 * face, 2.0),
+        "{symbol:?}"
     );
 }
 
@@ -1212,7 +1223,7 @@ fn a_manifest_is_suggested_from_the_picture_and_a_broken_one_is_refused() {
         m.qualities.insert(Quality::Uhd, "ab".repeat(32));
     })
     .is_err());
-    assert!(check(|m| m.slots.icon = Some(TemplateSlot {
+    assert!(check(|m| m.slots.symbol = Some(TemplateSlot {
         cx: 0.5,
         cy: 0.5,
         w: 0.0,
@@ -1228,14 +1239,29 @@ fn a_manifest_is_suggested_from_the_picture_and_a_broken_one_is_refused() {
     let manifest: TemplateManifest = serde_json::from_value(json!({
         "shape": "circle", "fit": "contain",
         "face": { "x": 0.03, "y": 0.02, "w": 0.94, "h": 0.94 },
-        "slots": { "icon": { "cx": 0.5, "cy": 0.5, "w": 0.6, "h": 0.6, "padding": 0.05, "alignX": "left" } },
+        "slots": { "symbol": { "cx": 0.5, "cy": 0.5, "w": 0.6, "h": 0.6, "padding": 0.05, "alignX": "left" } },
         "later": true
     }))
     .expect("manifest");
     assert!(manifest.check().is_ok());
-    assert_eq!(manifest.slots.icon.expect("slot").padding, 0.05);
+    assert_eq!(manifest.slots.symbol.expect("slot").padding, 0.05);
     assert_eq!(
         serde_json::to_value(&manifest).expect("json")["later"],
         json!(true)
     );
+
+    // A manifest from when symbols were called icons is read, and written with the new names.
+    let slot = json!({ "cx": 0.5, "cy": 0.4, "w": 0.6, "h": 0.6 });
+    let old: TemplateManifest = serde_json::from_value(json!({
+        "shape": "circle", "fit": "contain",
+        "face": { "x": 0.03, "y": 0.02, "w": 0.94, "h": 0.94 },
+        "slots": { "icon": slot, "iconWithLabel": slot }
+    }))
+    .expect("old names");
+    assert_eq!(old.slots.symbol.expect("slot").cy, 0.4);
+    assert_eq!(old.slots.symbol_with_label.expect("slot").cy, 0.4);
+    let written = serde_json::to_value(&old).expect("json");
+    let slots = written["slots"].as_object().expect("slots");
+    assert!(slots.contains_key("symbol") && slots.contains_key("symbolWithLabel"));
+    assert!(!slots.contains_key("icon") && !slots.contains_key("iconWithLabel"));
 }
