@@ -147,21 +147,18 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "Extra et capsule",
-    showPreview: "Afficher l’aperçu",
-    apply: "Appliquer à l’icône",
-    applying: "Application…",
-    applyHint:
-      "Ajoute ces effets à l’icône en une seule étape que vous pouvez annuler. Aucune autre icône n’est modifiée.",
+    onThisIcon: "Effets sur cette icône",
     generatedGlow:
-      "Le glow généré ne reçoit pas d’effets. Il est redessiné autour de l’icône après l’application.",
+      "Le glow généré ne reçoit pas d’effets. Il est redessiné autour de l’icône avec ses effets.",
     notices: {
       noIcon: "Ouvrez une feuille d’icône pour utiliser Icon FX.",
-      noEffect: "Activez un effet pour le voir sur cette icône.",
+      noEffect: "Activez un effet. Il s’applique aussitôt à cette icône.",
       noSprites: "Cette icône n’a aucun sprite des types activés.",
-      previewing: "Ceci est un aperçu. Appliquez-le pour conserver les effets.",
-      previewOff: "L’aperçu est désactivé. Vous pouvez quand même appliquer les effets.",
-      applied: "Effets appliqués. Enregistrez l’icône pour les conserver.",
-      iconChanged: "L’icône a changé avant que les effets soient prêts. Appliquez-les à nouveau.",
+      off:
+        "Les effets sont désactivés sur cette icône. Modifiez un réglage ou activez-les pour utiliser ce style.",
+      drawing: "Application des effets…",
+      unsaved: "Les effets sont sur cette icône. Enregistrez-la pour les conserver.",
+      saved: "Les effets sont sur cette icône et enregistrés.",
     },
   },
   dialogs: {

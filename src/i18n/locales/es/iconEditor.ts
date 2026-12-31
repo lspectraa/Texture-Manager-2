@@ -159,22 +159,18 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
   },
   iconFx: {
     extraAndCapsule: "Extra y cápsula",
-    showPreview: "Mostrar vista previa",
-    apply: "Aplicar al icono",
-    applying: "Aplicando…",
-    applyHint:
-      "Añade estos efectos al icono en un solo paso que puedes deshacer. No se cambia ningún otro icono.",
+    onThisIcon: "Efectos en este icono",
     generatedGlow:
-      "El brillo generado no recibe efectos. Se vuelve a dibujar alrededor del icono después de aplicarlos.",
+      "El brillo generado no recibe efectos. Se vuelve a dibujar alrededor del icono con sus efectos.",
     notices: {
       noIcon: "Abre una hoja de icono para usar Icon FX.",
-      noEffect: "Activa un efecto para verlo en este icono.",
+      noEffect: "Activa un efecto. Se aplica a este icono al instante.",
       noSprites: "Este icono no tiene sprites de los tipos activados.",
-      previewing: "Esto es una vista previa. Aplícala para conservar los efectos.",
-      previewOff: "La vista previa está desactivada. Aun así puedes aplicar los efectos.",
-      applied: "Efectos aplicados. Guarda el icono para conservarlos.",
-      iconChanged:
-        "El icono cambió antes de que los efectos estuvieran listos. Aplícalos de nuevo.",
+      off:
+        "Los efectos están desactivados en este icono. Cambia un ajuste o actívalos para usar este estilo.",
+      drawing: "Aplicando los efectos…",
+      unsaved: "Los efectos están en este icono. Guárdalo para conservarlos.",
+      saved: "Los efectos están en este icono y guardados.",
     },
   },
   dialogs: {

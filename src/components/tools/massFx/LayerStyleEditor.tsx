@@ -13,8 +13,8 @@ import {
   type FxTool,
   type MassFxEffect,
   type MassFxEffectKind,
-  type MassFxHistory,
   type MassFxHistoryAction,
+  type MassFxOptions,
   type MassFxStyle,
 } from "../../../domain/massFx";
 import { useMissingPatterns } from "../../../hooks/useCustomPatterns";
@@ -56,9 +56,15 @@ function initialSelection(style: MassFxStyle): MassFxSelection {
   return row ? { page: "effect", index: row.index } : { page: "blending" };
 }
 
+/** The options that hold the style, and whether there are steps to undo and to redo. */
+export type LayerStyleHistory = {
+  past: readonly unknown[];
+  present: MassFxOptions;
+  future: readonly unknown[];
+};
+
 type LayerStyleEditorProps = {
-  /** The options that hold the style, with their undo and redo steps. */
-  history: MassFxHistory;
+  history: LayerStyleHistory;
   onHistory: (action: MassFxHistoryAction) => void;
   /** Icon FX has smaller limits than Mass FX, and buttons beside its sliders. */
   tool?: FxTool;

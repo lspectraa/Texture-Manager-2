@@ -79,17 +79,19 @@ import {
 } from "../../services/tauriIconEditor";
 import {
   clearIconEditorHistory,
-  cloneIconEditorEditSnapshot,
+  cloneIconEditorSpriteEdits,
   commitIconEditorHistory,
-  emptyIconEditorEditSnapshot,
-  iconEditorEditSnapshotsEqual,
+  iconEditorSpriteEditsEqual,
+  initialIconEditorHistory,
   loadIconEditorHistory,
   redoIconEditorHistory,
   saveIconEditorHistory,
+  setIconEditorIconFx,
+  settleIconEditorIconFx,
   undoIconEditorHistory,
-  type IconEditorEditSnapshot,
   type IconEditorHistoryState,
   type IconEditorSerializedTextureEdit,
+  type IconEditorSpriteEdits,
 } from "../../services/iconEditorHistory";
 import { useIconEditorGeneratedGlow } from "../../hooks/useIconEditorGeneratedGlow";
 import {
@@ -121,22 +123,29 @@ import {
 import {
   drawIconFx,
   iconFxEdits,
-  iconFxIconKey,
-  isIconFxDrawingOf,
+  iconFxFramesOf,
+  iconFxOriginals,
+  iconFxStyleOf,
+  sameTextureEdit,
   type IconFxDrawing,
+  type IconFxFrame,
   type IconFxIcon,
+  type SavedIconFx,
 } from "../../utils/iconEditorIconFx";
-import { useIconFxPreview } from "../../hooks/useIconFxPreview";
+import { useIconFxDrawing, type IconFxProblem } from "../../hooks/useIconFxDrawing";
 import { useStageFitAboveSheet } from "../../hooks/useStageFitAboveSheet";
+import { useWhenSettled } from "../../hooks/useWhenSettled";
 import { useDrawnOptions } from "../../hooks/useCustomPatterns";
-import { useIconFxHistory } from "../../hooks/useMassFxHistory";
+import { lastIconFxOptions, useKeptIconFxOptions } from "../../hooks/useMassFxHistory";
 import {
+  defaultIconFxOptions,
   hasMassFxSpriteType,
   massFxStyleDoesSomething,
+  type MassFxHistoryAction,
   type MassFxOptions,
 } from "../../domain/massFx";
 import { IconEditorColorControls, TINT_TARGETS, type TintTarget } from "./IconEditorColorControls";
-import { IconFxActions, IconFxControls, type IconFxNotice } from "./IconEditorIconFx";
+import { IconFxControls, IconFxStatus, type IconFxNotice } from "./IconEditorIconFx";
 import { generateSecondarySprite } from "../../utils/iconEditorGeneratedSecondary";
 import { IconEditorGeneratedGlowControls } from "./IconEditorGeneratedGlowControls";
 import { IconEditorGeneratedSecondaryControls } from "./IconEditorGeneratedSecondaryControls";
@@ -167,7 +176,7 @@ type DragState = {
   startClientX: number;
   startClientY: number;
   startOffset: IconEditorPoint;
-  historyStartSnapshot: IconEditorEditSnapshot;
+  historyStartSnapshot: IconEditorSpriteEdits;
 };
 
 const BASE_ROLES: IconLayerRole[] = ["glow", "secondary", "primary", "extra"];
@@ -566,6 +575,21 @@ function stripGraphicsTierSuffix(stem: string): string {
   return stem;
 }
 
+function plistStem(plistPath: string): string {
+  return plistPath.split(/[/\\]/).pop()?.replace(/\.plist$/i, "") ?? "";
+}
+
+/** The name a frame gets when its sheet is renamed, as `apply_rename_replacements` gives it. */
+function renamedFrameName(name: string, oldStem: string, newStem: string): string {
+  const replaced = (text: string, from: string, to: string): string =>
+    from ? text.split(from).join(to) : text;
+  return replaced(
+    replaced(name, oldStem, newStem),
+    stripGraphicsTierSuffix(oldStem),
+    stripGraphicsTierSuffix(newStem),
+  );
+}
+
 function ensurePlistSavePath(path: string): string {
   const trimmed = path.trim();
   return /\.plist$/i.test(trimmed) ? trimmed : `${trimmed}.plist`;
@@ -773,6 +797,36 @@ const buildSplitCanvasMap = async (frames: IconEditorExtractedFrame[]): Promise<
     canvases[frame.name] = cropCanvasByTrimInsets(full, trim);
   }
   return { canvases, fullCanvases, trimByFrameName };
+};
+
+/** `savedIconFx` for the file that was just read, if that is the file it was put into. */
+const iconFxInSheet = (
+  options: LoadSheetOptions | undefined,
+  frames: readonly IconEditorFrameInfo[],
+  fullCanvases: Record<string, HTMLCanvasElement>,
+  trimByFrameName: Record<string, TrimInsets>,
+): IconFxInFile | null => {
+  if (!options?.savedIconFx) {
+    return null;
+  }
+  const { savedIconFx, expectedPngs } = options;
+  const originals: IconFxInFile["originals"] = {};
+  const offsetShift: IconFxInFile["offsetShift"] = {};
+  for (const [name, original] of Object.entries(savedIconFx.originals)) {
+    const frame = frames.find((entry) => entry.name === name);
+    const canvas = fullCanvases[name];
+    if (!frame || !canvas || (expectedPngs && canvasToPngDataUrl(canvas) !== expectedPngs[name])) {
+      return null;
+    }
+    originals[name] = { ...original, textureRotated: frame.textureRotated };
+    const inFile = mergeAdjustedSpriteOffset(frame.spriteOffset, trimByFrameName[name]);
+    const below = mergeAdjustedSpriteOffset(
+      original.spriteOffset,
+      trimTransparentEdgesFromCanvas(original.sourceCanvas),
+    );
+    offsetShift[name] = { x: inFile.x - below.x, y: inFile.y - below.y };
+  }
+  return { iconFx: savedIconFx.iconFx, originals, offsetShift };
 };
 
 const suggestRoleMap = (frames: IconEditorFrameInfo[]): Record<IconLayerRole, string> => {
@@ -1099,6 +1153,41 @@ function SpriteOffsetAxisControls({
   );
 }
 
+/** The effects in the file of the open sheet, for as long as the editor knows what is below them. */
+type IconFxInFile = SavedIconFx & {
+  /** From where a sprite is without the effects to where the file has it. */
+  offsetShift: Record<string, IconEditorPoint>;
+};
+
+type LoadSheetOptions = {
+  omitBusy?: boolean;
+  resetHistory?: boolean;
+  /** The effects the editor put into the file, and the sprites below them. */
+  savedIconFx?: SavedIconFx;
+  /** The pictures `savedIconFx` is about. It is dropped when the file has others. */
+  expectedPngs?: Record<string, string>;
+  /** Keeps a change of the effects that is not in the file, as a step to undo. */
+  keepIconFx?: boolean;
+};
+
+/** What saving and exporting need of the render that is on the page once they are ready. */
+type LatestIcon = {
+  whenSettled: () => Promise<void>;
+  collect: (frames: Record<string, IconFxFrame>) => SheetWrite;
+  icon: IconFxIcon | null;
+  style: MassFxOptions | null;
+  /** The effects as they are set now, on the icon as it is now. */
+  drawing: IconFxDrawing | null;
+  problem: IconFxProblem | null;
+};
+
+type SheetWrite = {
+  updates: { name: string; spriteOffset: IconEditorPoint }[];
+  removedFrameNames: string[];
+  frameTextureUpdates: IconEditorFrameTextureUpdate[];
+  savedIconFx: SavedIconFx;
+};
+
 export function IconEditorToolPanel() {
   const { t } = useTranslation("iconEditor");
   const [sheetInfo, setSheetInfo] = useState<IconEditorSheetInfo | null>(null);
@@ -1111,20 +1200,11 @@ export function IconEditorToolPanel() {
     Record<string, PendingFrameTextureEdit>
   >({});
   const [generatedGlowFrames, setGeneratedGlowFrames] = useState<GeneratedGlowFrame[]>([]);
-  const [iconFxHistory, dispatchIconFx] = useIconFxHistory();
-  /** The sprites with the Icon FX style, while the preview shows them. */
+  /** The sprites with the effects, drawn last. */
   const [iconFxDrawing, setIconFxDrawing] = useState<IconFxDrawing | null>(null);
-  const [iconFxPreviewOn, setIconFxPreviewOn] = useState(true);
-  /**
-   * The style that was put on the icon last, and `iconFxIconKey` of the icon it gave. Its preview
-   * waits until the style changes: it would show the effects twice, or hide that they were undone.
-   */
-  const [iconFxApplied, setIconFxApplied] = useState<{
-    options: MassFxOptions;
-    iconKey: string;
-  } | null>(null);
-  const [isApplyingIconFx, setIsApplyingIconFx] = useState(false);
-  const [iconFxApplyNotice, setIconFxApplyNotice] = useState<IconFxNotice | null>(null);
+  const [iconFxInFile, setIconFxInFile] = useState<IconFxInFile | null>(null);
+  const iconFxInFileRef = useRef(iconFxInFile);
+  iconFxInFileRef.current = iconFxInFile;
   const [glowGenByKey, setGlowGenByKey] = useState<Record<string, GlowGenSettings>>({});
   const [committedGlowSignature, setCommittedGlowSignature] = useState("");
   /** Component (`glowGenKeyForComponent`) where Generate secondary found nothing to fill. */
@@ -1151,11 +1231,18 @@ export function IconEditorToolPanel() {
   /** `roleMap.extra` after last successful load/save; used for Save / Unsaved when extra mapping changes only. */
   const [extraMappingBaseline, setExtraMappingBaseline] = useState("");
   const [offsetEdits, setOffsetEdits] = useState<Record<string, IconEditorPoint>>({});
-  const [editHistory, setEditHistory] = useState<IconEditorHistoryState>(() => ({
-    past: [],
-    present: emptyIconEditorEditSnapshot(),
-    future: [],
-  }));
+  const [editHistory, setEditHistory] = useState<IconEditorHistoryState>(() =>
+    initialIconEditorHistory({ options: lastIconFxOptions(), on: false }),
+  );
+  const iconFx = editHistory.present.iconFx;
+  useKeptIconFxOptions(iconFx.options);
+  /** The same object until the style changes, or a pattern of the user's that it draws with. */
+  const iconFxOptions = useDrawnOptions(iconFx.options);
+  /** `iconFxOptions` while the icon has effects. */
+  const iconFxStyle = useMemo(
+    () => iconFxStyleOf({ options: iconFxOptions, on: iconFx.on }),
+    [iconFx.on, iconFxOptions],
+  );
   const offsetEditsRef = useRef(offsetEdits);
   offsetEditsRef.current = offsetEdits;
   const roleMapExtraRef = useRef(roleMap.extra);
@@ -1163,6 +1250,7 @@ export function IconEditorToolPanel() {
   const editHistoryRef = useRef(editHistory);
   editHistoryRef.current = editHistory;
   const activePlistPathRef = useRef<string | null>(null);
+  const latestIconRef = useRef<LatestIcon | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [activeTintTarget, setActiveTintTarget] = useState<TintTarget>("primary");
   const [tintByTarget, setTintByTarget] = useState<Record<TintTarget, string>>(() => ({
@@ -1204,6 +1292,8 @@ export function IconEditorToolPanel() {
   }, [autoResolutionZoom]);
   const glowGenJobsRef = useRef<GlowGenJob[]>([]);
   const isGeneratingGlowRef = useRef(false);
+  const generatedGlowFramesRef = useRef(generatedGlowFrames);
+  generatedGlowFramesRef.current = generatedGlowFrames;
   const lastObservedScrollportHeightRef = useRef(0);
   const stageScrollPortRef = useRef<HTMLDivElement | null>(null);
   const focusStageAnchorRafRef = useRef<number | null>(null);
@@ -1428,47 +1518,52 @@ export function IconEditorToolPanel() {
     [sheetInfo?.plistPath],
   );
 
-  /** What Apply would commit, while the Icon FX preview shows it. Only the stage reads this. */
-  const iconFxPreviewEdits = useMemo(() => {
-    const spriteCanvas = (name: string): HTMLCanvasElement | undefined =>
-      pendingTextureEdits[name]?.sourceCanvas ?? fullFrameCanvases[name];
-    // The icon can change before the preview hook has heard of it.
-    if (
-      !iconFxDrawing ||
-      !isIconFxDrawingOf(iconFxDrawing, sheetInfo?.plistPath ?? null, spriteCanvas)
-    ) {
+  /** A sprite without the effects, edits included. */
+  const spriteCanvas = useCallback(
+    (name: string): HTMLCanvasElement | undefined =>
+      pendingTextureEdits[name]?.sourceCanvas ?? fullFrameCanvases[name],
+    [fullFrameCanvases, pendingTextureEdits],
+  );
+
+  /** The sprites with the effects, or `null` without any. The edits below them stay as they are. */
+  const hasIconFx = iconFxStyle !== null;
+  const styledFrames = useMemo((): Record<string, IconFxFrame> | null => {
+    if (!hasIconFx || !iconFxDrawing) {
       return null;
     }
-    return iconFxEdits(iconFxDrawing.frames, {
-      frameMap,
-      trimByFrameName: effectiveTrimByFrameName,
-      pendingTextureEdits,
-      offsetEdits,
-    });
-  }, [
-    effectiveTrimByFrameName,
-    frameMap,
-    fullFrameCanvases,
-    iconFxDrawing,
-    offsetEdits,
-    pendingTextureEdits,
-    sheetInfo?.plistPath,
-  ]);
+    const frames = iconFxFramesOf(iconFxDrawing, spriteCanvas);
+    // Glow Maker has taken these over since they were drawn.
+    for (const { frameName } of generatedGlowFrames) {
+      delete frames[frameName];
+    }
+    return frames;
+  }, [generatedGlowFrames, hasIconFx, iconFxDrawing, spriteCanvas]);
+  const styledEdits = useMemo(
+    () =>
+      styledFrames &&
+      iconFxEdits(styledFrames, {
+        frameMap,
+        trimByFrameName: effectiveTrimByFrameName,
+        pendingTextureEdits,
+        offsetEdits,
+      }),
+    [effectiveTrimByFrameName, frameMap, offsetEdits, pendingTextureEdits, styledFrames],
+  );
 
-  /** The sprites as the stage draws them: those of the editor, or with the Icon FX preview. */
+  /** The sprites as the stage draws them: those of the editor, with the effects on them. */
   const stageSprites = useMemo(() => {
     const sprites = {
       frameMap,
       trimByFrameName: effectiveTrimByFrameName,
       canvases: displayFrameCanvases,
     };
-    if (!iconFxDrawing || !iconFxPreviewEdits) {
+    if (!styledFrames || !styledEdits) {
       return sprites;
     }
     const frames = new Map(frameMap);
     const trims = { ...effectiveTrimByFrameName };
     const canvases = { ...displayFrameCanvases };
-    for (const [name, edit] of Object.entries(iconFxPreviewEdits.textureEdits)) {
+    for (const [name, edit] of Object.entries(styledEdits.textureEdits)) {
       const frame = frameMap.get(name);
       if (frame) {
         frames.set(name, {
@@ -1478,16 +1573,16 @@ export function IconEditorToolPanel() {
           spriteOffset: edit.spriteOffset,
         });
       }
-      trims[name] = iconFxDrawing.frames[name].trim;
-      canvases[name] = iconFxDrawing.frames[name].displayCanvas;
+      trims[name] = styledFrames[name].trim;
+      canvases[name] = styledFrames[name].displayCanvas;
     }
     return { frameMap: frames, trimByFrameName: trims, canvases };
   }, [
     displayFrameCanvases,
     effectiveTrimByFrameName,
     frameMap,
-    iconFxDrawing,
-    iconFxPreviewEdits,
+    styledEdits,
+    styledFrames,
   ]);
 
   /** Vertical anchor from floor + primary plist geometry (base offset only; ignores unsaved drag edits). */
@@ -1559,8 +1654,8 @@ export function IconEditorToolPanel() {
       offsetEditsValue: Record<string, IconEditorPoint>,
       roleMapExtraValue: string,
       textureEditsValue: Record<string, PendingFrameTextureEdit>,
-    ): IconEditorEditSnapshot =>
-      cloneIconEditorEditSnapshot({
+    ): IconEditorSpriteEdits =>
+      cloneIconEditorSpriteEdits({
         offsetEdits: offsetEditsValue,
         roleMapExtra: roleMapExtraValue,
         textureEdits: serializeTextureEdits(textureEditsValue),
@@ -1580,8 +1675,8 @@ export function IconEditorToolPanel() {
     [effectiveTrimByFrameName, frameMap],
   );
 
-  const applyEditSnapshot = useCallback((snapshot: IconEditorEditSnapshot) => {
-    const next = cloneIconEditorEditSnapshot(snapshot);
+  const applyEditSnapshot = useCallback((snapshot: IconEditorSpriteEdits) => {
+    const next = cloneIconEditorSpriteEdits(snapshot);
     setOffsetEdits(next.offsetEdits);
     setRoleMap((previous) => ({ ...previous, extra: next.roleMapExtra }));
     const generation = ++textureEditsGenerationRef.current;
@@ -1593,20 +1688,16 @@ export function IconEditorToolPanel() {
   }, []);
 
   const commitEditSnapshot = useCallback(
-    (nextPresent: IconEditorEditSnapshot) => {
+    (edits: IconEditorSpriteEdits) => {
       const plistPath = activePlistPathRef.current;
-      const present = cloneIconEditorEditSnapshot(nextPresent);
       setEditHistory((previous) => {
-        const nextHistory = commitIconEditorHistory(previous, present);
-        if (nextHistory === previous) {
-          return previous;
-        }
-        if (plistPath) {
-          saveIconEditorHistory(plistPath, nextHistory);
+        const nextHistory = commitIconEditorHistory(previous, edits);
+        if (nextHistory !== previous && plistPath) {
+          saveIconEditorHistory(plistPath, nextHistory, iconFxInFileRef.current?.offsetShift);
         }
         return nextHistory;
       });
-      applyEditSnapshot(present);
+      applyEditSnapshot(edits);
     },
     [applyEditSnapshot],
   );
@@ -1614,35 +1705,72 @@ export function IconEditorToolPanel() {
   const canUndoEdits = editHistory.past.length > 0;
   const canRedoEdits = editHistory.future.length > 0;
 
-  const undoEdits = useCallback(() => {
-    const plistPath = activePlistPathRef.current;
-    setEditHistory((previous) => {
-      const nextHistory = undoIconEditorHistory(previous);
-      if (!nextHistory) {
-        return previous;
-      }
-      if (plistPath) {
-        saveIconEditorHistory(plistPath, nextHistory);
-      }
-      applyEditSnapshot(nextHistory.present);
-      return nextHistory;
-    });
-  }, [applyEditSnapshot]);
+  const goToStep = useCallback(
+    (step: (history: IconEditorHistoryState) => IconEditorHistoryState | null) => {
+      const plistPath = activePlistPathRef.current;
+      setEditHistory((previous) => {
+        const nextHistory = step(previous);
+        if (!nextHistory) {
+          return previous;
+        }
+        // A step that only changed the effects leaves the sprites, and their pictures, alone.
+        if (!iconEditorSpriteEditsEqual(previous.present, nextHistory.present)) {
+          if (plistPath) {
+            saveIconEditorHistory(plistPath, nextHistory, iconFxInFileRef.current?.offsetShift);
+          }
+          applyEditSnapshot(nextHistory.present);
+        }
+        return nextHistory;
+      });
+    },
+    [applyEditSnapshot],
+  );
+  const undoEdits = useCallback(() => goToStep(undoIconEditorHistory), [goToStep]);
+  const redoEdits = useCallback(() => goToStep(redoIconEditorHistory), [goToStep]);
 
-  const redoEdits = useCallback(() => {
-    const plistPath = activePlistPathRef.current;
-    setEditHistory((previous) => {
-      const nextHistory = redoIconEditorHistory(previous);
-      if (!nextHistory) {
-        return previous;
+  /** The history of Icon FX is the one of the icon: every change of the style is a change of it. */
+  const onIconFxHistory = useCallback(
+    (action: MassFxHistoryAction): void => {
+      switch (action.type) {
+        case "set":
+          setEditHistory((history) => {
+            const { options, on } = history.present.iconFx;
+            // A control that reports the value it already has does not switch the effects on.
+            const isChange = JSON.stringify(options) !== JSON.stringify(action.options);
+            return setIconEditorIconFx(
+              history,
+              { options: action.options, on: isChange || on },
+              action.key,
+            );
+          });
+          return;
+        case "reset":
+          setEditHistory((history) =>
+            setIconEditorIconFx(history, { options: defaultIconFxOptions(), on: false }),
+          );
+          return;
+        case "settle":
+          setEditHistory(settleIconEditorIconFx);
+          return;
+        case "undo":
+          undoEdits();
+          return;
+        case "redo":
+          redoEdits();
+          return;
+        default: {
+          const _exhaustive: never = action;
+          return _exhaustive;
+        }
       }
-      if (plistPath) {
-        saveIconEditorHistory(plistPath, nextHistory);
-      }
-      applyEditSnapshot(nextHistory.present);
-      return nextHistory;
-    });
-  }, [applyEditSnapshot]);
+    },
+    [redoEdits, undoEdits],
+  );
+  const switchIconFx = useCallback((on: boolean): void => {
+    setEditHistory((history) =>
+      setIconEditorIconFx(history, { ...history.present.iconFx, on }),
+    );
+  }, []);
 
   const bumpSpriteOffset = useCallback(
     (frameName: string, axis: "x" | "y", sign: number, step: number = OFFSET_STEP) => {
@@ -1857,14 +1985,46 @@ export function IconEditorToolPanel() {
     [effectiveTrimByFrameName, frameMap, generatedGlowFrames, offsetEdits],
   );
 
+  /** Where the stage has a sprite: effects can make it grow more to one side than to the other. */
+  const getStageOffset = useCallback(
+    (frameName: string): IconEditorPoint =>
+      styledEdits?.offsets[frameName] ?? getEffectiveOffset(frameName),
+    [getEffectiveOffset, styledEdits],
+  );
+
+  /** The sprite is the one below the effects in the file, and not an edit of the user's. */
+  const isBelowIconFxInFile = useCallback(
+    (name: string): boolean => {
+      const [edit, original] = [pendingTextureEdits[name], iconFxInFile?.originals[name]];
+      return edit !== undefined && original !== undefined && sameTextureEdit(edit, original);
+    },
+    [iconFxInFile, pendingTextureEdits],
+  );
+  const iconFxDirty = useMemo(() => {
+    const inFile = iconFxInFile ? iconFxStyleOf(iconFxInFile.iconFx) : null;
+    if (!iconFxStyle || inFile) {
+      return JSON.stringify(iconFxStyle) !== JSON.stringify(inFile);
+    }
+    // None of the icon's sprites may be of a type that gets the effects.
+    return !(
+      iconFxDrawing?.options === iconFxStyle && Object.keys(iconFxDrawing.frames).length === 0
+    );
+  }, [iconFxDrawing, iconFxInFile, iconFxStyle]);
+
   const offsetDirty = Object.keys(offsetEdits).length > 0;
-  const textureDirty = Object.keys(pendingTextureEdits).length > 0;
+  const textureDirty = Object.keys(pendingTextureEdits).some((name) => !isBelowIconFxInFile(name));
   const glowSettingsSignature = glowGenSettingsSignature(glowGenByKey);
   const generatedGlowDirty =
     glowSettingsSignature.length > 0 && glowSettingsSignature !== committedGlowSignature;
   const extraMappingDirty =
     sheetInfo !== null && roleMap.extra.trim() !== extraMappingBaseline.trim();
-  const dirty = offsetDirty || extraMappingDirty || textureDirty || generatedGlowDirty;
+  const hasIcon = sheetInfo !== null || textureDirty;
+  const dirty =
+    offsetDirty ||
+    extraMappingDirty ||
+    textureDirty ||
+    generatedGlowDirty ||
+    (hasIcon && iconFxDirty);
   const canWriteSheet = Boolean(sheetInfo) || dirty;
   const saveStatusLabel = !sheetInfo && !dirty
     ? t("saveStatus.save")
@@ -1890,7 +2050,7 @@ export function IconEditorToolPanel() {
       : "tm-icon-editor-viewport-hud-save--saved";
 
   const loadSheet = useCallback(
-    async (plistPath: string, options?: { omitBusy?: boolean; resetHistory?: boolean }) => {
+    async (plistPath: string, options?: LoadSheetOptions) => {
       if (!plistPath.trim()) {
         return;
       }
@@ -1910,22 +2070,26 @@ export function IconEditorToolPanel() {
         const extracted = await extractIconEditorFrames(plistPath);
         const { canvases, fullCanvases, trimByFrameName: trims } = await buildSplitCanvasMap(extracted);
         const nextRoleMap = suggestRoleMap(info.frames);
-        const persistedHistory = resetHistory ? null : loadIconEditorHistory(plistPath);
+        // An icon that is opened has no effects until something is done in Icon FX. The style of
+        // the last icon is only there to start from.
+        const { options: lastOptions } = editHistoryRef.current.present.iconFx;
+        const persistedHistory = resetHistory
+          ? null
+          : loadIconEditorHistory(plistPath, { options: lastOptions, on: false });
+        const inFile = persistedHistory
+          ? null
+          : iconFxInSheet(options, info.frames, fullCanvases, trims);
         // With the sheet's own extra sprite: undoing the first edit goes back to this, and an empty
         // name would delete the sprite from the sheet.
-        const unedited: IconEditorEditSnapshot = {
-          ...emptyIconEditorEditSnapshot(),
-          roleMapExtra: nextRoleMap.extra,
-        };
-        const restoredSnapshot = persistedHistory?.present ?? unedited;
-        const nextHistory: IconEditorHistoryState = persistedHistory ?? {
-          past: [],
-          present: cloneIconEditorEditSnapshot(unedited),
-          future: [],
-        };
+        const nextHistory =
+          persistedHistory ??
+          initialIconEditorHistory(inFile?.iconFx ?? { options: lastOptions, on: false }, {
+            roleMapExtra: nextRoleMap.extra,
+            textureEdits: serializeTextureEdits(inFile?.originals ?? {}),
+          });
 
         if (persistedHistory) {
-          nextRoleMap.extra = restoredSnapshot.roleMapExtra;
+          nextRoleMap.extra = persistedHistory.present.roleMapExtra;
         }
 
         activePlistPathRef.current = plistPath;
@@ -1935,18 +2099,25 @@ export function IconEditorToolPanel() {
         );
         setRoleMap(nextRoleMap);
         setExtraMappingBaseline(nextRoleMap.extra.trim());
-        const restoredClone = cloneIconEditorEditSnapshot(restoredSnapshot);
-        setOffsetEdits(restoredClone.offsetEdits);
-        setEditHistory(nextHistory);
+        const restored = cloneIconEditorSpriteEdits(nextHistory.present);
+        setOffsetEdits(restored.offsetEdits);
+        setIconFxInFile(inFile);
+        // Without the sprites below the effects in the file, the effects would be put on twice.
+        const keepIconFx = options?.keepIconFx && (inFile !== null || !options.savedIconFx);
+        setEditHistory((previous) =>
+          keepIconFx
+            ? setIconEditorIconFx(nextHistory, previous.present.iconFx, previous.iconFxKey)
+            : nextHistory,
+        );
         setInspectorRole("primary");
         setTrimByFrameName(trims);
         setSplitFrameCanvases(canvases);
         setFullFrameCanvases(fullCanvases);
         const generation = ++textureEditsGenerationRef.current;
-        if (resetHistory) {
-          setPendingTextureEdits({});
+        if (!persistedHistory) {
+          setPendingTextureEdits(inFile?.originals ?? {});
         } else {
-          void deserializeTextureEdits(restoredClone.textureEdits).then((edits) => {
+          void deserializeTextureEdits(restored.textureEdits).then((edits) => {
             if (generation === textureEditsGenerationRef.current) {
               setPendingTextureEdits(edits);
             }
@@ -1986,12 +2157,7 @@ export function IconEditorToolPanel() {
       if (!selected?.trim()) {
         return;
       }
-      const previousPath = activePlistPathRef.current;
       await loadSheet(selected);
-      if (activePlistPathRef.current !== previousPath) {
-        // Another icon: the style is new to it, so its preview starts.
-        setIconFxApplied(null);
-      }
     } catch (error) {
       const message = invokeErrorMessage(error, t("errors:iconEditor.loadSheetFailed"));
       const parsed = toIconEditorErrorInfo(error, message);
@@ -2000,21 +2166,57 @@ export function IconEditorToolPanel() {
     }
   }, [loadSheet, t]);
 
+  /**
+   * For reading the file of the open sheet again: the effects it has, unless somebody else has
+   * changed their sprites by then. `nameOf` gives the names its frames will have.
+   */
+  const carryIconFx = useCallback(
+    (
+      nameOf: (frameName: string) => string = (name) => name,
+    ): Pick<LoadSheetOptions, "savedIconFx" | "expectedPngs"> => {
+      if (!iconFxInFile) {
+        return {};
+      }
+      const { iconFx: savedStyle, originals } = iconFxInFile;
+      const expectedPngs: Record<string, string> = {};
+      const renamed: SavedIconFx["originals"] = {};
+      for (const [name, original] of Object.entries(originals)) {
+        const canvas = fullFrameCanvases[name];
+        renamed[nameOf(name)] = original;
+        expectedPngs[nameOf(name)] = canvas ? canvasToPngDataUrl(canvas) : "";
+      }
+      return { savedIconFx: { iconFx: savedStyle, originals: renamed }, expectedPngs };
+    },
+    [fullFrameCanvases, iconFxInFile],
+  );
+
   const reloadSheet = useCallback(async () => {
     if (!sheetInfo?.plistPath?.trim()) {
       return;
     }
-    await loadSheet(sheetInfo.plistPath, { omitBusy: true, resetHistory: true });
-  }, [loadSheet, sheetInfo?.plistPath]);
+    await loadSheet(sheetInfo.plistPath, {
+      omitBusy: true,
+      resetHistory: true,
+      ...carryIconFx(),
+    });
+  }, [carryIconFx, loadSheet, sheetInfo?.plistPath]);
 
-  const collectSheetWritePayload = useCallback(() => {
+  /** What to write for the icon with the effects in `frames`, and what to go on from after that. */
+  const collectSheetWrite = useCallback((frames: Record<string, IconFxFrame>): SheetWrite => {
+    const known = {
+      frameMap,
+      trimByFrameName: effectiveTrimByFrameName,
+      pendingTextureEdits,
+      offsetEdits,
+    };
+    const styled = iconFxEdits(frames, known);
     const lockedGlowNames = new Set([
       ...generatedGlowFrames.map((frame) => frame.frameName),
       ...glowGenJobsRef.current
         .filter((job) => job.enabled)
         .map((job) => job.glowFrameName),
     ]);
-    const updates = Object.entries(offsetEdits)
+    const updates = Object.entries(styled.offsetEdits)
       .filter(([name]) => !lockedGlowNames.has(name))
       .map(([name, spriteOffset]) => ({
         name,
@@ -2025,7 +2227,14 @@ export function IconEditorToolPanel() {
       removedFrameNames.push(extraMappingBaseline.trim());
     }
     const frameTextureUpdates = [
-      ...buildFrameTextureUpdates(pendingTextureEdits).filter((update) => !lockedGlowNames.has(update.name)),
+      ...buildFrameTextureUpdates({ ...pendingTextureEdits, ...styled.textureEdits }).filter(
+        ({ name }) =>
+          !lockedGlowNames.has(name) &&
+          // The engine refuses a picture for a frame that is removed.
+          !removedFrameNames.includes(name) &&
+          // The file has this sprite with these effects already.
+          (iconFxDirty || !isBelowIconFxInFile(name)),
+      ),
       ...generatedGlowFrames.map((frame) => ({
         name: frame.frameName,
         pngDataUrl: canvasToPngDataUrl(frame.canvas),
@@ -2038,8 +2247,48 @@ export function IconEditorToolPanel() {
         isNewFrame: frame.isNewFrame,
       })),
     ];
-    return { updates, removedFrameNames, frameTextureUpdates };
-  }, [extraMappingBaseline, generatedGlowFrames, offsetEdits, pendingTextureEdits, roleMap.extra]);
+    return {
+      updates,
+      removedFrameNames,
+      frameTextureUpdates,
+      savedIconFx: { iconFx, originals: iconFxOriginals(frames, spriteCanvas, known) },
+    };
+  }, [
+    effectiveTrimByFrameName,
+    extraMappingBaseline,
+    frameMap,
+    generatedGlowFrames,
+    iconFx,
+    iconFxDirty,
+    isBelowIconFxInFile,
+    offsetEdits,
+    pendingTextureEdits,
+    roleMap.extra,
+    spriteCanvas,
+  ]);
+
+  /**
+   * Waits for the effects and the generated glow of the last change, so that a save has them and
+   * not an older picture. `null` when another icon has been opened by then. Throws what the engine
+   * says when it refuses the style: nothing is written without the effects that are set.
+   */
+  const prepareSheetWrite = useCallback(async (): Promise<SheetWrite | null> => {
+    const plistPath = activePlistPathRef.current;
+    await latestIconRef.current?.whenSettled();
+    const latest = latestIconRef.current;
+    if (!latest || activePlistPathRef.current !== plistPath) {
+      return null;
+    }
+    const { collect, icon, style, drawing } = latest;
+    if (!icon || !style) {
+      return collect({});
+    }
+    const answer = drawing ? { drawing } : await drawIconFx(icon, style);
+    if (answer === null || "error" in answer) {
+      throw new Error(answer?.error ?? t("errors:iconEditor.runtimeUnavailable"));
+    }
+    return collect(answer.drawing.frames);
+  }, [t]);
 
   const pickPlistSavePath = useCallback(
     async (title: string, defaultFileName: string): Promise<{ path: string; needsCommit: boolean } | null> => {
@@ -2084,7 +2333,11 @@ export function IconEditorToolPanel() {
     setToolbarErrorDetail(null);
     setIsErrorDetailOpen(false);
     try {
-      const { updates, removedFrameNames, frameTextureUpdates } = collectSheetWritePayload();
+      const write = await prepareSheetWrite();
+      if (!write) {
+        return;
+      }
+      const { updates, removedFrameNames, frameTextureUpdates, savedIconFx } = write;
       if (!sheetInfo) {
         await createIconEditorSheet(targetPath, updates, frameTextureUpdates);
       } else {
@@ -2099,12 +2352,17 @@ export function IconEditorToolPanel() {
         await finalizeUserSave(targetPath);
       }
       clearIconEditorHistory(targetPath);
-      await loadSheet(targetPath, { omitBusy: true, resetHistory: true });
+      await loadSheet(targetPath, {
+        omitBusy: true,
+        resetHistory: true,
+        savedIconFx,
+        keepIconFx: true,
+      });
       const enabledGlowJobs = glowGenJobsRef.current.filter((job) => job.enabled);
       const glowReadyToCommit =
         !isGeneratingGlowRef.current &&
         enabledGlowJobs.every((job) =>
-          generatedGlowFrames.some((frame) => frame.key === job.key),
+          generatedGlowFramesRef.current.some((frame) => frame.key === job.key),
         );
       if (glowReadyToCommit) {
         setCommittedGlowSignature(glowSettingsSignature);
@@ -2120,15 +2378,27 @@ export function IconEditorToolPanel() {
       setIsBusy(false);
     }
   }, [
-    collectSheetWritePayload,
     dirty,
-    generatedGlowFrames,
     glowSettingsSignature,
     loadSheet,
     pickPlistSavePath,
+    prepareSheetWrite,
     renameValue,
     sheetInfo,
   ]);
+
+  /** The frames of a renamed sheet have other names, and are the same sprites. */
+  const loadRenamedSheet = useCallback(
+    async (plistPath: string): Promise<void> => {
+      const [oldStem, newStem] = [sheetInfo?.plistPath ?? "", plistPath].map(plistStem);
+      await loadSheet(plistPath, {
+        omitBusy: true,
+        keepIconFx: true,
+        ...carryIconFx((name) => renamedFrameName(name, oldStem, newStem)),
+      });
+    },
+    [carryIconFx, loadSheet, sheetInfo?.plistPath],
+  );
 
   const renameSheet = useCallback(async () => {
     if (!sheetInfo || !renameValue.trim()) {
@@ -2141,7 +2411,7 @@ export function IconEditorToolPanel() {
     setRenameConflict(null);
     try {
       const renamed = await renameIconEditorSheet(sheetInfo.plistPath, renameValue.trim());
-      await loadSheet(renamed.plistPath, { omitBusy: true });
+      await loadRenamedSheet(renamed.plistPath);
     } catch (error) {
       if (isIconEditorRenameTargetConflict(error)) {
         setRenameConflict({ targetStem: renameValue.trim() });
@@ -2156,7 +2426,7 @@ export function IconEditorToolPanel() {
     } finally {
       setIsBusy(false);
     }
-  }, [loadSheet, renameValue, sheetInfo]);
+  }, [loadRenamedSheet, renameValue, sheetInfo]);
 
   const swapRenameSheet = useCallback(async () => {
     if (!sheetInfo || !renameConflict) {
@@ -2172,7 +2442,7 @@ export function IconEditorToolPanel() {
         renameConflict.targetStem,
       );
       setRenameConflict(null);
-      await loadSheet(renamed.plistPath, { omitBusy: true });
+      await loadRenamedSheet(renamed.plistPath);
     } catch (error) {
       const parsed = toIconEditorErrorInfo(
         error,
@@ -2183,12 +2453,9 @@ export function IconEditorToolPanel() {
     } finally {
       setIsBusy(false);
     }
-  }, [loadSheet, renameConflict, sheetInfo]);
+  }, [loadRenamedSheet, renameConflict, sheetInfo]);
 
-  const currentSheetStem = useMemo(
-    () => sheetInfo?.plistPath.split(/[/\\]/).pop()?.replace(/\.plist$/i, "") ?? "",
-    [sheetInfo?.plistPath],
-  );
+  const currentSheetStem = plistStem(sheetInfo?.plistPath ?? "");
   const canSaveCopy = canWriteSheet;
 
   const saveCopy = useCallback(async () => {
@@ -2219,7 +2486,11 @@ export function IconEditorToolPanel() {
     setToolbarErrorDetail(null);
     setIsErrorDetailOpen(false);
     try {
-      const { updates, removedFrameNames, frameTextureUpdates } = collectSheetWritePayload();
+      const write = await prepareSheetWrite();
+      if (!write) {
+        return;
+      }
+      const { updates, removedFrameNames, frameTextureUpdates, savedIconFx } = write;
       const written = sourcePath
         ? await copyIconEditorSheet(
             sourcePath,
@@ -2232,7 +2503,12 @@ export function IconEditorToolPanel() {
       if (picked.needsCommit) {
         await finalizeUserSave(written.plistPath);
       }
-      await loadSheet(written.plistPath, { omitBusy: true, resetHistory: true });
+      await loadSheet(written.plistPath, {
+        omitBusy: true,
+        resetHistory: true,
+        savedIconFx,
+        keepIconFx: true,
+      });
     } catch (error) {
       const parsed = toIconEditorErrorInfo(
         error,
@@ -2245,10 +2521,10 @@ export function IconEditorToolPanel() {
     }
   }, [
     canSaveCopy,
-    collectSheetWritePayload,
     currentSheetStem,
     loadSheet,
     pickPlistSavePath,
+    prepareSheetWrite,
     renameValue,
     saveOffsets,
     sheetInfo,
@@ -2478,7 +2754,7 @@ export function IconEditorToolPanel() {
   });
   const activeGlowGen = resolveGlowGenSettings(glowGenByKey, activeGlowGenKey, contentScale);
 
-  const glowSourceCanvases = useMemo(() => {
+  const unstyledCanvases = useMemo(() => {
     const out: Record<string, HTMLCanvasElement> = { ...splitFrameCanvases };
     for (const [name, edit] of Object.entries(pendingTextureEdits)) {
       const trim = trimTransparentEdgesFromCanvas(edit.sourceCanvas);
@@ -2486,6 +2762,17 @@ export function IconEditorToolPanel() {
     }
     return out;
   }, [pendingTextureEdits, splitFrameCanvases]);
+  /** A generated glow goes around the icon with the effects it has. */
+  const glowSourceCanvases = useMemo(() => {
+    if (!styledFrames) {
+      return unstyledCanvases;
+    }
+    const out = { ...unstyledCanvases };
+    for (const [name, frame] of Object.entries(styledFrames)) {
+      out[name] = frame.displayCanvas;
+    }
+    return out;
+  }, [styledFrames, unstyledCanvases]);
 
   const glowGenJobs = useMemo((): GlowGenJob[] => {
     const sourceCanvasFor = (frameName: string): HTMLCanvasElement | null => {
@@ -2498,7 +2785,7 @@ export function IconEditorToolPanel() {
       glowGenBodyLayer(
         frameName,
         sourceCanvasFor(frameName),
-        frameName ? getEffectiveOffset(frameName) : { x: 0, y: 0 },
+        frameName ? getStageOffset(frameName) : { x: 0, y: 0 },
       );
     const frameExists = (frameName: string): boolean => {
       if (!frameName) {
@@ -2522,7 +2809,7 @@ export function IconEditorToolPanel() {
       const primary = {
         name: primaryName,
         canvas: sourceCanvasFor(primaryName),
-        offset: primaryName ? getEffectiveOffset(primaryName) : { x: 0, y: 0 },
+        offset: primaryName ? getStageOffset(primaryName) : { x: 0, y: 0 },
       };
       const sourceSpec = {
         compositeLayers: settings.compositeLayers,
@@ -2612,7 +2899,7 @@ export function IconEditorToolPanel() {
     ].filter((job) => job.glowFrameName.length > 0);
   }, [
     contentScale,
-    getEffectiveOffset,
+    getStageOffset,
     glowGenByKey,
     glowSourceCanvases,
     iconStem,
@@ -2643,7 +2930,11 @@ export function IconEditorToolPanel() {
     });
   }, [contentScale]);
 
-  const { isGenerating: isGeneratingGlow, error: generatedGlowError } = useIconEditorGeneratedGlow({
+  const {
+    isGenerating: isGeneratingGlow,
+    error: generatedGlowError,
+    isCurrent: isGlowCurrent,
+  } = useIconEditorGeneratedGlow({
     jobs: glowGenJobs,
     plistPath: sheetInfo?.plistPath ?? null,
     onFramesChange: setGeneratedGlowFrames,
@@ -2662,12 +2953,12 @@ export function IconEditorToolPanel() {
   /** One-shot edit, so undo, save, save copy and PNG export treat it like an imported sprite. */
   const generateSecondary = () => {
     const primaryName = activeComponentRoleMap.primary ?? "";
-    const primaryCanvas = glowSourceCanvases[primaryName];
+    const primaryCanvas = unstyledCanvases[primaryName];
     if (!primaryCanvas) {
       return;
     }
     const extraName = activeComponentHasExtra ? roleMap.extra : "";
-    const extraCanvas = glowSourceCanvases[extraName];
+    const extraCanvas = unstyledCanvases[extraName];
     const generated = generateSecondarySprite(
       { canvas: primaryCanvas, offset: getEffectiveOffset(primaryName) },
       extraCanvas ? { canvas: extraCanvas, offset: getEffectiveOffset(extraName) } : null,
@@ -3038,28 +3329,21 @@ export function IconEditorToolPanel() {
     return next;
   }, [frameMap, generatedGlowFrames, glowGenJobs, hideGlow, mappedLayers]);
 
-  /** `layers` with the sizes and places the Icon FX preview gives them. */
+  /** `layers` with the sizes and places the effects give them. */
   const stageLayers = useMemo(() => {
-    if (!iconFxPreviewEdits) {
+    if (!styledEdits) {
       return layers;
     }
-    return layers.map((layer) => {
-      const edit = iconFxPreviewEdits.textureEdits[layer.frameName];
-      if (!edit) {
-        return layer;
-      }
-      return {
-        ...layer,
-        frame: stageSprites.frameMap.get(layer.frameName) ?? layer.frame,
-        offset:
-          iconFxPreviewEdits.offsetEdits[layer.frameName] ??
-          mergeAdjustedSpriteOffset(
-            edit.spriteOffset,
-            stageSprites.trimByFrameName[layer.frameName],
-          ),
-      };
-    });
-  }, [iconFxPreviewEdits, layers, stageSprites]);
+    return layers.map((layer) =>
+      styledEdits.textureEdits[layer.frameName]
+        ? {
+            ...layer,
+            frame: stageSprites.frameMap.get(layer.frameName) ?? layer.frame,
+            offset: styledEdits.offsets[layer.frameName],
+          }
+        : layer,
+    );
+  }, [layers, stageSprites.frameMap, styledEdits]);
 
   const stageRevision = useMemo(
     () => [stageLayers, scrollportSize, zoom, viewportFocusGeneration],
@@ -3112,137 +3396,37 @@ export function IconEditorToolPanel() {
 
   const iconFxIcon = useMemo((): IconFxIcon | null => {
     const sprites = iconFxFrameNames.flatMap((name) => {
-      const canvas = pendingTextureEdits[name]?.sourceCanvas ?? fullFrameCanvases[name];
+      const canvas = spriteCanvas(name);
       return canvas ? [{ name, pngDataUrl: canvasToPngDataUrl(canvas) }] : [];
     });
-    if (sprites.length === 0) {
-      return null;
-    }
-    return {
-      plistPath: sheetInfo?.plistPath ?? null,
-      sprites,
-    };
-  }, [fullFrameCanvases, iconFxFrameNames, pendingTextureEdits, sheetInfo?.plistPath]);
-  const iconFxKey = useMemo(() => (iconFxIcon ? iconFxIconKey(iconFxIcon) : null), [iconFxIcon]);
-  const iconFxOptions = useDrawnOptions(iconFxHistory.present);
-  const iconFxHasEffect = massFxStyleDoesSomething(iconFxOptions.style);
-  const iconFxHasSpriteType = hasMassFxSpriteType(iconFxOptions);
-  const iconFxOpen = mobileShell
-    ? mobileIconFxOpen
-    : pcSideTab === "iconFx" && !plistPanelCollapsed;
-  const iconFxPreviewShown = iconFxPreviewOn && iconFxApplied?.options !== iconFxOptions;
-  const isIconFxApplied =
-    iconFxApplied !== null &&
-    iconFxApplied.options === iconFxOptions &&
-    iconFxApplied.iconKey === iconFxKey;
+    return sprites.length > 0 ? { sprites } : null;
+  }, [iconFxFrameNames, spriteCanvas]);
 
-  const { isDrawing: isDrawingIconFx, problem: iconFxProblem } = useIconFxPreview({
-    icon:
-      iconFxOpen && iconFxPreviewShown && iconFxHasEffect && iconFxHasSpriteType
-        ? iconFxIcon
-        : null,
+  const {
+    isDrawing: isDrawingIconFx,
+    problem: iconFxProblem,
+    isCurrent: isIconFxCurrent,
+  } = useIconFxDrawing({
+    icon: iconFxStyle ? iconFxIcon : null,
     options: iconFxOptions,
+    // Every edit, undo and redo makes a new list. The changes of one drag share it.
+    step: editHistory.past,
     onDrawingChange: setIconFxDrawing,
   });
 
-  useEffect(() => {
-    setIconFxApplyNotice(null);
-  }, [iconFxKey, iconFxOptions]);
-
-  /** What Apply needs once the effects are drawn, when its own render may be out of date. */
-  const iconFxLatestRef = useRef({
-    iconKey: iconFxKey,
-    isBusy,
-    frameMap,
-    trimByFrameName: effectiveTrimByFrameName,
-  });
-  iconFxLatestRef.current = {
-    iconKey: iconFxKey,
-    isBusy,
-    frameMap,
-    trimByFrameName: effectiveTrimByFrameName,
+  const whenIconSettled = useWhenSettled(isIconFxCurrent && isGlowCurrent);
+  latestIconRef.current = {
+    whenSettled: whenIconSettled,
+    collect: collectSheetWrite,
+    icon: iconFxIcon,
+    style: iconFxStyle,
+    drawing: iconFxStyle && isIconFxCurrent ? iconFxDrawing : null,
+    problem: iconFxStyle ? iconFxProblem : null,
   };
 
-  const canApplyIconFx =
-    iconFxIcon !== null &&
-    iconFxHasEffect &&
-    iconFxHasSpriteType &&
-    !isIconFxApplied &&
-    !isApplyingIconFx &&
-    !isBusy;
-
-  /** One edit of the icon, so undo, save, save copy and PNG export treat it like any other. */
-  const applyIconFx = async (): Promise<void> => {
-    if (!iconFxIcon || !canApplyIconFx) {
-      return;
-    }
-    setIsApplyingIconFx(true);
-    setIconFxApplyNotice(null);
-    try {
-      // The preview has drawn this very style on this very icon: what it shows is what the
-      // engine would draw again. Sprite canvases are never drawn on, so the edit can take them.
-      const shown =
-        iconFxDrawing !== null &&
-        iconFxDrawing.options === iconFxOptions &&
-        (iconFxDrawing.icon === iconFxIcon || iconFxIconKey(iconFxDrawing.icon) === iconFxKey)
-          ? { drawing: iconFxDrawing }
-          : null;
-      const answer = shown ?? (await drawIconFx(iconFxIcon, iconFxOptions));
-      if (answer === null) {
-        setIconFxApplyNotice({ kind: "appOnly" });
-        return;
-      }
-      if ("error" in answer) {
-        setIconFxApplyNotice({ kind: "error", detail: answer.error });
-        return;
-      }
-      const latest = iconFxLatestRef.current;
-      if (latest.isBusy || latest.iconKey !== iconFxKey) {
-        setIconFxApplyNotice({ kind: "iconChanged" });
-        return;
-      }
-      const edits = iconFxEdits(answer.drawing.frames, {
-        frameMap: latest.frameMap,
-        trimByFrameName: latest.trimByFrameName,
-        pendingTextureEdits: pendingTextureEditsRef.current,
-        offsetEdits: offsetEditsRef.current,
-      });
-      if (Object.keys(edits.textureEdits).length === 0) {
-        setIconFxApplyNotice({ kind: "noSprites" });
-        return;
-      }
-      const nextPending = { ...pendingTextureEditsRef.current, ...edits.textureEdits };
-      commitEditSnapshot(
-        buildEditSnapshot(edits.offsetEdits, roleMapExtraRef.current, nextPending),
-      );
-      // The snapshot is still being decoded. Without this the icon would show without its effects.
-      setPendingTextureEdits(nextPending);
-      setIconFxApplied({
-        options: iconFxOptions,
-        iconKey: iconFxIconKey({
-          ...iconFxIcon,
-          sprites: iconFxIcon.sprites.map((sprite) => {
-            const edit = edits.textureEdits[sprite.name];
-            return edit
-              ? { name: sprite.name, pngDataUrl: canvasToPngDataUrl(edit.sourceCanvas) }
-              : sprite;
-          }),
-        }),
-      });
-    } catch (error) {
-      setIconFxApplyNotice({
-        kind: "error",
-        detail: toIconEditorErrorInfo(error, t("errors:iconEditor.decodeFrameFailed")).message,
-      });
-    } finally {
-      setIsApplyingIconFx(false);
-    }
-  };
-
+  const iconFxHasSpriteType = hasMassFxSpriteType(iconFxOptions);
+  const iconFxHasEffect = massFxStyleDoesSomething(iconFxOptions.style);
   const iconFxNotice = ((): IconFxNotice => {
-    if (iconFxApplyNotice) {
-      return iconFxApplyNotice;
-    }
     if (!iconFxIcon) {
       return { kind: "noIcon" };
     }
@@ -3252,11 +3436,8 @@ export function IconEditorToolPanel() {
     if (!iconFxHasEffect) {
       return { kind: "noEffect" };
     }
-    if (isIconFxApplied) {
-      return { kind: "applied" };
-    }
-    if (!iconFxPreviewShown) {
-      return { kind: "previewOff" };
+    if (!iconFxStyle) {
+      return { kind: "off" };
     }
     if (iconFxProblem) {
       return iconFxProblem.kind === "failed"
@@ -3266,41 +3447,46 @@ export function IconEditorToolPanel() {
     if (isDrawingIconFx || !iconFxDrawing) {
       return { kind: "drawing" };
     }
-    return Object.keys(iconFxDrawing.frames).length === 0
-      ? { kind: "noSprites" }
-      : { kind: "previewing" };
+    if (Object.keys(iconFxDrawing.frames).length === 0) {
+      return { kind: "noSprites" };
+    }
+    return { kind: dirty ? "unsaved" : "saved" };
   })();
 
   const iconFxControls = (
     <IconFxControls
-      history={iconFxHistory}
-      onHistory={dispatchIconFx}
+      history={{ past: editHistory.past, present: iconFx.options, future: editHistory.future }}
+      onHistory={onIconFxHistory}
       hasCapsule={isBirdOrUfoIcon}
     />
   );
-  const iconFxActions = (
-    <IconFxActions
+  const iconFxStatus = (
+    <IconFxStatus
       notice={iconFxNotice}
       pixelArtBlock={
-        iconFxNotice.kind === "previewing" && iconFxDrawing?.pixelArt ? iconFxDrawing.block : null
+        (iconFxNotice.kind === "unsaved" || iconFxNotice.kind === "saved") && iconFxDrawing?.pixelArt
+          ? iconFxDrawing.block
+          : null
       }
       hasGeneratedGlow={
         iconFxOptions.spriteTypes.glow && (generatedGlowFrames.length > 0 || isGeneratingGlow)
       }
-      previewOn={iconFxPreviewShown}
-      onPreviewChange={(on) => {
-        setIconFxPreviewOn(on);
-        if (on) {
-          setIconFxApplied(null);
-        }
-      }}
-      canApply={canApplyIconFx}
-      isApplying={isApplyingIconFx}
-      onApply={() => void applyIconFx()}
+      on={iconFxStyle !== null}
+      canSwitch={iconFxIcon !== null && iconFxHasSpriteType && iconFxHasEffect}
+      onSwitch={switchIconFx}
+      onHistory={onIconFxHistory}
     />
   );
 
   const downloadCurrentIconPng = useCallback(async () => {
+    // The picture is taken from the stage, which gets the effects of the last change a bit later.
+    await whenIconSettled();
+    const effects = latestIconRef.current?.problem;
+    if (effects?.kind === "failed") {
+      setToolbarError(t("errors:iconEditor.exportPngFailed"));
+      setToolbarErrorDetail(effects.detail);
+      return;
+    }
     if (layers.length === 0) {
       setToolbarError(t("errors:iconEditor.noVisibleLayers"));
       setToolbarErrorDetail(t("errors:iconEditor.noVisibleLayersDetail"));
@@ -3473,6 +3659,7 @@ export function IconEditorToolPanel() {
     layers,
     renameValue,
     sheetInfo,
+    whenIconSettled,
   ]);
 
   const onLayerPointerDown = (role: IconLayerRole, event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3554,7 +3741,7 @@ export function IconEditorToolPanel() {
           roleMapExtraRef.current,
           pendingTextureEditsRef.current,
         );
-        if (!iconEditorEditSnapshotsEqual(nextSnapshot, dragState.historyStartSnapshot)) {
+        if (!iconEditorSpriteEditsEqual(nextSnapshot, dragState.historyStartSnapshot)) {
           commitEditSnapshot(nextSnapshot);
         }
       }
@@ -3651,7 +3838,7 @@ export function IconEditorToolPanel() {
           : spiderPartRoleMap[selectedSpiderPartId][role] ?? ""
         : roleMap[role];
 
-    const previewCanvas = roleValue ? displayFrameCanvases[roleValue] ?? null : null;
+    const previewCanvas = roleValue ? stageSprites.canvases[roleValue] ?? null : null;
     const previewTint =
       role === "primary" || role === "secondary" || role === "glow"
         ? tintByTarget[role]
@@ -5452,7 +5639,7 @@ export function IconEditorToolPanel() {
                   aria-labelledby="tm-icon-editor-side-tab-iconFx"
                 >
                   <div className="tm-icon-editor-pc-fx-scroll">{iconFxControls}</div>
-                  {iconFxActions}
+                  {iconFxStatus}
                 </div>
               ) : null}
             </IconEditorPanelShell>
@@ -5476,7 +5663,7 @@ export function IconEditorToolPanel() {
                 kicker={t("navigation:tools.iconEditor.label")}
                 className="tm-acc-cyan tm-icon-editor-sheet tm-icon-editor-sheet-fx"
                 size="half"
-                footer={iconFxActions}
+                footer={iconFxStatus}
               >
                 <div ref={setIconFxSheetContent}>{iconFxControls}</div>
               </MobileSheet>

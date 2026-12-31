@@ -42,6 +42,8 @@ export function useIconEditorGeneratedGlow({
 }: UseIconEditorGeneratedGlowArgs) {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the last glow, or the last refusal, was about. */
+  const [answeredSignature, setAnsweredSignature] = useState("");
   const onFramesChangeRef = useRef(onFramesChange);
   onFramesChangeRef.current = onFramesChange;
   const jobsRef = useRef(jobs);
@@ -61,6 +63,7 @@ export function useIconEditorGeneratedGlow({
       onFramesChangeRef.current([]);
       setIsGenerating(false);
       setError(null);
+      setAnsweredSignature(signature);
       return;
     }
 
@@ -84,6 +87,7 @@ export function useIconEditorGeneratedGlow({
             if ("error" in result) {
               setError(result.error);
               setIsGenerating(false);
+              setAnsweredSignature(signature);
               return;
             }
             const canvas = await buildCanvasFromDataUrl(result.dataUrl);
@@ -103,12 +107,14 @@ export function useIconEditorGeneratedGlow({
           setError(null);
           onFramesChangeRef.current(frames);
           setIsGenerating(false);
+          setAnsweredSignature(signature);
         } catch (err) {
           if (cancelled) {
             return;
           }
           setError(err instanceof Error ? err.message : "glow generation failed");
           setIsGenerating(false);
+          setAnsweredSignature(signature);
         }
       })();
     }, GENERATE_DEBOUNCE_MS);
@@ -119,5 +125,10 @@ export function useIconEditorGeneratedGlow({
     };
   }, [signature]);
 
-  return { isGenerating, error };
+  return {
+    isGenerating,
+    error,
+    /** No glow is waited for: the one there is was made from the jobs as they are now. */
+    isCurrent: answeredSignature === signature,
+  };
 }

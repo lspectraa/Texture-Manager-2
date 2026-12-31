@@ -617,7 +617,7 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: var(--sp-2) var(--sp-3);
 }
-[data-shell] .tm-icon-fx-actions {
+[data-shell] .tm-icon-fx-status {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
@@ -635,25 +635,14 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
   color: var(--head);
   font-weight: 600;
 }
-[data-shell] .tm-icon-fx-actions-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-3);
-}
-[data-shell] .tm-icon-fx-actions-row .tm-fld-lab-spacer {
+[data-shell] .tm-icon-fx-status .tm-fld-lab-spacer {
   display: none;
 }
-[data-shell] .tm-icon-fx-apply {
-  gap: 6px;
-}
-/* The preview shows on the stage behind the sheet, in the colors it has. A tap still closes. */
+/* The effects show on the stage behind the sheet, in the colors they have. A tap still closes. */
 [data-shell="mobile"] .tm-icon-editor-sheet-fx .tm-m-sheet-back {
   background: none;
 }
-[data-shell="mobile"] .tm-icon-fx-apply {
-  flex: 1 1 auto;
+[data-shell="mobile"] .tm-icon-fx-status .tm-chk {
   min-height: var(--tap);
 }
 [data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx {
@@ -668,7 +657,7 @@ html.tm-panel-resizing[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pli
   overflow-y: auto;
   padding: 2px 6px 2px 2px;
 }
-[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx .tm-icon-fx-actions {
+[data-shell="desktop"] .tm-icon-editor .tm-icon-editor-pc-fx .tm-icon-fx-status {
   flex: 0 0 auto;
   padding: var(--sp-3) 2px 2px;
   border-top: 1px solid var(--hair-soft);

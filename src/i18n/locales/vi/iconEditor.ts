@@ -146,21 +146,18 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
   },
   iconFx: {
     extraAndCapsule: "Extra và viên nang",
-    showPreview: "Hiện xem trước",
-    apply: "Áp dụng cho icon",
-    applying: "Đang áp dụng…",
-    applyHint:
-      "Thêm các hiệu ứng này vào icon trong một bước có thể hoàn tác. Không icon nào khác bị thay đổi.",
+    onThisIcon: "Hiệu ứng trên icon này",
     generatedGlow:
-      "Glow tạo tự động không nhận hiệu ứng. Nó được vẽ lại quanh icon sau khi bạn áp dụng.",
+      "Glow tạo tự động không nhận hiệu ứng. Nó được vẽ lại quanh icon cùng các hiệu ứng của icon.",
     notices: {
       noIcon: "Mở một sheet icon để dùng Icon FX.",
-      noEffect: "Bật một hiệu ứng để xem nó trên icon này.",
+      noEffect: "Bật một hiệu ứng. Nó được áp dụng ngay cho icon này.",
       noSprites: "Icon này không có sprite thuộc các loại đang bật.",
-      previewing: "Đây là bản xem trước. Hãy áp dụng để giữ các hiệu ứng.",
-      previewOff: "Xem trước đang tắt. Bạn vẫn có thể áp dụng các hiệu ứng.",
-      applied: "Đã áp dụng hiệu ứng. Hãy lưu icon để giữ chúng.",
-      iconChanged: "Icon đã thay đổi trước khi hiệu ứng sẵn sàng. Hãy áp dụng lại.",
+      off:
+        "Hiệu ứng đang tắt trên icon này. Hãy đổi một thiết lập hoặc bật chúng để dùng kiểu này.",
+      drawing: "Đang áp dụng hiệu ứng…",
+      unsaved: "Icon này đang có hiệu ứng. Hãy lưu để giữ chúng.",
+      saved: "Icon này đang có hiệu ứng và đã được lưu.",
     },
   },
   dialogs: {

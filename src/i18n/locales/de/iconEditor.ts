@@ -146,21 +146,18 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "Extra und Kapsel",
-    showPreview: "Vorschau anzeigen",
-    apply: "Auf Icon anwenden",
-    applying: "Wird angewendet…",
-    applyHint:
-      "Fügt diese Effekte dem Icon als einen Schritt hinzu, den du rückgängig machen kannst. Andere Icons bleiben unverändert.",
+    onThisIcon: "Effekte auf diesem Icon",
     generatedGlow:
-      "Der generierte Glow erhält keine Effekte. Er wird nach dem Anwenden neu um das Icon gezeichnet.",
+      "Der generierte Glow erhält keine Effekte. Er wird um das Icon mit seinen Effekten neu gezeichnet.",
     notices: {
       noIcon: "Öffne ein Icon-Sheet, um Icon FX zu verwenden.",
-      noEffect: "Schalte einen Effekt ein, um ihn auf diesem Icon zu sehen.",
+      noEffect: "Schalte einen Effekt ein. Er kommt sofort auf dieses Icon.",
       noSprites: "Dieses Icon hat keine Sprites der eingeschalteten Arten.",
-      previewing: "Das ist nur eine Vorschau. Wende sie an, um die Effekte zu behalten.",
-      previewOff: "Die Vorschau ist aus. Du kannst die Effekte trotzdem anwenden.",
-      applied: "Effekte angewendet. Speichere das Icon, um sie zu behalten.",
-      iconChanged: "Das Icon wurde geändert, bevor die Effekte fertig waren. Wende sie erneut an.",
+      off:
+        "Die Effekte sind auf diesem Icon aus. Ändere eine Einstellung oder schalte sie ein, um diesen Stil zu verwenden.",
+      drawing: "Effekte werden angewendet…",
+      unsaved: "Die Effekte sind auf diesem Icon. Speichere es, um sie zu behalten.",
+      saved: "Die Effekte sind auf diesem Icon und gespeichert.",
     },
   },
   dialogs: {
