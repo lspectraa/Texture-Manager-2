@@ -1414,6 +1414,7 @@ pub fn run() {
             menu_maker_commands::menu_maker_reset_symbols,
             menu_maker_commands::menu_maker_resolve,
             menu_maker_commands::menu_maker_preview,
+            menu_maker_commands::menu_maker_original_sprites,
             menu_maker_commands::menu_maker_library_list,
             menu_maker_commands::menu_maker_library_import,
             menu_maker_commands::menu_maker_library_update,
@@ -1427,6 +1428,7 @@ pub fn run() {
             menu_maker_commands::menu_maker_style_to_stack,
             menu_maker_commands::menu_maker_describe_source,
             menu_maker_commands::menu_maker_discover_geode,
+            menu_maker_commands::menu_maker_credits_preview,
             menu_maker_commands::menu_maker_generate,
             menu_maker_commands::menu_maker_cancel
         ])

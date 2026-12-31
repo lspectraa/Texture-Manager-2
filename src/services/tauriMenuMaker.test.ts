@@ -12,9 +12,11 @@ vi.mock("./tauriOperations", () => ({ isTauriRuntime: () => runtime.tauri }));
 import {
   MENU_MAKER_PROGRESS_EVENT,
   generateMenuMakerPack,
+  getMenuMakerOriginalSprites,
   getMenuMakerPresetSymbols,
   menuFxStackOfStyle,
   previewMenuMakerButtons,
+  previewMenuMakerCredits,
   resetMenuMakerSymbols,
   resolveMenuMakerButtons,
   saveMenuFxStyle,
@@ -49,6 +51,12 @@ describe("Menu Maker commands", () => {
     const request = { sprites: ["GJ_infoBtn_001.png"], quality: "hd" as const };
     await previewMenuMakerButtons(project, request);
     expect(invoke).toHaveBeenLastCalledWith("menu_maker_preview", { project, request });
+
+    const originals = { sprites: ["GJ_infoBtn_001.png"], quality: "uhd" as const, maxSide: 96 };
+    await getMenuMakerOriginalSprites(project, originals);
+    expect(invoke).toHaveBeenLastCalledWith("menu_maker_original_sprites", { project, request: originals });
+    await previewMenuMakerCredits(project);
+    expect(invoke).toHaveBeenLastCalledWith("menu_maker_credits_preview", { project });
 
     await resetMenuMakerSymbols(project, ["GJ_infoBtn_001.png"]);
     expect(invoke).toHaveBeenLastCalledWith("menu_maker_reset_symbols", {

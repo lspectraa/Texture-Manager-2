@@ -20,6 +20,7 @@ import type {
   MenuMakerAssetUpdate,
   MenuMakerButtonPreview,
   MenuMakerCatalog,
+  MenuMakerCreditsPreview,
   MenuMakerFonts,
   MenuMakerGenerateProgress,
   MenuMakerGenerateReport,
@@ -29,6 +30,8 @@ import type {
   MenuMakerSymbolManifest,
   MenuMakerSymbolSvg,
   MenuMakerImportRequest,
+  MenuMakerOriginalSprite,
+  MenuMakerOriginalsRequest,
   MenuMakerPresetData,
   MenuMakerPresetSymbol,
   MenuMakerPreviewRequest,
@@ -132,6 +135,13 @@ export const resolveMenuMakerButtons = (project: MenuMakerProject, sprites?: str
 export const previewMenuMakerButtons = (project: MenuMakerProject, request: MenuMakerPreviewRequest) =>
   ask<MenuMakerButtonPreview[]>("menu_maker_preview", { project, request });
 
+/**
+ * The buttons as the project's source has them: the "before" of a before and after. Up to 96 at
+ * once. Asking for no sprites gives back the memory of the sheets the engine read for this.
+ */
+export const getMenuMakerOriginalSprites = (project: MenuMakerProject, request: MenuMakerOriginalsRequest) =>
+  ask<MenuMakerOriginalSprite[]>("menu_maker_original_sprites", { project, request });
+
 // ---- The user's templates, symbols and art ----------------------------------------------------
 
 export const listMenuMakerLibrary = () => ask<MenuMakerAssetRecord[]>("menu_maker_library_list");
@@ -185,6 +195,10 @@ export const discoverMenuMakerGeode = (dir?: string) =>
   ask<MenuMakerGeodeSheet[]>("menu_maker_discover_geode", { dir: dir ?? null });
 
 // ---- Generating -----------------------------------------------------------------------------
+
+/** What `CREDITS.txt` would say and what a run would report now. Nothing is written. */
+export const previewMenuMakerCredits = (project: MenuMakerProject) =>
+  ask<MenuMakerCreditsPreview>("menu_maker_credits_preview", { project });
 
 /**
  * Generates the pack into a new folder. Nothing is ever written into the source, the game or a

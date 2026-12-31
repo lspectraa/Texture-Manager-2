@@ -5,28 +5,38 @@
 //! is here needs a little more than one call: the picture of a button for a preview, the buttons
 //! of a project by name, the SVG text of bundled symbols.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use super::catalog::catalog;
 use super::compose::{compose, ComposeContext, Note, Used};
-use super::geode::geode_button;
+use super::geode::{geode_button, GeodeSheet};
 use super::library::Library;
 use super::project::Project;
+use super::raster::resize;
 use super::resolver::{resolve, ButtonInfo, Outcome, ResolvedButton};
+use super::source::SourceSheet;
 use super::svg::MAX_RENDER_SIDE;
 use super::symbols::symbol_library;
 use super::text::{system_fonts, FontFamily};
 use super::Quality;
+use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::image_io::rgba_png_data_url;
+use crate::core::splitter::OpenSheet;
 
 /// Buttons one preview call draws at most. A screen asks for what it shows.
 pub const MAX_PREVIEW_BUTTONS: usize = 96;
+/// Buttons one call gives the original art of at most.
+pub const MAX_ORIGINAL_SPRITES: usize = 96;
+/// Source sheets kept decoded between calls. A decoded UHD sheet is 64 MiB, and a screen asks
+/// for a few buttons of the same one or two sheets again and again.
+const OPEN_SHEETS_KEPT: usize = 2;
 /// Symbols one call gives the SVG text of at most.
 pub const MAX_SYMBOL_SVGS: usize = 600;
 
@@ -38,6 +48,36 @@ pub struct MenuMakerSession {
     running: Arc<AtomicBool>,
     /// The library of the game files folder in use, with the pictures it has read.
     library: Mutex<Option<(PathBuf, Arc<Library>)>>,
+    /// The source sheets read last for the original art.
+    sheets: SheetCache,
+}
+
+/// The source sheets decoded last, the most recent one last. Cloning gives another handle on
+/// the same sheets, so work on another thread can use them.
+#[derive(Default, Clone)]
+pub struct SheetCache(Arc<Mutex<Vec<KeptSheet>>>);
+
+type KeptSheet = (SheetKey, Arc<OpenSheet>);
+
+/// A sheet as it was when it was read: a sheet that changed on disk is read again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SheetKey {
+    png: PathBuf,
+    plist: PathBuf,
+    bytes: u64,
+    modified: Option<SystemTime>,
+}
+
+impl SheetKey {
+    fn of(candidate: &SheetCandidate) -> Self {
+        let metadata = std::fs::metadata(&candidate.png_path).ok();
+        Self {
+            png: candidate.png_path.clone(),
+            plist: candidate.plist_path.clone(),
+            bytes: metadata.as_ref().map_or(0, std::fs::Metadata::len),
+            modified: metadata.and_then(|metadata| metadata.modified().ok()),
+        }
+    }
 }
 
 /// A run that is generating. The session is free for the next one when this is dropped.
@@ -88,6 +128,59 @@ impl MenuMakerSession {
                 library
             }
         }
+    }
+
+    /// The source sheets decoded for the original art.
+    pub fn sheets(&self) -> SheetCache {
+        self.sheets.clone()
+    }
+}
+
+impl SheetCache {
+    /// A source sheet, decoded. The last few are kept, so asking for the next buttons of a
+    /// sheet does not read it again.
+    fn open(&self, candidate: &SheetCandidate) -> Result<Arc<OpenSheet>, AppError> {
+        let key = SheetKey::of(candidate);
+        {
+            let mut kept = self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(at) = kept.iter().position(|(known, _)| *known == key) {
+                let found = kept.remove(at);
+                let sheet = Arc::clone(&found.1);
+                kept.push(found);
+                return Ok(sheet);
+            }
+        }
+        // Decoded outside the lock: it takes a moment, and another call may want another sheet.
+        let sheet = Arc::new(OpenSheet::open(candidate)?);
+        let mut kept = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        kept.retain(|(known, _)| known.png != key.png);
+        kept.push((key, Arc::clone(&sheet)));
+        let extra = kept.len().saturating_sub(OPEN_SHEETS_KEPT);
+        kept.drain(..extra);
+        Ok(sheet)
+    }
+
+    /// How many sheets are held, decoded.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+
+    /// Forgets the decoded sheets, to give their memory back.
+    pub fn clear(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
     }
 }
 
@@ -209,6 +302,112 @@ pub fn preview_buttons(
         .collect()
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OriginalsRequest {
+    /// Frame names: sprites of the catalog, or frames of a Geode mod.
+    pub sprites: Vec<String>,
+    pub quality: Quality,
+    /// The longer side of each picture at most, in pixels. Left out: the sprite's own size.
+    #[serde(default)]
+    pub max_side: Option<u32>,
+}
+
+/// A button as it is in the source, before Menu Maker changes anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OriginalSprite {
+    pub sprite: String,
+    /// The picture as a PNG data URL. `None` when the source has no such sprite at this quality.
+    pub png: Option<String>,
+    /// The size of the sprite in its sheet, whatever size the picture given here has.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The art the source has for the buttons in `request`: what "before" is in a before and after.
+/// `source` and `geode` are the sheets of the quality asked for.
+///
+/// A request for no sprites gives back the memory of the sheets read so far: the screen sends
+/// one when it is left.
+pub fn original_sprites(
+    cache: &SheetCache,
+    source: &[SourceSheet],
+    geode: &[GeodeSheet],
+    request: &OriginalsRequest,
+) -> Result<Vec<OriginalSprite>, AppError> {
+    if request.sprites.len() > MAX_ORIGINAL_SPRITES {
+        return Err(AppError::InvalidOperation(
+            "too many buttons were asked for at once",
+        ));
+    }
+    if request.sprites.is_empty() {
+        cache.clear();
+        return Ok(Vec::new());
+    }
+    let catalog = catalog();
+    let by_base: HashMap<&str, &SheetCandidate> = source
+        .iter()
+        .filter(|sheet| sheet.quality == request.quality)
+        .map(|sheet| (sheet.base.as_str(), &sheet.candidate))
+        .collect();
+    let by_frame: HashMap<&str, &SheetCandidate> = geode
+        .iter()
+        .filter(|sheet| sheet.quality == request.quality)
+        .flat_map(|sheet| {
+            sheet
+                .frames
+                .iter()
+                .map(move |frame| (frame.button.name.as_str(), &sheet.candidate))
+        })
+        .collect();
+    let max_side = request.max_side.map(|side| side.clamp(16, MAX_RENDER_SIDE));
+    // Each sheet is opened once per call, however the buttons of several sheets are mixed. A
+    // sheet that cannot be read has no original to show; the others still do.
+    let mut opened: HashMap<&Path, Option<Arc<OpenSheet>>> = HashMap::new();
+
+    request
+        .sprites
+        .iter()
+        .map(|name| {
+            let mut original = OriginalSprite {
+                sprite: name.clone(),
+                png: None,
+                width: 0,
+                height: 0,
+            };
+            let candidate = match catalog.sprite(name) {
+                Some(sprite) => by_base.get(sprite.sheet.as_str()),
+                None => by_frame.get(name.as_str()),
+            };
+            let Some(candidate) = candidate else {
+                return Ok(original);
+            };
+            let sheet = opened
+                .entry(candidate.png_path.as_path())
+                .or_insert_with(|| cache.open(candidate).ok());
+            let Some(picture) = sheet.as_ref().and_then(|sheet| sheet.sprite(name)) else {
+                return Ok(original);
+            };
+            (original.width, original.height) = picture.dimensions();
+            let longer = original.width.max(original.height);
+            let shown = match max_side {
+                Some(side) if longer > side => {
+                    let shrink = side as f32 / longer as f32;
+                    resize(
+                        &picture,
+                        ((original.width as f32 * shrink).round() as u32).max(1),
+                        ((original.height as f32 * shrink).round() as u32).max(1),
+                    )
+                }
+                _ => picture,
+            };
+            original.png = Some(rgba_png_data_url(&shown)?);
+            Ok(original)
+        })
+        .collect()
+}
+
 /// A bundled symbol as SVG text a screen can show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -268,8 +467,12 @@ mod tests {
     use super::*;
     use crate::core::menu_maker::catalog::Shape;
     use crate::core::menu_maker::compose::NoteCode;
+    use crate::core::menu_maker::geode::discover_geode;
     use crate::core::menu_maker::resolver::KeepReason;
-    use crate::core::menu_maker::test_support::{project_of, Studio, DISC_SVG};
+    use crate::core::menu_maker::source::discover_source;
+    use crate::core::menu_maker::test_support::{
+        open_sheet, project_of, same_picture, write_sheet, SheetFrame, Studio, DISC_SVG,
+    };
 
     const INFO: &str = "GJ_infoBtn_001.png";
     const LONG: &str = "GJ_longBtn01_001.png";
@@ -423,5 +626,170 @@ mod tests {
         // The next run is not cancelled by the last one's request.
         let next = session.begin_run().expect("next run");
         assert!(!next.cancel().load(Ordering::Relaxed));
+    }
+
+    fn picture_of(url: &str) -> image::RgbaImage {
+        use base64::Engine;
+        let data = url.strip_prefix("data:image/png;base64,").expect("a png");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .expect("base64");
+        image::load_from_memory(&bytes).expect("decodes").to_rgba8()
+    }
+
+    #[test]
+    fn the_original_art_is_the_sprite_as_the_source_has_it() {
+        let studio = Studio::new("api-originals");
+        let dir = studio.dir.path().join("my pack");
+        let mods = studio.dir.path().join("mods");
+        write_sheet(
+            &dir,
+            "GJ_GameSheet03-uhd",
+            &[
+                SheetFrame::of_catalog(INFO, Quality::Uhd, 10),
+                SheetFrame::of_catalog(LONG, Quality::Uhd, 30),
+            ],
+        );
+        write_sheet(
+            &mods.join("geode.loader"),
+            "BlankSheet-uhd",
+            &[SheetFrame::new(GEODE_CIRCLE, (98, 100), 2, 50)],
+        );
+        let before = crate::core::menu_maker::test_support::snapshot(studio.dir.path());
+        let source = discover_source(&dir, None, &[Quality::Uhd]);
+        let geode = discover_geode(std::slice::from_ref(&mods), &[Quality::Uhd]).expect("mods");
+        let cache = SheetCache::default();
+        let request = OriginalsRequest {
+            // The buttons of two sheets, mixed, and one the source does not have.
+            sprites: vec![
+                INFO.to_string(),
+                GEODE_CIRCLE.to_string(),
+                LONG.to_string(),
+                "GJ_deleteBtn_001.png".to_string(),
+                "nobody/knows_this.png".to_string(),
+            ],
+            quality: Quality::Uhd,
+            max_side: None,
+        };
+        let originals = original_sprites(&cache, &source, &geode, &request).expect("originals");
+        assert_eq!(originals.len(), 5);
+        assert_eq!(
+            originals
+                .iter()
+                .map(|one| one.sprite.as_str())
+                .collect::<Vec<_>>(),
+            request
+                .sprites
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        );
+
+        // Pixel for pixel what splitting the sheet gives.
+        let sheet = open_sheet(&dir, "GJ_GameSheet03-uhd");
+        for (at, name) in [(0, INFO), (2, LONG)] {
+            let original = &originals[at];
+            let theirs = &sheet.sprites[name];
+            let ours = picture_of(original.png.as_deref().expect("a picture"));
+            assert!(same_picture(&ours, theirs), "{name}");
+            assert_eq!((original.width, original.height), theirs.dimensions());
+        }
+        let mod_sheet = open_sheet(&mods.join("geode.loader"), "BlankSheet-uhd");
+        let circle = picture_of(originals[1].png.as_deref().expect("a picture"));
+        assert!(same_picture(&circle, &mod_sheet.sprites[GEODE_CIRCLE]));
+
+        // A sprite the sheet does not hold, and a frame of no sheet: no picture, no error.
+        for missing in &originals[3..] {
+            assert_eq!(missing.png, None);
+            assert_eq!((missing.width, missing.height), (0, 0));
+        }
+        // Both sheets were read once and are kept for the next call.
+        assert_eq!(cache.len(), 2);
+
+        // Another quality than the source has: nothing to show.
+        let hd = OriginalsRequest {
+            quality: Quality::Hd,
+            ..request.clone()
+        };
+        let none = original_sprites(&cache, &source, &geode, &hd).expect("originals");
+        assert!(none.iter().all(|one| one.png.is_none()));
+
+        // A smaller picture on request; the size reported stays the sprite's own.
+        let small = OriginalsRequest {
+            sprites: vec![LONG.to_string()],
+            max_side: Some(40),
+            ..request.clone()
+        };
+        let shrunk = original_sprites(&cache, &source, &geode, &small).expect("originals");
+        let picture = picture_of(shrunk[0].png.as_deref().expect("a picture"));
+        assert_eq!(picture.width().max(picture.height()), 40);
+        assert_eq!(
+            (shrunk[0].width, shrunk[0].height),
+            sheet.sprites[LONG].dimensions()
+        );
+        // A picture is never made larger than the sprite.
+        let large = OriginalsRequest {
+            max_side: Some(4000),
+            ..small.clone()
+        };
+        let whole = original_sprites(&cache, &source, &geode, &large).expect("originals");
+        assert_eq!(
+            picture_of(whole[0].png.as_deref().expect("a picture")).dimensions(),
+            sheet.sprites[LONG].dimensions()
+        );
+
+        // Too many at once is refused; asking for none gives the sheets' memory back.
+        let many = OriginalsRequest {
+            sprites: vec![INFO.to_string(); MAX_ORIGINAL_SPRITES + 1],
+            ..request.clone()
+        };
+        assert!(original_sprites(&cache, &source, &geode, &many).is_err());
+        assert_eq!(cache.len(), 2);
+        let nothing = OriginalsRequest {
+            sprites: Vec::new(),
+            ..request.clone()
+        };
+        assert!(original_sprites(&cache, &source, &geode, &nothing)
+            .expect("nothing")
+            .is_empty());
+        assert_eq!(cache.len(), 0);
+
+        // Reading never writes.
+        assert_eq!(
+            before,
+            crate::core::menu_maker::test_support::snapshot(studio.dir.path())
+        );
+    }
+
+    #[test]
+    fn a_sheet_that_changed_on_disk_is_read_again() {
+        let studio = Studio::new("api-originals-changed");
+        let dir = studio.dir.path().join("my pack");
+        let write = |seed: u8| {
+            write_sheet(
+                &dir,
+                "GJ_GameSheet03-hd",
+                &[
+                    SheetFrame::of_catalog(INFO, Quality::Hd, seed),
+                    // A second frame whose size differs each time, so the file's size does too.
+                    SheetFrame::new("filler.png", (u32::from(seed), 9), 0, seed),
+                ],
+            );
+        };
+        let request = OriginalsRequest {
+            sprites: vec![INFO.to_string()],
+            quality: Quality::Hd,
+            max_side: None,
+        };
+        let cache = SheetCache::default();
+        write(10);
+        let source = discover_source(&dir, None, &[Quality::Hd]);
+        let first = original_sprites(&cache, &source, &[], &request).expect("originals");
+        write(90);
+        let second = original_sprites(&cache, &source, &[], &request).expect("originals");
+        assert!(first[0].png.is_some() && second[0].png.is_some());
+        assert_ne!(first[0].png, second[0].png);
+        // The old picture of the sheet is not kept next to the new one.
+        assert_eq!(cache.len(), 1);
     }
 }

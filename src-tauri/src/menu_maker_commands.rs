@@ -24,13 +24,15 @@ mod desktop {
     use crate::core::image_io::rgba_png_data_url;
     use crate::core::mass_fx::style::MassFxStyle;
     use crate::core::menu_maker::api::{
-        fonts_info, preview_buttons, resolve_buttons, symbol_license, symbol_svgs, ButtonPreview,
-        FontsInfo, MenuMakerSession, PreviewRequest, SymbolSvg,
+        fonts_info, original_sprites, preview_buttons, resolve_buttons, symbol_license,
+        symbol_svgs, ButtonPreview, FontsInfo, MenuMakerSession, OriginalSprite, OriginalsRequest,
+        PreviewRequest, SymbolSvg,
     };
     use crate::core::menu_maker::catalog::{catalog, Catalog};
     use crate::core::menu_maker::compose::ComposeContext;
     use crate::core::menu_maker::generate::{
-        generate, GenerateEnv, GenerateProgress, GenerateReport, GenerateRequest,
+        credits_preview, generate, CreditsPreview, GenerateEnv, GenerateProgress, GenerateReport,
+        GenerateRequest,
     };
     use crate::core::menu_maker::geode::{
         discover_geode, geode_dirs, GeodeKind, GeodeSheetInfo, GEODE_KINDS,
@@ -42,7 +44,9 @@ mod desktop {
         ProjectSummary, StoreKind,
     };
     use crate::core::menu_maker::resolver::ResolvedButton;
-    use crate::core::menu_maker::source::{describe_source, source_dir, vanilla_dir, SourceInfo};
+    use crate::core::menu_maker::source::{
+        describe_source, discover_source, source_dir, vanilla_dir, SourceInfo,
+    };
     use crate::core::menu_maker::styles::{
         delete_style, export_style, import_style, list_styles, save_style, SavedStyle,
     };
@@ -223,6 +227,38 @@ mod desktop {
                 game_files_root: &root,
             };
             preview_buttons(&context, &project, &request).map_err(text)
+        })
+        .await
+    }
+
+    /// The buttons as they are in the project's source, before anything is changed: the
+    /// "before" of a before and after. A button the source does not have at this quality comes
+    /// back without a picture.
+    #[tauri::command]
+    pub async fn menu_maker_original_sprites(
+        project: Project,
+        request: OriginalsRequest,
+        game_files: tauri::State<'_, GameFilesState>,
+        session: tauri::State<'_, MenuMakerSession>,
+    ) -> Answer<Vec<OriginalSprite>> {
+        let layout = game_files.snapshot();
+        let cache = session.sheets();
+        run_blocking(move || {
+            let dir = source_dir(&project.source, Some(&layout)).map_err(text)?;
+            let qualities = [request.quality];
+            let sheets = discover_source(&dir, vanilla_dir(Some(&layout)).as_deref(), &qualities);
+            // Geode's sheets are only looked for when a frame of a mod is asked for.
+            let wants_mod_frame = request
+                .sprites
+                .iter()
+                .any(|name| catalog().sprite(name).is_none());
+            let geode = if wants_mod_frame && project.geode.enabled {
+                let dirs = geode_dirs(project.geode.dir.as_deref(), Some(&layout)).map_err(text)?;
+                discover_geode(&dirs, &qualities).map_err(text)?
+            } else {
+                Vec::new()
+            };
+            original_sprites(&cache, &sheets, &geode, &request).map_err(text)
         })
         .await
     }
@@ -419,6 +455,27 @@ mod desktop {
         .await
     }
 
+    /// What `CREDITS.txt` would say and what a run would report if the pack were generated
+    /// now. Nothing is written.
+    #[tauri::command]
+    pub async fn menu_maker_credits_preview(
+        project: Project,
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<CreditsPreview> {
+        let layout = game_files.snapshot();
+        run_blocking(move || {
+            let never = std::sync::atomic::AtomicBool::new(false);
+            let env = GenerateEnv {
+                game_files_root: &layout.root,
+                layout: Some(&layout),
+                fonts: system_fonts(),
+                cancel: &never,
+            };
+            credits_preview(&env, &project).map_err(text)
+        })
+        .await
+    }
+
     /// Asks the run that is generating to stop. It takes its new folder away again.
     #[tauri::command]
     pub fn menu_maker_cancel(session: tauri::State<'_, MenuMakerSession>) {
@@ -462,6 +519,7 @@ mod not_desktop {
         menu_maker_reset_symbols,
         menu_maker_resolve,
         menu_maker_preview,
+        menu_maker_original_sprites,
         menu_maker_library_list,
         menu_maker_library_import,
         menu_maker_library_update,
@@ -475,6 +533,7 @@ mod not_desktop {
         menu_maker_style_to_stack,
         menu_maker_describe_source,
         menu_maker_discover_geode,
+        menu_maker_credits_preview,
         menu_maker_generate,
         menu_maker_cancel,
     );

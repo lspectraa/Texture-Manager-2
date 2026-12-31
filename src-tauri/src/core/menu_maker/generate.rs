@@ -41,7 +41,9 @@ use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::mass_fx::memory::{MAX_STYLED_SHEET_PIXELS, STYLE_TOO_LARGE_MESSAGE};
 use crate::core::merger::{merge_plist_from_memory_keeping, shift_sprite_offset};
-use crate::core::plist::{frame_canvas_size, set_frame_canvas_size};
+use crate::core::plist::{
+    frame_canvas_size, normalize_plist_frames_to_format3, set_frame_canvas_size,
+};
 use crate::core::safe_fs::parse_user_absolute_path;
 use crate::core::sheet_jobs::run_sheet_jobs;
 use crate::core::sheet_output::save_sheet;
@@ -519,6 +521,158 @@ fn plan_jobs(env: &GenerateEnv, request: &GenerateRequest) -> Result<Plan, AppEr
         jobs,
         protected,
         found_sheets: found_any || found_geode,
+    })
+}
+
+/// What a run would say, worked out without writing anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreditsPreview {
+    /// The text `CREDITS.txt` would have if the pack were generated now.
+    pub text: String,
+    /// Buttons that would be generated.
+    pub generated: usize,
+    /// Sprites of the same sheets that would go back as they are.
+    pub kept: usize,
+    /// What the run would report: one note per button and cause.
+    pub notes: Vec<Note>,
+}
+
+/// The credits and the notes of the pack `project` would give, without writing a sheet.
+///
+/// Every button a run would generate is drawn once, at the best quality its sheet has in the
+/// source, which is the quality the credits of a run are written from. The sheets' pictures are
+/// not read: the plists say which sprites a sheet holds. A project that generates nothing yet
+/// still has credits: they say so.
+pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPreview, AppError> {
+    project.check()?;
+    let request = GenerateRequest {
+        project: project.clone(),
+        qualities: Vec::new(),
+        output_dir: None,
+    };
+    let Plan {
+        jobs, found_sheets, ..
+    } = plan_jobs(env, &request)?;
+    if !found_sheets {
+        return Err(AppError::InvalidOperation(NO_SHEETS_MESSAGE));
+    }
+    let mut best: BTreeMap<String, Job> = BTreeMap::new();
+    for (_, job) in jobs {
+        match best.get(&job.base) {
+            Some(known) if known.quality >= job.quality => {}
+            _ => {
+                best.insert(job.base.clone(), job);
+            }
+        }
+    }
+
+    let library = Library::open(env.game_files_root);
+    let context = ComposeContext {
+        library: &library,
+        fonts: env.fonts,
+        game_files_root: env.game_files_root,
+    };
+    let catalog = catalog();
+    let mut sprites: Vec<GeneratedSprite> = Vec::new();
+    let mut seen: HashSet<(super::compose::NoteCode, String, Option<String>)> = HashSet::new();
+    let mut notes: Vec<Note> = Vec::new();
+    // Per sheet with a generated button: its quality and the sprites it keeps.
+    let mut sheets: Vec<(Quality, usize)> = Vec::new();
+    for job in best.values() {
+        let mut plist_root = Value::from_file(&job.candidate.plist_path)
+            .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
+        normalize_plist_frames_to_format3(&mut plist_root);
+        let frames = plist_root
+            .as_dictionary()
+            .and_then(|root| root.get("frames"))
+            .and_then(Value::as_dictionary);
+        let total = frames.map_or(0, plist::Dictionary::len);
+        let mut targets: Vec<(&String, &ResolvedButton, (u32, u32))> = job
+            .buttons
+            .iter()
+            .filter_map(|(name, button)| {
+                let frame = frames?.get(name)?.as_dictionary()?;
+                let canvas = match catalog.sprite(name) {
+                    Some(known) => known.sizes.at(job.quality),
+                    None => frame_canvas_size(frame)?,
+                };
+                Some((name, button, canvas))
+            })
+            .collect();
+        targets.sort_by(|a, b| a.0.cmp(b.0));
+        let drawn: Vec<_> = targets
+            .into_par_iter()
+            .map(|(name, button, canvas)| {
+                let result = (!env.cancel.load(Ordering::Relaxed))
+                    .then(|| compose(&context, button, canvas, job.quality));
+                (name, button, result)
+            })
+            .collect();
+        if env.cancel.load(Ordering::Relaxed) {
+            return Err(AppError::Cancelled);
+        }
+        let mut made = 0usize;
+        for (name, button, result) in drawn {
+            let (used, sprite_notes): (Option<Used>, Vec<Note>) = match result {
+                Some(Ok(composed)) => (Some(composed.used), composed.notes),
+                Some(Err(note)) => (None, vec![*note]),
+                None => (None, Vec::new()),
+            };
+            for note in sprite_notes {
+                if seen.insert((note.code, note.sprite.clone(), note.subject.clone())) {
+                    notes.push(note);
+                }
+            }
+            let Some(used) = used else {
+                continue;
+            };
+            made += 1;
+            sprites.push(GeneratedSprite {
+                name: name.clone(),
+                sheet: job.base.clone(),
+                kind: button.button.kind.clone(),
+                mode: mode_word(button),
+                used,
+                output_hash: BTreeMap::new(),
+            });
+        }
+        if made > 0 {
+            sheets.push((job.quality, total.saturating_sub(made)));
+        }
+    }
+    sprites.sort_by(|a, b| a.name.cmp(&b.name));
+    notes.sort_by(|a, b| {
+        (b.level, a.code, &a.sprite, &a.subject).cmp(&(a.level, b.code, &b.sprite, &b.subject))
+    });
+    let mut qualities: Vec<Quality> = sheets.iter().map(|(quality, _)| *quality).collect();
+    qualities.sort();
+    qualities.dedup();
+    // As a run counts them: the sprites kept at the best quality there is.
+    let kept: usize = match qualities.last() {
+        Some(top) => sheets
+            .iter()
+            .filter(|(quality, _)| quality == top)
+            .map(|(_, kept)| kept)
+            .sum(),
+        None => 0,
+    };
+
+    let created_at = now_rfc3339();
+    let facts = PackFacts {
+        project,
+        app_version: env!("CARGO_PKG_VERSION"),
+        created_at: &created_at,
+        qualities: &qualities,
+        sprites: &sprites,
+        kept,
+        notes: &notes,
+    };
+    Ok(CreditsPreview {
+        text: credits_text(&facts, &library),
+        generated: sprites.len(),
+        kept,
+        notes,
     })
 }
 

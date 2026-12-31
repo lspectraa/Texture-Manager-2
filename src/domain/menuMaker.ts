@@ -651,6 +651,36 @@ export interface MenuMakerButtonPreview {
   notes: MenuMakerNote[];
 }
 
+export interface MenuMakerOriginalsRequest {
+  /** Frame names: sprites of the catalog, or frames of a Geode mod. Up to 96 at once. */
+  sprites: string[];
+  quality: MenuMakerQuality;
+  /** The longer side of each picture at most, in pixels. Left out: the sprite's own size. */
+  maxSide?: number;
+}
+
+/** A button as the source has it, before Menu Maker changes anything. */
+export interface MenuMakerOriginalSprite {
+  sprite: string;
+  /** A PNG data URL. `null` when the source has no such sprite at this quality. */
+  png: string | null;
+  /** The size of the sprite in its sheet, whatever size the picture has. */
+  width: number;
+  height: number;
+}
+
+/** Buttons one call gives the original art of at most. */
+export const MENU_MAKER_MAX_ORIGINALS = 96;
+
+/** What a run would say, worked out without writing anything. */
+export interface MenuMakerCreditsPreview {
+  /** The text `CREDITS.txt` would have if the pack were generated now. */
+  text: string;
+  generated: number;
+  kept: number;
+  notes: MenuMakerNote[];
+}
+
 export interface MenuMakerSourceInfo {
   dir: string;
   sheets: { base: string; quality: MenuMakerQuality; stem: string; catalogSprites: number }[];

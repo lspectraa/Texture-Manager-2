@@ -14,7 +14,10 @@ use serde_json::{json, Value};
 use super::catalog::{catalog, Shape};
 use super::compose::NoteCode;
 use super::credits::{CREDITS_FILE, PROVENANCE_FILE};
-use super::generate::{generate, GenerateEnv, GenerateReport, GenerateRequest, OUTPUT_DIR};
+use super::generate::{
+    credits_preview, generate, CreditsPreview, GenerateEnv, GenerateReport, GenerateRequest,
+    OUTPUT_DIR,
+};
 use super::library::{AssetKind, AssetOrigin};
 use super::project::{Project, MENU_MAKER_DIR};
 use super::test_support::{
@@ -90,6 +93,26 @@ fn run(studio: &Studio, request: &GenerateRequest) -> Result<GenerateReport, App
         cancel: &cancel,
     };
     generate(&env, request, &|_| {})
+}
+
+fn preview_credits(studio: &Studio, project: &Project) -> Result<CreditsPreview, AppError> {
+    let cancel = AtomicBool::new(false);
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel: &cancel,
+    };
+    credits_preview(&env, project)
+}
+
+/// The credits without the line that has the day of the run.
+fn undated(credits: &str) -> String {
+    credits
+        .lines()
+        .filter(|line| !line.contains(" sprites were generated on "))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn provenance_of(report: &GenerateReport) -> Value {
@@ -728,6 +751,89 @@ fn a_pack_that_has_only_geode_sheets_is_generated_from_those() {
     let mut off = project;
     off.geode.enabled = false;
     assert!(message_of(run(&studio, &request(off))).contains("none of the game's menu sheets"));
+}
+
+#[test]
+fn the_credits_can_be_read_before_the_pack_is_generated() {
+    let studio = Studio::new("generate-credits-preview");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let mods = geode_source(&studio);
+    let found = studio.asset(
+        SQUARE_SVG.as_bytes(),
+        "found symbol.svg",
+        AssetKind::Symbol,
+        AssetOrigin::Unknown,
+    );
+    let project = disc_project(
+        &studio,
+        &dir,
+        json!({
+            "geode": { "enabled": true, "dir": mods.to_string_lossy() },
+            "buttons": {
+                DELETE: { "symbol": { "ref": "lucide:heart" } },
+                PLAIN: { "mode": "compose", "symbol": { "ref": format!("user:{found}") }, "label": { "text": "Go" } },
+                YOUTUBE: { "mode": "symbolOnly", "symbol": { "ref": "lucide:heart" } },
+                INFO: { "symbol": { "ref": "phosphor:not-a-symbol" } }
+            }
+        }),
+    );
+
+    // Reading the credits writes nothing: not to the source, not a folder for a pack.
+    let before = snapshot(studio.dir.path());
+    let preview = preview_credits(&studio, &project).expect("a preview");
+    assert_eq!(before, snapshot(studio.dir.path()));
+    assert!(!studio
+        .dir
+        .path()
+        .join(MENU_MAKER_DIR)
+        .join(OUTPUT_DIR)
+        .exists());
+
+    // The same words, counts and notes the run then gives.
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!(undated(&preview.text), undated(&credits_of(&report)));
+    assert_eq!(preview.generated, report.generated);
+    assert_eq!(preview.kept, report.kept);
+    let causes = |notes: &[super::compose::Note]| {
+        notes
+            .iter()
+            .map(|note| (note.code, note.sprite.clone(), note.subject.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(causes(&preview.notes), causes(&report.notes));
+    let codes: Vec<NoteCode> = preview.notes.iter().map(|note| note.code).collect();
+    assert!(codes.contains(&NoteCode::UnknownSource), "{codes:?}");
+    assert!(codes.contains(&NoteCode::Trademark), "{codes:?}");
+    assert!(codes.contains(&NoteCode::MissingSymbol), "{codes:?}");
+    assert!(preview.text.contains("SOURCE NOT KNOWN"));
+}
+
+#[test]
+fn credits_of_a_project_that_generates_nothing_say_so() {
+    let studio = Studio::new("generate-credits-preview-empty");
+    let dir = source(&studio, &[Quality::Uhd]);
+    // No template: every button is kept.
+    let project = project_of(json!({ "source": folder_source(&dir) }));
+    let preview = preview_credits(&studio, &project).expect("a preview");
+    assert_eq!((preview.generated, preview.kept), (0, 0));
+    assert!(preview.notes.is_empty());
+    assert!(
+        preview.text.contains("0 sprites were generated"),
+        "{}",
+        preview.text
+    );
+
+    // A source without any of the game's sheets cannot be previewed, as it cannot be generated.
+    let empty = studio.dir.path().join("empty pack");
+    fs::create_dir_all(&empty).expect("folder");
+    let project = project_of(json!({ "source": folder_source(&empty) }));
+    let message = preview_credits(&studio, &project)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        message.contains("none of the game's menu sheets"),
+        "{message}"
+    );
 }
 
 /// The folder an environment variable names, when it is set and there.
