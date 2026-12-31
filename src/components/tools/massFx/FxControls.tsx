@@ -1,4 +1,4 @@
-import { useId, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -25,8 +25,11 @@ import {
   type MassFxRgb,
 } from "../../../domain/massFx";
 import { useRangeDoubleReset } from "../../../hooks/useRangeDoubleReset";
+import { ColorInspector } from "../../colorPicker/ColorInspector";
+import { ColorTrigger } from "../../colorPicker/ColorTrigger";
+import { useColorPicker, type ColorPickerControl } from "../../colorPicker/useColorPicker";
 import { ToolCheckboxField, ToolSelectField } from "../layout";
-import { useFxTool } from "./fxTool";
+import { useFxPage, useFxTool } from "./fxTool";
 import { PatternPicker } from "./PatternPicker";
 
 /** The units a value is shown in; the text itself comes from the translations. */
@@ -154,28 +157,56 @@ type FxColorProps = {
   onChange: (value: MassFxRgb) => void;
 };
 
-/** A colour swatch that opens the system colour picker, with its hex value beside it. */
-export function FxColor({ label, value, disabled = false, onChange }: FxColorProps) {
-  const hex = massFxRgbToHex(value);
+/** `#RRGGBB` as the colour picker has it. */
+const pickerHex = (color: MassFxRgb): string => massFxRgbToHex(color).toUpperCase();
+
+/** A colour with its label: the swatch that opens the picker, and the hex value beside it. */
+function FxColorField({
+  label,
+  value,
+  trigger,
+  ref,
+}: {
+  label: string;
+  value: MassFxRgb;
+  trigger: ReturnType<ColorPickerControl["triggerProps"]>;
+  ref?: Ref<HTMLDivElement>;
+}) {
   return (
-    <label className={`tm-fld tm-fx-color${disabled ? " is-disabled" : ""}`}>
-      <span className="tm-fld-lab">{label}</span>
-      <span className="tm-fx-color-row">
-        <input
-          type="color"
-          value={hex}
-          disabled={disabled}
-          aria-label={label}
-          onChange={(event) => {
-            const rgb = massFxHexToRgb(event.currentTarget.value);
+    <div ref={ref} className={`tm-fld tm-fx-color${trigger.disabled ? " is-disabled" : ""}`}>
+      <span className="tm-fld-lab" aria-hidden="true">
+        {label}
+      </span>
+      <ColorTrigger {...trigger} label={label} hex={pickerHex(value)} />
+    </div>
+  );
+}
+
+/** A colour of an effect. Its picker opens below the row the colour is in. */
+export function FxColor({ label, value, disabled = false, onChange }: FxColorProps) {
+  const { t } = useTranslation("common");
+  const { effectName, settle } = useFxPage();
+  const picker = useColorPicker(disabled);
+  const fieldRef = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <FxColorField ref={fieldRef} label={label} value={value} trigger={picker.triggerProps()} />
+      {picker.open ? (
+        <ColorInspector
+          {...picker.inspectorProps}
+          title={effectName ? t("colorPicker.fieldTitle", { context: effectName, label }) : label}
+          value={pickerHex(value)}
+          dockTo={fieldRef}
+          onChange={(hex) => {
+            const rgb = massFxHexToRgb(hex);
             if (rgb) {
               onChange(rgb);
             }
           }}
+          onCommit={settle}
         />
-        <span className="tm-fx-color-hex">{hex}</span>
-      </span>
-    </label>
+      ) : null}
+    </>
   );
 }
 
@@ -370,6 +401,20 @@ type FxGradientProps = {
 /** The Gradient Editor: colour stops, opacity stops, their midpoints and the smoothness. */
 export function FxGradient({ value, defaults, onChange }: FxGradientProps) {
   const { t } = useTranslation("tools");
+  const { effectName, settle } = useFxPage();
+  const picker = useColorPicker();
+  // Undo can take the stop away that is being edited.
+  const openStop =
+    picker.open && typeof picker.target === "number" && picker.target < value.colorStops.length
+      ? picker.target
+      : -1;
+  const lostStop = picker.open && openStop < 0;
+  const { hide } = picker;
+  useEffect(() => {
+    if (lostStop) {
+      hide();
+    }
+  }, [hide, lostStop]);
   const colorStopDefault = (index: number) =>
     defaultMassFxGradientStop(value.colorStops.length, index, defaults);
   const opacityStopDefault = (index: number) =>
@@ -397,7 +442,24 @@ export function FxGradient({ value, defaults, onChange }: FxGradientProps) {
       midpoint: 50,
       color: last ? [...last.color] : [128, 128, 128],
     };
-    onChange({ ...value, colorStops: sortedByLocation([...value.colorStops, stop]) });
+    const colorStops = sortedByLocation([...value.colorStops, stop]);
+    onChange({ ...value, colorStops });
+    // The picker stays with its stop when the new one goes in before it.
+    const edited = value.colorStops[openStop];
+    if (edited) {
+      picker.retarget(colorStops.indexOf(edited));
+    }
+  };
+  const removeColorStop = (index: number): void => {
+    onChange({
+      ...value,
+      colorStops: value.colorStops.filter((_, position) => position !== index),
+    });
+    if (index === openStop) {
+      picker.hide();
+    } else if (index < openStop) {
+      picker.retarget(openStop - 1);
+    }
   };
   const addOpacityStop = (): void => {
     const stop: MassFxOpacityStop = { location: 50, midpoint: 50, opacity: 100 };
@@ -413,12 +475,13 @@ export function FxGradient({ value, defaults, onChange }: FxGradientProps) {
       />
       <div className="tm-fx-stops" role="group" aria-label={t("massFx.fields.colorStops")}>
         <span className="tm-fx-stops-title">{t("massFx.fields.colorStops")}</span>
-        {value.colorStops.map((stop, index) => (
+        {/* One list, so that the open picker moves to another stop instead of starting anew. */}
+        {value.colorStops.flatMap((stop, index) => [
           <div className="tm-fx-stop" key={index}>
-            <FxColor
+            <FxColorField
               label={t("massFx.fields.color")}
               value={stop.color}
-              onChange={(color) => setColorStop(index, { color })}
+              trigger={picker.triggerProps(index)}
             />
             <FxSlider
               label={t("massFx.fields.location")}
@@ -446,17 +509,38 @@ export function FxGradient({ value, defaults, onChange }: FxGradientProps) {
               aria-label={t("massFx.removeStop")}
               title={t("massFx.removeStop")}
               disabled={value.colorStops.length <= 2}
-              onClick={() =>
-                onChange({
-                  ...value,
-                  colorStops: value.colorStops.filter((_, position) => position !== index),
-                })
-              }
+              onClick={() => removeColorStop(index)}
             >
               <Trash2 size={14} aria-hidden="true" />
             </button>
-          </div>
-        ))}
+          </div>,
+          index === openStop ? (
+            <ColorInspector
+              key="picker"
+              {...picker.inspectorProps}
+              title={t("common:colorPicker.stopTitle", {
+                context: effectName,
+                number: index + 1,
+              })}
+              value={pickerHex(stop.color)}
+              gradient={{
+                stops: value.colorStops.map(({ color, location }) => ({
+                  color: pickerHex(color),
+                  location,
+                })),
+                selected: index,
+                onSelect: picker.retarget,
+              }}
+              onChange={(hex) => {
+                const color = massFxHexToRgb(hex);
+                if (color) {
+                  setColorStop(index, { color });
+                }
+              }}
+              onCommit={settle}
+            />
+          ) : null,
+        ])}
         <button
           type="button"
           className="tm-btn tm-btn-ghost tm-btn--sm"

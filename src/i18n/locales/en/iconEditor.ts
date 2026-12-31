@@ -145,20 +145,18 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "Extra and capsule",
-    showPreview: "Show preview",
-    apply: "Apply to icon",
-    applying: "Applying…",
-    applyHint: "Add these effects to this icon as one step you can undo. No other icon is changed.",
+    onThisIcon: "Effects on this icon",
     generatedGlow:
-      "The generated glow gets no effects. It is drawn again around the icon after you apply.",
+      "The generated glow gets no effects. It is drawn again around the icon with its effects.",
     notices: {
       noIcon: "Open an icon sheet to use Icon FX.",
-      noEffect: "Switch on an effect to see it on this icon.",
+      noEffect: "Switch on an effect. It goes on this icon right away.",
       noSprites: "This icon has no sprites of the types that are on.",
-      previewing: "This is a preview. Apply it to keep the effects.",
-      previewOff: "The preview is off. You can still apply the effects.",
-      applied: "Effects applied. Save the icon to keep them.",
-      iconChanged: "The icon changed before the effects were ready. Apply them again.",
+      off:
+        "The effects are off on this icon. Change a setting or switch them on to use this style.",
+      drawing: "Applying the effects…",
+      unsaved: "The effects are on this icon. Save it to keep them.",
+      saved: "The effects are on this icon and saved.",
     },
   },
   dialogs: {

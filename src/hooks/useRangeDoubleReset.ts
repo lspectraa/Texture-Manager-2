@@ -7,7 +7,7 @@ const DRAG_THRESHOLD_PX = 10;
 
 /**
  * Desktop: double-click resets. Mobile / touch: double-tap without drag resets.
- * Attach returned handlers to a range input.
+ * Attach returned handlers to a range input, or to a slider drawn by the app.
  */
 export function useRangeDoubleReset(onReset: () => void) {
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
@@ -19,11 +19,11 @@ export function useRangeDoubleReset(onReset: () => void) {
     onResetRef.current();
   }, []);
 
-  const onPointerDown = useCallback((event: PointerEvent<HTMLInputElement>) => {
+  const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     gestureRef.current = { moved: false, startX: event.clientX, startY: event.clientY };
   }, []);
 
-  const onPointerMove = useCallback((event: PointerEvent<HTMLInputElement>) => {
+  const onPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current;
     if (
       Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >
@@ -34,7 +34,7 @@ export function useRangeDoubleReset(onReset: () => void) {
   }, []);
 
   const onPointerUp = useCallback(
-    (event: PointerEvent<HTMLInputElement>) => {
+    (event: PointerEvent<HTMLElement>) => {
       if (gestureRef.current.moved) {
         lastTapRef.current = null;
         return;

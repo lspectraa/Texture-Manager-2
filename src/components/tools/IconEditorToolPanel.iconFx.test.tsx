@@ -19,7 +19,11 @@ import { removeFromCustomPatterns } from "../../hooks/useCustomPatterns";
 import { initAppI18n } from "../../i18n";
 import type { CustomPattern } from "../../services/tauriCustomPatterns";
 import type { IconFxRequest, IconFxResult, IconFxSprite } from "../../services/tauriIconFx";
-import type { IconEditorFrameTextureUpdate } from "../../services/tauriIconEditor";
+import type {
+  IconEditorFrameTextureUpdate,
+  IconEditorPoint,
+} from "../../services/tauriIconEditor";
+import { mergeAdjustedSpriteOffset } from "../../utils/iconEditorCanvas";
 import { IconEditorToolPanel } from "./IconEditorToolPanel";
 import {
   bitmapOf,
@@ -29,7 +33,6 @@ import {
   imageDecoding,
   pixelsOf,
   settle,
-  sheetOf,
   stubBrowser,
   toDataUrl,
   type SheetFrame,
@@ -41,14 +44,19 @@ const mocks = vi.hoisted(() => ({
   getIconEditorSheetInfo: vi.fn(),
   extractIconEditorFrames: vi.fn(),
   saveIconEditorPlist: vi.fn(),
+  copyIconEditorSheet: vi.fn(),
+  renameIconEditorSheet: vi.fn(),
+  getIconEditorPngDataUrl: vi.fn(),
+  pickUserSaveFile: vi.fn(),
   generateIconGlowFromPng: vi.fn(),
+  html2canvas: vi.fn(),
 }));
 
-vi.mock("html2canvas", () => ({ default: vi.fn() }));
+vi.mock("html2canvas", () => ({ default: mocks.html2canvas }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("../../services/tauriPicker", () => ({
   pickUserFile: mocks.pickUserFile,
-  pickUserSaveFile: vi.fn(),
+  pickUserSaveFile: mocks.pickUserSaveFile,
   finalizeUserSave: vi.fn(),
 }));
 vi.mock("../../services/tauriIconGlow", () => ({
@@ -59,11 +67,20 @@ vi.mock("../../services/tauriIconEditor", async (importOriginal) => ({
   getIconEditorSheetInfo: mocks.getIconEditorSheetInfo,
   extractIconEditorFrames: mocks.extractIconEditorFrames,
   saveIconEditorPlist: mocks.saveIconEditorPlist,
+  copyIconEditorSheet: mocks.copyIconEditorSheet,
+  renameIconEditorSheet: mocks.renameIconEditorSheet,
+  getIconEditorPngDataUrl: mocks.getIconEditorPngDataUrl,
 }));
 
 const PLIST = "/game/icons/player_01-uhd.plist";
+const OTHER_PLIST = "/game/icons/player_02-uhd.plist";
+const PRIMARY = "player_01_001.png";
+/** The switch below the controls. */
+const ON_ICON = "Effects on this icon";
 /** Three empty edges, so that the offset the stage shows is not the one in the plist. */
 const SPRITE = ["#W..", "W#..", "...."];
+/** A picture the user imports for the primary sprite. */
+const IMPORTED = ["##W"];
 const ICON: Record<string, SheetFrame> = {
   "player_01_001.png": { rows: SPRITE, offset: { x: 2, y: -1.5 }, rotated: true },
   "player_01_2_001.png": { rows: ["WW"] },
@@ -169,18 +186,72 @@ const LAVA: CustomPattern = {
   thumb: "data:image/png;base64,",
 };
 
-/** Lets the answers that are ready reach the editor. The preview itself waits for no time. */
+/** Lets the answers that are ready reach the editor. The effects themselves wait for no time. */
 async function pause(ms = 30): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
+type FileFrame = { png: string; offset: IconEditorPoint; rotated: boolean };
+/** The sheets on the disk, by path. */
+let disk: Record<string, Record<string, FileFrame>> = {};
+
+/** Cuts the empty edges of a sprite, as the engine does when it packs a sheet. */
+function packed(png: string, offset: IconEditorPoint): FileFrame {
+  const { width, height, data } = bitmapOf(png);
+  const filled = [...Array(width * height).keys()].filter((at) => data[at * 4 + 3] > 0);
+  const [xs, ys] = [filled.map((at) => at % width), filled.map((at) => Math.floor(at / width))];
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  const [right, bottom] = [width - 1 - Math.max(...xs), height - 1 - Math.max(...ys)];
+  const size = { width: width - left - right, height: height - top - bottom };
+  const pixels = new Uint8ClampedArray(size.width * size.height * 4);
+  for (let y = 0; y < size.height; y += 1) {
+    const from = ((y + top) * width + left) * 4;
+    pixels.set(data.subarray(from, from + size.width * 4), y * size.width * 4);
+  }
+  return {
+    png: toDataUrl({ ...size, data: pixels }),
+    offset: mergeAdjustedSpriteOffset(offset, { left, top, right, bottom }),
+    rotated: false,
+  };
+}
+
+type SheetChanges = [
+  offsets: { name: string; spriteOffset: IconEditorPoint }[],
+  removed: string[],
+  sprites: IconEditorFrameTextureUpdate[],
+];
+
+/** What `icon_editor_save_plist` makes of a sheet, its refusals included. */
+function changed(
+  sheet: Record<string, FileFrame>,
+  [offsets, removed, sprites]: SheetChanges,
+): Record<string, FileFrame> {
+  const frames = Object.fromEntries(
+    Object.entries(sheet)
+      .filter(([name]) => !removed.includes(name))
+      .map(([name, { png, offset }]) => [name, packed(png, offset)]),
+  );
+  for (const { name, pngDataUrl, spriteOffset, isNewFrame } of sprites) {
+    if (!isNewFrame && !frames[name]) throw new Error(`frame ${name} not found in plist`);
+    if (isNewFrame && frames[name]) throw new Error("frame already exists in gamesheet plist");
+    frames[name] = packed(pngDataUrl, spriteOffset);
+  }
+  for (const { name, spriteOffset } of offsets) {
+    if (frames[name]) frames[name] = { ...frames[name], offset: spriteOffset };
+  }
+  return frames;
+}
+
 async function openSheet(frames: Record<string, SheetFrame>, plistPath = PLIST): Promise<void> {
-  const { info, extracted } = sheetOf(plistPath, frames);
+  disk[plistPath] = Object.fromEntries(
+    Object.entries(frames).map(([name, { rows, offset, rotated }]) => [
+      name,
+      { png: drawing(rows), offset: offset ?? { x: 0, y: 0 }, rotated: rotated ?? false },
+    ]),
+  );
   mocks.pickUserFile.mockResolvedValue(plistPath);
-  mocks.getIconEditorSheetInfo.mockResolvedValue(info);
-  mocks.extractIconEditorFrames.mockResolvedValue(extracted);
   await click("Open sheet");
 }
 
@@ -207,17 +278,36 @@ function sizeField(): HTMLInputElement {
   return document.getElementById(caption!.htmlFor) as HTMLInputElement;
 }
 
-/** Types into the Size of the open Stroke page. */
-async function setStrokeSize(size: number): Promise<void> {
-  const input = sizeField();
+const sizeSlider = (): HTMLInputElement =>
+  sizeField().closest(".tm-fx-sld")!.querySelector<HTMLInputElement>('input[type="range"]')!;
+
+async function enter(input: HTMLInputElement, value: string): Promise<void> {
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   await act(async () => {
-    setValue?.call(input, String(size));
+    setValue?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
-/** Opens a sheet, then Icon FX with a stroke of 3 px, and waits for the preview. */
+/** Types into the Size of the open Stroke page. */
+const setStrokeSize = (size: number): Promise<void> => enter(sizeField(), String(size));
+/** One step of a drag of the Size slider. */
+const setSlider = (slider: HTMLInputElement, size: number): Promise<void> =>
+  enter(slider, String(size));
+
+/** Imports `IMPORTED` as the primary sprite. */
+async function importPrimary(): Promise<void> {
+  mocks.pickUserFile.mockResolvedValue("/pictures/new.png");
+  await click("Import Primary frame");
+}
+
+/** Gives the sheet another name. */
+async function renameTo(stem: string): Promise<void> {
+  await enter(document.querySelector<HTMLInputElement>(".tm-icon-editor-rename input")!, stem);
+  await click("Rename sheet");
+}
+
+/** Opens a sheet, then puts a stroke of 3 px on it in Icon FX, and waits for the effects. */
 async function openWithStroke(frames: Record<string, SheetFrame> = ICON): Promise<void> {
   await openSheet(frames);
   await click("Icon FX");
@@ -251,9 +341,26 @@ const names = (sprites: readonly { name: string }[]): string[] => sprites.map(({
 async function save(): Promise<{ offsets: unknown[]; sprites: IconEditorFrameTextureUpdate[] }> {
   mocks.saveIconEditorPlist.mockClear();
   await press(window, { key: "s" });
+  await pause();
   const call = mocks.saveIconEditorPlist.mock.lastCall;
   return { offsets: call?.[1] ?? [], sprites: call?.[3] ?? [] };
 }
+
+/** The stroke Icon FX is set to, as the controls show it and the next session gets it. */
+const keptSize = (): number =>
+  strokeSize(JSON.parse(window.localStorage.getItem(ICON_FX_STORAGE_KEY)!) as MassFxOptions);
+
+/** The sprite of `rows` without its empty edges, as the stage and a packed sheet have it. */
+const bare = (rows: readonly string[]): string => packed(drawing(rows), { x: 0, y: 0 }).png;
+
+const toolbarError = (): string =>
+  document.querySelector(".tm-icon-editor-error-link")?.textContent ?? "";
+const saveStatus = (): string =>
+  document.querySelector(".tm-icon-editor-viewport-hud-save")?.textContent?.trim() ?? "";
+const buttonNames = (): string[] =>
+  [...document.querySelectorAll("button")].map(
+    (node) => node.getAttribute("aria-label") ?? node.textContent ?? "",
+  );
 
 async function render(shell: "desktop" | "mobile"): Promise<void> {
   window.history.replaceState(null, "", `/?shell=${shell}`);
@@ -267,7 +374,49 @@ beforeEach(async () => {
   held = false;
   answers = [];
   drawn = [];
+  disk = {};
   Object.values(mocks).forEach((mock) => mock.mockReset());
+  mocks.getIconEditorSheetInfo.mockImplementation(async (plistPath: string) => ({
+    plistPath,
+    atlasPath: plistPath.replace(/\.plist$/, ".png"),
+    atlasSize: { width: 64, height: 64 },
+    frames: Object.entries(disk[plistPath]).map(([name, { png, offset, rotated }]) => {
+      const { width, height } = bitmapOf(png);
+      return {
+        name,
+        textureRect: { x: 0, y: 0, width, height },
+        spriteSize: { width, height },
+        spriteSourceSize: { width, height },
+        spriteOffset: offset,
+        textureRotated: rotated,
+      };
+    }),
+  }));
+  mocks.extractIconEditorFrames.mockImplementation(async (plistPath: string) =>
+    Object.entries(disk[plistPath]).map(([name, { png }]) => ({ name, pngDataUrl: png })),
+  );
+  mocks.getIconEditorPngDataUrl.mockResolvedValue(drawing(IMPORTED));
+  mocks.saveIconEditorPlist.mockImplementation(async (path: string, ...changes: SheetChanges) => {
+    disk[path] = changed(disk[path], changes);
+  });
+  mocks.copyIconEditorSheet.mockImplementation(
+    async (from: string, plistPath: string, ...changes: SheetChanges) => {
+      disk[plistPath] = changed(disk[from], changes);
+      return { plistPath };
+    },
+  );
+  mocks.renameIconEditorSheet.mockImplementation(async (from: string, stem: string) => {
+    const plistPath = from.replace(/[^/]+$/, `${stem}.plist`);
+    const number = (path: string): string => /player_\d+/.exec(path)![0];
+    disk[plistPath] = Object.fromEntries(
+      Object.entries(disk[from]).map(([name, frame]) => [
+        name.replace(number(from), number(plistPath)),
+        frame,
+      ]),
+    );
+    delete disk[from];
+    return { plistPath };
+  });
   mocks.invoke.mockImplementation((command: string, { sprites, token, ...rest }: DrawRequest) => {
     if (command === "custom_patterns_list_cmd") {
       return Promise.resolve([LAVA]);
@@ -336,17 +485,18 @@ describe("Icon FX in the Icon Editor", () => {
       ["Primary", "Secondary", "Extra", "Glow"].map((name) => checkbox(name).checked),
     ).toEqual([true, false, false, false]);
 
-    // Nothing to draw yet, so the engine is not asked and there is nothing to apply.
+    // Nothing to draw yet, so the engine is not asked and there is nothing to switch on.
     await pause();
     expect(requests()).toEqual([]);
-    expect(notice()).toBe("Switch on an effect to see it on this icon.");
-    expect(button("Apply to icon").disabled).toBe(true);
+    expect(notice()).toBe("Switch on an effect. It goes on this icon right away.");
+    expect(checkbox(ON_ICON).disabled).toBe(true);
   });
 
-  it("shows the effects on the icon and changes nothing until they are applied", async () => {
+  it("puts a change on the icon by itself, without a button for it", async () => {
     await openSheet(ICON);
     const before = Object.keys(ICON).map(onStage);
     await click("Icon FX");
+    expect(buttonNames().filter((name) => /apply/i.test(name))).toEqual([]);
     await toggle("Switch Stroke on or off");
     await pause();
 
@@ -355,18 +505,56 @@ describe("Icon FX in the Icon Editor", () => {
     expect(Object.fromEntries(lastRequest().sprites.map((sprite) => [sprite.name, sprite.pngDataUrl]))).toEqual(
       Object.fromEntries(Object.entries(ICON).map(([name, { rows }]) => [name, drawing(rows)])),
     );
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
     expect(Object.keys(ICON).slice(1).map(onStage).map(({ png }) => png)).toEqual(
       before.slice(1).map(({ png }) => png),
     );
-    expect(notice()).toBe("This is a preview. Apply it to keep the effects.");
+    expect(notice()).toBe("The effects are on this icon. Save it to keep them.");
+    expect(checkbox(ON_ICON).checked).toBe(true);
 
+    // They are part of the icon and not of the tab.
+    await click("Inspector");
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+  });
+
+  it("changes nothing on an icon when Icon FX is only opened", async () => {
+    await openWithStroke();
+    const other: Record<string, SheetFrame> = { [PRIMARY]: { rows: ["W#W"] } };
+    await openSheet(other, OTHER_PLIST);
+    // The controls still have the style of the last icon, and this icon does not.
+    await click("Inspector");
+    await click("Icon FX");
+    await pause(1000);
+    expect(sizeField().value).toBe("3");
+    expect(onStage(PRIMARY).png).toBe(drawing(["W#W"]));
+    expect(notice()).toBe(
+      "The effects are off on this icon. Change a setting or switch them on to use this style.",
+    );
+    expect(button("Undo").disabled).toBe(true);
+    expect(saveStatus()).toBe("Saved");
     await save();
     expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
-    expect(button("Undo").disabled).toBe(true);
 
-    await click("Inspector");
-    expect(Object.keys(ICON).map(onStage)).toEqual(before);
+    // A value that is entered again is no change. Another one is.
+    await setStrokeSize(3);
+    await pause();
+    expect(onStage(PRIMARY).png).toBe(drawing(["W#W"]));
+    await setStrokeSize(4);
+    await pause();
+    expect(onStage(PRIMARY).png).toBe(styled(["W#W"], 4));
+  });
+
+  it("draws every change from the original icon, so effects never add up", async () => {
+    await openWithStroke();
+    for (const size of [5, 9, 2]) {
+      await setStrokeSize(size);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, size));
+    }
+    expect(requests()).toHaveLength(4);
+    for (const { sprites } of requests()) {
+      expect(sprites.find(({ name }) => name === PRIMARY)?.pngDataUrl).toBe(drawing(SPRITE));
+    }
   });
 
   it("draws at the icon's own size, and has no option to scale with the quality", async () => {
@@ -396,6 +584,7 @@ describe("Icon FX in the Icon Editor", () => {
     await render("desktop");
     await openSheet(ICON);
     await click("Icon FX");
+    await toggle(ON_ICON);
     await pause();
 
     const fitted = [
@@ -415,28 +604,27 @@ describe("Icon FX in the Icon Editor", () => {
     await openWithStroke();
     await setStrokeSize(9);
     await pause();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 9));
-    const range = sizeField().closest(".tm-fx-sld")!.querySelector('input[type="range"]')!;
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 9));
     await act(async () => {
-      range.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      sizeSlider().dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     });
     await pause();
     expect(strokeSize(lastRequest().options)).toBe(3);
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
   });
 
   it("draws every step of the buttons beside a slider", async () => {
     await openWithStroke();
     await click("Increase Size by 1");
     await pause();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 4));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 4));
     await click("Decrease Size by 1");
     await click("Decrease Size by 1");
     await pause();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 2));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 2));
   });
 
-  it("draws the icon again when a pattern of the style is removed, also for Apply", async () => {
+  it("draws the icon again when a pattern of the style is removed, also for a save", async () => {
     await act(async () => root.unmount());
     const saved = defaultMassFxOptions();
     const overlay = defaultMassFxEffect("patternOverlay");
@@ -448,6 +636,7 @@ describe("Icon FX in the Icon Editor", () => {
     await render("desktop");
     await openSheet(ICON);
     await click("Icon FX");
+    await toggle(ON_ICON);
     await pause();
     expect(requests()).toHaveLength(1);
     expect(document.querySelector(".tm-fx-missing-pattern")).toBeNull();
@@ -460,11 +649,12 @@ describe("Icon FX in the Icon Editor", () => {
     await pause();
     expect(requests()).toHaveLength(2);
     expect(document.querySelector(".tm-fx-missing-pattern")).not.toBeNull();
-    // Apply does not take a drawing with a pattern that is gone: it asks the engine again.
-    await act(async () => button("Apply to icon").click());
-    expect(requests()).toHaveLength(3);
-    for (const answer of answers) await answer();
-    expect(notice()).toBe("Effects applied. Save the icon to keep them.");
+    // A save does not take a drawing with a pattern that is gone: it waits for the new one.
+    await save();
+    expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+    await answers[0]();
+    await pause();
+    expect(mocks.saveIconEditorPlist).toHaveBeenCalledTimes(1);
   });
 
   it("styles the sprite types that are on", async () => {
@@ -473,162 +663,80 @@ describe("Icon FX in the Icon Editor", () => {
     await toggle("Glow");
     await toggle("Secondary");
     await pause();
-    expect(onStage("player_01_001.png").png).toBe(drawing(["#W", "W#"]));
+    expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
     expect(onStage("player_01_2_001.png").png).toBe(styled(["WW"], 3));
     expect(onStage("player_01_glow_001.png").png).toBe(styled(["W", "W"], 3));
-
-    await click("Apply to icon");
     expect(names((await save()).sprites)).toEqual([
       "player_01_2_001.png",
       "player_01_glow_001.png",
     ]);
   });
 
-  it("asks for a sprite type when all of them are off", async () => {
+  it("asks for a sprite type when all of them are off, and shows the original icon", async () => {
     await openWithStroke();
     await toggle("Primary");
     const asked = requests().length;
     await pause();
     expect(requests()).toHaveLength(asked);
     expect(notice()).toBe("Every sprite type is off, so no effects are applied.");
-    expect(button("Apply to icon").disabled).toBe(true);
-    expect(onStage("player_01_001.png").png).toBe(drawing(["#W", "W#"]));
+    expect(checkbox(ON_ICON).disabled).toBe(true);
+    expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+    await save();
+    expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
   });
 
   it("says so when the icon has no sprite of the types that are on", async () => {
-    await openWithStroke({ "player_01_001.png": { rows: SPRITE } });
+    await openWithStroke({ [PRIMARY]: { rows: SPRITE } });
     await toggle("Primary");
     await toggle("Glow");
     await pause();
     expect(notice()).toBe("This icon has no sprites of the types that are on.");
-    await click("Apply to icon");
-    expect(notice()).toBe("This icon has no sprites of the types that are on.");
-    expect(button("Undo").disabled).toBe(true);
-  });
-
-  it("applies what the preview shows, in the same place, and saves the engine's own picture", async () => {
-    await openWithStroke();
-    const preview = onStage("player_01_001.png");
-    const asked = requests().length;
-    await click("Apply to icon");
-    expect(onStage("player_01_001.png")).toEqual(preview);
-    expect(notice()).toBe("Effects applied. Save the icon to keep them.");
-    // What the preview shows is what gets applied: the engine does not draw it a second time.
-    expect(requests()).toHaveLength(asked);
-    // The preview must not draw the effects a second time.
-    await pause();
-    expect(onStage("player_01_001.png")).toEqual(preview);
-
-    expect(await save()).toEqual({
-      offsets: [],
-      sprites: [
-        {
-          name: "player_01_001.png",
-          pngDataUrl: styled(SPRITE, 3),
-          spriteSize: { width: 6, height: 7 },
-          spriteSourceSize: { width: 6, height: 7 },
-          spriteOffset: { x: 2, y: -2.5 },
-          textureRotated: true,
-          isNewFrame: false,
-        },
-      ],
-    });
-    expect(mocks.saveIconEditorPlist.mock.lastCall?.[0]).toBe(PLIST);
-    expect(mocks.saveIconEditorPlist.mock.lastCall?.[2]).toEqual([]);
-  });
-
-  it("can be undone and redone as one step", async () => {
-    await openSheet(ICON);
-    const before = onStage("player_01_001.png");
-    await click("Icon FX");
-    await toggle("Switch Stroke on or off");
-    await toggle("Secondary");
-    await pause();
-    await click("Apply to icon");
-    const applied = onStage("player_01_001.png");
-    expect(applied.png).not.toBe(before.png);
-
-    // The preview stays away, or it would look as if nothing had been undone.
-    await click("Undo");
-    await pause();
-    expect(onStage("player_01_001.png")).toEqual(before);
-    expect(checkbox("Show preview").checked).toBe(false);
-    expect(button("Undo").disabled).toBe(true);
+    expect(saveStatus()).toBe("Saved");
     await save();
     expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
-
-    await click("Redo");
-    expect(onStage("player_01_001.png")).toEqual(applied);
-    expect(names((await save()).sprites)).toEqual(["player_01_001.png", "player_01_2_001.png"]);
   });
 
-  it("keeps the extra sprite when the first edit of a sheet is undone", async () => {
+  it("shows the effects on the thumbnail of a role, too", async () => {
     await openWithStroke();
-    await click("Apply to icon");
-    await click("Undo");
-    expect(onStage("player_01_extra_001.png").png).toBe(drawing(["#"]));
-    await click("Increase sprite offset X by 1");
-    await save();
-    // The names of the frames to delete from the sheet.
-    expect(mocks.saveIconEditorPlist.mock.lastCall?.[2]).toEqual([]);
+    const thumbnail = document.querySelector<HTMLCanvasElement>(
+      ".tm-icon-editor-role-card-primary canvas",
+    )!;
+    expect(toDataUrl(pixelsOf(thumbnail))).toBe(styled(SPRITE, 3));
   });
 
-  it("does not bring the effects back when undo is faster than the decoding", async () => {
-    await openWithStroke();
-    const before = drawing(["#W", "W#"]);
-    imageDecoding.hold = true;
-    await act(async () => button("Apply to icon").click());
-    // Apply takes the drawing of the preview, so only the snapshot it committed is decoded.
-    expect(imageDecoding.waiting).toHaveLength(1);
-    await click("Undo");
-    await act(async () => imageDecoding.release());
-    expect(onStage("player_01_001.png").png).toBe(before);
-  });
-
-  it("draws the effects on top of the ones that were applied only when asked to", async () => {
-    await openWithStroke();
-    await click("Apply to icon");
-    expect(button("Apply to icon").disabled).toBe(true);
-    expect(checkbox("Show preview").checked).toBe(false);
-
-    await toggle("Show preview");
+  it("leaves the sprites of other icons in the sheet alone", async () => {
+    // Without a secondary of its own, the editor's Secondary role falls back to another frame.
+    await openWithStroke({
+      [PRIMARY]: { rows: SPRITE },
+      "player_02_001.png": { rows: ["W#"] },
+      "player_02_glow_001.png": { rows: ["W"] },
+    });
+    for (const name of ["Secondary", "Extra", "Glow"]) await toggle(name);
     await pause();
-    const once = styled(SPRITE, 3);
-    expect(lastRequest().sprites[0]).toEqual({ name: "player_01_001.png", pngDataUrl: once });
-    expect(button("Apply to icon").disabled).toBe(false);
-
-    // Changing the style is asking, too.
-    await click("Apply to icon");
-    await setStrokeSize(9);
-    await pause();
-    expect(checkbox("Show preview").checked).toBe(true);
-    expect(strokeSize(lastRequest().options)).toBe(9);
+    expect(names(lastRequest().sprites)).toEqual([PRIMARY]);
+    expect(names((await save()).sprites)).toEqual([PRIMARY]);
   });
 
-  it("applies without a preview", async () => {
-    await openWithStroke();
-    await toggle("Show preview");
-    expect(onStage("player_01_001.png").png).toBe(drawing(["#W", "W#"]));
-    expect(notice()).toBe("The preview is off. You can still apply the effects.");
-    await click("Apply to icon");
-    expect((await save()).sprites.map(({ pngDataUrl }) => pngDataUrl)).toEqual([styled(SPRITE, 3)]);
-  });
+  it("styles every part of a robot, and the capsule of a UFO as an extra sprite", async () => {
+    await openWithStroke({
+      "robot_05_01_001.png": { rows: ["W"] },
+      "robot_05_01_extra_001.png": { rows: ["#"] },
+      "robot_05_03_001.png": { rows: ["WW"] },
+      "robot_05_03_glow_001.png": { rows: ["##"] },
+    });
+    expect(names((await save()).sprites)).toEqual([
+      "robot_05_01_001.png",
+      "robot_05_03_001.png",
+    ]);
 
-  it("keeps a sprite where the user has moved it", async () => {
-    await openSheet(ICON);
-    await click("Increase sprite offset X by 1");
-    await click("Icon FX");
-    await toggle("Switch Stroke on or off");
+    await openSheet(
+      { "bird_07_001.png": { rows: ["W"] }, "bird_07_3_001.png": { rows: ["#"] } },
+      "/game/icons/bird_07-uhd.plist",
+    );
+    await toggle("Primary");
+    await toggle("Extra and capsule");
     await pause();
-    const preview = onStage("player_01_001.png");
-    await click("Apply to icon");
-    expect(onStage("player_01_001.png")).toEqual(preview);
-
-    // 2 in the sheet, 1 less for the empty edges at the right, 1 more by hand. The styled picture
-    // has no empty edges, so this is also where the sheet will have it.
-    const { offsets, sprites } = await save();
-    expect(offsets).toEqual([{ name: "player_01_001.png", spriteOffset: { x: 3, y: -2.5 } }]);
-    expect(sprites[0].spriteOffset).toEqual({ x: 2, y: -2.5 });
+    expect(names((await save()).sprites)).toEqual(["bird_07_3_001.png"]);
   });
 
   it("asks the engine at once, one question at a time, and ends on the style that is set", async () => {
@@ -640,21 +748,23 @@ describe("Icon FX in the Icon Editor", () => {
     await setStrokeSize(4);
     await setStrokeSize(5);
     await pause(1000);
+    expect(notice()).toBe("Applying the effects…");
     expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
 
-    // The answer is shown, and once the page has painted it the next question goes out. That
-    // one is about the last change.
+    // The stroke has been given another size since, which is another change. Its picture is not
+    // shown any more. Once the page has painted, the question about the last change goes out.
     await answers[0]();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
-    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
+    expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
     await pause();
     expect(requests().map(({ options }) => strokeSize(options))).toEqual([3, 5]);
+    // This is more of the change of the size, as while a slider is dragged: it gets a picture on
+    // the way and ends on the last one.
     await setStrokeSize(8);
     await answers[1]();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 5));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 5));
     await pause();
     await answers[2]();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 8));
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 8));
     await pause(1000);
     expect(requests()).toHaveLength(3);
   });
@@ -681,174 +791,618 @@ describe("Icon FX in the Icon Editor", () => {
     expect(onStage("player_09_001.png").png).toBe(styled(["W##W"], 7));
   });
 
-  it("draws the style that is set when Apply comes before the preview has caught up", async () => {
-    await openWithStroke();
-    held = true;
-    await setStrokeSize(6);
-    // The stage still shows the stroke of 3 px. That is not what Apply may take.
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
-    await act(async () => button("Apply to icon").click());
-    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3, 6, 6]);
-    await answers[1]();
-    await answers[0]();
-    expect(notice()).toBe("Effects applied. Save the icon to keep them.");
-    expect((await save()).sprites.map(({ pngDataUrl }) => pngDataUrl)).toEqual([styled(SPRITE, 6)]);
-  });
-
-  it("never shows the effects of one icon on another", async () => {
-    const other: Record<string, SheetFrame> = { "player_01_001.png": { rows: ["W#W"] } };
-    await openWithStroke();
-    held = true;
-    await setStrokeSize(6);
-    await pause();
-    // The same frame name in another file, opened while the engine draws the first icon.
-    await openSheet(other, "/game/icons/player_02-uhd.plist");
-    expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
-    expect(lastRequest()).not.toHaveProperty("sheet");
-    await answers[0]();
-    expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
-
-    // The new icon was asked about once the engine was done with the old one.
-    await pause();
-    expect(lastRequest().sprites.map(({ pngDataUrl }) => pngDataUrl)).toEqual([drawing(["W#W"])]);
-    await answers[1]();
-    expect(onStage("player_01_001.png").png).toBe(styled(["W#W"], 6));
-  });
-
-  it("does not put the effects on an icon that was opened in the meantime", async () => {
-    await openWithStroke();
-    // Without a preview there is no drawing to take, so Apply asks the engine.
-    await toggle("Show preview");
-    held = true;
-    await click("Apply to icon");
-    expect(button("Applying…").disabled).toBe(true);
-    await openSheet({ "player_01_001.png": { rows: ["W#W"] } }, "/game/icons/player_02-uhd.plist");
-    await answers[0]();
-    expect(notice()).toBe("The icon changed before the effects were ready. Apply them again.");
-    expect(button("Undo").disabled).toBe(true);
-    await save();
-    expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
-  });
-
-  it("shows the preview of the next icon after effects were applied to the last one", async () => {
-    await openWithStroke();
-    await click("Apply to icon");
-    await openSheet({ "player_01_001.png": { rows: ["W#W"] } }, "/game/icons/player_02-uhd.plist");
-    await pause();
-    expect(onStage("player_01_001.png").png).toBe(styled(["W#W"], 3));
-  });
-
-  it("does not draw the effects again on the icon it has just saved", async () => {
-    await openWithStroke();
-    await click("Apply to icon");
-    const { info, extracted } = sheetOf(PLIST, { "player_01_001.png": { rows: ["####"] } });
-    mocks.getIconEditorSheetInfo.mockResolvedValue(info);
-    mocks.extractIconEditorFrames.mockResolvedValue(extracted);
-    await save();
-    await pause();
-    expect(onStage("player_01_001.png").png).toBe(drawing(["####"]));
-  });
-
-  it("leaves the sprites of other icons in the sheet alone", async () => {
-    // Without a secondary of its own, the editor's Secondary role falls back to another frame.
-    await openWithStroke({
-      "player_01_001.png": { rows: SPRITE },
-      "player_02_001.png": { rows: ["W#"] },
-      "player_02_glow_001.png": { rows: ["W"] },
-    });
-    for (const name of ["Secondary", "Extra", "Glow"]) await toggle(name);
-    await pause();
-    expect(names(lastRequest().sprites)).toEqual(["player_01_001.png"]);
-    await click("Apply to icon");
-    expect(names((await save()).sprites)).toEqual(["player_01_001.png"]);
-  });
-
-  it("styles every part of a robot, and the capsule of a UFO as an extra sprite", async () => {
-    await openWithStroke({
-      "robot_05_01_001.png": { rows: ["W"] },
-      "robot_05_01_extra_001.png": { rows: ["#"] },
-      "robot_05_03_001.png": { rows: ["WW"] },
-      "robot_05_03_glow_001.png": { rows: ["##"] },
-    });
-    await click("Apply to icon");
-    expect(names((await save()).sprites)).toEqual([
-      "robot_05_01_001.png",
-      "robot_05_03_001.png",
-    ]);
-
-    await openSheet(
-      { "bird_07_001.png": { rows: ["W"] }, "bird_07_3_001.png": { rows: ["#"] } },
-      "/game/icons/bird_07-uhd.plist",
-    );
-    await toggle("Primary");
-    await toggle("Extra and capsule");
-    await pause();
-    await click("Apply to icon");
-    expect(names((await save()).sprites)).toEqual(["bird_07_3_001.png"]);
-  });
-
-  it("leaves a generated glow to Glow Maker and says so", async () => {
-    mocks.generateIconGlowFromPng.mockResolvedValue({ dataUrl: drawing(["WWWW"]) });
-    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(4);
-    await openSheet(ICON);
-    await click("Glow");
-    await toggleGeneratedGlow();
-    // Glow Maker waits for a pause of its own before it draws.
-    await pause(230);
-    await click("Icon FX");
-    await toggle("Switch Stroke on or off");
-    await toggle("Glow");
-    await pause();
-    expect(names(lastRequest().sprites)).not.toContain("player_01_glow_001.png");
-    expect(notice()).toContain("The generated glow gets no effects.");
-  });
-
-  it("shows what the engine says when it refuses, and applies nothing", async () => {
-    await openSheet(ICON);
-    await click("Icon FX");
-    held = true;
-    await toggle("Switch Stroke on or off");
-    await pause();
-    await answers[0]("The style needs too much memory for this sheet.");
-    expect(notice()).toBe("The style needs too much memory for this sheet.");
-    await act(async () => button("Apply to icon").click());
-    await answers[1]("The style needs too much memory for this sheet.");
-    expect(notice()).toBe("The style needs too much memory for this sheet.");
-    expect(button("Undo").disabled).toBe(true);
-    // The next change of the style starts over.
-    held = false;
-    await setStrokeSize(2);
-    await pause();
-    expect(notice()).toBe("This is a preview. Apply it to keep the effects.");
-  });
-
-  it("undoes the style inside the style controls and the icon everywhere else", async () => {
-    await openWithStroke();
-    await setStrokeSize(7);
-    await pause();
-    await click("Apply to icon");
-    const applied = onStage("player_01_001.png");
-    const size = (): number =>
-      strokeSize(JSON.parse(window.localStorage.getItem(ICON_FX_STORAGE_KEY)!) as MassFxOptions);
-    expect(size()).toBe(7);
-
-    await press(document.querySelector(".tm-fx-list")!, { key: "z" });
-    expect(size()).toBe(3);
-    await toggle("Show preview");
-    expect(onStage("player_01_001.png")).toEqual(applied);
-    await press(document.querySelector(".tm-fx-list")!, { key: "Z", shiftKey: true });
-    expect(size()).toBe(7);
-
-    await press(button("Apply to icon"), { key: "z" });
-    expect(size()).toBe(7);
-    expect(onStage("player_01_001.png").png).toBe(drawing(["#W", "W#"]));
-  });
-
   it("remembers its style apart from the one of Mass FX", async () => {
     await openWithStroke();
     expect(window.localStorage.getItem(MASS_FX_STORAGE_KEY)).toBeNull();
     expect(JSON.parse(window.localStorage.getItem(ICON_FX_STORAGE_KEY)!)).toMatchObject({
       style: { effects: [{ type: "stroke", enabled: true }] },
+    });
+  });
+
+  describe("undo and redo", () => {
+    it("has one step for each change, back to the original icon and forward again", async () => {
+      await openSheet(ICON);
+      const original = onStage(PRIMARY);
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await pause();
+      await click("Increase Size by 1");
+      await pause();
+      await toggle("Secondary");
+      await pause();
+
+      await click("Undo");
+      await pause();
+      expect(onStage("player_01_2_001.png").png).toBe(drawing(["WW"]));
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 4));
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      expect(sizeField().value).toBe("3");
+      await click("Undo");
+      expect(onStage(PRIMARY)).toEqual(original);
+      expect(button("Undo").disabled).toBe(true);
+      expect(saveStatus()).toBe("Saved");
+      await save();
+      expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+
+      for (let step = 0; step < 3; step += 1) await click("Redo");
+      await pause();
+      expect(button("Redo").disabled).toBe(true);
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 4));
+      expect(names((await save()).sprites)).toEqual([PRIMARY, "player_01_2_001.png"]);
+    });
+
+    it("takes a slider that is dragged as one step, and a second drag as another", async () => {
+      await openWithStroke();
+      const drag = async (sizes: number[]): Promise<void> => {
+        for (const size of sizes) {
+          await setSlider(sizeSlider(), size);
+          await pause();
+        }
+        await act(async () => {
+          sizeSlider().dispatchEvent(new Event("pointerup", { bubbles: true }));
+        });
+      };
+      await drag([4, 5, 6, 7]);
+      await drag([8, 9]);
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 9));
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 7));
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+
+      // A drag that ends where it began changed nothing, so there is nothing to undo.
+      await drag([5, 4, 3]);
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+    });
+
+    it("steps through edits of the sprites and of the effects in the order they were made", async () => {
+      await openSheet(ICON);
+      const original = onStage(PRIMARY);
+      await click("Increase sprite offset X by 1");
+      const moved = onStage(PRIMARY);
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await pause();
+      await importPrimary();
+      await pause();
+      // The effects go on the sprite as it is now.
+      expect(onStage(PRIMARY).png).toBe(styled(IMPORTED, 3));
+
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      await click("Undo");
+      expect(onStage(PRIMARY)).toEqual(moved);
+      await click("Undo");
+      expect(onStage(PRIMARY)).toEqual(original);
+      for (let step = 0; step < 3; step += 1) await click("Redo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(IMPORTED, 3));
+    });
+
+    it("does not decode the sprites again for a step that only changed the effects", async () => {
+      await openSheet(ICON);
+      await importPrimary();
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await setStrokeSize(5);
+      await pause();
+      imageDecoding.hold = true;
+      await click("Undo");
+      await pause();
+      // The picture with the effects, and not the imported sprite below it.
+      expect(imageDecoding.waiting).toHaveLength(1);
+      await act(async () => imageDecoding.release());
+      expect(onStage(PRIMARY).png).toBe(styled(IMPORTED, 3));
+    });
+
+    it("does not bring an edit back when undo is faster than the decoding", async () => {
+      await openSheet(ICON);
+      imageDecoding.hold = true;
+      await importPrimary();
+      expect(imageDecoding.waiting).toHaveLength(1);
+      await click("Undo");
+      await act(async () => imageDecoding.release());
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+    });
+
+    it("answers the shortcuts in the controls and on the switch, too", async () => {
+      await openWithStroke();
+      await setStrokeSize(7);
+      await pause();
+      expect(keptSize()).toBe(7);
+      await press(document.querySelector(".tm-fx-list")!, { key: "z" });
+      expect(keptSize()).toBe(3);
+      await press(document.querySelector(".tm-fx-list")!, { key: "Z", shiftKey: true });
+      expect(keptSize()).toBe(7);
+      // One key press is one step, though the editor has the same shortcuts.
+      await press(checkbox(ON_ICON), { key: "z" });
+      expect(keptSize()).toBe(3);
+      await press(checkbox(ON_ICON), { key: "y" });
+      expect(keptSize()).toBe(7);
+      await press(window, { key: "z" });
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+    });
+
+    it("keeps the extra sprite when the first edit of a sheet is undone", async () => {
+      await openWithStroke();
+      await click("Undo");
+      expect(onStage("player_01_extra_001.png").png).toBe(drawing(["#"]));
+      await click("Inspector");
+      await click("Increase sprite offset X by 1");
+      await save();
+      // The names of the frames to delete from the sheet.
+      expect(mocks.saveIconEditorPlist.mock.lastCall?.[2]).toEqual([]);
+    });
+  });
+
+  describe("back to the original icon", () => {
+    it("takes the effects off with the switch, keeps the style, and puts them back", async () => {
+      await openSheet(ICON);
+      const original = onStage(PRIMARY);
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await setStrokeSize(6);
+      await pause();
+      await toggle(ON_ICON);
+      expect(onStage(PRIMARY)).toEqual(original);
+      expect(keptSize()).toBe(6);
+      expect(saveStatus()).toBe("Saved");
+
+      await toggle(ON_ICON);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+      // Both are steps of their own.
+      await click("Undo");
+      expect(onStage(PRIMARY)).toEqual(original);
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+    });
+
+    it("takes the effects off with Reset style, as one step", async () => {
+      await openSheet(ICON);
+      const original = onStage(PRIMARY);
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await pause();
+      await click("Reset style");
+      expect(onStage(PRIMARY)).toEqual(original);
+      expect(notice()).toBe("Switch on an effect. It goes on this icon right away.");
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+    });
+  });
+
+  describe("while the engine still draws", () => {
+    /** Asks for a stroke of 6 px on an icon with one of 3 px, and leaves the answer waiting. */
+    async function pendingChange(): Promise<void> {
+      await openWithStroke();
+      held = true;
+      await setStrokeSize(6);
+      await pause();
+      expect(answers).toHaveLength(1);
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+    }
+
+    it("puts the effects on the icon after Icon FX was left", async () => {
+      await pendingChange();
+      await click("Inspector");
+      await answers[0]();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+    });
+
+    it("does not let an old answer undo an undo", async () => {
+      await pendingChange();
+      await click("Undo");
+      await answers[0]();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      await pause();
+      await answers[1]();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      expect(strokeSize(lastRequest().options)).toBe(3);
+
+      // Nor a redo.
+      await click("Redo");
+      await pause();
+      await click("Undo");
+      await click("Redo");
+      await answers[2]();
+      await pause();
+      for (const answer of answers.slice(3)) await answer();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+    });
+
+    it("does not let an old answer bring the effects back after a reset", async () => {
+      await pendingChange();
+      await click("Reset style");
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+      await answers[0]();
+      await pause(1000);
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+      expect(saveStatus()).toBe("Saved");
+    });
+
+    it("does not let an old answer bring the effects back after they were switched off", async () => {
+      await pendingChange();
+      await toggle(ON_ICON);
+      await answers[0]();
+      await pause(1000);
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+    });
+
+    it("does not show an old answer in place of a newer change", async () => {
+      await pendingChange();
+      // Another control, so this is another change and not more of the first.
+      await toggle("Secondary");
+      await answers[0]();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      expect(onStage("player_01_2_001.png").png).toBe(drawing(["WW"]));
+      await pause();
+      await answers[1]();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+      expect(onStage("player_01_2_001.png").png).toBe(styled(["WW"], 6));
+    });
+
+    it("does not put the effects on an icon that was opened in the meantime", async () => {
+      await pendingChange();
+      // The same frame name in another file.
+      await openSheet({ [PRIMARY]: { rows: ["W#W"] } }, OTHER_PLIST);
+      expect(onStage(PRIMARY).png).toBe(drawing(["W#W"]));
+      await answers[0]();
+      await pause(1000);
+      expect(onStage(PRIMARY).png).toBe(drawing(["W#W"]));
+      expect(button("Undo").disabled).toBe(true);
+      expect(saveStatus()).toBe("Saved");
+      await save();
+      expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+    });
+
+    it("does not put the effects of a sprite on the one that took its place", async () => {
+      await pendingChange();
+      await importPrimary();
+      expect(onStage(PRIMARY).png).toBe(drawing(IMPORTED));
+      await answers[0]();
+      expect(onStage(PRIMARY).png).toBe(drawing(IMPORTED));
+      await pause();
+      await answers[1]();
+      expect(onStage(PRIMARY).png).toBe(styled(IMPORTED, 6));
+    });
+
+    it("saves the change that is on its way, and not the picture before it", async () => {
+      await pendingChange();
+      await save();
+      expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+      expect(saveStatus()).toBe("Saving…");
+      await answers[0]();
+      await pause();
+      expect(mocks.saveIconEditorPlist).toHaveBeenCalledTimes(1);
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 6));
+      expect(saveStatus()).toBe("Saved");
+    });
+
+    it("finishes a save when the editor is left before the effects are drawn", async () => {
+      await pendingChange();
+      await press(window, { key: "s" });
+      await act(async () => root.unmount());
+      await pause();
+      for (const answer of answers) await answer();
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 6));
+      await render("desktop");
+    });
+
+    it("exports the change that is on its way", async () => {
+      await pendingChange();
+      vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+      let exported = "";
+      mocks.html2canvas.mockImplementation(async () => {
+        exported = onStage(PRIMARY).png;
+        throw new Error("enough");
+      });
+      await click("Download PNG");
+      await pause();
+      expect(mocks.html2canvas).not.toHaveBeenCalled();
+      await answers[0]();
+      await pause();
+      expect(exported).toBe(styled(SPRITE, 6));
+    });
+  });
+
+  describe("saving", () => {
+    it("writes what the stage shows, in the same place, and the engine's own picture", async () => {
+      await openWithStroke();
+      const shown = onStage(PRIMARY);
+      const asked = requests().length;
+      expect(await save()).toEqual({
+        offsets: [],
+        sprites: [
+          {
+            name: PRIMARY,
+            pngDataUrl: styled(SPRITE, 3),
+            spriteSize: { width: 6, height: 7 },
+            spriteSourceSize: { width: 6, height: 7 },
+            spriteOffset: { x: 2, y: -2.5 },
+            textureRotated: true,
+            isNewFrame: false,
+          },
+        ],
+      });
+      expect(mocks.saveIconEditorPlist.mock.lastCall?.[0]).toBe(PLIST);
+      expect(mocks.saveIconEditorPlist.mock.lastCall?.[2]).toEqual([]);
+      // What the stage shows is what gets saved: the engine does not draw it a second time.
+      expect(requests()).toHaveLength(asked);
+      expect(onStage(PRIMARY).png).toBe(shown.png);
+      expect(notice()).toBe("The effects are on this icon and saved.");
+      expect(saveStatus()).toBe("Saved");
+      expect(button("Undo").disabled).toBe(true);
+    });
+
+    it("keeps a sprite where the user has moved it", async () => {
+      await openSheet(ICON);
+      await click("Increase sprite offset X by 1");
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+      await pause();
+
+      // 2 in the sheet, 1 less for the empty edges at the right, 1 more by hand. The styled picture
+      // has no empty edges, so this is also where the sheet will have it.
+      const { offsets, sprites } = await save();
+      expect(offsets).toEqual([{ name: PRIMARY, spriteOffset: { x: 3, y: -2.5 } }]);
+      expect(sprites[0].spriteOffset).toEqual({ x: 2, y: -2.5 });
+    });
+
+    it("goes on from the original icon after a save, so a second save has the effects once", async () => {
+      await openWithStroke();
+      await save();
+      expect(disk[PLIST][PRIMARY]).toMatchObject({ png: styled(SPRITE, 3), offset: { x: 2, y: -2.5 } });
+
+      await setStrokeSize(8);
+      await pause();
+      expect(lastRequest().sprites.find(({ name }) => name === PRIMARY)?.pngDataUrl).toBe(
+        drawing(SPRITE),
+      );
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 8));
+      expect(saveStatus()).toBe("Unsaved");
+      await save();
+      expect(disk[PLIST][PRIMARY]).toMatchObject({ png: styled(SPRITE, 8), offset: { x: 2, y: -2.5 } });
+
+      // The way back to the original icon is still there, and undo goes back to what was saved.
+      await toggle(ON_ICON);
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+      expect(saveStatus()).toBe("Unsaved");
+      await click("Undo");
+      await pause();
+      expect(saveStatus()).toBe("Saved");
+      await toggle(ON_ICON);
+      await save();
+      expect(disk[PLIST][PRIMARY]).toEqual(packed(drawing(SPRITE), { x: 2, y: -1.5 }));
+      expect(saveStatus()).toBe("Saved");
+    });
+
+    it("writes only the new place of a sprite that is moved after a save", async () => {
+      await openWithStroke();
+      await save();
+      await click("Inspector");
+      await click("Increase sprite offset X by 1");
+      expect(saveStatus()).toBe("Unsaved");
+      const { offsets, sprites } = await save();
+      expect(offsets).toEqual([{ name: PRIMARY, spriteOffset: { x: 3, y: -2.5 } }]);
+      expect(sprites).toEqual([]);
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 3));
+      // And the original is under the new place.
+      await click("Icon FX");
+      await toggle(ON_ICON);
+      await save();
+      expect(disk[PLIST][PRIMARY]).toEqual(packed(drawing(SPRITE), { x: 3, y: -1.5 }));
+    });
+
+    it("keeps a change that is made while the sheet is written, as an unsaved one", async () => {
+      await openWithStroke();
+      let finish = (): void => undefined;
+      mocks.saveIconEditorPlist.mockImplementation(
+        (path: string, ...changes: SheetChanges) =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              disk[path] = changed(disk[path], changes);
+              resolve();
+            };
+          }),
+      );
+      await save();
+      await setStrokeSize(9);
+      await pause();
+      await act(async () => {
+        finish();
+        await settle();
+      });
+      await pause();
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 3));
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 9));
+      expect(saveStatus()).toBe("Unsaved");
+      await click("Undo");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      expect(saveStatus()).toBe("Saved");
+    });
+
+    it("writes nothing and says why when the engine refuses the style", async () => {
+      await openSheet(ICON);
+      await click("Icon FX");
+      held = true;
+      await toggle("Switch Stroke on or off");
+      await pause();
+      await answers[0]("The style needs too much memory for this sheet.");
+      expect(notice()).toBe("The style needs too much memory for this sheet.");
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+
+      await save();
+      await answers[1]("The style needs too much memory for this sheet.");
+      await pause();
+      expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+      expect(toolbarError()).toContain("The style needs too much memory for this sheet.");
+      expect(saveStatus()).toBe("Unsaved");
+      // The next change of the style starts over.
+      held = false;
+      await setStrokeSize(2);
+      await pause();
+      expect(notice()).toBe("The effects are on this icon. Save it to keep them.");
+      await save();
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 2));
+    });
+
+    it("saves a sheet whose styled extra sprite was removed after an earlier save", async () => {
+      await openWithStroke();
+      await toggle("Extra");
+      await pause();
+      await save();
+      expect(disk[PLIST]["player_01_extra_001.png"].png).toBe(styled(["#"], 3));
+      await click("Remove");
+      await setStrokeSize(5);
+      await pause();
+      await save();
+      expect(toolbarError()).toBe("");
+      expect(Object.keys(disk[PLIST])).not.toContain("player_01_extra_001.png");
+      expect(disk[PLIST][PRIMARY].png).toBe(styled(SPRITE, 5));
+    });
+
+    it("saves a copy with the effects, and goes on in it from the original icon", async () => {
+      await openWithStroke();
+      mocks.pickUserSaveFile.mockResolvedValue({ path: OTHER_PLIST, needsCommit: false });
+      await click("Save copy");
+      await pause();
+      expect(disk[PLIST][PRIMARY].png).toBe(drawing(SPRITE));
+      expect(disk[OTHER_PLIST][PRIMARY].png).toBe(styled(SPRITE, 3));
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      await setStrokeSize(7);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 7));
+      await save();
+      expect(disk[OTHER_PLIST][PRIMARY].png).toBe(styled(SPRITE, 7));
+    });
+
+    it("goes back to the saved effects when the sheet is reloaded", async () => {
+      await openWithStroke();
+      await save();
+      await setStrokeSize(9);
+      await pause();
+      await click("Reload sheet");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      expect(sizeField().value).toBe("3");
+      expect(saveStatus()).toBe("Saved");
+      await setStrokeSize(4);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 4));
+
+      // Another program has drawn the sprite anew: that is the original now.
+      disk[PLIST][PRIMARY] = packed(drawing(["##"]), { x: 0, y: 0 });
+      await click("Reload sheet");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(drawing(["##"]));
+      await setStrokeSize(5);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(["##"], 5));
+    });
+
+    it("goes on from the original icon after the sheet was renamed", async () => {
+      await openWithStroke();
+      await save();
+      await setStrokeSize(6);
+      await pause();
+      await renameTo("player_05-uhd");
+      await pause();
+      const renamed = "player_05_001.png";
+      // The change that was not saved stays one.
+      expect(onStage(renamed).png).toBe(styled(SPRITE, 6));
+      expect(saveStatus()).toBe("Unsaved");
+      await save();
+      expect(disk["/game/icons/player_05-uhd.plist"][renamed].png).toBe(styled(SPRITE, 6));
+      await toggle(ON_ICON);
+      expect(onStage(renamed).png).toBe(bare(SPRITE));
+    });
+
+    it("keeps moves for the next session where the file has the sprite", async () => {
+      await openWithStroke();
+      await save();
+      await click("Inspector");
+      await click("Increase sprite offset Y by 1");
+      // One row more at the top and three at the bottom: in the file the sprite is lower by 1 than
+      // it is without the effects, and the next session does not know those.
+      await act(async () => root.unmount());
+      await render("desktop");
+      await click("Open sheet");
+      const { offsets, sprites } = await save();
+      expect(offsets).toEqual([{ name: PRIMARY, spriteOffset: { x: 2, y: -1.5 } }]);
+      expect(sprites).toEqual([]);
+    });
+
+    it("leaves no steps that undo nothing for the next session", async () => {
+      await openWithStroke();
+      await setStrokeSize(5);
+      await click("Inspector");
+      await click("Increase sprite offset X by 1");
+      await act(async () => root.unmount());
+      await render("desktop");
+      await click("Open sheet");
+      // The effects were not saved, and the move is kept as it always was.
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+      await click("Undo");
+      expect(button("Undo").disabled).toBe(true);
+      expect(saveStatus()).toBe("Saved");
+    });
+  });
+
+  describe("with Glow Maker", () => {
+    /** The size of the icon each generated glow went around. */
+    const glowSources = (): string[] =>
+      mocks.generateIconGlowFromPng.mock.calls.map(([png]) => {
+        const { width, height } = bitmapOf(png as string);
+        return `${width}x${height}`;
+      });
+
+    beforeEach(async () => {
+      mocks.generateIconGlowFromPng.mockResolvedValue({ dataUrl: drawing(["WWWW"]) });
+      vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(4);
+      await openSheet({ [PRIMARY]: { rows: SPRITE }, "player_01_glow_001.png": { rows: ["W", "W"] } });
+      await click("Glow");
+      await toggleGeneratedGlow();
+      // Glow Maker waits for a pause of its own before it draws.
+      await pause(230);
+      await click("Icon FX");
+      await toggle("Switch Stroke on or off");
+    });
+
+    it("leaves the generated glow without effects and says so", async () => {
+      await toggle("Glow");
+      await pause();
+      expect(names(lastRequest().sprites)).not.toContain("player_01_glow_001.png");
+      expect(notice()).toContain("The generated glow gets no effects.");
+    });
+
+    it("draws the glow around the icon with its effects, and a save waits for it", async () => {
+      expect(glowSources()).toEqual(["2x2"]);
+      mocks.saveIconEditorPlist.mockClear();
+      await press(window, { key: "s" });
+      await pause();
+      // The effects are there, the glow around them is not.
+      expect(mocks.saveIconEditorPlist).not.toHaveBeenCalled();
+      await pause(230);
+      expect(glowSources()).toEqual(["2x2", "6x7"]);
+      expect(mocks.saveIconEditorPlist).toHaveBeenCalledTimes(1);
+
+      // Without the effects, it goes around the original icon again.
+      await toggle(ON_ICON);
+      await pause(230);
+      expect(glowSources().slice(-1)[0]).toBe("2x2");
     });
   });
 });
@@ -865,20 +1419,23 @@ async function toggleGeneratedGlow(): Promise<void> {
 describe("Icon FX on Android", () => {
   beforeEach(() => render("mobile"));
 
-  it("opens in a sheet of its own with Apply below the controls", async () => {
+  it("opens in a sheet of its own with the switch below the controls", async () => {
     await click("Export");
     await openSheet(ICON);
     await click("Icon FX");
     const sheet = document.querySelector(".tm-icon-editor-sheet-fx")!;
     expect(sheet.querySelector(".tm-m-sheet-body .tm-icon-fx")).not.toBeNull();
-    expect(sheet.querySelector(".tm-m-sheet-footer .tm-icon-fx-apply")).not.toBeNull();
+    expect(sheet.querySelector(".tm-m-sheet-footer .tm-icon-fx-status")).not.toBeNull();
 
     await toggle("Switch Stroke on or off");
     await pause();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
-    await click("Apply to icon");
-    // Closing the sheet leaves the applied effects on the stage.
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+    // Closing the sheet leaves the effects on the icon, also those that are still on their way.
+    held = true;
+    await setStrokeSize(6);
     await act(async () => document.querySelector<HTMLElement>(".tm-icon-editor-sheet-fx .tm-m-sheet-back")!.click());
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    await pause();
+    await answers[0]();
+    expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
   });
 });

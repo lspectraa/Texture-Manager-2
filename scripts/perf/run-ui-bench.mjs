@@ -541,31 +541,20 @@ const cases = [
     },
   },
   {
-    name: "ui_iconfx_apply",
-    workload: "Icon FX: Apply with the preview up, until the effects are an edit of the icon",
+    name: "ui_iconfx_undo",
+    workload: "Icon FX: undo a step of the stroke size, until the sprite before it is on the stage",
     async run() {
       const session = await openPage();
       await openHome(session);
       await openIconFx(session.page);
+      await iconFxChange(session.page, 12);
+      await iconFxSettled(session.page);
       const before = await iconFxTraffic(session.page);
       let latencyMs = 0;
       const values = await cost(session, async () => {
-        latencyMs = await session.page.evaluate(
-          () =>
-            new Promise((done) => {
-              const started = performance.now();
-              const notice = document.querySelector(".tm-icon-fx-notice");
-              const check = () => {
-                if (notice.textContent.startsWith("Effects applied")) {
-                  observer.disconnect();
-                  requestAnimationFrame(() => done(performance.now() - started));
-                }
-              };
-              const observer = new MutationObserver(check);
-              observer.observe(notice, { subtree: true, childList: true, characterData: true });
-              document.querySelector(".tm-icon-fx-apply").click();
-            }),
-        );
+        latencyMs = await iconFxPicture(session.page, () => {
+          document.querySelector(".tm-icon-fx .tm-fx-toolbar button").click();
+        });
       });
       const after = await iconFxTraffic(session.page);
       return {
@@ -664,7 +653,7 @@ async function openFxIcon(page) {
   await settle(page);
 }
 
-/** The Icon Editor with the icon open, the Icon FX tab up and a stroke previewed on the stage. */
+/** The Icon Editor with the icon open, the Icon FX tab up and a stroke on the icon. */
 async function openIconFx(page) {
   await openTool(page, "iconEditor");
   await openFxIcon(page);
@@ -673,10 +662,13 @@ async function openIconFx(page) {
   await iconFxSettled(page);
 }
 
+/** The app before tm2-025 showed a preview that had to be applied. The one since says it is done. */
 async function iconFxSettled(page) {
   await page.waitForTimeout(300);
   await page.waitForFunction(() =>
-    document.querySelector(".tm-icon-fx-notice")?.textContent.startsWith("This is a preview"),
+    /^(This is a preview|The effects are on this icon)/.test(
+      document.querySelector(".tm-icon-fx-notice")?.textContent ?? "",
+    ),
   );
   await settle(page);
 }
@@ -721,8 +713,13 @@ function massFxChange(page, value) {
 
 /** Milliseconds from one change of the stroke size to the styled primary sprite on the stage. */
 function iconFxChange(page, value) {
+  return iconFxPicture(page, setFxSlider, ".tm-icon-fx", value);
+}
+
+/** Milliseconds from `action(...args)` in the page to another primary sprite on the stage. */
+function iconFxPicture(page, action, ...args) {
   return page.evaluate(
-    ([source, size]) =>
+    ([source, given]) =>
       new Promise((done) => {
         const canvas = () => document.querySelector(".tm-icon-editor-layer-primary canvas");
         const sizeOf = (node) => `${node.width}x${node.height}`;
@@ -741,9 +738,9 @@ function iconFxChange(page, value) {
           attributes: true,
           attributeFilter: ["width", "height"],
         });
-        new Function(`return (${source})`)()(".tm-icon-fx", size);
+        new Function(`return (${source})`)()(...given);
       }),
-    [setFxSlider.toString(), value],
+    [action.toString(), args],
   );
 }
 

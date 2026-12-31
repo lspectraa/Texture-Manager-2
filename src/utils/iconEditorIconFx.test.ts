@@ -17,7 +17,6 @@ const renderIconFx = vi.hoisted(() => vi.fn());
 vi.mock("../services/tauriIconFx", () => ({ renderIconFx }));
 
 const icon: IconFxIcon = {
-  plistPath: "/game/icons/player_01-uhd.plist",
   sprites: [{ name: "player_01_001.png", pngDataUrl: drawing(["W"]) }],
 };
 /** A styled sprite with an empty row on top, two below and an empty column at each side. */
@@ -79,7 +78,7 @@ describe("drawIconFx", () => {
     // The engine's edges are the ones the editor would find on the canvas itself.
     expect(trimTransparentEdgesFromCanvas(frame.sourceCanvas)).toEqual(frame.trim);
 
-    // The drawing says what it is of, which is how Apply knows that it may take it.
+    // The drawing says what it is of, so it can never be taken for that of another icon or style.
     expect(answer.drawing.icon).toBe(icon);
     expect(answer.drawing.options).toBe(options);
   });

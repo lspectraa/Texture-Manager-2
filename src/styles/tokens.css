@@ -68,6 +68,12 @@
   --hair-soft: rgba(180, 215, 255, 0.1);
   --label: var(--dim);
   --hint: var(--dim);
+
+  /* Colour picker (tm2-024): opaque, so that nothing shows through next to the colours. */
+  --picker-bg: linear-gradient(180deg, #0c1530, #0a1128);
+  --picker-rim: rgba(180, 215, 255, 0.2);
+  --picker-swatch-rim: var(--rim);
+  --picker-scrim: rgba(3, 5, 16, 0.56);
 }
 
 html[data-shell="mobile"] {
@@ -109,6 +115,9 @@ html[data-shell="mobile"] {
   --hair-soft: rgba(26, 39, 68, 0.1);
   --label: #1a2744;
   --hint: #1f2c48;
+  --picker-bg: linear-gradient(180deg, #d0cedc, #c5c4d4);
+  --picker-rim: rgba(26, 39, 68, 0.14);
+  --picker-swatch-rim: rgba(26, 39, 68, 0.28);
 
   /* Light glass hierarchy (pass 10): header/dock denser than cards; wells tinted frost. */
   --glass-head: rgba(236, 232, 244, 0.66);

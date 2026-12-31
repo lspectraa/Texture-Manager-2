@@ -1,15 +1,35 @@
 import { useId, type KeyboardEvent } from "react";
-import { Check, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { MassFxHistory, MassFxHistoryAction, MassFxOptions } from "../../domain/massFx";
+import type { MassFxHistoryAction, MassFxOptions } from "../../domain/massFx";
 import { ToolCheckboxField } from "./layout";
-import { LayerStyleEditor, massFxHistoryShortcut } from "./massFx/LayerStyleEditor";
+import {
+  LayerStyleEditor,
+  massFxHistoryShortcut,
+  type LayerStyleHistory,
+} from "./massFx/LayerStyleEditor";
 import { PixelArtField, SpriteTypeToggles } from "./massFx/StyleOptions";
 
+type OnHistory = (action: MassFxHistoryAction) => void;
+
+/**
+ * The effects are part of the icon, so the shortcuts step through the edits of the icon here as
+ * everywhere in the editor. The editor's own ones leave sliders and checkboxes out.
+ */
+const historyShortcuts =
+  (onHistory: OnHistory) =>
+  (event: KeyboardEvent<HTMLDivElement>): void => {
+    const action = massFxHistoryShortcut(event.nativeEvent);
+    if (action) {
+      event.preventDefault();
+      event.stopPropagation();
+      onHistory({ type: action });
+    }
+  };
+
 type IconFxControlsProps = {
-  /** The style of Icon FX with its undo and redo steps, apart from the one of Mass FX. */
-  history: MassFxHistory;
-  onHistory: (action: MassFxHistoryAction) => void;
+  /** The style of Icon FX, with the undo and redo steps of the icon. */
+  history: LayerStyleHistory;
+  onHistory: OnHistory;
   /** The icon has a capsule, which the engine styles together with the extra sprites. */
   hasCapsule: boolean;
 };
@@ -21,19 +41,8 @@ export function IconFxControls({ history, onHistory, hasCapsule }: IconFxControl
   const options = history.present;
   const setOptions = (next: MassFxOptions): void => onHistory({ type: "set", options: next });
 
-  // While the focus is on the style, the shortcuts step through the style. Everywhere else in the
-  // editor, the Apply button included, they step through the edits of the icon.
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const action = massFxHistoryShortcut(event.nativeEvent);
-    if (action) {
-      event.preventDefault();
-      event.stopPropagation();
-      onHistory({ type: action });
-    }
-  };
-
   return (
-    <div className="tm-icon-fx" onKeyDown={onKeyDown}>
+    <div className="tm-icon-fx" onKeyDown={historyShortcuts(onHistory)}>
       <section className="tm-icon-fx-sec" aria-labelledby={`${headingId}-sprites`}>
         <h4 id={`${headingId}-sprites`}>{t("tools:massFx.spriteTypesTitle")}</h4>
         <SpriteTypeToggles
@@ -52,36 +61,39 @@ export function IconFxControls({ history, onHistory, hasCapsule }: IconFxControl
   );
 }
 
-/** The one line above the Apply button. `error` carries what the engine said. */
+/** The one line above the switch. `error` carries what the engine said. */
 export type IconFxNotice =
   | { kind: "noIcon" | "noEffect" | "noSpriteType" | "noSprites" | "appOnly" }
-  | { kind: "drawing" | "previewing" | "previewOff" | "applied" | "iconChanged" }
+  | { kind: "off" | "drawing" | "unsaved" | "saved" }
   | { kind: "error"; detail: string };
 
-type IconFxActionsProps = {
+type IconFxStatusProps = {
   notice: IconFxNotice;
   /** Width of the blocks when the icon was drawn as pixel art. */
   pixelArtBlock: number | null;
   /** Glow Maker draws the glow of this icon, and the style is set to go on glows. */
   hasGeneratedGlow: boolean;
-  previewOn: boolean;
-  onPreviewChange: (on: boolean) => void;
-  canApply: boolean;
-  isApplying: boolean;
-  onApply: () => void;
+  /** Whether the icon has the effects. */
+  on: boolean;
+  /** `false` while there is no icon, or no effect to put on it. */
+  canSwitch: boolean;
+  onSwitch: (on: boolean) => void;
+  onHistory: OnHistory;
 };
 
-/** Preview on or off, what is going on, and Apply. Stays in view while the controls scroll. */
-export function IconFxActions({
+/**
+ * What the effects are doing, and the switch that takes them off the icon and puts them back.
+ * Stays in view while the controls scroll.
+ */
+export function IconFxStatus({
   notice,
   pixelArtBlock,
   hasGeneratedGlow,
-  previewOn,
-  onPreviewChange,
-  canApply,
-  isApplying,
-  onApply,
-}: IconFxActionsProps) {
+  on,
+  canSwitch,
+  onSwitch,
+  onHistory,
+}: IconFxStatusProps) {
   const { t } = useTranslation(["iconEditor", "tools"]);
   const text = ((): string => {
     switch (notice.kind) {
@@ -89,8 +101,6 @@ export function IconFxActions({
         return t("tools:massFx.spriteTypesNone");
       case "appOnly":
         return t("tools:massFx.preview.appOnly");
-      case "drawing":
-        return t("tools:massFx.preview.loading");
       case "error":
         return notice.detail || t("tools:massFx.preview.failed");
       default:
@@ -99,7 +109,7 @@ export function IconFxActions({
   })();
 
   return (
-    <div className="tm-icon-fx-actions">
+    <div className="tm-icon-fx-status" onKeyDown={historyShortcuts(onHistory)}>
       <p
         className={`tm-icon-fx-notice${notice.kind === "error" ? " is-error" : ""}`}
         role="status"
@@ -110,28 +120,12 @@ export function IconFxActions({
           : ""}
         {hasGeneratedGlow ? ` ${t("iconFx.generatedGlow")}` : ""}
       </p>
-      <div className="tm-icon-fx-actions-row">
-        <ToolCheckboxField
-          label={t("iconFx.showPreview")}
-          checked={previewOn}
-          onChange={onPreviewChange}
-        />
-        <button
-          type="button"
-          className="tm-btn tm-btn-primary tm-btn--sm tm-icon-fx-apply"
-          disabled={!canApply}
-          aria-busy={isApplying}
-          title={t("iconFx.applyHint")}
-          onClick={onApply}
-        >
-          {notice.kind === "applied" ? (
-            <Check size={14} strokeWidth={2} aria-hidden />
-          ) : (
-            <WandSparkles size={14} strokeWidth={2} aria-hidden />
-          )}
-          {isApplying ? t("iconFx.applying") : t("iconFx.apply")}
-        </button>
-      </div>
+      <ToolCheckboxField
+        label={t("iconFx.onThisIcon")}
+        checked={on}
+        disabled={!canSwitch}
+        onChange={onSwitch}
+      />
     </div>
   );
 }

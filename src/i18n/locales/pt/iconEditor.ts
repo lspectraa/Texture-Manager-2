@@ -146,21 +146,18 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "Extra e cápsula",
-    showPreview: "Mostrar prévia",
-    apply: "Aplicar ao ícone",
-    applying: "Aplicando…",
-    applyHint:
-      "Adiciona estes efeitos ao ícone em uma única etapa que você pode desfazer. Nenhum outro ícone é alterado.",
+    onThisIcon: "Efeitos neste ícone",
     generatedGlow:
-      "O brilho gerado não recebe efeitos. Ele é redesenhado ao redor do ícone depois que você aplica.",
+      "O brilho gerado não recebe efeitos. Ele é redesenhado ao redor do ícone com os efeitos.",
     notices: {
       noIcon: "Abra uma sheet de ícone para usar o Icon FX.",
-      noEffect: "Ative um efeito para vê-lo neste ícone.",
+      noEffect: "Ative um efeito. Ele é aplicado a este ícone na hora.",
       noSprites: "Este ícone não tem sprites dos tipos ativados.",
-      previewing: "Isto é uma prévia. Aplique para manter os efeitos.",
-      previewOff: "A prévia está desativada. Você ainda pode aplicar os efeitos.",
-      applied: "Efeitos aplicados. Salve o ícone para mantê-los.",
-      iconChanged: "O ícone mudou antes de os efeitos ficarem prontos. Aplique-os novamente.",
+      off:
+        "Os efeitos estão desativados neste ícone. Mude um ajuste ou ative-os para usar este estilo.",
+      drawing: "Aplicando os efeitos…",
+      unsaved: "Os efeitos estão neste ícone. Salve-o para mantê-los.",
+      saved: "Os efeitos estão neste ícone e salvos.",
     },
   },
   dialogs: {

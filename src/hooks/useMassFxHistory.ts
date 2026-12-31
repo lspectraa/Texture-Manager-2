@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useReducer } from "react";
+import { useEffect, useReducer } from "react";
 import {
   ICON_FX_STORAGE_KEY,
   MASS_FX_STORAGE_KEY,
-  defaultIconFxOptions,
   fitIconFxOptions,
   initialMassFxHistory,
   loadStoredMassFxOptions,
@@ -23,41 +22,30 @@ function browserStorage(): Storage | null {
   }
 }
 
-function useStoredHistory(
-  storageKey: string,
-  fit: (options: MassFxOptions) => MassFxOptions,
-): StyleHistory {
-  const [history, dispatch] = useReducer(massFxHistoryReducer, undefined, () =>
-    initialMassFxHistory(fit(loadStoredMassFxOptions(browserStorage(), storageKey))),
-  );
-  useEffect(() => {
-    storeMassFxOptions(browserStorage(), history.present, storageKey);
-  }, [history.present, storageKey]);
-  return [history, dispatch];
-}
-
-const asStored = (options: MassFxOptions): MassFxOptions => options;
-
 /**
  * The Mass FX style with its undo and redo steps. It starts from the style of the last session
  * and saves every change, so the style is still there after the app is closed.
  */
 export function useMassFxHistory(): StyleHistory {
-  return useStoredHistory(MASS_FX_STORAGE_KEY, asStored);
+  const [history, dispatch] = useReducer(massFxHistoryReducer, undefined, () =>
+    initialMassFxHistory(loadStoredMassFxOptions(browserStorage(), MASS_FX_STORAGE_KEY)),
+  );
+  useEffect(() => {
+    storeMassFxOptions(browserStorage(), history.present, MASS_FX_STORAGE_KEY);
+  }, [history.present]);
+  return [history, dispatch];
 }
 
 /**
- * The style of Icon FX, kept the same way and apart from the one of Mass FX. What an earlier
- * version saved is brought to what Icon FX allows now.
+ * The style Icon FX was left with, kept apart from the one of Mass FX. What an earlier version
+ * saved is brought to what Icon FX allows now.
  */
-export function useIconFxHistory(): StyleHistory {
-  const [history, dispatch] = useStoredHistory(ICON_FX_STORAGE_KEY, fitIconFxOptions);
-  const onHistory = useCallback(
-    (action: MassFxHistoryAction): void =>
-      dispatch(
-        action.type === "reset" ? { type: "set", options: defaultIconFxOptions() } : action,
-      ),
-    [dispatch],
-  );
-  return [history, onHistory];
+export const lastIconFxOptions = (): MassFxOptions =>
+  fitIconFxOptions(loadStoredMassFxOptions(browserStorage(), ICON_FX_STORAGE_KEY));
+
+/** Keeps the style of Icon FX for the next session. Its undo steps are those of the icon. */
+export function useKeptIconFxOptions(options: MassFxOptions): void {
+  useEffect(() => {
+    storeMassFxOptions(browserStorage(), options, ICON_FX_STORAGE_KEY);
+  }, [options]);
 }

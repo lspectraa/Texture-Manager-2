@@ -1,15 +1,14 @@
 import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useRangeDoubleReset } from "../../hooks/useRangeDoubleReset";
+import { clamp01, hsvToRgb, rgbToHsv } from "../../domain/color";
 import type { HsvDelta } from "../../domain/operations";
+
+export { clamp01, hsvToRgb, rgbToHsv };
 
 export type RgbColor = [number, number, number];
 export type HsvChannel = keyof HsvDelta;
 
 const TRACK_STOP_COUNT = 13;
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
 
 export function applyValueDeltaRgb(
   r: number,
@@ -22,52 +21,6 @@ export function applyValueDeltaRgb(
     return [r + (1 - r) * d, g + (1 - g) * d, b + (1 - b) * d];
   }
   return [r * (1 - d), g * (1 - d), b * (1 - d)];
-}
-
-export function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const delta = max - min;
-  const v = max;
-  const s = max <= 1e-6 ? 0 : delta / max;
-  let h = 0;
-  if (delta > 1e-6) {
-    if (max === r) {
-      h = ((g - b) / delta) % 6;
-    } else if (max === g) {
-      h = (b - r) / delta + 2;
-    } else {
-      h = (r - g) / delta + 4;
-    }
-    h /= 6;
-    if (h < 0) {
-      h += 1;
-    }
-  }
-  return [h, s, v];
-}
-
-export function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
-  const h6 = (((h % 1) + 1) % 1) * 6;
-  const i = Math.floor(h6);
-  const f = h6 - i;
-  const p = v * (1 - s);
-  const q = v * (1 - f * s);
-  const t = v * (1 - (1 - f) * s);
-  switch (i) {
-    case 0:
-      return [v, t, p];
-    case 1:
-      return [q, v, p];
-    case 2:
-      return [p, v, t];
-    case 3:
-      return [p, q, v];
-    case 4:
-      return [t, p, v];
-    default:
-      return [v, p, q];
-  }
 }
 
 export function applyHsvDeltaToRgb(color: RgbColor, hsv: HsvDelta): RgbColor {
