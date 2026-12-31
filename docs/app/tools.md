@@ -18,4 +18,6 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `convertToNewVersion` | `ConvertToNewVersionToolPanel.tsx` | Displayed as **Converter**. Batch `convertToNewVersion` (desktop-only) | [[architecture]] |
 | `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress` | [[architecture]] |
 
+Engine without a panel: **Menu Maker** (`src-tauri/src/core/menu_maker/`, `tauriMenuMaker.ts`, desktop only). It has no nav id yet; when its panel is added, give it one and add it to `DESKTOP_ONLY_TOOLS`. See [[architecture]] section 11.
+
 Non-tool surfaces: `home`, `settings`, `about`. `about` is the About page (Android: Settings → About; PC: Home → About). The copyright dialog is separate (Home → copyright). Shell wiring: [[architecture]].

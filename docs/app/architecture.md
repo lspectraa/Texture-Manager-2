@@ -49,6 +49,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | Geometry Dash path | Steam install + vanilla `Resources` | Geode media (`.../com.geode.launcher/game`) |
 | File Pickers | Native dialog plugin (`tauriPicker.ts`) | Android SAF (`android_pick_*`) |
 | Upscaler Sidecars | Bundled Vulkan binaries (`ncnn`) | Not shipped or executed |
+| Menu Maker engine (section 11) | Built in (`core::menu_maker`, resvg) | Not compiled; every `menu_maker_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
 
 ### Core Frontend Events
 
@@ -57,6 +58,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | `operation-progress` | `OperationProgress` | Batch operation progress overlay |
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
+| `menu-maker-progress` | `MenuMakerGenerateProgress` | Sheets done of a Menu Maker run (no listener yet: the engine has no panel) |
 
 `operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
 
@@ -364,6 +366,7 @@ flowchart LR
 - `texture_loader_packs`: `{GD}/geode/config/geode.texture-loader/packs`.
 - `current_split`: `{root}/split-cache`.
 - Custom patterns of Mass FX and Icon FX: `{root}/custom-patterns` (one PNG each and `names.json`).
+- Menu Maker: `{root}/menu-maker/{projects,presets,library,styles,output}` (section 11).
 - `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`, `backupBeforePackChanges`, `packBackupModes`). `backupBeforePackChanges` is `true` when the key is missing, and **Reset defaults** turns it on again. `packBackupModes` holds `default`, `on` or `off` for `convertToNewVersion` and `porterSplitter`; a tool without a choice follows `backupBeforePackChanges`, and **Reset defaults** sets both back to `default`.
 - `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
@@ -371,3 +374,52 @@ flowchart LR
 - `capabilities/default.json`: Core commands, dialog, opener restricted to official links (GitHub/YouTube/Discord).
 - `capabilities/desktop.json`: Desktop updater and process execution permissions, plus the custom title bar's window permissions (`core:window:allow-minimize`, `-toggle-maximize`, `-close`, `-start-dragging`, and the maximize/fullscreen/focus reads).
 - `capabilities/mobile.json`: Android-specific scoped permissions.
+
+---
+
+## 11. Menu Maker Engine (Desktop-Only, no panel yet)
+
+Menu Maker makes a pack's menu buttons: a **template** the user supplies, a **symbol** or a label put on it, and layer effects on each (**Menu FX**). tm2-026 built the engine, its commands and its TypeScript types. There is no panel and no nav id yet; the UI is a later phase.
+
+- **Files**: `src-tauri/src/core/menu_maker/` (engine), `src-tauri/src/menu_maker_commands.rs` (commands), `src/domain/menuMaker.ts` (types), `src/services/tauriMenuMaker.ts` (one wrapper per command), `src-tauri/resources/menu-maker/` (data built into the program), `scripts/menu-maker/vendor-icons.mjs` (vendors the symbol sets).
+- **Desktop only** ([[004-menu-maker-desktop-only-engine]]): the module and resvg are compiled for desktop targets. Commands are dedicated invokes ([[003-batch-vs-dedicated-invokes]]).
+- **Words**: what goes on a template is a *symbol*. The sets they come from are third-party icon sets and keep their names and their folder (`resources/menu-maker/icons/<set>/`). The Icon Editor and Icon FX (the player's icons) are another thing. Files written when symbols were still called icons are read: the `icon` key of a layer and of `menuFx`, the `iconOnly` mode, six kind ids, a template's `icon` slots, a library record of kind `icon`.
+
+### Data built into the program
+
+| File | What |
+| --- | --- |
+| `resources/menu-maker/catalog.json` | The game's menu buttons: 13 families, 52 kinds, 732 sprites, each with its sheet, state, canvas size per quality and, for a text button, its words. Kinds with `enabledInV1: false` (editor glyphs, game-mode buttons) are listed and never generated. Brand logos (`brand`) keep the original art unless a layer asks otherwise |
+| `resources/menu-maker/preset-symbols.json` | What each button means and the symbol of each set for that meaning. Sprite, then kind, then family: every sprite has a preset symbol. `match` says how sure a meaning's symbols are (`strong`, `fair`, `weak`) |
+| `resources/menu-maker/icons/` | Five sets, each SVG and license file unchanged: Phosphor (Fill, MIT), Lucide (ISC), Tabler (MIT), Font Awesome Free (CC BY 4.0), game-icons.net (CC BY 3.0). `manifest.json` has one record per symbol (source, license, author, SHA-256); `sources.json` pins each set by version and archive hash; `extras.json` names symbols to bundle beyond the presets. Written by `node scripts/menu-maker/vendor-icons.mjs` |
+
+`build.rs` puts every file of `icons/` into the program (`ICON_FILES`), so a symbol never depends on a path at run time.
+
+### Settings and layers
+
+A project (`project.rs`) is one JSON file with a `schema` number. Every layer holds the same settings (`settings.rs`), and each setting is inherited (absent), set, or cleared (`{ "none": true }`). The resolver (`resolver.rs`) decides every setting on its own and says which layer it came from. Strongest first: the button, the user's groups (higher in the list wins), the kind, the family, the catalog's defaults, the whole menu, what is built in (the preset symbol). A layer's `states.<state>` block beats the same layer's plain value. Unknown keys are kept and written back.
+
+**Menu FX** (`menu_fx.rs`) is the layer-effects feature of Mass FX and Icon FX with the same effects and the same drawing code (`core::mass_fx`). A button has two stacks, `menuFx.template` and `menuFx.symbol`, and **each effect is a setting of its own**: `effects.stroke`, `effects.stroke#2`, `effects.dropShadow`, plus `blending` and `globalLight`. The symbol's stack is drawn on the symbol and the label together. Saved styles (`styles.rs`) are files in `{root}/menu-maker/styles`, with JSON export and import; putting a style on a layer copies it.
+
+### Drawing and generating
+
+- `compose.rs` draws one button for the preview and for a run: template (face centered on the game's canvas), its Menu FX, symbol (fitted by what it draws, then tinted), label (`text.rs`, any installed font), the symbol's Menu FX. The result is the canvas plus what was drawn outside it.
+- `template.rs`: a template is a picture of the user's library with a manifest (shape, face, `contain` / `stretch` / `nineSlice`, slots, art per state, pictures per quality). No template is bundled. `library.rs` stores templates, symbols and finished art by content hash with a credit record; art of unknown source is used and reported, never blocked.
+- `svg.rs` reads SVG within byte, element and depth limits, refuses `<!ENTITY` and every `<image>` link; resvg is built without picture decoders.
+- `source.rs`: a project starts from the game's own sheets (the detected install, or a resources folder the user names) or from a pack folder. `geode.rs` finds the sheets of Geode and its mods the way Geode Sprites does and gives each frame the family `geode` and a kind per base type.
+- `generate.rs`: for every source sheet with a button to generate, split in memory, draw, repack with `merge_plist_from_memory_keeping`, write. Other sprites go back pixel for pixel. The pack goes to `{root}/menu-maker/output/<project id>-<stamp>` or a folder the user names that is new, empty or an earlier output of the same project; the source, the game install, the mods' folders and the app's own Menu Maker folders are refused. A cancelled or failed run removes the folder it made.
+- `credits.rs`: every pack gets `CREDITS.txt` (sets, authors, licenses with full texts, the user's art, notices) and `menu-maker-provenance.json` (one record per generated sprite with its parts and output hashes). Neither holds a local path.
+
+### Canvas (shared with Splitter, Merger, Porter, Upscaler, Mass FX)
+
+A menu button is as large in the game as its sprite's canvas (`spriteSourceSize`). Since tm2-026 the splitter and the merger keep a frame's canvas through a repack (`core/plist.rs` `frame_canvas_size` / `set_frame_canvas_size`, `core/canvas_tests.rs`); a frame without a usable one gets the sprite's size as before. A sprite may be larger than its canvas, which is how an effect that reaches past the canvas is stored. Porter and Upscaler round a scaled canvas half up, as the game's own sheets are.
+
+### Tests that read outside the repository
+
+All return at once without their variable; the folders are only read.
+
+| Variable | Test |
+| --- | --- |
+| `TM2_VANILLA_RESOURCES_DIR` | Catalog sizes against the game's plists; a whole run from the game's sheets; a repack of the game's sheets |
+| `TM2_GEODE_SHEETS_DIR` | A run from real Geode sheets (a folder with `geode.loader/` in it) |
+| `TM2_MENU_MAKER_SAMPLES_DIR`, `TM2_MENU_MAKER_SAMPLE_PACK_DIR` | `menu_maker::sample_tests` writes sample pictures and one small pack, with templates made in code |

@@ -1288,6 +1288,7 @@ pub fn run() {
     }
 
     // Menu Maker's engine is desktop only; its commands answer so on a phone.
+    // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
     #[cfg(desktop)]
     {
         builder = builder.manage(crate::core::menu_maker::api::MenuMakerSession::default());

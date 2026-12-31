@@ -85,7 +85,8 @@ tokio = { version = "1", default-features = false, features = ["fs", "io-util"] 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4"
-# Menu Maker (desktop only): draws SVG icons, SVG templates and label text, the
+# ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
+# Menu Maker (desktop only): draws SVG symbols, SVG templates and label text, the
 # same on every system. Pinned: 0.51.0 needs Rust 1.89, and the next release
 # asks for a newer compiler than the 1.94 declared above. No default features:
 # `raster-images` is left out, so an SVG can never pull a PNG, JPEG, GIF or WebP

@@ -50,6 +50,8 @@ export type MenuMakerAnswer<T> =
 /** The event a run sends after each sheet. */
 export const MENU_MAKER_PROGRESS_EVENT = "menu-maker-progress";
 
+// ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
+// On a phone every command answers with that message, which comes back as `error`.
 const ask = async <T>(
   command: string,
   args?: Record<string, unknown>,

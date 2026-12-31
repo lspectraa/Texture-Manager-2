@@ -22,6 +22,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | `tauriMassFx.ts` | `mass_fx_preview_cmd`: the first icon of every type in the pack before and after the style, drawn by the code a run uses. `includeBefore: false` leaves the pictures before the style out (`before` is then empty); the tool asks for them only in a view that shows them. Read-only. Run uses `run_operation` | [[architecture]] |
 | `tauriIconFx.ts` | `icon_fx_draw_cmd`: the sprites of the icon open in the Icon Editor with a Mass FX style applied. Gets the sprites as PNG data once and answers with a `token` for them; later requests send only the token, and `result: null` asks for the sprites again. Returns PNG data with each picture's empty edges (`trim`); opens no file of the icon and writes none | [[architecture]] |
 | `tauriCustomPatterns.ts` | The user's own patterns for Mass FX and Icon FX: `custom_patterns_list_cmd` (with a small picture of each), `custom_pattern_add_cmd` (copies the picked picture into `{game-files}/custom-patterns`), `custom_pattern_remove_cmd` | [[architecture]] |
+| `tauriMenuMaker.ts` | Menu Maker's engine (desktop only, no panel yet), commands in `src-tauri/src/menu_maker_commands.rs`. Built-in data: `menu_maker_catalog`, `_geode_kinds`, `_symbol_library`, `_preset_data`, `_preset_symbols`, `_symbol_svgs`, `_symbol_license`, `_fonts`. Projects and presets: `_new_project`, `_list_projects`, `_load_project`, `_save_project`, `_delete_project`, `_apply_preset`, `_reset_symbols`. Buttons: `_resolve` (every setting with the layer it comes from), `_preview` (PNG data drawn by the code a run uses). Library: `_library_list`, `_library_import`, `_library_update`, `_library_remove`, `_library_preview`. Menu FX styles: `_styles_list`, `_style_save`, `_style_delete`, `_style_export`, `_style_import`, `_style_to_stack`. Sources and run: `_describe_source`, `_discover_geode`, `_generate` (one run at a time, `menu-maker-progress`), `_cancel`. Every wrapper answers `{ ok, value }` or `{ ok: false, unavailable, error }` | [[architecture]] section 11 |
 | `tauriParticleEditor.ts` | Particle open/save/texture/preview | [[architecture]] |
 | `tauriPicker.ts` | Android SAF / desktop dialogs | [[architecture]] |
 | `tauriMobileFs.ts` | Import, allocate output, zip export | [[architecture]] |
@@ -33,7 +34,7 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 
 ## Domain contracts
 
-`src/domain/operations.ts`, `massFx.ts` (style, defaults from `massFxDefaults.json`, undo history), `settings.ts`, `packInstaller.ts`, `packSprites.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
+`src/domain/operations.ts`, `massFx.ts` (style, defaults from `massFxDefaults.json`, undo history), `menuMaker.ts` (catalog, symbols, presets, layer settings, Menu FX stacks, project, resolved button, library, preview, generate; written by hand from the Rust types), `settings.ts`, `packInstaller.ts`, `packSprites.ts`, `packMetadataValidation.ts`, `particleConfig.ts`, `gdParticleEffects.ts`.
 
 ## Events
 
@@ -42,3 +43,4 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | `operation-progress` | Batch overlay in App |
 | `pack-install-progress` | Pack Installer |
 | `android-update-download-progress` | Android updater |
+| `menu-maker-progress` | `generateMenuMakerPack` (no panel yet) |

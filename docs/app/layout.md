@@ -6,8 +6,8 @@ Single app (not a monorepo). One npm package + one Rust crate. No `packages/`, `
 
 ```text
 src/                 React UI, tools, i18n, services, mobile shell
-src-tauri/           Rust backend, Tauri config, capabilities, upscaler resources, gen/android
-scripts/             Prerequisites, version sync, Android helpers, updater key helper
+src-tauri/           Rust backend, Tauri config, capabilities, upscaler and menu-maker resources, gen/android
+scripts/             Prerequisites, version sync, Android helpers, updater key helper, menu-maker/ (vendors the symbol sets)
 public/              Static assets (icon-editor backgrounds, icons)
 .github/workflows/   Publish / release only ([[publish]])
 docs/                Agent vault + README screenshots

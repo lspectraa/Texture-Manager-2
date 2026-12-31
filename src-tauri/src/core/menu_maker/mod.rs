@@ -1,8 +1,8 @@
 //! Menu Maker: generates a pack's menu buttons from a template, a symbol or a label, with layer
 //! effects on each (Menu FX) (tm2-026). Desktop only.
 //!
-//! This is the engine. It has no screen of its own yet: the Tauri commands in `lib.rs` and the
-//! types in `src/domain/menuMaker.ts` are what a screen will call.
+//! This is the engine. It has no screen of its own yet: the Tauri commands in
+//! `menu_maker_commands.rs` and the types in `src/domain/menuMaker.ts` are what a screen will call.
 //!
 //! - [`catalog`]: the game's menu buttons as data: 13 families, 52 kinds, 732 sprites.
 //! - [`symbols`]: the five bundled symbol sets and the preset symbol of every button.

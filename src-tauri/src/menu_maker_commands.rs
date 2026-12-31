@@ -429,6 +429,7 @@ mod desktop {
 #[cfg(desktop)]
 pub use desktop::*;
 
+// ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
 #[cfg(not(desktop))]
 mod not_desktop {
     /// One command per command of the desktop app, each of which only says where Menu Maker is.
