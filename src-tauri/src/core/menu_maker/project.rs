@@ -19,10 +19,11 @@ use serde_json::Value;
 
 use super::catalog::catalog;
 use super::icons::preset_icons;
+use super::menu_fx::EffectSlot;
 use super::settings::{IconChoice, LayerSettings, Setting};
 use super::{now_rfc3339, Rgb};
 use crate::core::errors::AppError;
-use crate::core::mass_fx::style::{Effect, MassFxStyle, StrokeEffect};
+use crate::core::mass_fx::style::{Effect, EffectKind, StrokeEffect};
 
 pub const PROJECT_SCHEMA: u32 = 1;
 /// A project with every button overridden is a few hundred KiB.
@@ -165,7 +166,8 @@ pub fn is_project_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-fn new_id(name: &str) -> String {
+/// A new id from a name: the name as a file name, and a random end so two of one name differ.
+pub(super) fn new_id(name: &str) -> String {
     let mut slug = String::new();
     for character in name.chars() {
         if character.is_ascii_alphanumeric() {
@@ -183,21 +185,19 @@ fn new_id(name: &str) -> String {
 }
 
 /// The look most of the game's own buttons have: a white icon with a dark line around it. It is
-/// in a new project's global layer, where the user sees it and can change or remove it.
-pub fn default_icon_style() -> MassFxStyle {
-    MassFxStyle {
-        effects: vec![Effect::Stroke(StrokeEffect {
-            size: 6,
-            color: [0, 0, 0],
-            ..StrokeEffect::default()
-        })],
-        ..MassFxStyle::default()
-    }
+/// the Stroke of the icon's Menu FX in a new project's global layer, where the user sees it and
+/// can change or remove it.
+pub fn default_icon_stroke() -> Effect {
+    Effect::Stroke(StrokeEffect {
+        size: 6,
+        color: [0, 0, 0],
+        ..StrokeEffect::default()
+    })
 }
 
 impl Project {
     /// A new menu. It starts from the game's own art, every button has its preset icon, and the
-    /// global layer has a white tint and the outline of [`default_icon_style`].
+    /// global layer has a white tint and the outline of [`default_icon_stroke`].
     pub fn new(name: &str) -> Self {
         let name = name.trim();
         let name = if name.is_empty() { "New menu" } else { name };
@@ -207,7 +207,10 @@ impl Project {
             tint: Setting::Set(Rgb::WHITE),
             ..LayerSettings::default()
         };
-        global.mass_fx.icon = Setting::Set(default_icon_style());
+        global.menu_fx.icon.effects.insert(
+            EffectSlot::first(EffectKind::Stroke),
+            Setting::Set(default_icon_stroke()),
+        );
         Self {
             schema: PROJECT_SCHEMA,
             id: new_id(&name),
@@ -523,9 +526,10 @@ mod tests {
         assert!(!project.geode.enabled);
         assert_eq!(project.global.tint, Setting::Set(Rgb::WHITE));
         assert_eq!(
-            project.global.mass_fx.icon,
-            Setting::Set(default_icon_style())
+            project.global.menu_fx.icon.effects[&EffectSlot::first(EffectKind::Stroke)],
+            Setting::Set(default_icon_stroke())
         );
+        assert_eq!(project.global.menu_fx.local_changes(), 1);
         // The preset icons are not copied into the project: no layer names an icon.
         assert_eq!(project.global.icon.choice, Setting::Inherit);
         assert!(project.buttons.is_empty() && project.kinds.is_empty());
@@ -559,14 +563,14 @@ mod tests {
                 "template": { "shapes": { "circle": "ab".repeat(32) } },
                 "icon": { "set": "phosphor", "scale": 1.0 },
                 "tint": "#FFFFFF",
-                "massFx": { "button": { "none": true } }
+                "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } }
             },
             "families": { "square": { "tint": "#C0C0C0", "soon": true } },
             "kinds": { "round.toggle": { "states": { "off": { "tint": "#808080" } } } },
             "groups": [
                 { "id": "g1", "name": "Danger", "color": "red",
                   "members": ["GJ_deleteBtn_001.png", "GJ_trashBtn_001.png"],
-                  "set": { "tint": "#FF4D4D", "massFx": { "button": { "none": true } } } }
+                  "set": { "tint": "#FF4D4D", "menuFx": { "icon": { "effects": { "stroke": { "none": true } } } } } }
             ],
             "buttons": { "GJ_deleteBtn_001.png": { "icon": { "ref": "lucide:trash" } } }
         });

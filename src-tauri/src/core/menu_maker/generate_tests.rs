@@ -208,7 +208,7 @@ fn a_folder_where_the_pack_could_damage_something_is_refused() {
         assert!(message.contains("cannot be written into"), "{message}");
     }
     // The app's own folders.
-    for inner in ["library", "projects", "presets"] {
+    for inner in ["library", "projects", "presets", "styles"] {
         let folder = studio.dir.path().join(MENU_MAKER_DIR).join(inner);
         let message = message_of(into(&folder));
         assert!(message.contains("cannot be written into"), "{message}");
@@ -269,8 +269,8 @@ fn what_a_style_draws_past_the_canvas_does_not_move_the_button() {
     let styled = disc_project(
         &studio,
         &dir,
-        json!({ "global": { "massFx": { "button": {
-            "effects": [{ "type": "stroke", "size": 12, "color": [255, 0, 255] }]
+        json!({ "global": { "menuFx": { "template": {
+            "effects": { "stroke": { "size": 12, "color": [255, 0, 255] } }
         } } } }),
     );
     let plain_out = run(&studio, &request(plain)).expect("plain");
@@ -650,7 +650,7 @@ fn the_buttons_of_geode_go_through_the_same_layers_into_the_mods_folder() {
         json!({
             "geode": { "enabled": true, "dir": mods.to_string_lossy() },
             "kinds": { "geode.tab": { "template": { "id": tab }, "states": {
-                "off": { "massFx": { "button": { "blending": { "opacity": 50 } } } }
+                "off": { "menuFx": { "template": { "blending": { "opacity": 50 } } } }
             } } },
             "buttons": {
                 BIG: { "mode": "compose", "icon": { "ref": "lucide:heart" }, "tint": "#ff0000" }

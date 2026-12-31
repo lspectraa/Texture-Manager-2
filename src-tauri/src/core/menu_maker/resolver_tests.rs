@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use super::catalog::{catalog, ButtonMode, ButtonState, Shape};
 use super::icons::PresetLevel;
+use super::menu_fx::{EffectSlot, FxStack, ResolvedFx};
 use super::project::Project;
 use super::resolver::*;
 use super::settings::{Flip, IconChoice};
@@ -77,6 +78,31 @@ macro_rules! read {
 
 fn none_marker() -> Value {
     json!({ "none": true })
+}
+
+fn slot(name: &str) -> EffectSlot {
+    EffectSlot::parse(name).unwrap_or_else(|| panic!("{name} is not an effect"))
+}
+
+/// Where one effect of a stack comes from. An effect no layer names is not in the stack at all.
+fn effect_of(fx: &ResolvedFx, name: &str) -> (Source, bool, bool) {
+    match fx.effect(slot(name)) {
+        Some(effect) => (
+            effect.source.clone(),
+            effect.cleared,
+            effect.value.is_some(),
+        ),
+        None => (Source::BuiltIn, false, false),
+    }
+}
+
+/// The names of the effects a part of a button is drawn with.
+fn drawn_effects(fx: &ResolvedFx) -> Vec<String> {
+    fx.effects
+        .iter()
+        .filter(|effect| effect.effect.value.is_some())
+        .map(|effect| effect.slot.to_string())
+        .collect()
 }
 
 fn cases() -> Vec<Case> {
@@ -212,16 +238,44 @@ fn cases() -> Vec<Case> {
             read: read!(label_shadow),
         },
         Case {
-            name: "massFx.button",
-            set: || json!({ "massFx": { "button": { "effects": [] } } }),
-            none: || json!({ "massFx": { "button": none_marker() } }),
-            read: read!(mass_fx_button),
+            name: "menuFx.template.effects.dropShadow",
+            set: || json!({ "menuFx": { "template": { "effects": { "dropShadow": {} } } } }),
+            none: || json!({ "menuFx": { "template": { "effects": { "dropShadow": none_marker() } } } }),
+            read: |button| effect_of(&button.menu_fx_template, "dropShadow"),
         },
         Case {
-            name: "massFx.icon",
-            set: || json!({ "massFx": { "icon": { "effects": [] } } }),
-            none: || json!({ "massFx": { "icon": none_marker() } }),
-            read: read!(mass_fx_icon),
+            name: "menuFx.icon.effects.stroke",
+            set: || json!({ "menuFx": { "icon": { "effects": { "stroke": { "size": 4 } } } } }),
+            none: || json!({ "menuFx": { "icon": { "effects": { "stroke": none_marker() } } } }),
+            read: |button| effect_of(&button.menu_fx_icon, "stroke"),
+        },
+        Case {
+            name: "menuFx.icon.effects.stroke#2",
+            set: || json!({ "menuFx": { "icon": { "effects": { "stroke#2": { "size": 2 } } } } }),
+            none: || json!({ "menuFx": { "icon": { "effects": { "stroke#2": none_marker() } } } }),
+            read: |button| effect_of(&button.menu_fx_icon, "stroke#2"),
+        },
+        Case {
+            name: "menuFx.template.blending",
+            set: || json!({ "menuFx": { "template": { "blending": { "opacity": 80 } } } }),
+            none: || json!({ "menuFx": { "template": { "blending": none_marker() } } }),
+            read: |button| {
+                let blending = &button.menu_fx_template.blending;
+                (
+                    blending.source.clone(),
+                    blending.cleared,
+                    blending.value.is_some(),
+                )
+            },
+        },
+        Case {
+            name: "menuFx.icon.globalLight",
+            set: || json!({ "menuFx": { "icon": { "globalLight": { "angle": 45 } } } }),
+            none: || json!({ "menuFx": { "icon": { "globalLight": none_marker() } } }),
+            read: |button| {
+                let light = &button.menu_fx_icon.global_light;
+                (light.source.clone(), light.cleared, light.value.is_some())
+            },
         },
         Case {
             name: "art",
@@ -557,14 +611,17 @@ fn with_no_layer_the_built_in_values_and_the_preset_icon_are_used() {
         (700, false, 1.0)
     );
     assert_eq!(button.label_color(), Rgb::WHITE);
-    assert_eq!(button.mass_fx_button.value, None);
-    assert_eq!(button.mass_fx_icon.value, None);
+    assert!(button.menu_fx_template.effects.is_empty());
+    assert!(button.menu_fx_icon.effects.is_empty());
+    assert_eq!(button.menu_fx_template.style(), None);
+    assert_eq!(button.menu_fx_icon.style(), None);
     assert_eq!(button.art.value, None);
     for source in [
         &button.icon_scale.source,
         &button.label_text.source,
         &button.label_font.source,
-        &button.mass_fx_button.source,
+        &button.menu_fx_template.blending.source,
+        &button.menu_fx_icon.global_light.source,
         &button.art.source,
         &button.template_variant.source,
     ] {
@@ -1050,12 +1107,12 @@ fn the_worked_example_of_the_analysis() {
             "template": { "shapes": { "circle": neon, "roundedSquare": neon } },
             "icon": { "set": "phosphor", "scale": 1.0 },
             "tint": "#FFFFFF",
-            "massFx": { "button": { "effects": [{ "type": "outerGlow" }] } }
+            "menuFx": { "template": { "effects": { "outerGlow": {} } } }
         },
         "families": { "square": { "template": { "shapes": { "roundedSquare": slate } } } },
         "groups": [
             { "id": "g1", "name": "Danger", "members": [DELETE, TRASH],
-              "set": { "tint": "#FF4D4D", "massFx": { "button": { "none": true } } } }
+              "set": { "tint": "#FF4D4D", "menuFx": { "template": { "effects": { "outerGlow": { "none": true } } } } } }
         ],
         "buttons": { DELETE: { "icon": { "ref": "lucide:trash" } } }
     }));
@@ -1073,8 +1130,10 @@ fn the_worked_example_of_the_analysis() {
         (info.tint.value, &info.tint.source),
         (Some(Rgb::WHITE), &Source::Global)
     );
-    assert!(info.mass_fx_button.value.is_some());
-    assert_eq!(info.mass_fx_button.source, Source::Global);
+    assert_eq!(
+        effect_of(&info.menu_fx_template, "outerGlow"),
+        (Source::Global, false, true)
+    );
 
     let friends = of(&project, FRIENDS);
     assert_eq!(
@@ -1094,13 +1153,10 @@ fn the_worked_example_of_the_analysis() {
         (Some(Rgb([255, 77, 77])), &danger)
     );
     assert_eq!(
-        (
-            trash.mass_fx_button.value.is_some(),
-            trash.mass_fx_button.cleared,
-            &trash.mass_fx_button.source
-        ),
-        (false, true, &danger)
+        effect_of(&trash.menu_fx_template, "outerGlow"),
+        (danger.clone(), true, false)
     );
+    assert_eq!(trash.menu_fx_template.style(), None);
 
     let delete = of(&project, DELETE);
     assert!(
@@ -1111,7 +1167,7 @@ fn the_worked_example_of_the_analysis() {
         (delete.tint.value, &delete.tint.source),
         (Some(Rgb([255, 77, 77])), &danger)
     );
-    assert!(delete.mass_fx_button.cleared);
+    assert!(effect_of(&delete.menu_fx_template, "outerGlow").1);
 
     let discord = of(&project, DISCORD);
     assert_eq!(
@@ -1146,19 +1202,189 @@ fn the_worked_example_of_the_analysis() {
 }
 
 #[test]
-fn a_mass_fx_style_is_taken_whole_from_one_layer() {
+fn each_effect_is_inherited_overridden_or_removed_on_its_own() {
+    // The menu gives every icon a stroke and a drop shadow. One button changes the stroke and
+    // adds a glow, a group removes the shadow, and a kind adds a second stroke.
     let project = project(json!({
-        "global": { "massFx": { "icon": { "effects": [{ "type": "stroke", "size": 9 }, { "type": "dropShadow" }] } } },
-        "buttons": { INFO: { "massFx": { "icon": { "effects": [{ "type": "outerGlow" }] } } } }
+        "global": { "menuFx": { "icon": {
+            "blending": { "opacity": 90 },
+            "effects": { "stroke": { "size": 9 }, "dropShadow": { "distance": 7 } }
+        } } },
+        "kinds": { "round.icon": { "menuFx": { "icon": { "effects": { "stroke#2": { "size": 2 } } } } } },
+        "groups": [{ "id": "g1", "name": "Flat", "members": [TRASH],
+            "set": { "menuFx": { "icon": { "effects": { "dropShadow": { "none": true } } } } } }],
+        "buttons": { INFO: { "menuFx": { "icon": { "effects": {
+            "stroke": { "size": 3 }, "outerGlow": {}
+        } } } } }
     }));
-    let own = of(&project, INFO).mass_fx_icon.value.expect("style");
+    let stroke_size = |fx: &ResolvedFx, name: &str| match fx
+        .effect(slot(name))
+        .and_then(|effect| effect.value.as_ref())
+    {
+        Some(crate::core::mass_fx::style::Effect::Stroke(stroke)) => Some(stroke.size),
+        _ => None,
+    };
+
+    // The button's own stroke, and still the menu's shadow and the kind's second stroke.
+    let info = of(&project, INFO).menu_fx_icon;
     assert_eq!(
-        own.effects.len(),
-        1,
-        "the global stroke and shadow are not mixed in"
+        drawn_effects(&info),
+        ["stroke", "stroke#2", "outerGlow", "dropShadow"]
     );
-    let global = of(&project, TRASH).mass_fx_icon.value.expect("style");
-    assert_eq!(global.effects.len(), 2);
+    assert_eq!(effect_of(&info, "stroke"), (Source::Button, false, true));
+    assert_eq!(stroke_size(&info, "stroke"), Some(3));
+    assert_eq!(
+        effect_of(&info, "stroke#2"),
+        (kind_source("round.icon"), false, true)
+    );
+    assert_eq!(effect_of(&info, "outerGlow"), (Source::Button, false, true));
+    assert_eq!(
+        effect_of(&info, "dropShadow"),
+        (Source::Global, false, true)
+    );
+    assert_eq!(info.blending.source, Source::Global);
+
+    // The group removes one effect and the rest stays.
+    let trash = of(&project, TRASH).menu_fx_icon;
+    assert_eq!(drawn_effects(&trash), ["stroke", "stroke#2"]);
+    assert_eq!(
+        effect_of(&trash, "dropShadow"),
+        (group_source("g1", "Flat"), true, false)
+    );
+    assert_eq!(stroke_size(&trash, "stroke"), Some(9));
+    // An effect that is none is still listed, so the screen can show it and reset it.
+    assert_eq!(trash.effects.len(), 3);
+
+    // A button of another kind has only what the menu gives.
+    let friends = of(&project, FRIENDS).menu_fx_icon;
+    assert_eq!(drawn_effects(&friends), ["stroke", "dropShadow"]);
+
+    // The style that is drawn lists the effects in the dialog's order with the menu's blending.
+    let style = info.style().expect("style");
+    assert_eq!(style.effects.len(), 4);
+    assert_eq!(style.blending.opacity, 90);
+    assert_eq!(
+        style.global_light,
+        crate::core::mass_fx::style::GlobalLight::default()
+    );
+
+    // Resetting the button's stroke gives the menu's back and leaves its glow.
+    let mut reset = project.clone();
+    reset
+        .buttons
+        .get_mut(INFO)
+        .unwrap()
+        .menu_fx
+        .icon
+        .effects
+        .remove(&slot("stroke"));
+    let info = of(&reset, INFO).menu_fx_icon;
+    assert_eq!(effect_of(&info, "stroke"), (Source::Global, false, true));
+    assert_eq!(stroke_size(&info, "stroke"), Some(9));
+    assert_eq!(effect_of(&info, "outerGlow"), (Source::Button, false, true));
+}
+
+#[test]
+fn the_template_and_the_icon_have_stacks_that_do_not_mix() {
+    let project = project(json!({
+        "global": { "menuFx": {
+            "template": { "effects": { "dropShadow": {}, "outerGlow": {} }, "globalLight": { "angle": 120 } },
+            "icon": { "effects": { "stroke": {} } }
+        } },
+        "buttons": { INFO: { "menuFx": {
+            "template": { "effects": { "outerGlow": { "none": true } } },
+            "icon": { "effects": { "dropShadow": {} }, "blending": { "opacity": 40 } }
+        } } }
+    }));
+    let info = of(&project, INFO);
+    // Removing the template's glow does nothing to the icon, and the icon's shadow is its own.
+    assert_eq!(drawn_effects(&info.menu_fx_template), ["dropShadow"]);
+    assert_eq!(drawn_effects(&info.menu_fx_icon), ["stroke", "dropShadow"]);
+    assert_eq!(
+        effect_of(&info.menu_fx_template, "dropShadow"),
+        (Source::Global, false, true)
+    );
+    assert_eq!(
+        effect_of(&info.menu_fx_icon, "dropShadow"),
+        (Source::Button, false, true)
+    );
+    // Blending and the light are settings of their own, for each part.
+    assert_eq!(
+        info.menu_fx_template
+            .global_light
+            .value
+            .map(|light| light.angle),
+        Some(120)
+    );
+    assert_eq!(info.menu_fx_icon.global_light.value, None);
+    assert_eq!(info.menu_fx_template.blending.value, None);
+    assert_eq!(
+        info.menu_fx_icon
+            .blending
+            .value
+            .as_ref()
+            .map(|blending| blending.opacity),
+        Some(40)
+    );
+    let other = of(&project, TRASH);
+    assert_eq!(
+        drawn_effects(&other.menu_fx_template),
+        ["outerGlow", "dropShadow"]
+    );
+    assert_eq!(drawn_effects(&other.menu_fx_icon), ["stroke"]);
+}
+
+#[test]
+fn an_effect_can_be_set_for_one_state() {
+    // The kind grays out the icon of an "off" toggle with an overlay; "on" toggles have none.
+    let project = project(json!({
+        "global": { "menuFx": { "icon": { "effects": { "stroke": {} } } } },
+        "kinds": { "round.toggle": { "states": { "off": { "menuFx": { "icon": { "effects": {
+            "colorOverlay": { "color": [128, 128, 128] },
+            "stroke": { "none": true }
+        } } } } } } },
+        "buttons": { AUDIO_OFF: { "menuFx": { "icon": { "effects": { "stroke": { "size": 2 } } } } } }
+    }));
+    let off = of(&project, AUDIO_OFF).menu_fx_icon;
+    let overlay = off.effect(slot("colorOverlay")).expect("overlay");
+    assert_eq!(overlay.state, Some(ButtonState::Off));
+    assert_eq!(overlay.source, kind_source("round.toggle"));
+    // The button's own stroke beats the kind's "none" for the state.
+    assert_eq!(effect_of(&off, "stroke"), (Source::Button, false, true));
+    assert_eq!(drawn_effects(&off), ["stroke", "colorOverlay"]);
+    let on = of(&project, AUDIO_ON).menu_fx_icon;
+    assert_eq!(drawn_effects(&on), ["stroke"]);
+    assert_eq!(effect_of(&on, "stroke"), (Source::Global, false, true));
+}
+
+#[test]
+fn a_saved_style_put_on_a_layer_hides_what_weaker_layers_have() {
+    use crate::core::mass_fx::style::{Effect, EffectKind, MassFxStyle};
+    let mut project = project(json!({
+        "global": { "menuFx": { "icon": { "effects": { "stroke": {}, "dropShadow": {} } } } }
+    }));
+    let glow = MassFxStyle {
+        effects: vec![Effect::with_defaults(EffectKind::OuterGlow)],
+        ..MassFxStyle::default()
+    };
+    // What the button has now is what the style has to replace.
+    let now: Vec<EffectSlot> = of(&project, INFO)
+        .menu_fx_icon
+        .effects
+        .iter()
+        .map(|effect| effect.slot)
+        .collect();
+    let mut layer = super::settings::LayerSettings::default();
+    layer.menu_fx.icon = FxStack::of_style(&glow, &now);
+    project.buttons.insert(INFO.to_string(), layer);
+    let info = of(&project, INFO).menu_fx_icon;
+    assert_eq!(drawn_effects(&info), ["outerGlow"]);
+    assert_eq!(info.style().expect("style").effects, glow.effects);
+    // Another button is as it was.
+    assert_eq!(
+        drawn_effects(&of(&project, TRASH).menu_fx_icon),
+        ["stroke", "dropShadow"]
+    );
 }
 
 #[test]
@@ -1391,7 +1617,8 @@ fn a_sprite_outside_the_catalog_resolves_through_the_same_layers_without_a_prese
 #[test]
 fn a_resolved_button_is_written_for_the_screen_with_value_and_source() {
     let project = project(json!({
-        "groups": [{ "id": "g1", "name": "Danger", "members": [TRASH], "set": { "tint": "#FF4D4D", "massFx": { "button": { "none": true } } } }]
+        "groups": [{ "id": "g1", "name": "Danger", "members": [TRASH], "set": { "tint": "#FF4D4D", "menuFx": { "template": { "effects": { "outerGlow": { "none": true } } } } } }],
+        "global": { "menuFx": { "icon": { "effects": { "stroke": { "size": 5 } } } } }
     }));
     let value = serde_json::to_value(of(&project, TRASH)).expect("json");
     assert_eq!(value["button"]["name"], json!(TRASH));
@@ -1400,8 +1627,21 @@ fn a_resolved_button_is_written_for_the_screen_with_value_and_source() {
         value["tint"],
         json!({ "value": "#FF4D4D", "source": { "layer": "group", "id": "g1", "name": "Danger" }, "state": null, "cleared": false })
     );
-    assert_eq!(value["massFxButton"]["value"], Value::Null);
-    assert_eq!(value["massFxButton"]["cleared"], json!(true));
+    // Each effect of each part with its own value and source.
+    assert_eq!(
+        value["menuFxTemplate"]["effects"],
+        json!([{ "slot": "outerGlow", "value": null,
+            "source": { "layer": "group", "id": "g1", "name": "Danger" }, "state": null, "cleared": true }])
+    );
+    let stroke = &value["menuFxIcon"]["effects"][0];
+    assert_eq!(stroke["slot"], json!("stroke"));
+    assert_eq!(stroke["value"]["type"], json!("stroke"));
+    assert_eq!(stroke["value"]["size"], json!(5));
+    assert_eq!(stroke["source"], json!({ "layer": "global" }));
+    assert_eq!(
+        value["menuFxIcon"]["blending"],
+        json!({ "value": null, "source": { "layer": "builtIn" }, "state": null, "cleared": false })
+    );
     assert_eq!(
         value["icon"],
         json!({ "value": "preset", "source": { "layer": "preset", "level": "sprite" }, "state": null, "cleared": false })

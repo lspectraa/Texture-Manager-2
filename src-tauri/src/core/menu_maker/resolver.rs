@@ -16,8 +16,14 @@
 //! itself and its template from its family. In one layer, what is set for the button's state
 //! beats what is set for every state; a stronger layer beats both.
 //!
+//! Menu FX goes one step further: every effect of the template's stack and of the icon's stack
+//! is a setting ([`super::menu_fx`]). A button that sets its own Stroke keeps the Drop Shadow a
+//! weaker layer gives it, and "none" removes one effect and leaves the others.
+//!
 //! This is the only place that decides. The preview, the generator and the screen all use
 //! [`resolve`], and none of them looks at the layers themselves.
+
+use std::collections::BTreeSet;
 
 use serde::Serialize;
 
@@ -25,10 +31,10 @@ use super::catalog::{
     catalog, ButtonMode, ButtonState, Catalog, CatalogSprite, Contents, NotInV1Reason, Shape,
 };
 use super::icons::{icon_library, preset_icons, PresetIcon, PresetLevel};
+use super::menu_fx::{EffectSlot, FxTarget, ResolvedEffect, ResolvedFx};
 use super::project::Project;
 use super::settings::{Flip, IconChoice, LabelShadow, LabelStroke, LayerSettings, Setting};
 use super::Rgb;
-use crate::core::mass_fx::style::MassFxStyle;
 
 /// The icon set a preset icon is taken from when no layer chooses one.
 pub const DEFAULT_ICON_SET: &str = "phosphor";
@@ -210,8 +216,10 @@ pub struct ResolvedButton {
     pub label_scale: Resolved<f32>,
     pub label_stroke: Resolved<LabelStroke>,
     pub label_shadow: Resolved<LabelShadow>,
-    pub mass_fx_button: Resolved<MassFxStyle>,
-    pub mass_fx_icon: Resolved<MassFxStyle>,
+    /// The effects on the template, or on the custom art that takes its place.
+    pub menu_fx_template: ResolvedFx,
+    /// The effects on the icon and the label.
+    pub menu_fx_icon: ResolvedFx,
     pub art: Resolved<String>,
     /// The button's preset icon in the resolved icon set, whatever icon it has now: what
     /// "reset to preset" gives. `None` for a sprite that is not in the catalog.
@@ -279,6 +287,43 @@ impl ResolvedButton {
 struct Layer<'a> {
     settings: &'a LayerSettings,
     source: Source,
+}
+
+/// The effects of one part of a button: each effect any layer names is decided on its own, and
+/// so are the blending options and the light.
+fn resolve_fx<'a>(layers: &'a [Layer<'a>], state: ButtonState, target: FxTarget) -> ResolvedFx {
+    let mut slots: BTreeSet<EffectSlot> = BTreeSet::new();
+    for layer in layers {
+        let blocks = [Some(layer.settings), layer.settings.states.get(&state)];
+        for block in blocks.into_iter().flatten() {
+            slots.extend(block.menu_fx.stack(target).effects.keys().copied());
+        }
+    }
+    let effects = slots
+        .into_iter()
+        .filter_map(|slot| {
+            pick(layers, state, |layer| {
+                layer
+                    .menu_fx
+                    .stack(target)
+                    .effects
+                    .get(&slot)
+                    .and_then(Setting::stated)
+            })
+            .map(|effect| ResolvedEffect { slot, effect })
+        })
+        .collect();
+    ResolvedFx {
+        blending: pick(layers, state, |layer| {
+            layer.menu_fx.stack(target).blending.stated()
+        })
+        .unwrap_or_else(|| built_in(None)),
+        global_light: pick(layers, state, |layer| {
+            layer.menu_fx.stack(target).global_light.stated()
+        })
+        .unwrap_or_else(|| built_in(None)),
+        effects,
+    }
 }
 
 /// What a layer says about one setting: `None` nothing, `Some(None)` "none", `Some(Some(value))`
@@ -527,10 +572,8 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         blur: shadow.blur.clamp(0.0, 0.5),
     });
 
-    let mass_fx_button = pick(layers, state, |layer| layer.mass_fx.button.stated())
-        .unwrap_or_else(|| built_in(None));
-    let mass_fx_icon =
-        pick(layers, state, |layer| layer.mass_fx.icon.stated()).unwrap_or_else(|| built_in(None));
+    let menu_fx_template = resolve_fx(layers, state, FxTarget::Template);
+    let menu_fx_icon = resolve_fx(layers, state, FxTarget::Icon);
     let art = pick(layers, state, |layer| layer.art.stated()).unwrap_or_else(|| built_in(None));
 
     let has_icon = icon_pick != IconPick::None;
@@ -585,8 +628,8 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         label_scale,
         label_stroke,
         label_shadow,
-        mass_fx_button,
-        mass_fx_icon,
+        menu_fx_template,
+        menu_fx_icon,
         art,
         preset,
         icon_pick,

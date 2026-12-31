@@ -1,12 +1,16 @@
 //! Draws one button from its resolved settings.
 //!
-//! 1. The template, with its face in the middle of the canvas.
+//! 1. The template, with its face in the middle of the canvas (or the user's custom art in its
+//!    place), and on it the template's Menu FX.
 //! 2. The icon, scaled so that what it draws fills the template's icon box. Icon sets leave
 //!    different margins around their drawings, so fitting the whole file would make icons of
-//!    different sets different sizes.
-//! 3. The tint, and the Mass FX style of the icon.
-//! 4. The label.
-//! 5. The Mass FX style of the whole button.
+//!    different sets different sizes. Then the tint.
+//! 3. The label.
+//! 4. The icon's Menu FX, on the icon and the label together: they are one layer over the
+//!    template, so a shadow or an outline goes around both.
+//!
+//! The two Menu FX stacks do not touch each other's part: an overlay on the template leaves the
+//! icon alone ([`super::menu_fx`]).
 //!
 //! The result is the canvas plus whatever was drawn outside it (a shadow, a glow), and how much
 //! that is on each side. The canvas itself never changes: it is the button's size in the game.
@@ -22,7 +26,8 @@ use serde::Serialize;
 use super::catalog::ButtonMode;
 use super::icons::icon_library;
 use super::library::{AssetArt, AssetKind, AssetOrigin, AssetRecord, Library};
-use super::raster::{flatten, resize, tint, turned, visible_bounds, BoxF, Layer};
+use super::menu_fx::FxTarget;
+use super::raster::{flatten, merged, resize, tint, turned, visible_bounds, BoxF, Layer};
 use super::resolver::{IconPick, ResolvedButton};
 use super::settings::Flip;
 use super::svg::{SvgImage, ICON_LIMITS, MAX_RENDER_SIDE};
@@ -71,9 +76,9 @@ pub enum NoteCode {
     TemplateUpscaled,
     /// The chosen icon set has no icon for the button's meaning; the preset's set was used.
     IconSetFallback,
-    /// A Mass FX style needs too much memory on this button and was left off.
+    /// The Menu FX of a part needs too much memory on this button and was left off.
     StyleTooLarge,
-    /// A custom pattern of a Mass FX style was removed; that effect was left off.
+    /// A custom pattern of a Pattern Overlay was removed; that effect was left off.
     PatternMissing,
     /// The template was made for another shape than the button's.
     ShapeMismatch,
@@ -114,8 +119,10 @@ pub struct Used {
     /// The font family of the label.
     pub font: Option<String>,
     pub label: Option<String>,
-    pub mass_fx_icon: bool,
-    pub mass_fx_button: bool,
+    /// Whether the template's Menu FX drew anything.
+    pub menu_fx_template: bool,
+    /// Whether the icon's Menu FX drew anything.
+    pub menu_fx_icon: bool,
 }
 
 /// A drawn button.
@@ -131,7 +138,7 @@ pub struct Composed {
 pub struct ComposeContext<'a> {
     pub library: &'a Library,
     pub fonts: &'a Fonts,
-    /// The game files folder, where the custom patterns of Mass FX are.
+    /// The game files folder, where the custom patterns of the effects are.
     pub game_files_root: &'a Path,
 }
 
@@ -177,13 +184,24 @@ impl Notes<'_> {
     }
 }
 
-/// `image` with a Mass FX style on it, or why the style cannot be drawn on it.
+/// A picture with effects on it.
+pub struct Styled {
+    pub image: RgbaImage,
+    /// How much larger than the picture it is on each side.
+    pub padding: Padding,
+    /// A custom pattern the style names is gone, and that effect was left off.
+    pub pattern_missing: bool,
+    /// False when the style draws nothing and the picture is as it was.
+    pub changed: bool,
+}
+
+/// `image` with the effects of `style` on it, or why they cannot be drawn on it.
 pub fn styled(
     image: &RgbaImage,
     style: &MassFxStyle,
     quality: Quality,
     game_files_root: &Path,
-) -> Result<(RgbaImage, Padding, bool), &'static str> {
+) -> Result<Styled, &'static str> {
     let resolved = custom_patterns::resolve(
         &MassFxOptions {
             style: style.clone(),
@@ -194,7 +212,12 @@ pub fn styled(
     let pattern_missing = !resolved.left_out.is_empty();
     let style = normalize_options(resolved.options)?.style;
     if style_is_identity(&style) || visible_bounds(image).is_none() {
-        return Ok((image.clone(), Padding::default(), pattern_missing));
+        return Ok(Styled {
+            image: image.clone(),
+            padding: Padding::default(),
+            pattern_missing,
+            changed: false,
+        });
     }
     let options = RenderOptions {
         pixel_scale: quality.scale(),
@@ -207,7 +230,61 @@ pub fn styled(
         return Err(crate::core::mass_fx::memory::STYLE_TOO_LARGE_MESSAGE);
     }
     let drawn = render_sprite(image, &style, quality.scale(), PixelArt::SMOOTH);
-    Ok((drawn.image, drawn.padding, pattern_missing))
+    Ok(Styled {
+        image: drawn.image,
+        padding: drawn.padding,
+        pattern_missing,
+        changed: true,
+    })
+}
+
+/// The layers of one part of a button as one layer with that part's Menu FX on it. The second
+/// value says whether the effects drew anything.
+fn with_menu_fx(
+    context: &ComposeContext,
+    button: &ResolvedButton,
+    target: FxTarget,
+    layers: &[Layer],
+    quality: Quality,
+    notes: &mut Notes,
+) -> (Option<Layer>, bool) {
+    let Some(layer) = merged(layers) else {
+        return (None, false);
+    };
+    let (fx, part) = match target {
+        FxTarget::Template => (&button.menu_fx_template, "template"),
+        FxTarget::Icon => (&button.menu_fx_icon, "icon"),
+    };
+    let Some(style) = fx.style() else {
+        return (Some(layer), false);
+    };
+    match styled(&layer.image, &style, quality, context.game_files_root) {
+        Ok(drawn) => {
+            if drawn.pattern_missing {
+                notes.add(
+                    NoteCode::PatternMissing,
+                    NoteLevel::Warning,
+                    format!("A custom pattern of the {part}'s Menu FX was removed, so that effect is left off."),
+                    None,
+                );
+            }
+            let layer = Layer {
+                x: layer.x - drawn.padding.left as i32,
+                y: layer.y - drawn.padding.top as i32,
+                image: drawn.image,
+            };
+            (Some(layer), drawn.changed)
+        }
+        Err(why) => {
+            notes.add(
+                NoteCode::StyleTooLarge,
+                NoteLevel::Warning,
+                format!("The {part}'s Menu FX was left off: {why}"),
+                None,
+            );
+            (Some(layer), false)
+        }
+    }
 }
 
 /// Where a picture of `width` x `height` goes in `area`: as large as fits, placed by `align`.
@@ -329,7 +406,9 @@ pub fn compose(
     };
     let mode = button.mode();
     let mut used = Used::default();
-    let mut layers: Vec<Layer> = Vec::new();
+    // What the template's Menu FX is on, and what the icon's is on.
+    let mut base: Vec<Layer> = Vec::new();
+    let mut contents: Vec<Layer> = Vec::new();
 
     if button.button.brand {
         notes.add(
@@ -353,7 +432,7 @@ pub fn compose(
             (AlignX::Center, AlignY::Middle),
         )
         .map_err(|err| not_drawn(&notes, err))?;
-        layers.extend(layer);
+        base.extend(layer);
         used.art = Some(id.to_string());
     } else {
         // The base, and the face the slots are measured on.
@@ -390,7 +469,7 @@ pub fn compose(
                         Some(id),
                     );
                 }
-                layers.extend(placed.layer);
+                base.extend(placed.layer);
                 used.template = Some(id.to_string());
                 (placed.face, Some(manifest))
             }
@@ -515,33 +594,7 @@ pub fn compose(
                 x: layer.x - dx,
                 y: layer.y - dy,
             };
-            if let Some(style) = &button.mass_fx_icon.value {
-                match styled(&layer.image, style, quality, context.game_files_root) {
-                    Ok((image, padding, pattern_missing)) => {
-                        layer = Layer {
-                            image,
-                            x: layer.x - padding.left as i32,
-                            y: layer.y - padding.top as i32,
-                        };
-                        used.mass_fx_icon = true;
-                        if pattern_missing {
-                            notes.add(
-                                NoteCode::PatternMissing,
-                                NoteLevel::Warning,
-                                "A custom pattern of the icon's Mass FX style was removed, so that effect is left off.".to_string(),
-                                None,
-                            );
-                        }
-                    }
-                    Err(why) => notes.add(
-                        NoteCode::StyleTooLarge,
-                        NoteLevel::Warning,
-                        format!("The icon's Mass FX style was left off: {why}"),
-                        None,
-                    ),
-                }
-            }
-            layers.push(layer);
+            contents.push(layer);
         }
 
         // The label.
@@ -580,7 +633,7 @@ pub fn compose(
                     }
                     used.font = Some(label.family);
                     used.label = Some(text.to_string());
-                    layers.extend(label.layers);
+                    contents.extend(label.layers);
                 }
                 None if context.fonts.default_family().is_none() => {
                     return Err(Box::new(notes.make(
@@ -594,46 +647,33 @@ pub fn compose(
         }
     }
 
-    if layers
-        .iter()
-        .all(|layer| visible_bounds(&layer.image).is_none())
-    {
+    let (base, fx_on_template) = with_menu_fx(
+        context,
+        button,
+        FxTarget::Template,
+        &base,
+        quality,
+        &mut notes,
+    );
+    let (contents, fx_on_icon) = with_menu_fx(
+        context,
+        button,
+        FxTarget::Icon,
+        &contents,
+        quality,
+        &mut notes,
+    );
+    used.menu_fx_template = fx_on_template;
+    used.menu_fx_icon = fx_on_icon;
+    let layers: Vec<Layer> = base.into_iter().chain(contents).collect();
+    if layers.is_empty() {
         return Err(Box::new(notes.make(
             NoteCode::NotDrawn,
             "Nothing was drawn for this button, so it is kept as it is.".to_string(),
             None,
         )));
     }
-    let (mut image, mut padding) = flatten(canvas, &layers);
-
-    if let Some(style) = &button.mass_fx_button.value {
-        match styled(&image, style, quality, context.game_files_root) {
-            Ok((with_style, grown, pattern_missing)) => {
-                image = with_style;
-                padding = Padding {
-                    left: padding.left + grown.left,
-                    top: padding.top + grown.top,
-                    right: padding.right + grown.right,
-                    bottom: padding.bottom + grown.bottom,
-                };
-                used.mass_fx_button = true;
-                if pattern_missing {
-                    notes.add(
-                        NoteCode::PatternMissing,
-                        NoteLevel::Warning,
-                        "A custom pattern of the button's Mass FX style was removed, so that effect is left off.".to_string(),
-                        None,
-                    );
-                }
-            }
-            Err(why) => notes.add(
-                NoteCode::StyleTooLarge,
-                NoteLevel::Warning,
-                format!("The button's Mass FX style was left off: {why}"),
-                None,
-            ),
-        }
-    }
+    let (image, padding) = flatten(canvas, &layers);
 
     Ok(Composed {
         image,

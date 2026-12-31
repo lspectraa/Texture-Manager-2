@@ -365,7 +365,7 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
                 "sheet": sprite.sheet,
                 "kind": sprite.kind,
                 "mode": sprite.mode,
-                "massFx": { "icon": sprite.used.mass_fx_icon, "button": sprite.used.mass_fx_button },
+                "menuFx": { "template": sprite.used.menu_fx_template, "icon": sprite.used.menu_fx_icon },
                 "outputHash": sprite.output_hash,
             });
             match &sprite.used.icon {

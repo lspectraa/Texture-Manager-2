@@ -16,8 +16,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use super::catalog::{ButtonMode, ButtonState, Shape};
+use super::menu_fx::MenuFxSettings;
 use super::Rgb;
-use crate::core::mass_fx::style::{validate_style, MassFxStyle};
 
 /// One setting in one layer.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -252,21 +252,6 @@ pub struct LabelSettings {
     pub extra: BTreeMap<String, Value>,
 }
 
-/// Mass FX styles. A style is one setting: a stronger layer's style takes the place of a weaker
-/// layer's whole style, and their effects are never mixed.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct MassFxSettings {
-    /// On the finished button.
-    #[serde(skip_serializing_if = "Setting::is_inherit")]
-    pub button: Setting<MassFxStyle>,
-    /// On the icon alone, before it is put on the template.
-    #[serde(skip_serializing_if = "Setting::is_inherit")]
-    pub icon: Setting<MassFxStyle>,
-    #[serde(flatten)]
-    pub extra: BTreeMap<String, Value>,
-}
-
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -287,8 +272,9 @@ pub struct LayerSettings {
     pub tint: Setting<Rgb>,
     #[serde(skip_serializing_if = "is_default")]
     pub label: LabelSettings,
+    /// The layer effects on the template and on the icon, each effect a setting of its own.
     #[serde(skip_serializing_if = "is_default")]
-    pub mass_fx: MassFxSettings,
+    pub menu_fx: MenuFxSettings,
     /// A finished picture of the user's that is the button, for the `customArt` mode.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub art: Setting<String>,
@@ -343,9 +329,11 @@ impl LayerSettings {
         *self == LayerSettings::default()
     }
 
-    /// Drops what says nothing: template shapes that inherit and state blocks that are empty.
+    /// Drops what says nothing: template shapes and effects that inherit, and state blocks that
+    /// are empty.
     pub fn tidy(&mut self) {
         self.template.shapes.retain(|_, id| !id.is_inherit());
+        self.menu_fx.tidy();
         for block in self.states.values_mut() {
             block.tidy();
         }
@@ -411,11 +399,6 @@ impl LayerSettings {
                 return Err("the label's shadow has a value that is not a number".to_string());
             }
         }
-        for style in [&self.mass_fx.button, &self.mass_fx.icon] {
-            if let Setting::Set(style) = style {
-                validate_style(style).map_err(str::to_string)?;
-            }
-        }
         Ok(())
     }
 }
@@ -425,13 +408,15 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::core::mass_fx::style::EffectKind;
+    use crate::core::menu_maker::menu_fx::{EffectSlot, FxStack};
 
     #[test]
     fn a_setting_is_absent_a_value_or_none_in_a_file() {
         let layer: LayerSettings = serde_json::from_value(json!({
             "tint": "#FF4D4D",
             "icon": { "ref": { "none": true }, "scale": 1.25 },
-            "massFx": { "button": { "none": true } },
+            "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } },
             "label": { "text": null }
         }))
         .expect("layer");
@@ -439,8 +424,11 @@ mod tests {
         assert_eq!(layer.icon.choice, Setting::Clear);
         assert_eq!(layer.icon.scale, Setting::Set(1.25));
         assert_eq!(layer.icon.set, Setting::Inherit);
-        assert_eq!(layer.mass_fx.button, Setting::Clear);
-        assert_eq!(layer.mass_fx.icon, Setting::Inherit);
+        assert_eq!(
+            layer.menu_fx.template.effects[&EffectSlot::first(EffectKind::DropShadow)],
+            Setting::Clear
+        );
+        assert_eq!(layer.menu_fx.icon, FxStack::default());
         assert_eq!(layer.label.text, Setting::Inherit);
         assert_eq!(layer.mode, Setting::Inherit);
 
@@ -450,7 +438,7 @@ mod tests {
             json!({
                 "tint": "#FF4D4D",
                 "icon": { "ref": { "none": true }, "scale": 1.25 },
-                "massFx": { "button": { "none": true } }
+                "menuFx": { "template": { "effects": { "dropShadow": { "none": true } } } }
             })
         );
         assert_eq!(
@@ -521,7 +509,7 @@ mod tests {
             "icon": { "set": "lucide", "glow": true },
             "template": { "id": "cd".repeat(32), "blend": "screen" },
             "label": { "font": "Pusab", "kerning": 0.1 },
-            "massFx": { "badge": "ring" },
+            "menuFx": { "badge": "ring", "icon": { "later": [1] } },
             "states": { "off": { "tint": "#808080", "later": 1 } }
         });
         let layer: LayerSettings = serde_json::from_value(file.clone()).expect("layer");
@@ -556,14 +544,13 @@ mod tests {
         .is_err());
         assert!(check(json!({ "states": { "off": { "art": "x" } } })).is_err());
 
-        // A style with more of one effect than Mass FX takes.
-        let stroke = json!({ "type": "stroke" });
-        let many: Vec<Value> = std::iter::repeat_n(stroke, 40).collect();
-        let layer = serde_json::from_value::<LayerSettings>(
-            json!({ "massFx": { "icon": { "effects": many } } }),
-        );
-        if let Ok(layer) = layer {
-            assert!(layer.check().is_err());
+        // An effect the app does not have, or one under another effect's name, is not read.
+        for wrong in [
+            json!({ "menuFx": { "icon": { "effects": { "sparkle": {} } } } }),
+            json!({ "menuFx": { "icon": { "effects": { "stroke": { "type": "satin" } } } } }),
+            json!({ "menuFx": { "icon": { "effects": { "stroke#11": {} } } } }),
+        ] {
+            assert!(serde_json::from_value::<LayerSettings>(wrong).is_err());
         }
     }
 
@@ -571,6 +558,7 @@ mod tests {
     fn tidying_drops_what_says_nothing() {
         let mut layer: LayerSettings = serde_json::from_value(json!({
             "template": { "shapes": { "circle": null, "long": { "none": true } } },
+            "menuFx": { "icon": { "effects": { "stroke": null } } },
             "states": { "off": {}, "on": { "tint": "#111111" } }
         }))
         .expect("layer");

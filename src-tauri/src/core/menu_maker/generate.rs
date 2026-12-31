@@ -107,7 +107,7 @@ pub struct GenerateProgress {
 
 /// What a run needs from the app around it.
 pub struct GenerateEnv<'a> {
-    /// The game files folder: the library, the default output folder and Mass FX's patterns.
+    /// The game files folder: the library, the default output folder and the effects' custom patterns.
     pub game_files_root: &'a Path,
     /// The game install the app found, if any.
     pub layout: Option<&'a GameFilesLayout>,
@@ -235,7 +235,7 @@ fn output_folder(
     // parent may hold packs but is not one.
     let own = env.game_files_root.join(MENU_MAKER_DIR);
     let mut guarded: Vec<PathBuf> = protected.iter().map(|path| real_path(path)).collect();
-    for inner in ["library", "projects", "presets"] {
+    for inner in ["library", "projects", "presets", super::styles::STYLES_DIR] {
         guarded.push(real_path(&own.join(inner)));
     }
     if guarded.iter().any(|path| overlaps(&real, path)) {

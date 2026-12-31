@@ -207,6 +207,39 @@ pub fn flatten(canvas: (u32, u32), layers: &[Layer]) -> (RgbaImage, Padding) {
     (out, padding)
 }
 
+/// The layers one over another as one layer that is just as large as what they draw. `None`
+/// when nothing of them can be seen.
+pub fn merged(layers: &[Layer]) -> Option<Layer> {
+    let mut bounds: Option<(i64, i64, i64, i64)> = None;
+    for layer in layers {
+        let Some((x, y, w, h)) = visible_bounds(&layer.image) else {
+            continue;
+        };
+        let left = i64::from(layer.x) + i64::from(x);
+        let top = i64::from(layer.y) + i64::from(y);
+        let (right, bottom) = (left + i64::from(w), top + i64::from(h));
+        bounds = Some(match bounds {
+            Some((l, t, r, b)) => (l.min(left), t.min(top), r.max(right), b.max(bottom)),
+            None => (left, top, right, bottom),
+        });
+    }
+    let (left, top, right, bottom) = bounds?;
+    let mut image = RgbaImage::new((right - left) as u32, (bottom - top) as u32);
+    for layer in layers {
+        draw_over(
+            &mut image,
+            &layer.image,
+            i64::from(layer.x) - left,
+            i64::from(layer.y) - top,
+        );
+    }
+    Some(Layer {
+        image,
+        x: left as i32,
+        y: top as i32,
+    })
+}
+
 /// `image` turned by `degrees` clockwise around its middle and mirrored, on a picture large
 /// enough to hold it. The second and third value are how far the new picture's corner is left of
 /// and above the old one's.

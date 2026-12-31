@@ -635,9 +635,9 @@ fn a_label_and_an_icon_share_the_face_and_a_text_button_has_its_words() {
 }
 
 #[test]
-fn a_mass_fx_style_on_the_icon_stays_on_the_canvas_and_one_on_the_button_grows_past_it() {
-    let studio = Studio::new("compose-mass-fx");
-    let stroke = json!({ "effects": [{ "type": "stroke", "size": 8, "color": [0, 0, 0] }] });
+fn menu_fx_on_the_icon_stays_on_the_canvas_and_on_the_template_grows_past_it() {
+    let studio = Studio::new("compose-menu-fx");
+    let stroke = json!({ "effects": { "stroke": { "size": 8, "color": [0, 0, 0] } } });
     let (width, height) = canvas_of(INFO, Quality::Uhd);
 
     let plain = studio
@@ -645,12 +645,12 @@ fn a_mass_fx_style_on_the_icon_stays_on_the_canvas_and_one_on_the_button_grows_p
         .expect("drawn");
     let plain_icon = bounds_of_color(&plain.image, RED).expect("icon");
     assert!(bounds_of_color(&plain.image, [0, 0, 0]).is_none());
-    assert!(!plain.used.mass_fx_icon && !plain.used.mass_fx_button);
+    assert!(!plain.used.menu_fx_icon && !plain.used.menu_fx_template);
 
     // On the icon: a black line around the red icon, inside the button.
     let on_icon = disc_project(
         &studio,
-        json!({ "kinds": { "round.icon": { "massFx": { "icon": stroke } } } }),
+        json!({ "kinds": { "round.icon": { "menuFx": { "icon": stroke } } } }),
     );
     let drawn = studio.draw(&on_icon, INFO).expect("drawn");
     assert_eq!(
@@ -667,19 +667,24 @@ fn a_mass_fx_style_on_the_icon_stays_on_the_canvas_and_one_on_the_button_grows_p
         line.0 + 6 <= plain_icon.0 && line.0 + line.2 >= plain_icon.0 + plain_icon.2 + 6,
         "{line:?} around {plain_icon:?}"
     );
-    assert!(drawn.used.mass_fx_icon && !drawn.used.mass_fx_button);
+    assert!(drawn.used.menu_fx_icon && !drawn.used.menu_fx_template);
 
-    // On the button: the line is around the disc, outside the canvas, which keeps its size.
-    let on_button = disc_project(
+    // On the template: the line is around the disc, outside the canvas, which keeps its size.
+    // The canvas is higher than wide, so the disc has room above and below and none beside it:
+    // the picture grows by what the line needs past the canvas, and no more.
+    let on_template = disc_project(
         &studio,
-        json!({ "kinds": { "round.icon": { "massFx": { "button": stroke } } } }),
+        json!({ "kinds": { "round.icon": { "menuFx": { "template": stroke } } } }),
     );
-    let drawn = studio.draw(&on_button, INFO).expect("drawn");
+    let drawn = studio.draw(&on_template, INFO).expect("drawn");
     assert!(
-        drawn.padding.left >= 2 && drawn.padding.top >= 2,
+        (2..=8).contains(&drawn.padding.left) && (2..=8).contains(&drawn.padding.right),
         "{:?}",
         drawn.padding
     );
+    assert_eq!((drawn.padding.top, drawn.padding.bottom), (0, 0));
+    let line = bounds_of_color(&drawn.image, [0, 0, 0]).expect("stroke");
+    assert_eq!((line.0, line.2), (0, drawn.image.width()), "{line:?}");
     assert_eq!(
         drawn.image.dimensions(),
         (
@@ -698,11 +703,26 @@ fn a_mass_fx_style_on_the_icon_stays_on_the_canvas_and_one_on_the_button_grows_p
         ),
         plain_icon
     );
-    assert!(drawn.used.mass_fx_button);
+    assert!(drawn.used.menu_fx_template && !drawn.used.menu_fx_icon);
+    // The template's line is around the template only: right beside the icon is the disc.
+    let beside = drawn
+        .image
+        .get_pixel(icon.0 - 3, icon.1 + icon.3 / 2 - icon.3 / 4);
+    let around_icon = (icon.0.saturating_sub(4)..icon.0 + icon.2 + 4)
+        .flat_map(|x| (icon.1.saturating_sub(4)..icon.1 + icon.3 + 4).map(move |y| (x, y)))
+        .filter(|(x, y)| {
+            let pixel = drawn.image.get_pixel(*x, *y);
+            pixel[3] > 200 && pixel[0] < 30 && pixel[1] < 30 && pixel[2] < 30
+        })
+        .count();
+    assert_eq!(
+        around_icon, 0,
+        "a line around the icon; beside it: {beside:?}"
+    );
 
-    // The same style is half as thick at HD: a pixel value of a style is for UHD.
+    // The same effect is half as thick at HD: a pixel value of an effect is for UHD.
     let hd = studio
-        .draw_at(&on_button, INFO, Quality::Hd)
+        .draw_at(&on_template, INFO, Quality::Hd)
         .expect("drawn");
     assert!(
         hd.padding.left < drawn.padding.left && hd.padding.left >= 1,
@@ -711,22 +731,106 @@ fn a_mass_fx_style_on_the_icon_stays_on_the_canvas_and_one_on_the_button_grows_p
         drawn.padding
     );
 
-    // A style that needs too much memory is left off, and the button is still drawn.
-    let huge = json!({ "effects": [
-        { "type": "dropShadow", "distance": 30000, "size": 250 }, { "type": "dropShadow", "distance": 30000, "size": 250, "angle": 0 }
-    ] });
+    // Effects that need too much memory are left off, and the button is still drawn.
+    let huge = json!({ "effects": {
+        "dropShadow": { "distance": 30000, "size": 250 },
+        "dropShadow#2": { "distance": 30000, "size": 250, "angle": 0 }
+    } });
     let too_large = disc_project(
         &studio,
-        json!({ "buttons": { INFO: { "massFx": { "button": huge } } } }),
+        json!({ "buttons": { INFO: { "menuFx": { "template": huge } } } }),
     );
     let drawn = studio.draw(&too_large, INFO).expect("drawn");
-    if !drawn.used.mass_fx_button {
+    if !drawn.used.menu_fx_template {
         assert!(drawn
             .notes
             .iter()
             .any(|note| note.code == NoteCode::StyleTooLarge));
         assert_eq!(drawn.image.dimensions(), (width, height));
     }
+}
+
+#[test]
+fn the_two_stacks_draw_on_their_own_part_and_the_icons_covers_the_label() {
+    if system_fonts().default_family().is_none() {
+        eprintln!("no font is installed: nothing to check");
+        return;
+    }
+    let studio = Studio::new("compose-menu-fx-parts");
+    const BLUE: [u8; 3] = [0, 0, 255];
+    const YELLOW: [u8; 3] = [255, 230, 0];
+    const WHITE: [u8; 3] = [255, 255, 255];
+    let overlay = |color: [u8; 3]| json!({ "effects": { "colorOverlay": { "color": color } } });
+    let project = |menu_fx: Value| {
+        disc_project(
+            &studio,
+            json!({
+                "global": {
+                    "template": { "id": studio.template(SQUARE_SVG.as_bytes(), "square.svg", Shape::RoundedSquare) },
+                    "tint": "#FF0000",
+                    "label": { "color": "#FFE600" },
+                    "menuFx": menu_fx
+                }
+            }),
+        )
+    };
+    let has = |image: &RgbaImage, color: [u8; 3]| bounds_of_color(image, color).is_some();
+    let template_blue = [0x20, 0x40, 0xc0];
+
+    // An overlay on the template recolors the template and leaves the icon and the label.
+    let drawn = studio
+        .draw(&project(json!({ "template": overlay(WHITE) })), CATEGORY)
+        .expect("drawn");
+    assert!(has(&drawn.image, WHITE) && !has(&drawn.image, template_blue));
+    assert!(has(&drawn.image, RED) && has(&drawn.image, YELLOW));
+
+    // An overlay on the icon recolors the icon and the label, and leaves the template.
+    let drawn = studio
+        .draw(&project(json!({ "icon": overlay(BLUE) })), CATEGORY)
+        .expect("drawn");
+    assert!(has(&drawn.image, template_blue));
+    assert!(has(&drawn.image, BLUE) && !has(&drawn.image, RED) && !has(&drawn.image, YELLOW));
+    assert!(drawn.used.menu_fx_icon && !drawn.used.menu_fx_template);
+
+    // A button with words only: the icon's effects are on the words.
+    let words = studio
+        .draw(&project(json!({ "icon": overlay(BLUE) })), FREE_LEVELS)
+        .expect("drawn");
+    assert!(has(&words.image, BLUE) && !has(&words.image, YELLOW));
+    assert!(words.used.menu_fx_icon);
+
+    // Both at once, each with its own color.
+    let drawn = studio
+        .draw(
+            &project(json!({ "template": overlay(WHITE), "icon": overlay(BLUE) })),
+            CATEGORY,
+        )
+        .expect("drawn");
+    assert!(has(&drawn.image, WHITE) && has(&drawn.image, BLUE));
+    assert!(!has(&drawn.image, RED) && !has(&drawn.image, template_blue));
+    assert!(drawn.used.menu_fx_icon && drawn.used.menu_fx_template);
+
+    // A template alone has nothing for the icon's effects to be on.
+    let base = studio
+        .draw(&project(json!({ "icon": overlay(BLUE) })), PLAIN)
+        .expect("drawn");
+    assert!(!has(&base.image, BLUE) && !base.used.menu_fx_icon);
+
+    // Custom art takes the template's place, and the template's effects with it.
+    let art = studio.asset(
+        &png_bytes(&RgbaImage::from_pixel(60, 30, Rgba([255, 0, 255, 255]))),
+        "art.png",
+        AssetKind::Art,
+        AssetOrigin::OwnWork,
+    );
+    let mut with_art = project(json!({ "template": overlay(WHITE), "icon": overlay(BLUE) }));
+    with_art.buttons.insert(
+        DISCORD.to_string(),
+        serde_json::from_value(json!({ "mode": "customArt", "art": art })).expect("layer"),
+    );
+    let custom = studio.draw(&with_art, DISCORD).expect("drawn");
+    assert!(has(&custom.image, WHITE) && !has(&custom.image, [255, 0, 255]));
+    assert!(custom.used.menu_fx_template && !custom.used.menu_fx_icon);
 }
 
 #[test]
@@ -963,7 +1067,7 @@ fn the_same_settings_always_give_the_same_pixels() {
         "template": { "id": studio.template(DISC_SVG.as_bytes(), "disc.svg", Shape::Circle) },
         "tint": "#FF0000",
         "label": { "text": "Info" },
-        "massFx": { "icon": { "effects": [{ "type": "stroke", "size": 6 }] }, "button": { "effects": [{ "type": "dropShadow" }] } }
+        "menuFx": { "icon": { "effects": { "stroke": { "size": 6 } } }, "template": { "effects": { "dropShadow": {} } } }
     } }),
     );
     let first = studio.draw(&project, INFO).expect("drawn");
