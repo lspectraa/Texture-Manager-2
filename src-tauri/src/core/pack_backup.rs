@@ -193,7 +193,7 @@ fn backup_error(err: AppError) -> AppError {
         AppError::Cancelled => err.to_string(),
     };
     AppError::IoError(format!(
-        "the pack could not be backed up, so it was not changed: {reason}. Pack backups can be turned off in Settings"
+        "the pack could not be backed up, so it was not changed: {reason}. Pack backups can be turned off for this tool, or for every tool in Settings"
     ))
 }
 

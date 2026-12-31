@@ -58,6 +58,19 @@ const settings = {
     beforeChanges: "Back up before Convert or Port",
     beforeChangesHint:
       "Saves a copy of the pack first. “Restore previous version” in the library brings it back. The last 3 copies of each pack are kept. On by default.",
+    toolsHint:
+      "“Default” follows the setting above, also when you change it later. “On” and “Off” apply to that tool only.",
+    followsSettingsHint: "“Default” follows the Pack backups setting in Settings.",
+    tools: {
+      convertToNewVersion: "Back up before Convert",
+      porterSplitter: "Back up before Port",
+    },
+    modes: {
+      defaultOn: "Default (on)",
+      defaultOff: "Default (off)",
+      on: "On",
+      off: "Off",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

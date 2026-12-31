@@ -10,6 +10,10 @@ import {
 import {
   AppSettingsView,
   DEFAULT_APP_SETTINGS_VIEW,
+  DEFAULT_PACK_BACKUP_MODES,
+  PACK_BACKUP_MODES,
+  PACK_BACKUP_TOOLS,
+  type PackBackupModes,
   SaveAppSettingsRequest,
 } from "../domain/settings";
 import { normalizeAppLanguage } from "../i18n/languages";
@@ -61,6 +65,15 @@ function normalizeBackgroundList(
   return out;
 }
 
+/** Every tool with a choice the app knows. One without follows the general setting. */
+function normalizePackBackupModes(raw: Partial<PackBackupModes> | undefined): PackBackupModes {
+  const modes = { ...DEFAULT_PACK_BACKUP_MODES };
+  for (const tool of PACK_BACKUP_TOOLS) {
+    modes[tool] = PACK_BACKUP_MODES.find((mode) => mode === raw?.[tool]) ?? modes[tool];
+  }
+  return modes;
+}
+
 function normalizeSettingsView(raw: AppSettingsView): AppSettingsView {
   const available = normalizeBackgroundList(raw.availableAppBackgrounds, "game");
   const availableCustom = normalizeBackgroundList(
@@ -95,6 +108,7 @@ function normalizeSettingsView(raw: AppSettingsView): AppSettingsView {
     ),
     onboardingVersion,
     backupBeforePackChanges: raw.backupBeforePackChanges !== false,
+    packBackupModes: normalizePackBackupModes(raw.packBackupModes),
     availableAppBackgrounds: available,
     availableCustomAppBackgrounds: availableCustom,
     defaultSheetConcurrency: Math.min(
@@ -120,6 +134,7 @@ function applyBrowserSave(request: SaveAppSettingsRequest): AppSettingsView {
       request.onboardingVersion ?? browserSettings.onboardingVersion,
     backupBeforePackChanges:
       request.backupBeforePackChanges ?? browserSettings.backupBeforePackChanges,
+    packBackupModes: { ...browserSettings.packBackupModes, ...request.packBackupModes },
   };
 
   if (request.clearGeometryDashDir) {

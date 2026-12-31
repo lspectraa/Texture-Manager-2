@@ -58,6 +58,19 @@ const settings = {
     beforeChanges: "Vor Konvertieren oder Portieren sichern",
     beforeChangesHint:
       "Speichert zuerst eine Kopie des Packs. „Vorherige Version wiederherstellen“ in der Bibliothek holt sie zurück. Pro Pack bleiben die letzten 3 Kopien erhalten. Standardmäßig an.",
+    toolsHint:
+      "„Standard“ folgt der Einstellung oben, auch wenn du sie später änderst. „An“ und „Aus“ gelten nur für dieses Werkzeug.",
+    followsSettingsHint: "„Standard“ folgt der Einstellung für Pack-Backups in den Einstellungen.",
+    tools: {
+      convertToNewVersion: "Vor dem Konvertieren sichern",
+      porterSplitter: "Vor dem Portieren sichern",
+    },
+    modes: {
+      defaultOn: "Standard (an)",
+      defaultOff: "Standard (aus)",
+      on: "An",
+      off: "Aus",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

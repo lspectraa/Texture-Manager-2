@@ -11,6 +11,7 @@ use crate::core::game_files::{
     resolve_game_files_root, GameFilesLayout,
 };
 use crate::core::image_io::save_dynamic_png_fast;
+use crate::core::pack_installer::PackOperationKind;
 use crate::core::safe_fs::{
     ensure_readable_image_file, ensure_user_absolute_path, is_safe_path_segment,
     png_file_to_data_url, shorten_path_for_display,
@@ -93,6 +94,43 @@ impl AppTheme {
     }
 }
 
+/// Whether one library tool saves a copy of the pack before it changes it.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PackBackupMode {
+    /// As `backup_before_pack_changes` says, also after that is changed.
+    #[default]
+    Default,
+    On,
+    Off,
+}
+
+impl PackBackupMode {
+    fn backs_up(self, global: bool) -> bool {
+        match self {
+            Self::Default => global,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+/// The choice for each library tool that changes a pack.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PackBackupModes {
+    pub convert_to_new_version: PackBackupMode,
+    pub porter_splitter: PackBackupMode,
+}
+
+/// The choices to change. A tool that is left out keeps its own.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavePackBackupModes {
+    pub convert_to_new_version: Option<PackBackupMode>,
+    pub porter_splitter: Option<PackBackupMode>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -115,6 +153,9 @@ pub struct AppSettings {
     /// Save a copy of a library pack before Convert or Port changes it.
     #[serde(default = "default_backup_before_pack_changes")]
     pub backup_before_pack_changes: bool,
+    /// Tools that do not follow `backup_before_pack_changes`.
+    #[serde(default)]
+    pub pack_backup_modes: PackBackupModes,
 }
 
 fn default_sheet_concurrency() -> u32 {
@@ -152,11 +193,24 @@ impl Default for AppSettings {
             app_background_opacity: default_app_background_opacity(),
             onboarding_version: default_onboarding_version(),
             backup_before_pack_changes: default_backup_before_pack_changes(),
+            pack_backup_modes: PackBackupModes::default(),
         }
     }
 }
 
 impl AppSettings {
+    /// True when `kind` saves a copy of the pack before it changes it. Every operation that
+    /// writes to a pack asks here, so that the choice for one tool holds wherever it runs.
+    pub fn backs_up_before(&self, kind: PackOperationKind) -> bool {
+        let mode = match kind {
+            PackOperationKind::ConvertToNewVersion => self.pack_backup_modes.convert_to_new_version,
+            PackOperationKind::PorterSplitter => self.pack_backup_modes.porter_splitter,
+            // Split writes to a folder of its own and leaves the pack as it is.
+            PackOperationKind::Splitter => return false,
+        };
+        mode.backs_up(self.backup_before_pack_changes)
+    }
+
     pub fn clamp(mut self) -> Self {
         self.default_sheet_concurrency = self.default_sheet_concurrency.clamp(1, 64);
         self.language = normalize_language(&self.language);
@@ -215,6 +269,7 @@ pub struct AppSettingsView {
     pub app_background_opacity: f32,
     pub onboarding_version: u32,
     pub backup_before_pack_changes: bool,
+    pub pack_backup_modes: PackBackupModes,
     pub available_app_backgrounds: Vec<AppBackgroundOption>,
     pub available_custom_app_backgrounds: Vec<AppBackgroundOption>,
     pub game_files_root: String,
@@ -245,6 +300,8 @@ pub struct SaveAppSettingsRequest {
     pub onboarding_version: Option<u32>,
     #[serde(default)]
     pub backup_before_pack_changes: Option<bool>,
+    #[serde(default)]
+    pub pack_backup_modes: Option<SavePackBackupModes>,
 }
 
 pub fn custom_backgrounds_dir(root: &Path) -> PathBuf {
@@ -534,6 +591,7 @@ pub fn settings_view(settings: &AppSettings, layout: &GameFilesLayout) -> AppSet
         app_background_opacity: settings.app_background_opacity,
         onboarding_version: settings.onboarding_version,
         backup_before_pack_changes: settings.backup_before_pack_changes,
+        pack_backup_modes: settings.pack_backup_modes,
         available_app_backgrounds,
         available_custom_app_backgrounds,
         game_files_root: layout.root.to_string_lossy().to_string(),
@@ -617,6 +675,16 @@ pub fn apply_save_request(
         next.backup_before_pack_changes = backup;
     }
 
+    if let Some(modes) = request.pack_backup_modes {
+        let saved = &mut next.pack_backup_modes;
+        if let Some(mode) = modes.convert_to_new_version {
+            saved.convert_to_new_version = mode;
+        }
+        if let Some(mode) = modes.porter_splitter {
+            saved.porter_splitter = mode;
+        }
+    }
+
     Ok(next.clamp())
 }
 
@@ -685,6 +753,7 @@ mod tests {
                 app_background_opacity: None,
                 onboarding_version: Some(1),
                 backup_before_pack_changes: None,
+                pack_backup_modes: None,
             },
         )
         .expect("apply save");
@@ -711,6 +780,56 @@ mod tests {
         let text = serde_json::to_string(&save(&off, r#"{"theme":"dark"}"#)).expect("json");
         let stored: AppSettings = serde_json::from_str(&text).expect("settings");
         assert!(!stored.backup_before_pack_changes);
+    }
+
+    #[test]
+    fn a_tool_follows_the_pack_backup_setting_until_it_has_a_choice_of_its_own() {
+        use PackOperationKind::{ConvertToNewVersion, PorterSplitter, Splitter};
+
+        let save = |current: &AppSettings, json: &str| {
+            let request = serde_json::from_str(json).expect("request");
+            let saved = apply_save_request(current, request).expect("apply save");
+            // Every step goes through the file, as it does in the app.
+            let text = serde_json::to_string(&saved).expect("json");
+            serde_json::from_str::<AppSettings>(&text).expect("settings")
+        };
+        let backs_up = |settings: &AppSettings| {
+            (
+                settings.backs_up_before(ConvertToNewVersion),
+                settings.backs_up_before(PorterSplitter),
+            )
+        };
+
+        // A file from before the choices keeps its setting, and both tools follow it.
+        let old: AppSettings =
+            serde_json::from_str(r#"{"backupBeforePackChanges":false}"#).expect("settings");
+        assert_eq!(old.pack_backup_modes, PackBackupModes::default());
+        assert_eq!(backs_up(&old), (false, false));
+        assert_eq!(backs_up(&AppSettings::default()), (true, true));
+
+        // One tool is turned on against the setting; the other still follows it.
+        let convert_on = save(&old, r#"{"packBackupModes":{"convertToNewVersion":"on"}}"#);
+        assert_eq!(backs_up(&convert_on), (true, false));
+        assert!(!convert_on.backup_before_pack_changes);
+        let global_on = save(&convert_on, r#"{"backupBeforePackChanges":true}"#);
+        assert_eq!(backs_up(&global_on), (true, true));
+
+        // One is turned off against it, which leaves the choice of the other alone.
+        let port_off = save(&global_on, r#"{"packBackupModes":{"porterSplitter":"off"}}"#);
+        assert_eq!(backs_up(&port_off), (true, false));
+        assert_eq!(port_off.pack_backup_modes.convert_to_new_version, PackBackupMode::On);
+
+        // Back to the setting: the tool follows it again, also when it changes later.
+        let follows = save(
+            &port_off,
+            r#"{"packBackupModes":{"convertToNewVersion":"default","porterSplitter":"default"}}"#,
+        );
+        assert_eq!(backs_up(&follows), (true, true));
+        let global_off = save(&follows, r#"{"backupBeforePackChanges":false}"#);
+        assert_eq!(backs_up(&global_off), (false, false));
+
+        // Split never changes the pack.
+        assert!(!port_off.backs_up_before(Splitter));
     }
 
     #[test]
@@ -755,6 +874,7 @@ mod tests {
                     app_background_opacity: None,
                     onboarding_version: None,
                     backup_before_pack_changes: None,
+                    pack_backup_modes: None,
                 },
             )
             .expect("apply language");
@@ -777,6 +897,7 @@ mod tests {
                 app_background_opacity: None,
                 onboarding_version: None,
                 backup_before_pack_changes: None,
+                pack_backup_modes: None,
             },
         )
         .expect_err("unsupported language");

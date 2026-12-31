@@ -57,6 +57,18 @@ const settings = {
     subtitle: "ライブラリのパックを守る",
     beforeChanges: "変換・移植の前にバックアップ",
     beforeChangesHint: "先にパックのコピーを保存します。ライブラリの「以前のバージョンに戻す」で元に戻せます。各パックの最新 3 件のコピーを保持します。既定でオンです。",
+    toolsHint: "「既定」は上の設定に従い、後で変更しても従います。「オン」と「オフ」はそのツールだけに適用されます。",
+    followsSettingsHint: "「既定」は設定のパックのバックアップに従います。",
+    tools: {
+      convertToNewVersion: "変換の前にバックアップ",
+      porterSplitter: "移植の前にバックアップ",
+    },
+    modes: {
+      defaultOn: "既定（オン）",
+      defaultOff: "既定（オフ）",
+      on: "オン",
+      off: "オフ",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

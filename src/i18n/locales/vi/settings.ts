@@ -60,6 +60,19 @@ const settings: AppLocaleResources["settings"] = {
     beforeChanges: "Sao lưu trước khi Chuyển đổi hoặc Port",
     beforeChangesHint:
       "Lưu một bản sao của pack trước. “Khôi phục bản trước” trong thư viện sẽ đưa nó trở lại. Giữ 3 bản sao gần nhất của mỗi pack. Mặc định bật.",
+    toolsHint:
+      "“Mặc định” theo cài đặt ở trên, kể cả khi bạn đổi nó sau này. “Bật” và “Tắt” chỉ áp dụng cho công cụ đó.",
+    followsSettingsHint: "“Mặc định” theo cài đặt sao lưu pack trong Cài đặt.",
+    tools: {
+      convertToNewVersion: "Sao lưu trước khi Chuyển đổi",
+      porterSplitter: "Sao lưu trước khi Port",
+    },
+    modes: {
+      defaultOn: "Mặc định (bật)",
+      defaultOff: "Mặc định (tắt)",
+      on: "Bật",
+      off: "Tắt",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

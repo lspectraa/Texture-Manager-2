@@ -1203,6 +1203,13 @@ function App({ initialSettings }: AppProps) {
                 // Error surfaced via settingsError.
               });
             }}
+            onPackBackupModeChange={(tool, mode) => {
+              runSettingsAction(() =>
+                saveAppSettings({ packBackupModes: { [tool]: mode } }),
+              ).catch(() => {
+                // Error surfaced via settingsError.
+              });
+            }}
             onGeometryDashPathSelected={(path) => {
               runSettingsAction(() => setGeometryDashDir(path)).catch(() => {
                 // Error surfaced via settingsError.
@@ -1317,6 +1324,7 @@ function App({ initialSettings }: AppProps) {
                   appBackgroundOpacity: DEFAULT_APP_BACKGROUND_OPACITY,
                   backupBeforePackChanges:
                     DEFAULT_APP_SETTINGS_VIEW.backupBeforePackChanges,
+                  packBackupModes: DEFAULT_APP_SETTINGS_VIEW.packBackupModes,
                 }),
               ).catch(() => {
                 // Error surfaced via settingsError.
@@ -1501,6 +1509,7 @@ function App({ initialSettings }: AppProps) {
             geometryDashFound={appSettings.geometryDashFound}
             bridge={packInstallerBridge}
             onBridgeChange={setPackInstallerBridge}
+            packBackupSettings={appSettings}
             onAppSettingsUpdated={applySettingsView}
             onSidebarActionsChange={setPackInstallerSidebarActions}
             onOpenMobileSideRail={mobileShell ? openMobileSideRail : undefined}

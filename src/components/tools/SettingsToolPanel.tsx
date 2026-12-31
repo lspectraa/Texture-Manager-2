@@ -21,10 +21,13 @@ import {
   MIN_APP_BACKGROUND_OPACITY,
   type AppBackgroundOption,
 } from "../../config/appBackground";
-import type {
-  AppBackgroundSetting,
-  AppLanguage,
-  AppSettingsView,
+import {
+  PACK_BACKUP_TOOLS,
+  type AppBackgroundSetting,
+  type AppLanguage,
+  type AppSettingsView,
+  type PackBackupMode,
+  type PackBackupTool,
 } from "../../domain/settings";
 import { APP_LANGUAGES } from "../../i18n/languages";
 import { getAppBackgroundImageDataUrl } from "../../services/appBackgroundImages";
@@ -43,6 +46,7 @@ import { AppSelect, type AppSelectOption } from "../AppSelect";
 import { LanguageFlag } from "../LanguageFlag";
 import { MobileSheet } from "../mobile/MobileSheet";
 import { TranslationQualityNotice } from "../TranslationQualityNotice";
+import { PackBackupModeField } from "./PackBackupModeField";
 import { PickFolderFn } from "./types";
 import {
   FolderPathField,
@@ -66,6 +70,7 @@ type SettingsToolPanelProps = {
   onLanguageChange: (language: AppLanguage) => void;
   onConcurrencyChange: (value: number) => void;
   onBackupBeforePackChangesChange: (value: boolean) => void;
+  onPackBackupModeChange: (tool: PackBackupTool, mode: PackBackupMode) => void;
   onAppBackgroundChange: (value: AppBackgroundSetting) => void;
   onAppBackgroundOpacityChange: (value: number) => void;
   onAddCustomAppBackground: (sourcePath: string) => void;
@@ -158,6 +163,7 @@ export function SettingsToolPanel({
   onLanguageChange,
   onConcurrencyChange,
   onBackupBeforePackChangesChange,
+  onPackBackupModeChange,
   onAppBackgroundChange,
   onAppBackgroundOpacityChange,
   onAddCustomAppBackground,
@@ -174,6 +180,10 @@ export function SettingsToolPanel({
 }: SettingsToolPanelProps) {
   const { t } = useTranslation("settings");
   const mobileShell = isMobileShell();
+  // The library of the mobile app has no Convert.
+  const packBackupTools = PACK_BACKUP_TOOLS.filter(
+    (tool) => !mobileShell || tool !== "convertToNewVersion",
+  );
   const [draftPath, setDraftPath] = useState(
     settings.geometryDashResolved || settings.geometryDashDetected || "",
   );
@@ -479,6 +489,16 @@ export function SettingsToolPanel({
               onChange={onBackupBeforePackChangesChange}
             />
             <p className="tm-tool-section-note">{t("packBackups.beforeChangesHint")}</p>
+            {packBackupTools.map((tool) => (
+              <PackBackupModeField
+                key={tool}
+                tool={tool}
+                settings={settings}
+                disabled={busy}
+                onChange={onPackBackupModeChange}
+              />
+            ))}
+            <p className="tm-tool-section-note">{t("packBackups.toolsHint")}</p>
           </ToolSection>
 
           <ToolSection

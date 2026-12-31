@@ -12,6 +12,11 @@ import {
   type PackInstallerBridge,
 } from "../../domain/packInstaller";
 import type { PackSpriteRef, PackSprites } from "../../domain/packSprites";
+import {
+  DEFAULT_APP_SETTINGS_VIEW,
+  type PackBackupModes,
+  type SaveAppSettingsRequest,
+} from "../../domain/settings";
 import { initAppI18n } from "../../i18n";
 import { TexturePackInstallerToolPanel } from "./TexturePackInstallerToolPanel";
 
@@ -83,11 +88,14 @@ function Harness(): ReactElement {
     ...DEFAULT_PACK_INSTALLER_BRIDGE,
     mode: "library",
   });
+  const [settings, setSettings] = useState(DEFAULT_APP_SETTINGS_VIEW);
   return (
     <TexturePackInstallerToolPanel
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      packBackupSettings={settings}
+      onAppSettingsUpdated={setSettings}
     />
   );
 }
@@ -425,5 +433,90 @@ describe("Backup and restore", () => {
     await click("Port pack");
     expect(statusText()).toBe("porter reported 1 error(s)");
     expect(buttons("Restore previous version…")).toHaveLength(1);
+  });
+});
+
+describe("Backup choice of Convert and Port", () => {
+  /** The settings file of the engine, which it reads again for every operation. */
+  let stored: PackBackupModes;
+
+  function chosen(tool: string): string | null | undefined {
+    return document.querySelector(
+      `[role="radiogroup"][aria-label="${tool}"] button[aria-checked="true"]`,
+    )?.textContent;
+  }
+
+  beforeEach(() => {
+    stored = DEFAULT_APP_SETTINGS_VIEW.packBackupModes;
+    backend.commands.save_app_settings = ({ request }) => {
+      stored = { ...stored, ...(request as SaveAppSettingsRequest).packBackupModes };
+      return { ...DEFAULT_APP_SETTINGS_VIEW, packBackupModes: stored };
+    };
+    backend.commands.run_pack_operation = () => ({ message: "Done" });
+  });
+
+  it("is kept for the tool it was made in", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Port…");
+    expect(chosen("Back up before Port")).toBe("Default (on)");
+    await click("Off");
+    expect(chosen("Back up before Port")).toBe("Off");
+    expect(callsTo("save_app_settings")).toEqual([
+      { request: { packBackupModes: { porterSplitter: "off" } } },
+    ]);
+
+    await click("Convert to latest…");
+    expect(chosen("Back up before Convert")).toBe("Default (on)");
+    await click("On");
+    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "off" });
+
+    await click("Port…");
+    await click("Default (on)");
+    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "default" });
+  });
+
+  it("is in the settings file before the pack is changed", async () => {
+    const save = backend.commands.save_app_settings;
+    let finishSave = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    backend.commands.save_app_settings = async (args) => {
+      await waiting;
+      return save(args);
+    };
+    await renderLibrary();
+    await selectPack();
+    await click("Port…");
+    await click("Off");
+    await click("Port pack");
+    expect(callsTo("run_pack_operation")).toEqual([]);
+
+    finishSave();
+    await flush();
+    expect(stored.porterSplitter).toBe("off");
+    expect(callsTo("run_pack_operation")).toHaveLength(1);
+  });
+
+  it("leaves the pack alone when the choice could not be saved", async () => {
+    let failSave = (): void => undefined;
+    backend.commands.save_app_settings = () =>
+      new Promise((_resolve, reject) => {
+        failSave = () => reject("io error: No space left on device");
+      });
+    await renderLibrary();
+    await selectPack();
+    await click("Port…");
+    await click("On");
+    await click("Port pack");
+    failSave();
+    await flush();
+    expect(callsTo("run_pack_operation")).toEqual([]);
+    expect(statusText()).toBe("No space left on device");
+
+    // The control shows what the file holds again.
+    await click("Port…");
+    expect(chosen("Back up before Port")).toBe("Default (on)");
   });
 });

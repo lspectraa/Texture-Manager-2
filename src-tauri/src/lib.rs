@@ -281,6 +281,7 @@ async fn set_geometry_dash_dir(
                 app_background_opacity: None,
                 onboarding_version: None,
                 backup_before_pack_changes: None,
+                pack_backup_modes: None,
             },
         )
     })
@@ -305,6 +306,7 @@ async fn clear_geometry_dash_dir(
                 app_background_opacity: None,
                 onboarding_version: None,
                 backup_before_pack_changes: None,
+                pack_backup_modes: None,
             },
         )
     })
@@ -433,6 +435,7 @@ async fn redetect_geometry_dash_dir(
                 app_background_opacity: None,
                 onboarding_version: None,
                 backup_before_pack_changes: None,
+                pack_backup_modes: None,
             },
         )
     })
@@ -1010,7 +1013,7 @@ async fn run_pack_operation(
         pack_install_progress_must_send,
     );
     run_blocking(move || {
-        let backup = load_settings().backup_before_pack_changes;
+        let backup = load_settings().backs_up_before(kind);
         let result =
             run_pack_operation_core(&pack_dir, kind, &options, backup, &layout, on_progress);
         flush_progress();
