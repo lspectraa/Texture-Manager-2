@@ -1,0 +1,605 @@
+//! Decides what a button gets for every setting, and says which layer it came from.
+//!
+//! From strongest to weakest:
+//!
+//! 1. the button's own settings;
+//! 2. the user's groups the button is in, the one higher in the list first;
+//! 3. its kind;
+//! 4. its family;
+//! 5. the catalog's defaults: "a logo keeps its original art", "a glyph is kept unless the user
+//!    asks for it", "a text button has no icon", the words a text button says;
+//! 6. the whole menu (global);
+//! 7. what is built in: for the icon the preset icon of the button, and for the mode what the
+//!    catalog says the button's kind is made of.
+//!
+//! Every setting is decided on its own: a button can take its tint from a group, its icon from
+//! itself and its template from its family. In one layer, what is set for the button's state
+//! beats what is set for every state; a stronger layer beats both.
+//!
+//! This is the only place that decides. The preview, the generator and the screen all use
+//! [`resolve`], and none of them looks at the layers themselves.
+
+use serde::Serialize;
+
+use super::catalog::{
+    catalog, ButtonMode, ButtonState, Catalog, CatalogSprite, Contents, NotInV1Reason, Shape,
+};
+use super::icons::{icon_library, preset_icons, PresetIcon, PresetLevel};
+use super::project::Project;
+use super::settings::{Flip, IconChoice, LabelShadow, LabelStroke, LayerSettings, Setting};
+use super::Rgb;
+use crate::core::mass_fx::style::MassFxStyle;
+
+/// The icon set a preset icon is taken from when no layer chooses one.
+pub const DEFAULT_ICON_SET: &str = "phosphor";
+pub const DEFAULT_LABEL_WEIGHT: u16 = 700;
+
+/// What the resolver has to know about a button: a sprite of the catalog, or a sprite of a Geode
+/// mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ButtonInfo {
+    /// The frame name, without a quality level.
+    pub name: String,
+    pub kind: String,
+    pub family: String,
+    pub shape: Shape,
+    pub contents: Contents,
+    pub state: ButtonState,
+    pub default_mode: ButtonMode,
+    pub enabled_in_v1: bool,
+    pub not_in_v1_reason: Option<NotInV1Reason>,
+    pub brand: bool,
+    /// The words the game's own sprite says.
+    pub label: Option<String>,
+    pub no_icon: bool,
+    /// A sprite of the catalog. Only these have a preset icon.
+    pub cataloged: bool,
+}
+
+impl ButtonInfo {
+    pub fn of_catalog(catalog: &Catalog, sprite: &CatalogSprite) -> Self {
+        let kind = catalog.kind_of(sprite);
+        Self {
+            name: sprite.name.clone(),
+            kind: kind.id.clone(),
+            family: kind.family.clone(),
+            shape: kind.shape,
+            contents: kind.contents,
+            state: sprite.state,
+            default_mode: kind.default_mode,
+            enabled_in_v1: kind.enabled_in_v1,
+            not_in_v1_reason: kind.not_in_v1_reason,
+            brand: sprite.brand,
+            label: sprite.label.clone(),
+            no_icon: sprite.no_icon,
+            cataloged: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CatalogLevel {
+    Sprite,
+    Kind,
+}
+
+/// The layer a value came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "layer", rename_all = "camelCase")]
+pub enum Source {
+    Button,
+    #[serde(rename_all = "camelCase")]
+    Group {
+        id: String,
+        name: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Kind {
+        id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Family {
+        id: String,
+    },
+    /// A default of the catalog, for the sprite or for its kind.
+    #[serde(rename_all = "camelCase")]
+    Catalog {
+        level: CatalogLevel,
+    },
+    Global,
+    /// The preset icon, from the sprite's own meaning or its kind's or family's.
+    #[serde(rename_all = "camelCase")]
+    Preset {
+        level: PresetLevel,
+    },
+    BuiltIn,
+}
+
+/// One decided setting.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resolved<T> {
+    /// `None`: the button has none of this.
+    pub value: Option<T>,
+    pub source: Source,
+    /// The value was set for this state of the button, not for every state.
+    pub state: Option<ButtonState>,
+    /// A layer said "none". False when no layer said anything and nothing is built in.
+    pub cleared: bool,
+}
+
+/// The icon a button is drawn with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum IconPick {
+    None,
+    #[serde(rename_all = "camelCase")]
+    Bundled {
+        /// `set:name`.
+        id: String,
+        set: String,
+        from_preset: bool,
+        /// The chosen set has no icon for the button's meaning; the preset's set is used.
+        set_fallback: bool,
+        /// The icon is a company's logo.
+        trademark: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    User {
+        asset: String,
+    },
+    /// The project names a bundled icon this version of the app does not have.
+    #[serde(rename_all = "camelCase")]
+    Missing {
+        id: String,
+    },
+}
+
+/// Why a button stays as it is in the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeepReason {
+    /// An editor glyph or a game-mode button: not generated in this version.
+    NotInV1,
+    /// The mode says so.
+    KeepOriginal,
+    /// No layer gives a template for the button's shape.
+    NoTemplate,
+    /// The mode is custom art and no layer gives the art.
+    NoArt,
+    /// There is no template, no icon and no label to draw.
+    NothingToDraw,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Outcome {
+    Generate,
+    #[serde(rename_all = "camelCase")]
+    Keep {
+        reason: KeepReason,
+    },
+}
+
+/// Everything a button gets.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedButton {
+    pub button: ButtonInfo,
+    /// The ids of the user's groups the button is in, strongest first.
+    pub groups: Vec<String>,
+    pub mode: Resolved<ButtonMode>,
+    pub template: Resolved<String>,
+    pub template_variant: Resolved<ButtonState>,
+    pub icon_set: Resolved<String>,
+    pub icon: Resolved<IconChoice>,
+    pub icon_scale: Resolved<f32>,
+    pub icon_padding: Resolved<f32>,
+    pub icon_offset: Resolved<[f32; 2]>,
+    pub icon_rotation: Resolved<f32>,
+    pub icon_flip: Resolved<Flip>,
+    pub tint: Resolved<Rgb>,
+    pub label_text: Resolved<String>,
+    pub label_font: Resolved<String>,
+    pub label_weight: Resolved<u16>,
+    pub label_italic: Resolved<bool>,
+    pub label_color: Resolved<Rgb>,
+    pub label_scale: Resolved<f32>,
+    pub label_stroke: Resolved<LabelStroke>,
+    pub label_shadow: Resolved<LabelShadow>,
+    pub mass_fx_button: Resolved<MassFxStyle>,
+    pub mass_fx_icon: Resolved<MassFxStyle>,
+    pub art: Resolved<String>,
+    /// The button's preset icon in the resolved icon set, whatever icon it has now: what
+    /// "reset to preset" gives. `None` for a sprite that is not in the catalog.
+    pub preset: Option<PresetIcon>,
+    /// The icon that is drawn.
+    pub icon_pick: IconPick,
+    pub outcome: Outcome,
+}
+
+impl ResolvedButton {
+    pub fn mode(&self) -> ButtonMode {
+        self.mode.value.unwrap_or(ButtonMode::KeepOriginal)
+    }
+
+    /// The state whose template art is used.
+    pub fn variant(&self) -> ButtonState {
+        self.template_variant.value.unwrap_or(self.button.state)
+    }
+
+    pub fn icon_scale(&self) -> f32 {
+        self.icon_scale.value.unwrap_or(1.0)
+    }
+
+    pub fn icon_padding(&self) -> f32 {
+        self.icon_padding.value.unwrap_or(0.0)
+    }
+
+    pub fn icon_offset(&self) -> [f32; 2] {
+        self.icon_offset.value.unwrap_or([0.0, 0.0])
+    }
+
+    pub fn icon_rotation(&self) -> f32 {
+        self.icon_rotation.value.unwrap_or(0.0)
+    }
+
+    pub fn icon_flip(&self) -> Flip {
+        self.icon_flip.value.unwrap_or_default()
+    }
+
+    pub fn label_weight(&self) -> u16 {
+        self.label_weight.value.unwrap_or(DEFAULT_LABEL_WEIGHT)
+    }
+
+    pub fn label_italic(&self) -> bool {
+        self.label_italic.value.unwrap_or(false)
+    }
+
+    pub fn label_color(&self) -> Rgb {
+        self.label_color.value.unwrap_or(Rgb::WHITE)
+    }
+
+    pub fn label_scale(&self) -> f32 {
+        self.label_scale.value.unwrap_or(1.0)
+    }
+
+    pub fn generates(&self) -> bool {
+        self.outcome == Outcome::Generate
+    }
+}
+
+struct Layer<'a> {
+    settings: &'a LayerSettings,
+    source: Source,
+}
+
+/// What a layer says about one setting: `None` nothing, `Some(None)` "none", `Some(Some(value))`
+/// a value.
+type Stated<'a, T> = Option<Option<&'a T>>;
+
+fn pick<'a, T: Clone + 'a>(
+    layers: &'a [Layer<'a>],
+    state: ButtonState,
+    get: impl Fn(&'a LayerSettings) -> Stated<'a, T>,
+) -> Option<Resolved<T>> {
+    for layer in layers {
+        let for_state = layer
+            .settings
+            .states
+            .get(&state)
+            .and_then(|block| get(block))
+            .map(|value| (value, Some(state)));
+        let stated = for_state.or_else(|| get(layer.settings).map(|value| (value, None)));
+        if let Some((value, state)) = stated {
+            return Some(Resolved {
+                value: value.cloned(),
+                source: layer.source.clone(),
+                state,
+                cleared: value.is_none(),
+            });
+        }
+    }
+    None
+}
+
+fn built_in<T>(value: Option<T>) -> Resolved<T> {
+    Resolved {
+        value,
+        source: Source::BuiltIn,
+        state: None,
+        cleared: false,
+    }
+}
+
+fn clamped(mut resolved: Resolved<f32>, low: f32, high: f32) -> Resolved<f32> {
+    resolved.value = resolved.value.map(|value| value.clamp(low, high));
+    resolved
+}
+
+/// The catalog's defaults for a button, for its sprite and for its kind.
+fn catalog_defaults(button: &ButtonInfo) -> (LayerSettings, LayerSettings) {
+    let mut sprite = LayerSettings::default();
+    if button.brand {
+        sprite.mode = Setting::Set(ButtonMode::KeepOriginal);
+    }
+    if let Some(label) = &button.label {
+        sprite.label.text = Setting::Set(label.clone());
+    }
+    if button.no_icon {
+        sprite.icon.choice = Setting::Clear;
+    }
+
+    // A kind that is generated by default takes its mode from the built-in values, below the
+    // global layer, so the user can change it for the whole menu. A kind that is kept by default
+    // is kept by the catalog: a global "compose" must not turn every glyph into a button.
+    let mut kind = LayerSettings::default();
+    if button.default_mode == ButtonMode::KeepOriginal {
+        kind.mode = Setting::Set(ButtonMode::KeepOriginal);
+    }
+    if !matches!(button.contents, Contents::Icon | Contents::IconText) {
+        kind.icon.choice = Setting::Clear;
+    }
+    (sprite, kind)
+}
+
+/// What `project` gives `button`.
+pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
+    let empty = LayerSettings::default();
+    let (sprite_defaults, kind_defaults) = catalog_defaults(button);
+
+    let mut layers: Vec<Layer> = Vec::new();
+    if let Some(settings) = project.buttons.get(&button.name) {
+        layers.push(Layer {
+            settings,
+            source: Source::Button,
+        });
+    }
+    let mut groups = Vec::new();
+    for group in &project.groups {
+        if group.members.iter().any(|member| *member == button.name) {
+            groups.push(group.id.clone());
+            layers.push(Layer {
+                settings: &group.settings,
+                source: Source::Group {
+                    id: group.id.clone(),
+                    name: group.name.clone(),
+                },
+            });
+        }
+    }
+    layers.push(Layer {
+        settings: project.kinds.get(&button.kind).unwrap_or(&empty),
+        source: Source::Kind {
+            id: button.kind.clone(),
+        },
+    });
+    layers.push(Layer {
+        settings: project.families.get(&button.family).unwrap_or(&empty),
+        source: Source::Family {
+            id: button.family.clone(),
+        },
+    });
+    layers.push(Layer {
+        settings: &sprite_defaults,
+        source: Source::Catalog {
+            level: CatalogLevel::Sprite,
+        },
+    });
+    layers.push(Layer {
+        settings: &kind_defaults,
+        source: Source::Catalog {
+            level: CatalogLevel::Kind,
+        },
+    });
+    layers.push(Layer {
+        settings: &project.global,
+        source: Source::Global,
+    });
+    let layers = &layers[..];
+    let state = button.state;
+    let shape = button.shape;
+
+    let mode = pick(layers, state, |layer| layer.mode.stated())
+        .unwrap_or_else(|| built_in(Some(button.default_mode)));
+    // One template for every shape beats a template for the button's shape in the same layer.
+    let template = pick(layers, state, |layer| {
+        layer
+            .template
+            .id
+            .stated()
+            .or_else(|| layer.template.shapes.get(&shape).and_then(|id| id.stated()))
+    })
+    .unwrap_or_else(|| built_in(None));
+    let template_variant = pick(layers, state, |layer| layer.template.variant.stated())
+        .unwrap_or_else(|| built_in(None));
+
+    let icon_set = pick(layers, state, |layer| layer.icon.set.stated())
+        .unwrap_or_else(|| built_in(Some(DEFAULT_ICON_SET.to_string())));
+    let chosen_set = icon_set.value.as_deref();
+    let preset = if button.cataloged {
+        let catalog = catalog();
+        catalog
+            .sprite(&button.name)
+            .and_then(|sprite| preset_icons().icon_of(catalog, sprite, chosen_set))
+    } else {
+        None
+    };
+    let icon =
+        pick(layers, state, |layer| layer.icon.choice.stated()).unwrap_or_else(|| match &preset {
+            Some(preset) => Resolved {
+                value: Some(IconChoice::Preset),
+                source: Source::Preset {
+                    level: preset.level,
+                },
+                state: None,
+                cleared: false,
+            },
+            None => built_in(None),
+        });
+    let icon_pick = match &icon.value {
+        None => IconPick::None,
+        Some(IconChoice::Preset) => match &preset {
+            Some(preset) => IconPick::Bundled {
+                id: preset.icon.clone(),
+                set: preset.set.clone(),
+                from_preset: true,
+                set_fallback: preset.set_fallback,
+                trademark: preset.trademark,
+            },
+            None => IconPick::None,
+        },
+        Some(IconChoice::Bundled(id)) => match icon_library().icon(id) {
+            Some(record) => IconPick::Bundled {
+                id: id.clone(),
+                set: record.set.clone(),
+                from_preset: false,
+                set_fallback: false,
+                trademark: record.meanings.iter().any(|meaning| {
+                    preset_icons()
+                        .meaning(meaning)
+                        .is_some_and(|meaning| meaning.trademark)
+                }),
+            },
+            None => IconPick::Missing { id: id.clone() },
+        },
+        Some(IconChoice::User(asset)) => IconPick::User {
+            asset: asset.clone(),
+        },
+    };
+
+    let number = |get: fn(&LayerSettings) -> &Setting<f32>, low: f32, high: f32| {
+        clamped(
+            pick(layers, state, |layer| get(layer).stated()).unwrap_or_else(|| built_in(None)),
+            low,
+            high,
+        )
+    };
+    let icon_scale = number(|layer| &layer.icon.scale, 0.1, 4.0);
+    let icon_padding = number(|layer| &layer.icon.padding, 0.0, 0.45);
+    let icon_rotation = number(|layer| &layer.icon.rotation, -360.0, 360.0);
+    let label_scale = number(|layer| &layer.label.scale, 0.1, 4.0);
+    let mut icon_offset =
+        pick(layers, state, |layer| layer.icon.offset.stated()).unwrap_or_else(|| built_in(None));
+    icon_offset.value = icon_offset
+        .value
+        .map(|[x, y]| [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)]);
+    let icon_flip =
+        pick(layers, state, |layer| layer.icon.flip.stated()).unwrap_or_else(|| built_in(None));
+
+    let tint = pick(layers, state, |layer| layer.tint.stated())
+        .unwrap_or_else(|| built_in(Some(Rgb::WHITE)));
+
+    let label_text =
+        pick(layers, state, |layer| layer.label.text.stated()).unwrap_or_else(|| built_in(None));
+    let label_font =
+        pick(layers, state, |layer| layer.label.font.stated()).unwrap_or_else(|| built_in(None));
+    let mut label_weight =
+        pick(layers, state, |layer| layer.label.weight.stated()).unwrap_or_else(|| built_in(None));
+    label_weight.value = label_weight.value.map(|weight| weight.clamp(100, 900));
+    let label_italic =
+        pick(layers, state, |layer| layer.label.italic.stated()).unwrap_or_else(|| built_in(None));
+    let label_color =
+        pick(layers, state, |layer| layer.label.color.stated()).unwrap_or_else(|| built_in(None));
+    let mut label_stroke =
+        pick(layers, state, |layer| layer.label.stroke.stated()).unwrap_or_else(|| built_in(None));
+    label_stroke.value = label_stroke.value.map(|stroke| LabelStroke {
+        width: stroke.width.clamp(0.0, 0.5),
+        ..stroke
+    });
+    let mut label_shadow =
+        pick(layers, state, |layer| layer.label.shadow.stated()).unwrap_or_else(|| built_in(None));
+    label_shadow.value = label_shadow.value.map(|shadow| LabelShadow {
+        color: shadow.color,
+        opacity: shadow.opacity.clamp(0.0, 1.0),
+        offset: [
+            shadow.offset[0].clamp(-1.0, 1.0),
+            shadow.offset[1].clamp(-1.0, 1.0),
+        ],
+        blur: shadow.blur.clamp(0.0, 0.5),
+    });
+
+    let mass_fx_button = pick(layers, state, |layer| layer.mass_fx.button.stated())
+        .unwrap_or_else(|| built_in(None));
+    let mass_fx_icon =
+        pick(layers, state, |layer| layer.mass_fx.icon.stated()).unwrap_or_else(|| built_in(None));
+    let art = pick(layers, state, |layer| layer.art.stated()).unwrap_or_else(|| built_in(None));
+
+    let has_icon = icon_pick != IconPick::None;
+    let has_label = label_text
+        .value
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty());
+    let keep = |reason| Outcome::Keep { reason };
+    let outcome = if !button.enabled_in_v1 {
+        keep(KeepReason::NotInV1)
+    } else {
+        match mode.value.unwrap_or(ButtonMode::KeepOriginal) {
+            ButtonMode::KeepOriginal => keep(KeepReason::KeepOriginal),
+            ButtonMode::CustomArt if art.value.is_none() => keep(KeepReason::NoArt),
+            ButtonMode::CustomArt => Outcome::Generate,
+            ButtonMode::BaseOnly if template.value.is_some() => Outcome::Generate,
+            ButtonMode::BaseOnly if template.cleared => keep(KeepReason::NothingToDraw),
+            ButtonMode::BaseOnly => keep(KeepReason::NoTemplate),
+            // Without a template for its shape a button is kept, not drawn as a bare icon.
+            // "None" for the template is the user asking for exactly that bare icon.
+            ButtonMode::Compose if template.value.is_none() && !template.cleared => {
+                keep(KeepReason::NoTemplate)
+            }
+            ButtonMode::Compose if template.value.is_some() => Outcome::Generate,
+            ButtonMode::Compose | ButtonMode::IconOnly if has_icon || has_label => {
+                Outcome::Generate
+            }
+            ButtonMode::Compose | ButtonMode::IconOnly => keep(KeepReason::NothingToDraw),
+        }
+    };
+
+    ResolvedButton {
+        button: button.clone(),
+        groups,
+        mode,
+        template,
+        template_variant,
+        icon_set,
+        icon,
+        icon_scale,
+        icon_padding,
+        icon_offset,
+        icon_rotation,
+        icon_flip,
+        tint,
+        label_text,
+        label_font,
+        label_weight,
+        label_italic,
+        label_color,
+        label_scale,
+        label_stroke,
+        label_shadow,
+        mass_fx_button,
+        mass_fx_icon,
+        art,
+        preset,
+        icon_pick,
+        outcome,
+    }
+}
+
+/// What `project` gives a sprite of the catalog.
+pub fn resolve_sprite(project: &Project, name: &str) -> Option<ResolvedButton> {
+    let catalog = catalog();
+    let sprite = catalog.sprite(name)?;
+    Some(resolve(project, &ButtonInfo::of_catalog(catalog, sprite)))
+}
+
+/// What `project` gives every sprite of the catalog, in catalog order.
+pub fn resolve_catalog(project: &Project) -> Vec<ResolvedButton> {
+    let catalog = catalog();
+    catalog
+        .sprites
+        .iter()
+        .map(|sprite| resolve(project, &ButtonInfo::of_catalog(catalog, sprite)))
+        .collect()
+}

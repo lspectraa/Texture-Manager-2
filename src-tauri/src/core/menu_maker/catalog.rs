@@ -31,6 +31,8 @@ pub enum ButtonMode {
     IconOnly,
     /// The sprite stays as it is in the source sheet.
     KeepOriginal,
+    /// A finished picture of the user's is the button. Never a default: the user picks it.
+    CustomArt,
 }
 
 /// The state a sprite shows. The game has a sprite per state, so this is a fact of the catalog

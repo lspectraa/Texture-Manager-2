@@ -16,7 +16,15 @@
 
 pub mod catalog;
 pub mod icons;
+pub mod project;
+pub mod resolver;
+pub mod settings;
 pub mod svg;
+
+#[cfg(test)]
+mod resolver_tests;
+#[cfg(test)]
+mod test_support;
 
 use serde::{Deserialize, Serialize};
 
@@ -108,4 +116,80 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+/// Now, in UTC, as `2026-12-31T19:04:00Z`.
+pub fn now_rfc3339() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    rfc3339_of(seconds)
+}
+
+/// Seconds since 1970 as a UTC date and time.
+fn rfc3339_of(seconds: u64) -> String {
+    let days = (seconds / 86_400) as i64;
+    let in_day = seconds % 86_400;
+    // Days to a date of the Gregorian calendar, by eras of 400 years that start on March 1.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = if month_from_march < 10 {
+        month_from_march + 3
+    } else {
+        month_from_march - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        in_day / 3_600,
+        in_day % 3_600 / 60,
+        in_day % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_written_as_utc() {
+        assert_eq!(rfc3339_of(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339_of(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(rfc3339_of(1_798_743_840), "2026-12-31T19:04:00Z");
+        assert_eq!(rfc3339_of(4_102_444_799), "2099-12-31T23:59:59Z");
+        assert_eq!(now_rfc3339().len(), 20);
+    }
+
+    #[test]
+    fn a_color_is_six_hex_digits_after_a_hash() {
+        assert_eq!(Rgb::parse("#FF4d4D"), Some(Rgb([255, 77, 77])));
+        assert_eq!(Rgb([255, 77, 77]).to_hex(), "#FF4D4D");
+        for wrong in ["FF4D4D", "#FFF", "#GGGGGG", "#FF4D4D00", "", "#+12345"] {
+            assert_eq!(Rgb::parse(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_sheet_stem_tells_its_quality() {
+        assert_eq!(
+            Quality::of_stem("GJ_GameSheet03-uhd"),
+            ("GJ_GameSheet03", Quality::Uhd)
+        );
+        assert_eq!(
+            Quality::of_stem("GJ_GameSheet03-hd"),
+            ("GJ_GameSheet03", Quality::Hd)
+        );
+        assert_eq!(
+            Quality::of_stem("GJ_GameSheet03"),
+            ("GJ_GameSheet03", Quality::Sd)
+        );
+        assert_eq!(Quality::ALL.map(Quality::suffix), ["", "-hd", "-uhd"]);
+        assert_eq!(Quality::ALL.map(Quality::scale), [0.25, 0.5, 1.0]);
+    }
 }

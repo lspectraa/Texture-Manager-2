@@ -1,0 +1,1452 @@
+//! Which layer wins, for every setting and every pair of layers.
+
+use serde_json::{json, Value};
+
+use super::catalog::{catalog, ButtonMode, ButtonState, Shape};
+use super::icons::PresetLevel;
+use super::project::Project;
+use super::resolver::*;
+use super::settings::{Flip, IconChoice};
+use super::Rgb;
+
+const INFO: &str = "GJ_infoBtn_001.png"; // round.icon, family round, circle
+const FRIENDS: &str = "accountBtn_friends_001.png"; // square.account, family square
+const TRASH: &str = "GJ_trashBtn_001.png"; // round.icon
+const DELETE: &str = "GJ_deleteBtn_001.png"; // round.icon
+const DISCORD: &str = "gj_discordIcon_001.png"; // square.social, a brand
+const AUDIO_OFF: &str = "GJ_audioOffBtn_001.png"; // round.toggle, state off
+const AUDIO_ON: &str = "GJ_audioOnBtn_001.png"; // round.toggle, state on
+const FREE_LEVELS: &str = "GJ_freeLevelsBtn_001.png"; // main.crossText: text only
+const BALL: &str = "gj_ballBtn_off_001.png"; // garage.typeToggle: not in v1
+const PLAIN: &str = "GJ_plainBtn_001.png"; // round.blank: base only
+
+fn hex(pair: &str) -> String {
+    pair.repeat(32)
+}
+
+fn project(layers: Value) -> Project {
+    let mut file = json!({ "schema": 1, "id": "t", "name": "T", "catalogVersion": "gd-2.2-1" });
+    for (key, value) in layers.as_object().expect("layers") {
+        file[key] = value.clone();
+    }
+    Project::from_json(&file.to_string()).expect("project")
+}
+
+fn of(project: &Project, name: &str) -> ResolvedButton {
+    resolve_sprite(project, name).unwrap_or_else(|| panic!("{name} is not in the catalog"))
+}
+
+fn kind_source(id: &str) -> Source {
+    Source::Kind { id: id.to_string() }
+}
+
+fn family_source(id: &str) -> Source {
+    Source::Family { id: id.to_string() }
+}
+
+fn group_source(id: &str, name: &str) -> Source {
+    Source::Group {
+        id: id.to_string(),
+        name: name.to_string(),
+    }
+}
+
+/// One setting for the table below: how it is written in a layer, and where a resolved button
+/// says it came from.
+struct Case {
+    name: &'static str,
+    /// The layer with the setting set to a value.
+    set: fn() -> Value,
+    /// The layer with the setting set to "none".
+    none: fn() -> Value,
+    /// The source, whether it was cleared, and whether there is a value.
+    read: fn(&ResolvedButton) -> (Source, bool, bool),
+}
+
+macro_rules! read {
+    ($field:ident) => {
+        |button: &ResolvedButton| {
+            (
+                button.$field.source.clone(),
+                button.$field.cleared,
+                button.$field.value.is_some(),
+            )
+        }
+    };
+}
+
+fn none_marker() -> Value {
+    json!({ "none": true })
+}
+
+fn cases() -> Vec<Case> {
+    vec![
+        Case {
+            name: "mode",
+            set: || json!({ "mode": "iconOnly" }),
+            none: || json!({ "mode": none_marker() }),
+            read: read!(mode),
+        },
+        Case {
+            name: "template.id",
+            set: || json!({ "template": { "id": hex("1a") } }),
+            none: || json!({ "template": { "id": none_marker() } }),
+            read: read!(template),
+        },
+        Case {
+            name: "template.shapes",
+            set: || json!({ "template": { "shapes": { "circle": hex("2b") } } }),
+            none: || json!({ "template": { "shapes": { "circle": none_marker() } } }),
+            read: read!(template),
+        },
+        Case {
+            name: "template.variant",
+            set: || json!({ "template": { "variant": "off" } }),
+            none: || json!({ "template": { "variant": none_marker() } }),
+            read: read!(template_variant),
+        },
+        Case {
+            name: "icon.set",
+            set: || json!({ "icon": { "set": "lucide" } }),
+            none: || json!({ "icon": { "set": none_marker() } }),
+            read: read!(icon_set),
+        },
+        Case {
+            name: "icon.ref",
+            set: || json!({ "icon": { "ref": "lucide:rocket" } }),
+            none: || json!({ "icon": { "ref": none_marker() } }),
+            read: read!(icon),
+        },
+        Case {
+            name: "icon.scale",
+            set: || json!({ "icon": { "scale": 1.5 } }),
+            none: || json!({ "icon": { "scale": none_marker() } }),
+            read: read!(icon_scale),
+        },
+        Case {
+            name: "icon.padding",
+            set: || json!({ "icon": { "padding": 0.1 } }),
+            none: || json!({ "icon": { "padding": none_marker() } }),
+            read: read!(icon_padding),
+        },
+        Case {
+            name: "icon.offset",
+            set: || json!({ "icon": { "offset": [0.1, -0.1] } }),
+            none: || json!({ "icon": { "offset": none_marker() } }),
+            read: read!(icon_offset),
+        },
+        Case {
+            name: "icon.rotation",
+            set: || json!({ "icon": { "rotation": 45 } }),
+            none: || json!({ "icon": { "rotation": none_marker() } }),
+            read: read!(icon_rotation),
+        },
+        Case {
+            name: "icon.flip",
+            set: || json!({ "icon": { "flip": "horizontal" } }),
+            none: || json!({ "icon": { "flip": none_marker() } }),
+            read: read!(icon_flip),
+        },
+        Case {
+            name: "tint",
+            set: || json!({ "tint": "#102030" }),
+            none: || json!({ "tint": none_marker() }),
+            read: read!(tint),
+        },
+        Case {
+            name: "label.text",
+            set: || json!({ "label": { "text": "Go" } }),
+            none: || json!({ "label": { "text": none_marker() } }),
+            read: read!(label_text),
+        },
+        Case {
+            name: "label.font",
+            set: || json!({ "label": { "font": "Pusab" } }),
+            none: || json!({ "label": { "font": none_marker() } }),
+            read: read!(label_font),
+        },
+        Case {
+            name: "label.weight",
+            set: || json!({ "label": { "weight": 400 } }),
+            none: || json!({ "label": { "weight": none_marker() } }),
+            read: read!(label_weight),
+        },
+        Case {
+            name: "label.italic",
+            set: || json!({ "label": { "italic": true } }),
+            none: || json!({ "label": { "italic": none_marker() } }),
+            read: read!(label_italic),
+        },
+        Case {
+            name: "label.color",
+            set: || json!({ "label": { "color": "#FFCC00" } }),
+            none: || json!({ "label": { "color": none_marker() } }),
+            read: read!(label_color),
+        },
+        Case {
+            name: "label.scale",
+            set: || json!({ "label": { "scale": 0.8 } }),
+            none: || json!({ "label": { "scale": none_marker() } }),
+            read: read!(label_scale),
+        },
+        Case {
+            name: "label.stroke",
+            set: || json!({ "label": { "stroke": { "color": "#000000", "width": 0.08 } } }),
+            none: || json!({ "label": { "stroke": none_marker() } }),
+            read: read!(label_stroke),
+        },
+        Case {
+            name: "label.shadow",
+            set: || {
+                json!({ "label": { "shadow": {
+                    "color": "#000000", "opacity": 0.5, "offset": [0.0, 0.06], "blur": 0.04
+                } } })
+            },
+            none: || json!({ "label": { "shadow": none_marker() } }),
+            read: read!(label_shadow),
+        },
+        Case {
+            name: "massFx.button",
+            set: || json!({ "massFx": { "button": { "effects": [] } } }),
+            none: || json!({ "massFx": { "button": none_marker() } }),
+            read: read!(mass_fx_button),
+        },
+        Case {
+            name: "massFx.icon",
+            set: || json!({ "massFx": { "icon": { "effects": [] } } }),
+            none: || json!({ "massFx": { "icon": none_marker() } }),
+            read: read!(mass_fx_icon),
+        },
+        Case {
+            name: "art",
+            set: || json!({ "art": hex("3c") }),
+            none: || json!({ "art": none_marker() }),
+            read: read!(art),
+        },
+    ]
+}
+
+/// The user's layers for [`INFO`], weakest first, as (name, source).
+fn user_layers() -> Vec<(&'static str, Source)> {
+    vec![
+        ("global", Source::Global),
+        ("family", family_source("round")),
+        ("kind", kind_source("round.icon")),
+        ("lower group", group_source("low", "Low")),
+        ("upper group", group_source("up", "Up")),
+        ("button", Source::Button),
+    ]
+}
+
+/// A project in which the layers named in `with` hold `settings[n]`.
+fn layered(with: &[(&str, Value)]) -> Project {
+    let get = |layer: &str| {
+        with.iter()
+            .find(|(name, _)| *name == layer)
+            .map_or_else(|| json!({}), |(_, value)| value.clone())
+    };
+    project(json!({
+        "global": get("global"),
+        "families": { "round": get("family") },
+        "kinds": { "round.icon": get("kind") },
+        "groups": [
+            { "id": "up", "name": "Up", "members": [INFO], "set": get("upper group") },
+            { "id": "low", "name": "Low", "members": [INFO], "set": get("lower group") },
+            { "id": "other", "name": "Other", "members": [TRASH], "set": get("other group") }
+        ],
+        "buttons": { INFO: get("button") }
+    }))
+}
+
+#[test]
+fn every_setting_comes_from_the_strongest_layer_that_states_it() {
+    let layers = user_layers();
+    for case in cases() {
+        // With the setting in the weakest `count` layers, the strongest of them supplies it.
+        for count in 1..=layers.len() {
+            let with: Vec<(&str, Value)> = layers[..count]
+                .iter()
+                .map(|(name, _)| (*name, (case.set)()))
+                .collect();
+            let (source, cleared, has_value) = (case.read)(&of(&layered(&with), INFO));
+            assert_eq!(
+                source,
+                layers[count - 1].1,
+                "{} with {count} layers",
+                case.name
+            );
+            assert!(!cleared && has_value, "{} with {count} layers", case.name);
+        }
+        // And each layer alone supplies it too.
+        for (name, expected) in &layers {
+            let (source, _, has_value) = (case.read)(&of(&layered(&[(name, (case.set)())]), INFO));
+            assert_eq!(&source, expected, "{} in {name} alone", case.name);
+            assert!(has_value, "{} in {name} alone", case.name);
+        }
+    }
+}
+
+#[test]
+fn none_in_a_stronger_layer_hides_a_value_in_every_weaker_layer() {
+    let layers = user_layers();
+    for case in cases() {
+        for clearing in 1..layers.len() {
+            let mut with: Vec<(&str, Value)> = layers[..clearing]
+                .iter()
+                .map(|(name, _)| (*name, (case.set)()))
+                .collect();
+            with.push((layers[clearing].0, (case.none)()));
+            let (source, cleared, has_value) = (case.read)(&of(&layered(&with), INFO));
+            assert_eq!(
+                source, layers[clearing].1,
+                "{} cleared in {}",
+                case.name, layers[clearing].0
+            );
+            assert!(
+                cleared && !has_value,
+                "{} cleared in {}",
+                case.name,
+                layers[clearing].0
+            );
+        }
+        // "None" in a weaker layer does not hide a value in a stronger one.
+        for setting in 1..layers.len() {
+            let with = [
+                (layers[setting - 1].0, (case.none)()),
+                (layers[setting].0, (case.set)()),
+            ];
+            let (source, cleared, has_value) = (case.read)(&of(&layered(&with), INFO));
+            assert_eq!(
+                source, layers[setting].1,
+                "{} set in {}",
+                case.name, layers[setting].0
+            );
+            assert!(!cleared && has_value, "{}", case.name);
+        }
+    }
+}
+
+#[test]
+fn a_layer_that_says_nothing_about_a_setting_lets_the_weaker_layer_through() {
+    // Every stronger layer says something, but about another setting.
+    let other = json!({ "label": { "font": "Pusab" } });
+    let with = [
+        ("global", json!({ "tint": "#102030" })),
+        ("family", other.clone()),
+        ("kind", other.clone()),
+        ("lower group", other.clone()),
+        ("upper group", other.clone()),
+        ("button", other),
+    ];
+    let button = of(&layered(&with), INFO);
+    assert_eq!(button.tint.value, Some(Rgb([16, 32, 48])));
+    assert_eq!(button.tint.source, Source::Global);
+    assert_eq!(button.label_font.source, Source::Button);
+}
+
+#[test]
+fn settings_are_decided_one_at_a_time() {
+    // Six settings from six layers, on one button.
+    let button = of(
+        &layered(&[
+            (
+                "global",
+                json!({ "label": { "font": "Pusab" }, "tint": "#000001", "icon": { "scale": 2.0 } }),
+            ),
+            (
+                "family",
+                json!({ "tint": "#000002", "icon": { "scale": 1.1 } }),
+            ),
+            (
+                "kind",
+                json!({ "icon": { "rotation": 90 }, "tint": "#000003" }),
+            ),
+            (
+                "lower group",
+                json!({ "icon": { "flip": "both" }, "tint": "#000004" }),
+            ),
+            (
+                "upper group",
+                json!({ "icon": { "padding": 0.2 }, "tint": "#000005" }),
+            ),
+            ("button", json!({ "icon": { "ref": "lucide:rocket" } })),
+        ]),
+        INFO,
+    );
+    assert_eq!(
+        (
+            button.label_font.value.as_deref(),
+            &button.label_font.source
+        ),
+        (Some("Pusab"), &Source::Global)
+    );
+    assert_eq!(
+        (button.icon_scale(), &button.icon_scale.source),
+        (1.1, &family_source("round"))
+    );
+    assert_eq!(
+        (button.icon_rotation(), &button.icon_rotation.source),
+        (90.0, &kind_source("round.icon"))
+    );
+    assert_eq!(
+        (button.icon_flip(), &button.icon_flip.source),
+        (Flip::Both, &group_source("low", "Low"))
+    );
+    assert_eq!(
+        (button.icon_padding(), &button.icon_padding.source),
+        (0.2, &group_source("up", "Up"))
+    );
+    assert_eq!(button.tint.value, Some(Rgb([0, 0, 5])));
+    assert_eq!(
+        button.icon.value,
+        Some(IconChoice::Bundled("lucide:rocket".to_string()))
+    );
+    assert_eq!(button.icon.source, Source::Button);
+    assert_eq!(button.groups, ["up", "low"]);
+}
+
+#[test]
+fn the_group_higher_in_the_list_wins_and_reordering_changes_the_winner() {
+    let make = |first: &str, second: &str| {
+        let group = |id: &str| {
+            let tint = if id == "a" { "#AA0000" } else { "#00BB00" };
+            json!({ "id": id, "name": id.to_uppercase(), "members": [INFO, TRASH], "set": { "tint": tint } })
+        };
+        project(json!({ "groups": [group(first), group(second)] }))
+    };
+    let a_first = of(&make("a", "b"), INFO);
+    assert_eq!(a_first.tint.value, Some(Rgb([170, 0, 0])));
+    assert_eq!(a_first.tint.source, group_source("a", "A"));
+    assert_eq!(a_first.groups, ["a", "b"]);
+    let b_first = of(&make("b", "a"), INFO);
+    assert_eq!(b_first.tint.value, Some(Rgb([0, 187, 0])));
+    assert_eq!(b_first.tint.source, group_source("b", "B"));
+    assert_eq!(b_first.groups, ["b", "a"]);
+}
+
+#[test]
+fn a_group_only_counts_for_its_members() {
+    let project = project(json!({
+        "global": { "tint": "#010101" },
+        "groups": [
+            { "id": "g1", "name": "One", "members": [TRASH], "set": { "tint": "#FF0000" } },
+            { "id": "g2", "name": "Two", "members": [], "set": { "tint": "#00FF00" } },
+            // A name of another quality level, or one that differs in case, is another name.
+            { "id": "g3", "name": "Three", "members": ["GJ_infoBtn_001-uhd.png", "gj_infobtn_001.png"],
+              "set": { "tint": "#0000FF" } }
+        ]
+    }));
+    let info = of(&project, INFO);
+    assert_eq!(
+        (info.tint.value, &info.tint.source),
+        (Some(Rgb([1, 1, 1])), &Source::Global)
+    );
+    assert!(info.groups.is_empty());
+    let trash = of(&project, TRASH);
+    assert_eq!(trash.tint.source, group_source("g1", "One"));
+    assert_eq!(trash.groups, ["g1"]);
+}
+
+#[test]
+fn groups_mix_with_none_and_with_saying_nothing() {
+    let groups = |upper: Value, lower: Value| {
+        project(json!({
+            "kinds": { "round.icon": { "tint": "#000003" } },
+            "groups": [
+                { "id": "up", "name": "Up", "members": [INFO], "set": upper },
+                { "id": "low", "name": "Low", "members": [INFO], "set": lower }
+            ]
+        }))
+    };
+    // The upper group says nothing about the tint: the lower group's value is used.
+    let button = of(
+        &groups(
+            json!({ "icon": { "scale": 2 } }),
+            json!({ "tint": "#000004" }),
+        ),
+        INFO,
+    );
+    assert_eq!(button.tint.source, group_source("low", "Low"));
+    // The upper group says "none": the lower group's value is hidden.
+    let button = of(
+        &groups(
+            json!({ "tint": { "none": true } }),
+            json!({ "tint": "#000004" }),
+        ),
+        INFO,
+    );
+    assert_eq!((button.tint.value, button.tint.cleared), (None, true));
+    assert_eq!(button.tint.source, group_source("up", "Up"));
+    // The lower group says "none" and the upper a value: the value.
+    let button = of(
+        &groups(
+            json!({ "tint": "#000005" }),
+            json!({ "tint": { "none": true } }),
+        ),
+        INFO,
+    );
+    assert_eq!(button.tint.value, Some(Rgb([0, 0, 5])));
+    // Neither says anything: the kind.
+    let button = of(&groups(json!({}), json!({})), INFO);
+    assert_eq!(button.tint.source, kind_source("round.icon"));
+    // A group beats the kind and the family even with "none".
+    let button = of(
+        &groups(json!({}), json!({ "tint": { "none": true } })),
+        INFO,
+    );
+    assert_eq!(button.tint.source, group_source("low", "Low"));
+}
+
+#[test]
+fn with_no_layer_the_built_in_values_and_the_preset_icon_are_used() {
+    let button = of(&project(json!({})), INFO);
+    assert_eq!(button.mode.value, Some(ButtonMode::Compose));
+    assert_eq!(button.mode.source, Source::BuiltIn);
+    assert_eq!(
+        (button.template.value.as_deref(), button.template.cleared),
+        (None, false)
+    );
+    assert_eq!(button.template.source, Source::BuiltIn);
+    assert_eq!(button.variant(), ButtonState::Normal);
+    assert_eq!(button.icon_set.value.as_deref(), Some("phosphor"));
+    assert_eq!(button.icon_set.source, Source::BuiltIn);
+    assert_eq!(button.icon.value, Some(IconChoice::Preset));
+    assert_eq!(
+        button.icon.source,
+        Source::Preset {
+            level: PresetLevel::Sprite
+        }
+    );
+    assert_eq!(
+        button.icon_pick,
+        IconPick::Bundled {
+            id: "phosphor:info".to_string(),
+            set: "phosphor".to_string(),
+            from_preset: true,
+            set_fallback: false,
+            trademark: false,
+        }
+    );
+    assert_eq!(button.tint.value, Some(Rgb::WHITE));
+    assert_eq!(button.tint.source, Source::BuiltIn);
+    assert_eq!(
+        (
+            button.icon_scale(),
+            button.icon_padding(),
+            button.icon_rotation()
+        ),
+        (1.0, 0.0, 0.0)
+    );
+    assert_eq!(
+        (button.icon_offset(), button.icon_flip()),
+        ([0.0, 0.0], Flip::None)
+    );
+    assert_eq!(button.label_text.value, None);
+    assert_eq!(
+        (
+            button.label_weight(),
+            button.label_italic(),
+            button.label_scale()
+        ),
+        (700, false, 1.0)
+    );
+    assert_eq!(button.label_color(), Rgb::WHITE);
+    assert_eq!(button.mass_fx_button.value, None);
+    assert_eq!(button.mass_fx_icon.value, None);
+    assert_eq!(button.art.value, None);
+    for source in [
+        &button.icon_scale.source,
+        &button.label_text.source,
+        &button.label_font.source,
+        &button.mass_fx_button.source,
+        &button.art.source,
+        &button.template_variant.source,
+    ] {
+        assert_eq!(source, &Source::BuiltIn);
+    }
+    // Nothing gives a template for a circle, so the button is kept.
+    assert_eq!(
+        button.outcome,
+        Outcome::Keep {
+            reason: KeepReason::NoTemplate
+        }
+    );
+}
+
+#[test]
+fn in_one_layer_a_states_value_beats_the_plain_value() {
+    let project = project(json!({
+        "kinds": { "round.toggle": {
+            "tint": "#FFFFFF",
+            "icon": { "scale": 1.2 },
+            "states": { "off": { "tint": "#808080" }, "on": { "tint": { "none": true } } }
+        } }
+    }));
+    let off = of(&project, AUDIO_OFF);
+    assert_eq!(off.button.state, ButtonState::Off);
+    assert_eq!(off.tint.value, Some(Rgb([128, 128, 128])));
+    assert_eq!(off.tint.state, Some(ButtonState::Off));
+    assert_eq!(off.tint.source, kind_source("round.toggle"));
+    // What the state block does not mention comes from the plain settings of the same layer.
+    assert_eq!((off.icon_scale(), off.icon_scale.state), (1.2, None));
+
+    let on = of(&project, AUDIO_ON);
+    assert_eq!(
+        (on.tint.value, on.tint.cleared, on.tint.state),
+        (None, true, Some(ButtonState::On))
+    );
+
+    // A sprite in another state does not see either block.
+    let other = "GJ_like2Btn2_001.png"; // round.toggle, disabled
+    assert_eq!(of(&project, other).button.state, ButtonState::Disabled);
+    assert_eq!(of(&project, other).tint.value, Some(Rgb::WHITE));
+    assert_eq!(of(&project, other).tint.state, None);
+}
+
+#[test]
+fn a_stronger_layers_plain_value_beats_a_weaker_layers_state_value() {
+    let project = project(json!({
+        "global": { "states": { "off": { "tint": "#111111" } } },
+        "families": { "round": { "states": { "off": { "tint": "#222222" } } } },
+        "kinds": { "round.toggle": { "states": { "off": { "tint": "#808080" } } } },
+        "groups": [{ "id": "g", "name": "G", "members": [AUDIO_ON], "set": { "states": { "off": { "tint": "#999999" } } } }],
+        "buttons": { AUDIO_OFF: { "tint": "#FF0000" } }
+    }));
+    let off = of(&project, AUDIO_OFF);
+    assert_eq!(off.tint.value, Some(Rgb([255, 0, 0])));
+    assert_eq!(
+        (off.tint.source.clone(), off.tint.state),
+        (Source::Button, None)
+    );
+
+    // Without the button's own value the kind's state value is next, then the family's.
+    let mut weaker = project.clone();
+    weaker.buttons.clear();
+    assert_eq!(
+        of(&weaker, AUDIO_OFF).tint.source,
+        kind_source("round.toggle")
+    );
+    weaker.kinds.clear();
+    assert_eq!(of(&weaker, AUDIO_OFF).tint.source, family_source("round"));
+    weaker.families.clear();
+    let from_global = of(&weaker, AUDIO_OFF);
+    assert_eq!(
+        (from_global.tint.source.clone(), from_global.tint.state),
+        (Source::Global, Some(ButtonState::Off))
+    );
+    // The group's block is for `off`, and its member is `on`.
+    assert_eq!(of(&project, AUDIO_ON).tint.source, Source::BuiltIn);
+}
+
+#[test]
+fn a_state_block_works_in_every_layer_and_for_the_normal_state() {
+    let project = project(json!({
+        "global": { "states": { "normal": { "icon": { "scale": 0.5 } } }, "icon": { "scale": 2.0 } },
+        "buttons": { AUDIO_OFF: { "states": { "off": { "icon": { "ref": { "none": true } } }, "on": { "tint": "#00FF00" } } } }
+    }));
+    let info = of(&project, INFO);
+    assert_eq!(
+        (info.icon_scale(), info.icon_scale.state),
+        (0.5, Some(ButtonState::Normal))
+    );
+    let off = of(&project, AUDIO_OFF);
+    assert_eq!((off.icon_scale(), off.icon_scale.state), (2.0, None));
+    assert_eq!(
+        (off.icon.cleared, off.icon.state),
+        (true, Some(ButtonState::Off))
+    );
+    assert_eq!(off.icon_pick, IconPick::None);
+    // The block for `on` is not for this button.
+    assert_eq!(off.tint.source, Source::BuiltIn);
+}
+
+#[test]
+fn catalog_defaults_sit_between_the_family_and_the_global_layer() {
+    // A logo keeps its art whatever the global layer says.
+    let global = project(json!({ "global": {
+        "mode": "compose", "template": { "id": hex("1a") }, "icon": { "ref": "lucide:rocket" }
+    } }));
+    let discord = of(&global, DISCORD);
+    assert!(discord.button.brand);
+    assert_eq!(discord.mode.value, Some(ButtonMode::KeepOriginal));
+    assert_eq!(
+        discord.mode.source,
+        Source::Catalog {
+            level: CatalogLevel::Sprite
+        }
+    );
+    assert_eq!(
+        discord.outcome,
+        Outcome::Keep {
+            reason: KeepReason::KeepOriginal
+        }
+    );
+    // The same global layer does reach a button that is no logo.
+    assert_eq!(of(&global, FRIENDS).mode.source, Source::Global);
+    assert_eq!(of(&global, FRIENDS).outcome, Outcome::Generate);
+
+    // The family, the kind, a group and the button each beat the catalog.
+    for layers in [
+        json!({ "families": { "square": { "mode": "compose" } } }),
+        json!({ "kinds": { "square.social": { "mode": "compose" } } }),
+        json!({ "groups": [{ "id": "g", "name": "G", "members": [DISCORD], "set": { "mode": "compose" } }] }),
+        json!({ "buttons": { DISCORD: { "mode": "compose" } } }),
+    ] {
+        let mut with_template = layers.clone();
+        with_template["global"] = json!({ "template": { "id": hex("1a") } });
+        let discord = of(&project(with_template), DISCORD);
+        assert_eq!(discord.mode.value, Some(ButtonMode::Compose), "{layers}");
+        assert_ne!(
+            discord.mode.source,
+            Source::Catalog {
+                level: CatalogLevel::Sprite
+            }
+        );
+        assert_eq!(discord.outcome, Outcome::Generate, "{layers}");
+        // Its preset icon is a company's logo, and is marked as one.
+        assert!(
+            matches!(
+                discord.icon_pick,
+                IconPick::Bundled {
+                    trademark: true,
+                    ..
+                }
+            ),
+            "{layers}"
+        );
+    }
+
+    // A brand in a kind that is generated by default is still kept.
+    let ng = of(&global, "GJ_ngBtn_001.png");
+    assert_eq!(ng.button.kind, "round.icon");
+    assert_eq!(
+        ng.mode.source,
+        Source::Catalog {
+            level: CatalogLevel::Sprite
+        }
+    );
+}
+
+#[test]
+fn a_text_button_has_its_words_and_no_icon_unless_a_layer_above_the_catalog_says_so() {
+    let plain = of(&project(json!({})), FREE_LEVELS);
+    assert_eq!(
+        plain.label_text.value.as_deref(),
+        plain.button.label.as_deref()
+    );
+    assert!(plain.label_text.value.is_some());
+    assert_eq!(
+        plain.label_text.source,
+        Source::Catalog {
+            level: CatalogLevel::Sprite
+        }
+    );
+    assert_eq!(
+        (plain.icon.cleared, &plain.icon.source),
+        (
+            true,
+            &Source::Catalog {
+                level: CatalogLevel::Kind
+            }
+        )
+    );
+    assert_eq!(plain.icon_pick, IconPick::None);
+    // It still has a preset icon to offer.
+    assert!(plain.preset.is_some());
+
+    // An icon for the whole menu does not land on text buttons.
+    let global = project(
+        json!({ "global": { "icon": { "ref": "lucide:rocket" }, "label": { "text": "Hi" } } }),
+    );
+    let button = of(&global, FREE_LEVELS);
+    assert_eq!(button.icon_pick, IconPick::None);
+    assert_eq!(
+        button.label_text.source,
+        Source::Catalog {
+            level: CatalogLevel::Sprite
+        }
+    );
+    // An icon button gets the global label, since the catalog says nothing about its label.
+    assert_eq!(of(&global, INFO).label_text.value.as_deref(), Some("Hi"));
+
+    // The kind can ask for the preset icon, and change or remove the words.
+    let kind = project(json!({ "kinds": { "main.crossText": {
+        "icon": { "ref": "preset" }, "label": { "text": { "none": true } }
+    } } }));
+    let button = of(&kind, FREE_LEVELS);
+    assert!(matches!(
+        button.icon_pick,
+        IconPick::Bundled {
+            from_preset: true,
+            ..
+        }
+    ));
+    assert_eq!(
+        (
+            button.label_text.value.as_deref(),
+            button.label_text.cleared
+        ),
+        (None, true)
+    );
+}
+
+#[test]
+fn a_template_for_every_shape_beats_a_template_for_one_shape_in_the_same_layer_only() {
+    let one = hex("1a");
+    let circle = hex("2b");
+    let square = hex("3c");
+    let same_layer = project(json!({ "global": {
+        "template": { "id": one, "shapes": { "circle": circle, "roundedSquare": square } }
+    } }));
+    assert_eq!(
+        of(&same_layer, INFO).template.value.as_deref(),
+        Some(one.as_str())
+    );
+
+    let set_only = project(json!({ "global": {
+        "template": { "shapes": { "circle": circle, "roundedSquare": square } }
+    } }));
+    assert_eq!(of(&set_only, INFO).button.shape, Shape::Circle);
+    assert_eq!(
+        of(&set_only, INFO).template.value.as_deref(),
+        Some(circle.as_str())
+    );
+    assert_eq!(
+        of(&set_only, FRIENDS).template.value.as_deref(),
+        Some(square.as_str())
+    );
+    // No template for a cross in the set: the button is kept, and says why.
+    let play = of(&set_only, "GJ_playBtn_001.png");
+    assert_eq!(
+        (play.template.value.as_deref(), play.template.cleared),
+        (None, false)
+    );
+    assert_eq!(
+        play.outcome,
+        Outcome::Keep {
+            reason: KeepReason::NoTemplate
+        }
+    );
+
+    // A stronger layer's template for the shape beats a weaker layer's template for every shape.
+    let stronger_set = project(json!({
+        "global": { "template": { "id": one } },
+        "families": { "round": { "template": { "shapes": { "circle": circle, "cross": square } } } }
+    }));
+    let info = of(&stronger_set, INFO);
+    assert_eq!(info.template.value.as_deref(), Some(circle.as_str()));
+    assert_eq!(info.template.source, family_source("round"));
+    // A stronger layer with templates for other shapes only says nothing about a circle.
+    let other_shapes = project(json!({
+        "global": { "template": { "id": one } },
+        "families": { "round": { "template": { "shapes": { "long": square } } } }
+    }));
+    assert_eq!(of(&other_shapes, INFO).template.source, Source::Global);
+
+    // "None" for the shape: the button is drawn without a base.
+    let cleared = project(json!({
+        "global": { "template": { "id": one } },
+        "kinds": { "round.icon": { "template": { "shapes": { "circle": { "none": true } } } } }
+    }));
+    let info = of(&cleared, INFO);
+    assert_eq!(
+        (info.template.value.as_deref(), info.template.cleared),
+        (None, true)
+    );
+    assert_eq!(info.outcome, Outcome::Generate);
+
+    // A state's template in a layer beats that layer's plain template.
+    let by_state = project(json!({ "kinds": { "round.toggle": {
+        "template": { "id": one }, "states": { "off": { "template": { "shapes": { "circle": circle } } } }
+    } } }));
+    assert_eq!(
+        of(&by_state, AUDIO_OFF).template.value.as_deref(),
+        Some(circle.as_str())
+    );
+    assert_eq!(
+        of(&by_state, AUDIO_ON).template.value.as_deref(),
+        Some(one.as_str())
+    );
+}
+
+#[test]
+fn the_template_variant_is_the_buttons_state_unless_a_layer_says_otherwise() {
+    assert_eq!(
+        of(&project(json!({})), AUDIO_OFF).variant(),
+        ButtonState::Off
+    );
+    let set =
+        project(json!({ "buttons": { AUDIO_OFF: { "template": { "variant": "disabled" } } } }));
+    assert_eq!(of(&set, AUDIO_OFF).variant(), ButtonState::Disabled);
+    let cleared = project(json!({
+        "global": { "template": { "variant": "disabled" } },
+        "buttons": { AUDIO_OFF: { "template": { "variant": { "none": true } } } }
+    }));
+    assert_eq!(of(&cleared, AUDIO_OFF).variant(), ButtonState::Off);
+}
+
+#[test]
+fn the_preset_icon_is_the_weakest_layer_and_every_layer_can_replace_or_remove_it() {
+    let layers = user_layers();
+    for (name, source) in &layers {
+        let replaced = of(
+            &layered(&[(name, json!({ "icon": { "ref": "lucide:rocket" } }))]),
+            INFO,
+        );
+        assert_eq!(&replaced.icon.source, source, "{name}");
+        assert!(
+            matches!(&replaced.icon_pick, IconPick::Bundled { id, from_preset: false, .. } if id == "lucide:rocket"),
+            "{name}"
+        );
+        // What "reset to preset" would give is still known.
+        assert_eq!(
+            replaced.preset.as_ref().map(|preset| preset.icon.as_str()),
+            Some("phosphor:info")
+        );
+
+        let removed = of(
+            &layered(&[(name, json!({ "icon": { "ref": { "none": true } } }))]),
+            INFO,
+        );
+        assert_eq!(
+            (&removed.icon.source, removed.icon.cleared),
+            (source, true),
+            "{name}"
+        );
+        assert_eq!(removed.icon_pick, IconPick::None, "{name}");
+
+        // "preset" in a stronger layer brings the preset icon back over a weaker layer's icon.
+        if *name != "global" {
+            let back = of(
+                &layered(&[
+                    ("global", json!({ "icon": { "ref": "lucide:rocket" } })),
+                    (name, json!({ "icon": { "ref": "preset" } })),
+                ]),
+                INFO,
+            );
+            assert_eq!(&back.icon.source, source, "{name}");
+            assert!(
+                matches!(&back.icon_pick, IconPick::Bundled { id, from_preset: true, .. } if id == "phosphor:info")
+            );
+        }
+    }
+}
+
+#[test]
+fn the_icon_set_changes_every_preset_icon_under_it_and_an_exact_icon_still_wins() {
+    let project = project(json!({
+        "families": { "round": { "icon": { "set": "lucide" } } },
+        "buttons": { DELETE: { "icon": { "ref": "tabler:trash" } } }
+    }));
+    let info = of(&project, INFO);
+    assert!(
+        matches!(&info.icon_pick, IconPick::Bundled { id, set, from_preset: true, set_fallback: false, .. }
+        if id == "lucide:info" && set == "lucide")
+    );
+    assert_eq!(
+        info.icon.source,
+        Source::Preset {
+            level: PresetLevel::Sprite
+        }
+    );
+    // Another family is not touched.
+    assert!(
+        matches!(&of(&project, FRIENDS).icon_pick, IconPick::Bundled { set, .. } if set == "phosphor")
+    );
+    // An exact icon is not remapped by the set.
+    assert!(
+        matches!(&of(&project, DELETE).icon_pick, IconPick::Bundled { id, .. } if id == "tabler:trash")
+    );
+
+    // A set without the meaning falls back to the preset's own set, and says so.
+    let lucide = super::project::Project::from_json(
+        &json!({ "schema": 1, "id": "t", "name": "T", "catalogVersion": "gd-2.2-1",
+                 "kinds": { "square.social": { "mode": "compose", "icon": { "set": "lucide" } } } })
+        .to_string(),
+    )
+    .expect("project");
+    assert!(matches!(&of(&lucide, DISCORD).icon_pick,
+        IconPick::Bundled { set, set_fallback: true, trademark: true, .. } if set == "phosphor"));
+    // "None" for the set is the default set.
+    let cleared = self::project(json!({
+        "global": { "icon": { "set": "lucide" } },
+        "buttons": { INFO: { "icon": { "set": { "none": true } } } }
+    }));
+    assert!(
+        matches!(&of(&cleared, INFO).icon_pick, IconPick::Bundled { id, .. } if id == "phosphor:info")
+    );
+}
+
+#[test]
+fn an_icon_this_version_does_not_have_is_reported_and_a_users_icon_is_passed_on() {
+    let asset = hex("9f");
+    let project = project(json!({ "buttons": {
+        INFO: { "icon": { "ref": "phosphor:not-an-icon" } },
+        TRASH: { "icon": { "ref": format!("user:{asset}") } }
+    } }));
+    assert_eq!(
+        of(&project, INFO).icon_pick,
+        IconPick::Missing {
+            id: "phosphor:not-an-icon".to_string()
+        }
+    );
+    assert_eq!(of(&project, TRASH).icon_pick, IconPick::User { asset });
+}
+
+#[test]
+fn resetting_a_buttons_icon_returns_it_to_the_layers_below_or_to_the_preset() {
+    let mut project = project(json!({
+        "groups": [{ "id": "g", "name": "Danger", "members": [DELETE, TRASH], "set": { "icon": { "ref": "tabler:trash" } } }],
+        "buttons": {
+            DELETE: { "icon": { "ref": "lucide:rocket", "scale": 1.3 }, "tint": "#FF0000" },
+            INFO: { "icon": { "ref": "lucide:rocket" }, "states": { "normal": { "icon": { "ref": "lucide:star" } } } }
+        }
+    }));
+    // Reset: the button's own icon goes, and its other settings stay.
+    project.reset_icons_to_preset(&[DELETE.to_string(), INFO.to_string()], false);
+    let delete = of(&project, DELETE);
+    assert_eq!(delete.icon.source, group_source("g", "Danger"));
+    assert_eq!(
+        (delete.icon_scale(), delete.tint.value),
+        (1.3, Some(Rgb([255, 0, 0])))
+    );
+    let info = of(&project, INFO);
+    assert_eq!(
+        info.icon.source,
+        Source::Preset {
+            level: PresetLevel::Sprite
+        }
+    );
+    assert!(
+        !project.buttons.contains_key(INFO),
+        "nothing of the button's own is left"
+    );
+
+    // Forced: the preset icon, whatever the group says.
+    project.reset_icons_to_preset(&[DELETE.to_string(), TRASH.to_string()], true);
+    for name in [DELETE, TRASH] {
+        let button = of(&project, name);
+        assert_eq!(button.icon.source, Source::Button, "{name}");
+        assert!(
+            matches!(&button.icon_pick, IconPick::Bundled { from_preset: true, set, .. } if set == "phosphor"),
+            "{name}"
+        );
+    }
+    assert_eq!(of(&project, DELETE).icon_scale(), 1.3);
+}
+
+#[test]
+fn the_worked_example_of_the_analysis() {
+    let neon = hex("1a");
+    let slate = hex("2b");
+    let project = project(json!({
+        "global": {
+            "template": { "shapes": { "circle": neon, "roundedSquare": neon } },
+            "icon": { "set": "phosphor", "scale": 1.0 },
+            "tint": "#FFFFFF",
+            "massFx": { "button": { "effects": [{ "type": "outerGlow" }] } }
+        },
+        "families": { "square": { "template": { "shapes": { "roundedSquare": slate } } } },
+        "groups": [
+            { "id": "g1", "name": "Danger", "members": [DELETE, TRASH],
+              "set": { "tint": "#FF4D4D", "massFx": { "button": { "none": true } } } }
+        ],
+        "buttons": { DELETE: { "icon": { "ref": "lucide:trash" } } }
+    }));
+    let danger = group_source("g1", "Danger");
+
+    let info = of(&project, INFO);
+    assert_eq!(
+        (info.template.value.as_deref(), &info.template.source),
+        (Some(neon.as_str()), &Source::Global)
+    );
+    assert!(
+        matches!(&info.icon_pick, IconPick::Bundled { id, from_preset: true, .. } if id == "phosphor:info")
+    );
+    assert_eq!(
+        (info.tint.value, &info.tint.source),
+        (Some(Rgb::WHITE), &Source::Global)
+    );
+    assert!(info.mass_fx_button.value.is_some());
+    assert_eq!(info.mass_fx_button.source, Source::Global);
+
+    let friends = of(&project, FRIENDS);
+    assert_eq!(
+        (friends.template.value.as_deref(), &friends.template.source),
+        (Some(slate.as_str()), &family_source("square"))
+    );
+    assert!(
+        matches!(&friends.icon_pick, IconPick::Bundled { set, from_preset: true, .. } if set == "phosphor")
+    );
+    assert_eq!(friends.tint.source, Source::Global);
+
+    let trash = of(&project, TRASH);
+    assert_eq!(trash.template.source, Source::Global);
+    assert!(matches!(&trash.icon_pick, IconPick::Bundled { id, .. } if id == "phosphor:trash"));
+    assert_eq!(
+        (trash.tint.value, &trash.tint.source),
+        (Some(Rgb([255, 77, 77])), &danger)
+    );
+    assert_eq!(
+        (
+            trash.mass_fx_button.value.is_some(),
+            trash.mass_fx_button.cleared,
+            &trash.mass_fx_button.source
+        ),
+        (false, true, &danger)
+    );
+
+    let delete = of(&project, DELETE);
+    assert!(
+        matches!(&delete.icon_pick, IconPick::Bundled { id, from_preset: false, .. } if id == "lucide:trash")
+    );
+    assert_eq!(delete.icon.source, Source::Button);
+    assert_eq!(
+        (delete.tint.value, &delete.tint.source),
+        (Some(Rgb([255, 77, 77])), &danger)
+    );
+    assert!(delete.mass_fx_button.cleared);
+
+    let discord = of(&project, DISCORD);
+    assert_eq!(
+        discord.outcome,
+        Outcome::Keep {
+            reason: KeepReason::KeepOriginal
+        }
+    );
+    assert_eq!(
+        discord.mode.source,
+        Source::Catalog {
+            level: CatalogLevel::Sprite
+        }
+    );
+
+    // A yellow global tint changes the first two and not the red ones.
+    let mut yellow = project.clone();
+    yellow.global.tint = super::settings::Setting::Set(Rgb([255, 255, 0]));
+    assert_eq!(of(&yellow, INFO).tint.value, Some(Rgb([255, 255, 0])));
+    assert_eq!(of(&yellow, FRIENDS).tint.value, Some(Rgb([255, 255, 0])));
+    assert_eq!(of(&yellow, TRASH).tint.value, Some(Rgb([255, 77, 77])));
+    assert_eq!(of(&yellow, DELETE).tint.value, Some(Rgb([255, 77, 77])));
+
+    // Resetting the icon of the delete button gives its preset icon back, and it stays red.
+    let mut reset = project.clone();
+    reset.reset_icons_to_preset(&[DELETE.to_string()], false);
+    let delete = of(&reset, DELETE);
+    assert!(
+        matches!(&delete.icon_pick, IconPick::Bundled { set, from_preset: true, .. } if set == "phosphor")
+    );
+    assert_eq!(delete.tint.value, Some(Rgb([255, 77, 77])));
+}
+
+#[test]
+fn a_mass_fx_style_is_taken_whole_from_one_layer() {
+    let project = project(json!({
+        "global": { "massFx": { "icon": { "effects": [{ "type": "stroke", "size": 9 }, { "type": "dropShadow" }] } } },
+        "buttons": { INFO: { "massFx": { "icon": { "effects": [{ "type": "outerGlow" }] } } } }
+    }));
+    let own = of(&project, INFO).mass_fx_icon.value.expect("style");
+    assert_eq!(
+        own.effects.len(),
+        1,
+        "the global stroke and shadow are not mixed in"
+    );
+    let global = of(&project, TRASH).mass_fx_icon.value.expect("style");
+    assert_eq!(global.effects.len(), 2);
+}
+
+#[test]
+fn what_is_drawn_follows_the_mode_the_template_and_what_there_is_to_draw() {
+    let template = json!({ "template": { "id": hex("1a") } });
+    let outcome = |layers: Value, name: &str| of(&project(layers), name).outcome;
+    let keep = |reason| Outcome::Keep { reason };
+
+    // Editor glyphs and game-mode buttons are never generated, whatever is set.
+    let forced = json!({ "global": template, "buttons": { BALL: { "mode": "compose", "template": { "id": hex("1a") } } } });
+    assert_eq!(outcome(forced, BALL), keep(KeepReason::NotInV1));
+    assert!(!of(&project(json!({})), BALL).button.enabled_in_v1);
+
+    // A blank base needs a template.
+    assert_eq!(outcome(json!({}), PLAIN), keep(KeepReason::NoTemplate));
+    assert_eq!(
+        outcome(json!({ "global": template }), PLAIN),
+        Outcome::Generate
+    );
+    assert_eq!(
+        outcome(
+            json!({ "global": { "template": { "id": { "none": true } } } }),
+            PLAIN
+        ),
+        keep(KeepReason::NothingToDraw)
+    );
+
+    // "None" for the mode is the same as keeping the original.
+    assert_eq!(
+        outcome(
+            json!({ "global": template, "buttons": { INFO: { "mode": { "none": true } } } }),
+            INFO
+        ),
+        keep(KeepReason::KeepOriginal)
+    );
+
+    // Icon only: an icon or a label, or nothing to draw.
+    assert_eq!(
+        outcome(json!({ "buttons": { INFO: { "mode": "iconOnly" } } }), INFO),
+        Outcome::Generate
+    );
+    assert_eq!(
+        outcome(
+            json!({ "buttons": { INFO: { "mode": "iconOnly", "icon": { "ref": { "none": true } } } } }),
+            INFO
+        ),
+        keep(KeepReason::NothingToDraw)
+    );
+    assert_eq!(
+        outcome(
+            json!({ "buttons": { INFO: { "mode": "iconOnly", "icon": { "ref": { "none": true } }, "label": { "text": "Info" } } } }),
+            INFO
+        ),
+        Outcome::Generate
+    );
+    assert_eq!(
+        outcome(
+            json!({ "buttons": { INFO: { "mode": "iconOnly", "icon": { "ref": { "none": true } }, "label": { "text": "  " } } } }),
+            INFO
+        ),
+        keep(KeepReason::NothingToDraw)
+    );
+
+    // Custom art needs the art.
+    assert_eq!(
+        outcome(
+            json!({ "buttons": { DISCORD: { "mode": "customArt" } } }),
+            DISCORD
+        ),
+        keep(KeepReason::NoArt)
+    );
+    assert_eq!(
+        outcome(
+            json!({ "buttons": { DISCORD: { "mode": "customArt", "art": hex("3c") } } }),
+            DISCORD
+        ),
+        Outcome::Generate
+    );
+    assert_eq!(
+        outcome(
+            json!({ "global": { "art": hex("3c") }, "buttons": { DISCORD: { "mode": "customArt", "art": { "none": true } } } }),
+            DISCORD
+        ),
+        keep(KeepReason::NoArt)
+    );
+}
+
+#[test]
+fn numbers_out_of_range_are_brought_into_range() {
+    let project = project(json!({ "buttons": { INFO: {
+        "icon": { "scale": 99, "padding": 3, "offset": [-7, 7], "rotation": 9999 },
+        "label": {
+            "scale": 0, "weight": 5000,
+            "stroke": { "color": "#000000", "width": 4 },
+            "shadow": { "color": "#000000", "opacity": 7, "offset": [3, -3], "blur": 2 }
+        }
+    } } }));
+    let button = of(&project, INFO);
+    assert_eq!(
+        (
+            button.icon_scale(),
+            button.icon_padding(),
+            button.icon_rotation()
+        ),
+        (4.0, 0.45, 360.0)
+    );
+    assert_eq!(button.icon_offset(), [-1.0, 1.0]);
+    assert_eq!((button.label_scale(), button.label_weight()), (0.1, 900));
+    assert_eq!(button.label_stroke.value.expect("stroke").width, 0.5);
+    let shadow = button.label_shadow.value.expect("shadow");
+    assert_eq!(
+        (shadow.opacity, shadow.offset, shadow.blur),
+        (1.0, [1.0, -1.0], 0.5)
+    );
+}
+
+#[test]
+fn every_catalog_sprite_resolves_and_a_new_project_generates_nothing_without_a_template() {
+    let new = Project::new("New");
+    let all = resolve_catalog(&new);
+    assert_eq!(all.len(), 732);
+    assert!(
+        all.iter().all(|button| !button.generates()),
+        "no template yet"
+    );
+    assert!(all.iter().all(|button| button.preset.is_some()));
+    assert_eq!(resolve_sprite(&new, "not_a_sprite.png"), None);
+
+    // With a template for every shape, the kinds that are on by default are generated and the
+    // rest are kept for the reason the catalog gives.
+    let mut with_templates = new.clone();
+    for shape in [
+        Shape::Circle,
+        Shape::RoundedSquare,
+        Shape::Card,
+        Shape::Cross,
+        Shape::Long,
+        Shape::Tab,
+    ] {
+        with_templates
+            .global
+            .template
+            .shapes
+            .insert(shape, super::settings::Setting::Set(hex("1a")));
+    }
+    let all = resolve_catalog(&with_templates);
+    let catalog = catalog();
+    for button in &all {
+        let kind = catalog.kind(&button.button.kind).expect("kind");
+        let expected = if !kind.enabled_in_v1 {
+            Outcome::Keep {
+                reason: KeepReason::NotInV1,
+            }
+        } else if button.button.brand || kind.default_mode == ButtonMode::KeepOriginal {
+            Outcome::Keep {
+                reason: KeepReason::KeepOriginal,
+            }
+        } else {
+            Outcome::Generate
+        };
+        assert_eq!(button.outcome, expected, "{}", button.button.name);
+    }
+    let generated = all.iter().filter(|button| button.generates()).count();
+    assert!(
+        generated > 150,
+        "{generated} buttons are generated by default"
+    );
+    let not_in_v1 = all
+        .iter()
+        .filter(|b| {
+            b.outcome
+                == Outcome::Keep {
+                    reason: KeepReason::NotInV1,
+                }
+        })
+        .count();
+    assert_eq!(not_in_v1, 267);
+}
+
+#[test]
+fn a_sprite_outside_the_catalog_resolves_through_the_same_layers_without_a_preset() {
+    let button = ButtonInfo {
+        name: "geode.loader/baseCircle_Big_Green.png".to_string(),
+        kind: "geode.circle".to_string(),
+        family: "geode".to_string(),
+        shape: Shape::Circle,
+        contents: super::catalog::Contents::None,
+        state: ButtonState::Normal,
+        default_mode: ButtonMode::BaseOnly,
+        enabled_in_v1: true,
+        not_in_v1_reason: None,
+        brand: false,
+        label: None,
+        no_icon: false,
+        cataloged: false,
+    };
+    let project = project(json!({
+        "global": { "template": { "shapes": { "circle": hex("1a") } } },
+        "families": { "geode": { "tint": "#00FF00" } },
+        "kinds": { "geode.circle": { "icon": { "scale": 0.9 } } },
+        "groups": [{ "id": "g", "name": "G", "members": [button.name], "set": { "label": { "text": "Mods" } } }]
+    }));
+    let resolved = resolve(&project, &button);
+    assert_eq!(resolved.mode.value, Some(ButtonMode::BaseOnly));
+    assert_eq!(resolved.outcome, Outcome::Generate);
+    assert_eq!(resolved.tint.source, family_source("geode"));
+    assert_eq!(resolved.icon_scale.source, kind_source("geode.circle"));
+    assert_eq!(resolved.label_text.source, group_source("g", "G"));
+    assert_eq!(resolved.preset, None);
+    assert_eq!(resolved.icon_pick, IconPick::None);
+    // An exact icon works; "preset" has nothing to give.
+    let mut with_icon = project.clone();
+    with_icon.buttons.insert(
+        button.name.clone(),
+        serde_json::from_value(json!({ "mode": "compose", "icon": { "ref": "lucide:rocket" } }))
+            .expect("layer"),
+    );
+    assert!(matches!(
+        resolve(&with_icon, &button).icon_pick,
+        IconPick::Bundled { .. }
+    ));
+    with_icon.buttons.insert(
+        button.name.clone(),
+        serde_json::from_value(json!({ "mode": "compose", "icon": { "ref": "preset" } }))
+            .expect("layer"),
+    );
+    assert_eq!(resolve(&with_icon, &button).icon_pick, IconPick::None);
+}
+
+#[test]
+fn a_resolved_button_is_written_for_the_screen_with_value_and_source() {
+    let project = project(json!({
+        "groups": [{ "id": "g1", "name": "Danger", "members": [TRASH], "set": { "tint": "#FF4D4D", "massFx": { "button": { "none": true } } } }]
+    }));
+    let value = serde_json::to_value(of(&project, TRASH)).expect("json");
+    assert_eq!(value["button"]["name"], json!(TRASH));
+    assert_eq!(value["button"]["enabledInV1"], json!(true));
+    assert_eq!(
+        value["tint"],
+        json!({ "value": "#FF4D4D", "source": { "layer": "group", "id": "g1", "name": "Danger" }, "state": null, "cleared": false })
+    );
+    assert_eq!(value["massFxButton"]["value"], Value::Null);
+    assert_eq!(value["massFxButton"]["cleared"], json!(true));
+    assert_eq!(
+        value["icon"],
+        json!({ "value": "preset", "source": { "layer": "preset", "level": "sprite" }, "state": null, "cleared": false })
+    );
+    assert_eq!(value["iconPick"]["kind"], json!("bundled"));
+    assert_eq!(value["iconPick"]["fromPreset"], json!(true));
+    assert_eq!(value["mode"]["source"], json!({ "layer": "builtIn" }));
+    assert_eq!(
+        value["outcome"],
+        json!({ "kind": "keep", "reason": "noTemplate" })
+    );
+    assert_eq!(value["preset"]["icon"], json!("phosphor:trash"));
+    assert_eq!(value["iconSet"]["source"], json!({ "layer": "builtIn" }));
+}
+
+#[test]
+fn a_kind_that_is_kept_by_default_is_not_switched_on_by_the_global_layer() {
+    const FACE: &str = "diffIcon_00_btn_001.png"; // difficulty.face: kept, opt in as icon only
+    let global =
+        project(json!({ "global": { "mode": "compose", "template": { "id": hex("1a") } } }));
+    let face = of(&global, FACE);
+    assert_eq!(face.mode.value, Some(ButtonMode::KeepOriginal));
+    assert_eq!(
+        face.mode.source,
+        Source::Catalog {
+            level: CatalogLevel::Kind
+        }
+    );
+    // A kind that is generated by default does follow the global mode.
+    let info = of(&project(json!({ "global": { "mode": "iconOnly" } })), INFO);
+    assert_eq!(
+        (info.mode.value, &info.mode.source),
+        (Some(ButtonMode::IconOnly), &Source::Global)
+    );
+    assert_eq!(info.outcome, Outcome::Generate);
+
+    // The user opts the kind in on the kind itself, with the mode the catalog suggests.
+    let kind = catalog().kind("difficulty.face").expect("kind");
+    assert_eq!(kind.opt_in_mode, ButtonMode::IconOnly);
+    let opted_in = project(json!({ "kinds": { "difficulty.face": { "mode": "iconOnly" } } }));
+    let face = of(&opted_in, FACE);
+    assert_eq!(face.mode.source, kind_source("difficulty.face"));
+    // Its contents are a drawing, so the catalog gives it no icon; with one it is generated.
+    assert_eq!(
+        face.outcome,
+        Outcome::Keep {
+            reason: KeepReason::NothingToDraw
+        }
+    );
+    let with_icon = project(
+        json!({ "kinds": { "difficulty.face": { "mode": "iconOnly", "icon": { "ref": "preset" } } } }),
+    );
+    assert_eq!(of(&with_icon, FACE).outcome, Outcome::Generate);
+}
