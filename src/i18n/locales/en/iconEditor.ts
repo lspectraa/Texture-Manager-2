@@ -145,7 +145,6 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "Extra and capsule",
-    fitTitle: "Quality and pixel art",
     showPreview: "Show preview",
     apply: "Apply to icon",
     applying: "Applying…",

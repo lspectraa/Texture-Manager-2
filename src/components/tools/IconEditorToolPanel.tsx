@@ -128,9 +128,9 @@ import {
 } from "../../utils/iconEditorIconFx";
 import { useIconFxPreview } from "../../hooks/useIconFxPreview";
 import { useStageFitAboveSheet } from "../../hooks/useStageFitAboveSheet";
-import { useMassFxHistory } from "../../hooks/useMassFxHistory";
+import { useDrawnOptions } from "../../hooks/useCustomPatterns";
+import { useIconFxHistory } from "../../hooks/useMassFxHistory";
 import {
-  ICON_FX_STORAGE_KEY,
   hasMassFxSpriteType,
   massFxStyleDoesSomething,
   type MassFxOptions,
@@ -1157,7 +1157,7 @@ export function IconEditorToolPanel() {
     Record<string, PendingFrameTextureEdit>
   >({});
   const [generatedGlowFrames, setGeneratedGlowFrames] = useState<GeneratedGlowFrame[]>([]);
-  const [iconFxHistory, dispatchIconFx] = useMassFxHistory(ICON_FX_STORAGE_KEY);
+  const [iconFxHistory, dispatchIconFx] = useIconFxHistory();
   /** The sprites with the Icon FX style, while the preview shows them. */
   const [iconFxDrawing, setIconFxDrawing] = useState<IconFxDrawing | null>(null);
   const [iconFxPreviewOn, setIconFxPreviewOn] = useState(true);
@@ -3166,19 +3166,11 @@ export function IconEditorToolPanel() {
     }
     return {
       plistPath: sheetInfo?.plistPath ?? null,
-      sheet: currentSheetStem || renameValue.trim() || DEFAULT_SHEET_STEM,
       sprites,
     };
-  }, [
-    currentSheetStem,
-    fullFrameCanvases,
-    iconFxFrameNames,
-    pendingTextureEdits,
-    renameValue,
-    sheetInfo?.plistPath,
-  ]);
+  }, [fullFrameCanvases, iconFxFrameNames, pendingTextureEdits, sheetInfo?.plistPath]);
   const iconFxKey = useMemo(() => (iconFxIcon ? iconFxIconKey(iconFxIcon) : null), [iconFxIcon]);
-  const iconFxOptions = iconFxHistory.present;
+  const iconFxOptions = useDrawnOptions(iconFxHistory.present);
   const iconFxHasEffect = massFxStyleDoesSomething(iconFxOptions.style);
   const iconFxHasSpriteType = hasMassFxSpriteType(iconFxOptions);
   const iconFxOpen = mobileShell

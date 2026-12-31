@@ -1,13 +1,16 @@
 //! Icon FX: the style of a run on the sprites of the one icon the Icon Editor has open.
 //!
-//! It draws with the code of the batch, so an icon looks the same whichever tool styled it. No file
-//! is read or written: the editor sends the sprites as it shows them, edits that are not saved yet
-//! included, and keeps what it gets back until the user saves.
+//! It draws with the code of the batch, at the icon's own size: a pixel of the style is a pixel of
+//! the icon, whatever the quality of its sheet. The options' `scale_with_quality` is for a run,
+//! which has every quality of an icon to match, and is not read here. No file of the icon is read or
+//! written: the editor sends the sprites as it shows them, edits that are not saved yet included,
+//! and keeps what it gets back until the user saves.
 //!
 //! The editor sends the sprites once. The answer names them with a token, and while the style
 //! is changed the editor sends only that: the sprites are not sent, decoded and cleared of loose
 //! pixels again for every step of a slider.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use image::RgbaImage;
@@ -15,7 +18,8 @@ use plist::{Dictionary, Value};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::batch::{ensure_changes_something, pixel_scale_for_stem, skips_frame};
+use super::batch::skips_frame;
+use super::custom_patterns;
 use super::pixel_art::KeptSheet;
 use super::style::MassFxOptions;
 use crate::core::errors::AppError;
@@ -172,17 +176,20 @@ fn keep(token: &str, sheet: KeptSheet) -> Arc<KeptSheet> {
     sheet
 }
 
-/// The style of `options` on the sprites of an icon, drawn as a run draws the sheet `sheet_stem`.
+/// The style of `options` on the sprites of an icon, at the icon's own size. The custom patterns it
+/// uses are those of the app folder `root`.
 ///
 /// The icon is `sprites` when they are sent, and else the sprites the engine holds for `token`.
 /// When it holds none, the answer has no result and the editor sends the sprites.
 pub fn draw_icon_fx(
-    sheet_stem: &str,
     sprites: Option<&[IconFxSprite]>,
     token: Option<&str>,
     options: &MassFxOptions,
+    root: &Path,
 ) -> Result<IconFxAnswer, AppError> {
-    ensure_changes_something(options)?;
+    let resolved = custom_patterns::resolve(options, root);
+    resolved.ensure_changes_something()?;
+    let options = &resolved.options;
     let (token, sheet) = match (sprites, token) {
         (Some(sprites), _) => {
             let token = token_of(sprites);
@@ -209,24 +216,25 @@ pub fn draw_icon_fx(
     };
     Ok(IconFxAnswer {
         token,
-        result: Some(styled(sheet_stem, &sheet, options)?),
+        result: Some(styled(&sheet, options)?),
     })
 }
 
-/// `sprites` with the style of `options`, drawn as a run draws the sheet `sheet_stem`: loose pixels
-/// are cleared first, and the limits of [`super::memory`] hold. Nothing of it is kept: this is
-/// the question with the sprites in it, as the tests and the benchmarks ask it.
+/// `sprites` with the style of `options`, as [`draw_icon_fx`] draws them: loose pixels are cleared
+/// first, and the limits of [`super::memory`] hold. Nothing of it is kept: this is the question
+/// with the sprites in it, as the tests and the benchmarks ask it.
 #[cfg(test)]
 pub fn render_icon_fx(
-    sheet_stem: &str,
     sprites: &[IconFxSprite],
     options: &MassFxOptions,
 ) -> Result<IconFxResult, AppError> {
-    ensure_changes_something(options)?;
-    styled(sheet_stem, &decoded(sprites)?, options)
+    super::batch::ensure_changes_something(options)?;
+    styled(&decoded(sprites)?, options)
 }
 
-fn styled(sheet_stem: &str, sheet: &KeptSheet, options: &MassFxOptions) -> Result<IconFxResult, AppError> {
+fn styled(sheet: &KeptSheet, options: &MassFxOptions) -> Result<IconFxResult, AppError> {
+    /// The icon's own size, which the pixel values of the style are meant for.
+    const PIXEL_SCALE: f32 = 1.0;
     use rayon::prelude::*;
 
     // Without an offset of its own, a frame ends up with what the style moves it by.
@@ -242,7 +250,7 @@ fn styled(sheet_stem: &str, sheet: &KeptSheet, options: &MassFxOptions) -> Resul
     let (drawn, pixel_art) = sheet.styled(
         &mut plist_root,
         &options.style,
-        pixel_scale_for_stem(options, sheet_stem),
+        PIXEL_SCALE,
         options.pixel_art,
         |name| skips_frame(options, name),
         |_| true,

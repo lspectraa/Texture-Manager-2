@@ -288,6 +288,76 @@
   text-align: left;
 }
 
+/* Icon FX: a button for one step down and one for one step up, at the ends of the slider. */
+[data-shell] .tm-fx-steps {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-fx-steps > .tm-meter {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-shell="desktop"] .tm-fx-steps > .tm-step-btn {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+/* ---------- Pattern: the list, and the buttons for the user's own ------------ */
+[data-shell] .tm-fx-pattern {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+[data-shell] .tm-fx-pattern > .tm-tool-inline-error {
+  margin: 0;
+}
+[data-shell] .tm-fx-pattern-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+[data-shell] .tm-fx-pattern-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--well) 60%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+}
+[data-shell] .tm-fx-pattern-confirm > p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-fx-pattern-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--rim);
+  image-rendering: pixelated;
+}
+[data-shell] .tm-fx-missing-pattern {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--head);
+}
+
 /* ---------- Colour ----------------------------------------------------------- */
 [data-shell] .tm-fx-color.is-disabled {
   opacity: 0.45;

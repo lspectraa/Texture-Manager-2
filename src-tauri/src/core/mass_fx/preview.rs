@@ -11,6 +11,7 @@ use plist::Value;
 use serde::Serialize;
 
 use super::batch::{icons_dir_of, pixel_scale_for_stem, skips_frame};
+use super::custom_patterns;
 use super::memory::StyleTooLarge;
 use super::pixel_art::{KeptSheet, PixelArt};
 use super::sprite_types::SpriteType;
@@ -420,6 +421,9 @@ pub fn mass_fx_preview_of(
 ) -> Result<MassFxPreview, AppError> {
     use rayon::prelude::*;
 
+    // The images are looked up for every picture: the sheets that are kept have no style on them,
+    // so a pattern that was removed or added since shows at once.
+    let options = &custom_patterns::resolve(options, &layout.root).options;
     let icons_dir = icons_dir_of(input_dir)?;
     let game_files = GameFilesKey::of(layout);
     let samples = {

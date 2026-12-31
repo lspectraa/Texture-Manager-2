@@ -59,6 +59,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "정지점 추가",
   removeStop: "제거",
   addPoint: "점 추가",
+  decreaseByOne: "{{label}} 1 줄이기",
+  increaseByOne: "{{label}} 1 늘리기",
   units: {
     px: "px",
     percent: "%",
@@ -224,6 +226,19 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "벽돌",
     weave: "직조",
     noise: "노이즈",
+  },
+  customPatterns: {
+    builtInGroup: "기본 제공",
+    customGroup: "내 패턴",
+    add: "패턴 추가…",
+    addHint: "최대 1024 × 1024픽셀의 이미지를 패턴으로 추가합니다. 앱에 사본이 보관됩니다.",
+    remove: "패턴 제거",
+    removeQuestion: "“{{name}}”을(를) 제거할까요? 같은 이미지를 다시 추가할 때까지 이 패턴을 쓰는 스타일은 패턴 없이 그려집니다.",
+    removed: "제거된 패턴",
+    missing: "{{effects}}의 사용자 지정 패턴이 제거되어 그려지지 않습니다. 다른 패턴을 선택하거나 같은 이미지를 다시 추가하세요.",
+    unnamed: "이름 없는 패턴",
+    pickTitle: "패턴으로 쓸 이미지 선택",
+    pickFilter: "이미지",
   },
   gradientMethods: {
     perceptual: "가시 범위",

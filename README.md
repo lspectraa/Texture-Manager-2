@@ -34,7 +34,7 @@ Open beta started at **v0.1.0** (Windows, with a first macOS build). The app now
 
 ### Design & Effects
 
-- **Icon Editor** — Swap parts, colors, and placement on an icon sheet. Start a new sheet from imported sprites, generate glow from a component (instead of the sheet’s glow sprite), generate a secondary color sprite that fills the see-through parts of the icon, add Photoshop-style layer effects to the icon with Icon FX, save a copy anywhere, and download a PNG preview.
+- **Icon Editor** — Swap parts, colors, and placement on an icon sheet. Start a new sheet from imported sprites, generate glow from a component (instead of the sheet’s glow sprite), generate a secondary color sprite that fills the see-through parts of the icon, add Photoshop-style layer effects to the icon with Icon FX (your own patterns included), save a copy anywhere, and download a PNG preview.
 - **Glow Maker** — Outline glow with thickness and alpha controls, optional rainbow / composite layers, and a live preview (random game icon or a custom sheet).
 - **Geode Sprites** — Build the Geode menu-button gamesheet from BlankSheet (or your own), with per-family colors and HSV shifts.
 - **Particle Editor** — Open Geometry Dash `.plist` effects, copy a built-in GD effect, and edit emitter / motion / look / texture with a live preview (play, pause, icon path, custom icon).

@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import {
-  MASS_FX_LIMITS,
+  FX_LIMITS,
+  MASS_FX_EFFECT_DEFAULTS,
+  MASS_FX_STYLE_DEFAULTS,
   type MassFxBevelStyle,
   type MassFxBlendMode,
   type MassFxBlendingOptions,
@@ -20,6 +22,7 @@ import {
   FxPatternFill,
   FxSlider,
 } from "./FxControls";
+import { useFxTool } from "./fxTool";
 
 /**
  * Changes a row. `key` names what is being changed, so that dragging one slider is one undo
@@ -32,6 +35,8 @@ const DISTANCE_SLIDER_MAX = 250;
 
 type LightProps = {
   angle: number;
+  /** The angle of its own that the effect starts with. */
+  defaultAngle: number;
   useGlobalLight: boolean;
   globalLight: MassFxGlobalLight;
   onAngle: (angle: number) => void;
@@ -42,6 +47,7 @@ type LightProps = {
 /** Angle with "Use Global Light": with it on, the angle is the one every such effect shares. */
 function LightAngle({
   angle,
+  defaultAngle,
   useGlobalLight,
   globalLight,
   onAngle,
@@ -57,6 +63,7 @@ function LightAngle({
         min={-180}
         max={180}
         unit="degrees"
+        defaultValue={useGlobalLight ? MASS_FX_STYLE_DEFAULTS.globalLight.angle : defaultAngle}
         onChange={(next) =>
           useGlobalLight ? onGlobalLight({ ...globalLight, angle: next }) : onAngle(next)
         }
@@ -87,6 +94,8 @@ function ShadowEditor({
   onChange: Change<MassFxEffectOf<"dropShadow">>;
 } & Shared) {
   const { t } = useTranslation("tools");
+  const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
+  const limits = FX_LIMITS[useFxTool()];
   return (
     <>
       <FxGroup title={t("massFx.groups.structure")}>
@@ -106,10 +115,12 @@ function ShadowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.opacity}
           onChange={(opacity) => onChange({ opacity }, "opacity")}
         />
         <LightAngle
           angle={effect.angle}
+          defaultAngle={defaults.angle}
           useGlobalLight={effect.useGlobalLight}
           globalLight={globalLight}
           onAngle={(angle) => onChange({ angle }, "angle")}
@@ -120,9 +131,10 @@ function ShadowEditor({
           label={t("massFx.fields.distance")}
           value={effect.distance}
           min={0}
-          max={MASS_FX_LIMITS.distancePx}
-          sliderMax={DISTANCE_SLIDER_MAX}
+          max={limits.distancePx}
+          sliderMax={Math.min(DISTANCE_SLIDER_MAX, limits.distancePx)}
           unit="px"
+          defaultValue={defaults.distance}
           onChange={(distance) => onChange({ distance }, "distance")}
         />
         <FxSlider
@@ -131,14 +143,16 @@ function ShadowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.spread}
           onChange={(spread) => onChange({ spread }, "spread")}
         />
         <FxSlider
           label={t("massFx.fields.size")}
           value={effect.size}
           min={0}
-          max={MASS_FX_LIMITS.sizePx}
+          max={limits.sizePx}
           unit="px"
+          defaultValue={defaults.size}
           onChange={(size) => onChange({ size }, "size")}
         />
       </FxGroup>
@@ -156,6 +170,7 @@ function ShadowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.noise}
           onChange={(noise) => onChange({ noise }, "noise")}
         />
         {inner ? null : (
@@ -180,6 +195,8 @@ function GlowEditor({
   onChange: Change<MassFxEffectOf<"outerGlow">>;
 }) {
   const { t } = useTranslation("tools");
+  const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
+  const limits = FX_LIMITS[useFxTool()];
   return (
     <>
       <FxGroup title={t("massFx.groups.structure")}>
@@ -194,6 +211,7 @@ function GlowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.opacity}
           onChange={(opacity) => onChange({ opacity }, "opacity")}
         />
         <FxSlider
@@ -202,6 +220,7 @@ function GlowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.noise}
           onChange={(noise) => onChange({ noise }, "noise")}
         />
         <ToolSelectField
@@ -231,6 +250,7 @@ function GlowEditor({
         <FxGroup title={t("massFx.groups.gradient")} wide>
           <FxGradient
             value={effect.gradient}
+            defaults={defaults.gradient}
             onChange={(gradient) => onChange({ gradient }, "gradient")}
           />
         </FxGroup>
@@ -266,14 +286,16 @@ function GlowEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.spread}
           onChange={(spread) => onChange({ spread }, "spread")}
         />
         <FxSlider
           label={t("massFx.fields.size")}
           value={effect.size}
           min={0}
-          max={MASS_FX_LIMITS.sizePx}
+          max={limits.sizePx}
           unit="px"
+          defaultValue={defaults.size}
           onChange={(size) => onChange({ size }, "size")}
         />
       </FxGroup>
@@ -291,6 +313,7 @@ function GlowEditor({
           min={1}
           max={100}
           unit="percent"
+          defaultValue={defaults.range}
           onChange={(range) => onChange({ range }, "range")}
         />
         <FxSlider
@@ -300,6 +323,7 @@ function GlowEditor({
           max={100}
           unit="percent"
           disabled={effect.fill !== "gradient"}
+          defaultValue={defaults.jitter}
           onChange={(jitter) => onChange({ jitter }, "jitter")}
         />
       </FxGroup>
@@ -325,6 +349,8 @@ function BevelEditor({
   onChange: Change<MassFxEffectOf<"bevelEmboss">>;
 } & Shared) {
   const { t } = useTranslation("tools");
+  const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
+  const limits = FX_LIMITS[useFxTool()];
   const altitude = effect.useGlobalLight ? globalLight.altitude : effect.altitude;
   return (
     <>
@@ -361,6 +387,7 @@ function BevelEditor({
           min={1}
           max={1000}
           unit="percent"
+          defaultValue={defaults.depth}
           onChange={(depth) => onChange({ depth }, "depth")}
         />
         <ToolSelectField
@@ -377,8 +404,9 @@ function BevelEditor({
           label={t("massFx.fields.size")}
           value={effect.size}
           min={0}
-          max={MASS_FX_LIMITS.sizePx}
+          max={limits.sizePx}
           unit="px"
+          defaultValue={defaults.size}
           onChange={(size) => onChange({ size }, "size")}
         />
         <FxSlider
@@ -387,12 +415,14 @@ function BevelEditor({
           min={0}
           max={16}
           unit="px"
+          defaultValue={defaults.soften}
           onChange={(soften) => onChange({ soften }, "soften")}
         />
       </FxGroup>
       <FxGroup title={t("massFx.groups.shading")}>
         <LightAngle
           angle={effect.angle}
+          defaultAngle={defaults.angle}
           useGlobalLight={effect.useGlobalLight}
           globalLight={globalLight}
           onAngle={(angle) => onChange({ angle }, "angle")}
@@ -405,6 +435,9 @@ function BevelEditor({
           min={0}
           max={90}
           unit="degrees"
+          defaultValue={
+            effect.useGlobalLight ? MASS_FX_STYLE_DEFAULTS.globalLight.altitude : defaults.altitude
+          }
           onChange={(next) =>
             effect.useGlobalLight
               ? onGlobalLight({ ...globalLight, altitude: next })
@@ -436,6 +469,7 @@ function BevelEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.highlightOpacity}
           onChange={(highlightOpacity) => onChange({ highlightOpacity }, "highlightOpacity")}
         />
         <FxBlendMode
@@ -454,6 +488,7 @@ function BevelEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.shadowOpacity}
           onChange={(shadowOpacity) => onChange({ shadowOpacity }, "shadowOpacity")}
         />
       </FxGroup>
@@ -480,6 +515,7 @@ function BevelEditor({
               min={1}
               max={100}
               unit="percent"
+              defaultValue={defaults.contourRange}
               onChange={(contourRange) => onChange({ contourRange }, "contourRange")}
             />
           </>
@@ -495,6 +531,7 @@ function BevelEditor({
           <>
             <FxPatternFill
               value={effect.texture}
+              defaults={defaults.texture}
               onChange={(texture) => onChange({ texture }, "texture")}
             />
             <FxSlider
@@ -503,6 +540,7 @@ function BevelEditor({
               min={-1000}
               max={1000}
               unit="percent"
+              defaultValue={defaults.textureDepth}
               onChange={(textureDepth) => onChange({ textureDepth }, "textureDepth")}
             />
             <ToolCheckboxField
@@ -525,6 +563,8 @@ function SatinEditor({
   onChange: Change<MassFxEffectOf<"satin">>;
 }) {
   const { t } = useTranslation("tools");
+  const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
+  const limits = FX_LIMITS[useFxTool()];
   return (
     <FxGroup title={t("massFx.groups.structure")}>
       <FxBlendMode
@@ -543,6 +583,7 @@ function SatinEditor({
         min={0}
         max={100}
         unit="percent"
+        defaultValue={defaults.opacity}
         onChange={(opacity) => onChange({ opacity }, "opacity")}
       />
       <FxSlider
@@ -551,22 +592,25 @@ function SatinEditor({
         min={-180}
         max={180}
         unit="degrees"
+        defaultValue={defaults.angle}
         onChange={(angle) => onChange({ angle }, "angle")}
       />
       <FxSlider
         label={t("massFx.fields.distance")}
         value={effect.distance}
         min={1}
-        max={MASS_FX_LIMITS.sizePx}
+        max={limits.sizePx}
         unit="px"
+        defaultValue={defaults.distance}
         onChange={(distance) => onChange({ distance }, "distance")}
       />
       <FxSlider
         label={t("massFx.fields.size")}
         value={effect.size}
         min={0}
-        max={MASS_FX_LIMITS.sizePx}
+        max={limits.sizePx}
         unit="px"
+        defaultValue={defaults.size}
         onChange={(size) => onChange({ size }, "size")}
       />
       <FxContour
@@ -593,6 +637,8 @@ function StrokeEditor({
   onChange: Change<MassFxEffectOf<"stroke">>;
 }) {
   const { t } = useTranslation("tools");
+  const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
+  const limits = FX_LIMITS[useFxTool()];
   return (
     <>
       <FxGroup title={t("massFx.groups.structure")}>
@@ -600,8 +646,9 @@ function StrokeEditor({
           label={t("massFx.fields.size")}
           value={effect.size}
           min={1}
-          max={MASS_FX_LIMITS.sizePx}
+          max={limits.sizePx}
           unit="px"
+          defaultValue={defaults.size}
           onChange={(size) => onChange({ size }, "size")}
         />
         <ToolSelectField
@@ -628,6 +675,7 @@ function StrokeEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={defaults.opacity}
           onChange={(opacity) => onChange({ opacity }, "opacity")}
         />
         <ToolCheckboxField
@@ -660,6 +708,7 @@ function StrokeEditor({
         {effect.fillType === "gradient" ? (
           <FxGradientFill
             value={effect.gradient}
+            defaults={defaults.gradient}
             allowShapeBurst
             onChange={(gradient) => onChange({ gradient }, "gradient")}
           />
@@ -667,6 +716,7 @@ function StrokeEditor({
         {effect.fillType === "pattern" ? (
           <FxPatternFill
             value={effect.pattern}
+            defaults={defaults.pattern}
             onChange={(pattern) => onChange({ pattern }, "pattern")}
           />
         ) : null}
@@ -678,10 +728,12 @@ function StrokeEditor({
 function OverlayHead({
   blendMode,
   opacity,
+  defaultOpacity,
   onChange,
 }: {
   blendMode: MassFxBlendMode;
   opacity: number;
+  defaultOpacity: number;
   onChange: (patch: { blendMode?: MassFxBlendMode; opacity?: number }, key: string) => void;
 }) {
   const { t } = useTranslation("tools");
@@ -698,6 +750,7 @@ function OverlayHead({
         min={0}
         max={100}
         unit="percent"
+        defaultValue={defaultOpacity}
         onChange={(next) => onChange({ opacity: next }, "opacity")}
       />
     </>
@@ -745,7 +798,12 @@ export function EffectEditor({ effect, onChange, globalLight, onGlobalLight }: E
     case "colorOverlay":
       return (
         <FxGroup title={t("massFx.groups.fill")}>
-          <OverlayHead blendMode={effect.blendMode} opacity={effect.opacity} onChange={change} />
+          <OverlayHead
+            blendMode={effect.blendMode}
+            opacity={effect.opacity}
+            defaultOpacity={MASS_FX_EFFECT_DEFAULTS[effect.type].opacity}
+            onChange={change}
+          />
           <FxColor
             label={t("massFx.fields.color")}
             value={effect.color}
@@ -756,15 +814,33 @@ export function EffectEditor({ effect, onChange, globalLight, onGlobalLight }: E
     case "gradientOverlay":
       return (
         <FxGroup title={t("massFx.groups.gradient")} wide>
-          <OverlayHead blendMode={effect.blendMode} opacity={effect.opacity} onChange={change} />
-          <FxGradientFill value={effect.fill} onChange={(fill) => onChange({ fill }, "fill")} />
+          <OverlayHead
+            blendMode={effect.blendMode}
+            opacity={effect.opacity}
+            defaultOpacity={MASS_FX_EFFECT_DEFAULTS[effect.type].opacity}
+            onChange={change}
+          />
+          <FxGradientFill
+            value={effect.fill}
+            defaults={MASS_FX_EFFECT_DEFAULTS[effect.type].fill}
+            onChange={(fill) => onChange({ fill }, "fill")}
+          />
         </FxGroup>
       );
     case "patternOverlay":
       return (
         <FxGroup title={t("massFx.groups.pattern")}>
-          <OverlayHead blendMode={effect.blendMode} opacity={effect.opacity} onChange={change} />
-          <FxPatternFill value={effect.fill} onChange={(fill) => onChange({ fill }, "fill")} />
+          <OverlayHead
+            blendMode={effect.blendMode}
+            opacity={effect.opacity}
+            defaultOpacity={MASS_FX_EFFECT_DEFAULTS[effect.type].opacity}
+            onChange={change}
+          />
+          <FxPatternFill
+            value={effect.fill}
+            defaults={MASS_FX_EFFECT_DEFAULTS[effect.type].fill}
+            onChange={(fill) => onChange({ fill }, "fill")}
+          />
         </FxGroup>
       );
     default: {
@@ -804,6 +880,7 @@ export function BlendingEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={MASS_FX_STYLE_DEFAULTS.blending.opacity}
           onChange={(opacity) => onChange({ opacity }, "opacity")}
         />
       </FxGroup>
@@ -814,6 +891,7 @@ export function BlendingEditor({
           min={0}
           max={100}
           unit="percent"
+          defaultValue={MASS_FX_STYLE_DEFAULTS.blending.fillOpacity}
           onChange={(fillOpacity) => onChange({ fillOpacity }, "fillOpacity")}
         />
         <div className="tm-fx-channels" role="group" aria-label={t("massFx.fields.channels")}>
@@ -851,6 +929,7 @@ export function BlendingEditor({
           min={-180}
           max={180}
           unit="degrees"
+          defaultValue={MASS_FX_STYLE_DEFAULTS.globalLight.angle}
           onChange={(angle) => onGlobalLight({ ...globalLight, angle })}
         />
         <FxSlider
@@ -859,6 +938,7 @@ export function BlendingEditor({
           min={0}
           max={90}
           unit="degrees"
+          defaultValue={MASS_FX_STYLE_DEFAULTS.globalLight.altitude}
           onChange={(altitude) => onGlobalLight({ ...globalLight, altitude })}
         />
       </FxGroup>

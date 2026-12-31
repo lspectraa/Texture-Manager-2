@@ -18,7 +18,6 @@ vi.mock("../services/tauriIconFx", () => ({ renderIconFx }));
 
 const icon: IconFxIcon = {
   plistPath: "/game/icons/player_01-uhd.plist",
-  sheet: "player_01-uhd",
   sprites: [{ name: "player_01_001.png", pngDataUrl: drawing(["W"]) }],
 };
 /** A styled sprite with an empty row on top, two below and an empty column at each side. */

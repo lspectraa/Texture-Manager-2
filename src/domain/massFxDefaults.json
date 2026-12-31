@@ -384,6 +384,7 @@
       "technique": "smooth",
       "texture": {
         "angle": 0,
+        "customId": "",
         "linkWithLayer": true,
         "offsetX": 0,
         "offsetY": 0,
@@ -630,6 +631,7 @@
       "enabled": true,
       "fill": {
         "angle": 0,
+        "customId": "",
         "linkWithLayer": true,
         "offsetX": 0,
         "offsetY": 0,
@@ -718,6 +720,7 @@
       "overprint": false,
       "pattern": {
         "angle": 0,
+        "customId": "",
         "linkWithLayer": true,
         "offsetX": 0,
         "offsetY": 0,
@@ -729,6 +732,7 @@
       "type": "stroke"
     }
   },
+  "iconFxMaxPx": 50,
   "limits": {
     "distancePx": 2000,
     "sizePx": 250

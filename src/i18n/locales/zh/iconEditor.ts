@@ -144,7 +144,6 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "额外和胶囊",
-    fitTitle: "质量与像素画",
     showPreview: "显示预览",
     apply: "应用到图标",
     applying: "正在应用…",

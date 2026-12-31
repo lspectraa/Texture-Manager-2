@@ -19,7 +19,7 @@ use super::blend::{composite_at, hash01, lerp_premul, rgb_from_u8, Color, Premul
 use super::contour::ContourCurve;
 use super::gradient::{dithered, GradientLayout, GradientRamp, PixelBox};
 use super::memory::DRAWING_MEMORY;
-use super::pattern::PatternSampler;
+use super::pattern::Pattern;
 use super::raster::{
     band, blur_width, choked, grown, inside_distance, outside_distance, signed_distance,
     tent_blur, tent_blurred, Plane,
@@ -436,30 +436,60 @@ impl Context<'_> {
         }
     }
 
-    fn pattern_sampler(&self, fill: &PatternFill) -> PatternSampler {
+    fn pattern(&self, fill: &PatternFill) -> Pattern {
         let bounds = if fill.link_with_layer {
             self.layer.bounds
         } else {
             self.layer.frame
         };
-        PatternSampler::new(fill, (bounds.0, bounds.1), self.options.pixel_scale)
+        Pattern::new(fill, (bounds.0, bounds.1), self.options.pixel_scale)
     }
 
-    /// The colours of a pattern fill at the pixels `reads` names. The others are never looked at
-    /// and stay black.
-    fn pattern_paint(&self, fill: &PatternFill, reads: impl Fn(usize) -> bool) -> Paint {
-        let sampler = self.pattern_sampler(fill);
+    /// The colours of a pattern fill at the pixels `reads` names, and its opacity there when it is
+    /// see-through anywhere. The others are never looked at: they stay black and without opacity.
+    fn pattern_paint(
+        &self,
+        fill: &PatternFill,
+        reads: impl Fn(usize) -> bool,
+    ) -> (Paint, Option<Vec<f32>>) {
+        let nothing = || vec![0.0f32; self.geometry.shape.data.len()];
+        let (colors, opacity) = match self.pattern(fill) {
+            Pattern::Drawn(sampler) => (self.painted(reads, |_, x, y| [sampler.at(x, y); 3]), None),
+            Pattern::Image(sampler) if sampler.is_opaque() => {
+                (self.painted(reads, |_, x, y| sampler.at(x, y).0), None)
+            }
+            Pattern::Image(sampler) => {
+                let mut opacity = nothing();
+                let colors = self.painted(reads, |index, x, y| {
+                    let (color, alpha) = sampler.at(x, y);
+                    opacity[index] = alpha;
+                    color
+                });
+                (colors, Some(opacity))
+            }
+            Pattern::Missing => (self.painted(|_| false, |_, _, _| [0.0; 3]), Some(nothing())),
+        };
+        (Paint::PerPixel(Rc::new(colors)), opacity)
+    }
+
+    /// The colour `draw` gives every pixel `reads` names, from its index and its place. The
+    /// others stay black.
+    fn painted(
+        &self,
+        reads: impl Fn(usize) -> bool,
+        mut draw: impl FnMut(usize, f32, f32) -> Color,
+    ) -> Vec<Color> {
         let (w, h) = (self.geometry.shape.width, self.geometry.shape.height);
         let mut colors = vec![[0.0f32; 3]; w * h];
         for y in 0..h {
             for x in 0..w {
                 let index = y * w + x;
                 if reads(index) {
-                    colors[index] = [sampler.at(x as f32, y as f32); 3];
+                    colors[index] = draw(index, x as f32, y as f32);
                 }
             }
         }
-        Paint::PerPixel(Rc::new(colors))
+        colors
     }
 
     /// The colours of a gradient fill and the opacity its ramp has, at the pixels `reads` names.
@@ -866,7 +896,7 @@ fn stroke_paint(
     let covers = |index: usize| draw.covers(index);
     match effect.fill_type {
         StrokeFillType::Color => (Paint::Solid(rgb_from_u8(effect.color)), None),
-        StrokeFillType::Pattern => (context.pattern_paint(&effect.pattern, covers), None),
+        StrokeFillType::Pattern => context.pattern_paint(&effect.pattern, covers),
         StrokeFillType::Gradient => {
             let (lo, hi) = stroke_limits(effect, size);
             if effect.gradient.style == GradientStyle::ShapeBurst {
@@ -1085,7 +1115,7 @@ fn bevel_shading<'a>(
         slope = -slope;
     }
     let texture = effect.texture_enabled.then(|| {
-        let sampler = context.pattern_sampler(&effect.texture);
+        let pattern = context.pattern(&effect.texture);
         let mut amount = f32::from(effect.texture_depth) / 100.0 * TEXTURE_SLOPE;
         if effect.texture_invert {
             amount = -amount;
@@ -1095,7 +1125,7 @@ fn bevel_shading<'a>(
         let mut plane = Plane::filled(w + 2, h + 2, 0.0);
         for y in 0..h + 2 {
             for x in 0..w + 2 {
-                plane.data[y * (w + 2) + x] = sampler.at(x as f32 - 1.0, y as f32 - 1.0);
+                plane.data[y * (w + 2) + x] = pattern.height(x as f32 - 1.0, y as f32 - 1.0);
             }
         }
         (plane, amount)
@@ -1367,9 +1397,10 @@ fn build_passes(context: &Context) -> Passes {
 
     for (index, effect) in bottom_up() {
         if let Effect::PatternOverlay(overlay) = effect {
+            let (paint, opacity) = context.pattern_paint(&overlay.fill, on_icon);
             passes.interior.push(Pass {
-                paint: context.pattern_paint(&overlay.fill, on_icon),
-                coverage: Coverage::Whole,
+                paint,
+                coverage: opacity.map_or(Coverage::Whole, Coverage::plane),
                 mode: overlay.blend_mode,
                 opacity: percent(overlay.opacity),
                 seed: seed_of(*index),

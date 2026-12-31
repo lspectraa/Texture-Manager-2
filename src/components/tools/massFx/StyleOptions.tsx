@@ -54,7 +54,25 @@ export function SpriteTypeToggles({
   );
 }
 
-/** How the style is fitted to a sheet: its quality, and icons drawn in square pixels. */
+/** Whether icons drawn in square pixels keep them. */
+export function PixelArtField({ options, onChange }: StyleOptionsProps) {
+  const { t } = useTranslation("tools");
+  return (
+    <ToolSelectField
+      label={t("massFx.pixelArt")}
+      hint={t("massFx.pixelArtHint")}
+      value={options.pixelArt}
+      variant="segmented"
+      options={PIXEL_ART_MODES.map((mode) => ({
+        value: mode,
+        label: t(`massFx.pixelArtModes.${mode}`),
+      }))}
+      onChange={(pixelArt) => onChange({ ...options, pixelArt: pixelArt as MassFxPixelArtMode })}
+    />
+  );
+}
+
+/** How a run fits the style to the sheets of a pack: their quality, and square pixels. */
 export function StyleFitFields({ options, onChange }: StyleOptionsProps) {
   const { t } = useTranslation("tools");
   return (
@@ -65,17 +83,7 @@ export function StyleFitFields({ options, onChange }: StyleOptionsProps) {
         checked={options.scaleWithQuality}
         onChange={(scaleWithQuality) => onChange({ ...options, scaleWithQuality })}
       />
-      <ToolSelectField
-        label={t("massFx.pixelArt")}
-        hint={t("massFx.pixelArtHint")}
-        value={options.pixelArt}
-        variant="segmented"
-        options={PIXEL_ART_MODES.map((mode) => ({
-          value: mode,
-          label: t(`massFx.pixelArtModes.${mode}`),
-        }))}
-        onChange={(pixelArt) => onChange({ ...options, pixelArt: pixelArt as MassFxPixelArtMode })}
-      />
+      <PixelArtField options={options} onChange={onChange} />
     </>
   );
 }

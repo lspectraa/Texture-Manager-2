@@ -10,9 +10,12 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
+use crate::core::mass_fx::custom_patterns::{self, CustomPattern};
 use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
 use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
-use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
+use crate::core::mass_fx::style::{
+    normalize_icon_fx_options, normalize_options as normalize_mass_fx_options, MassFxOptions,
+};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
     bootstrap_game_files, invalidate_geometry_dash_detection_cache, refresh_game_files_layout,
@@ -1184,21 +1187,55 @@ async fn mass_fx_preview_cmd(
     .await
 }
 
-/// Icon FX. `sheet` is only the name of the open sheet, which tells its quality; no file is touched.
-/// The icon is `sprites`, or the sprites an earlier answer named with `token`.
+/// Icon FX. No file of the icon is touched: it is `sprites`, or the sprites an earlier answer named
+/// with `token`.
 #[tauri::command]
 async fn icon_fx_draw_cmd(
-    sheet: String,
     sprites: Option<Vec<IconFxSprite>>,
     token: Option<String>,
     options: MassFxOptions,
+    game_files: tauri::State<'_, GameFilesState>,
 ) -> Result<IconFxAnswer, String> {
+    let root = game_files.snapshot().root;
     run_blocking(move || {
-        let options = normalize_mass_fx_options(options).map_err(|err| err.to_string())?;
-        draw_icon_fx(&sheet, sprites.as_deref(), token.as_deref(), &options)
+        let options = normalize_icon_fx_options(options).map_err(|err| err.to_string())?;
+        draw_icon_fx(sprites.as_deref(), token.as_deref(), &options, &root)
             .map_err(|err| err.to_string())
     })
     .await
+}
+
+/// The patterns the user added for Mass FX and Icon FX, with a small picture of each.
+#[tauri::command]
+async fn custom_patterns_list_cmd(
+    game_files: tauri::State<'_, GameFilesState>,
+) -> Result<Vec<CustomPattern>, String> {
+    let root = game_files.snapshot().root;
+    run_blocking(move || Ok(custom_patterns::list(&root))).await
+}
+
+/// Adds the picture the user picked as a pattern.
+#[tauri::command]
+async fn custom_pattern_add_cmd(
+    game_files: tauri::State<'_, GameFilesState>,
+    source_path: String,
+) -> Result<CustomPattern, String> {
+    let root = game_files.snapshot().root;
+    run_blocking(move || {
+        let source = crate::core::safe_fs::parse_user_absolute_path(&source_path)
+            .map_err(|err| err.to_string())?;
+        custom_patterns::add(&root, &source).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn custom_pattern_remove_cmd(
+    game_files: tauri::State<'_, GameFilesState>,
+    id: String,
+) -> Result<(), String> {
+    let root = game_files.snapshot().root;
+    run_blocking(move || custom_patterns::remove(&root, &id).map_err(|err| err.to_string())).await
 }
 
 #[tauri::command]
@@ -1333,6 +1370,9 @@ pub fn run() {
             glow_maker_preview_cmd,
             mass_fx_preview_cmd,
             icon_fx_draw_cmd,
+            custom_patterns_list_cmd,
+            custom_pattern_add_cmd,
+            custom_pattern_remove_cmd,
             particle_editor_preview_icon_cmd,
             particle_editor_sheet_frame_cmd,
             icon_editor_sheet_info,

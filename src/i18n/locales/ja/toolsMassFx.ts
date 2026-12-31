@@ -59,6 +59,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "分岐点を追加",
   removeStop: "削除",
   addPoint: "ポイントを追加",
+  decreaseByOne: "{{label}}を 1 減らす",
+  increaseByOne: "{{label}}を 1 増やす",
   units: {
     px: "px",
     percent: "%",
@@ -224,6 +226,19 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "レンガ",
     weave: "織り目",
     noise: "ノイズ",
+  },
+  customPatterns: {
+    builtInGroup: "内蔵",
+    customGroup: "追加したパターン",
+    add: "パターンを追加…",
+    addHint: "1024 × 1024 ピクセルまでの画像をパターンとして追加します。アプリがコピーを保管します。",
+    remove: "パターンを削除",
+    removeQuestion: "「{{name}}」を削除しますか？同じ画像をもう一度追加するまで、これを使うスタイルはパターンなしで描画されます。",
+    removed: "削除されたパターン",
+    missing: "{{effects}}のカスタムパターンは削除されたため、描画されません。別のパターンを選ぶか、同じ画像をもう一度追加してください。",
+    unnamed: "名前のないパターン",
+    pickTitle: "パターンに使う画像を選択",
+    pickFilter: "画像",
   },
   gradientMethods: {
     perceptual: "知覚的",

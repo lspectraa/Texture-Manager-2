@@ -146,7 +146,6 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "エクストラとカプセル",
-    fitTitle: "画質とドット絵",
     showPreview: "プレビューを表示",
     apply: "アイコンに適用",
     applying: "適用中…",

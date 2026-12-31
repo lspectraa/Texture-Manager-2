@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import en from "../i18n/locales/en";
 import {
+  FX_LIMITS,
   ICON_FX_STORAGE_KEY,
+  MASS_FX_EFFECT_DEFAULTS,
   MASS_FX_BLEND_MODES,
   MASS_FX_CONTOUR_PRESETS,
   MASS_FX_EFFECT_ORDER,
@@ -13,16 +15,22 @@ import {
   addMassFxEffect,
   canAddMassFxEffect,
   countMassFxEffects,
+  defaultIconFxOptions,
+  defaultMassFxContourPoint,
   defaultMassFxEffect,
+  defaultMassFxGradientStop,
   defaultMassFxOptions,
+  fitIconFxOptions,
   hasMassFxSpriteType,
   initialMassFxHistory,
   loadStoredMassFxOptions,
   massFxContourPoints,
+  massFxCustomPatternIds,
   massFxEffectRows,
   massFxGradientCss,
   massFxHexToRgb,
   massFxHistoryReducer,
+  massFxPatternInUse,
   massFxRgbToHex,
   massFxStyleDoesSomething,
   maxMassFxInstances,
@@ -464,6 +472,126 @@ describe("a stored Mass FX style", () => {
     };
     expect(() => storeMassFxOptions(full, withStroke(4))).not.toThrow();
     expect(() => storeMassFxOptions(null, withStroke(4))).not.toThrow();
+  });
+});
+
+describe("custom patterns in a style", () => {
+  const id = "0123456789abcdef".repeat(2);
+  const styleOf = (fill: Record<string, unknown>): unknown => ({
+    style: {
+      effects: [
+        { type: "patternOverlay", fill },
+        { type: "stroke", fillType: "pattern", pattern: fill },
+        { type: "bevelEmboss", textureEnabled: true, texture: fill },
+      ],
+    },
+  });
+  const fillsOf = (raw: unknown): unknown[] =>
+    sanitizeMassFxOptions(raw).style.effects.map((effect) => {
+      const fill = massFxPatternInUse(effect);
+      return fill && [fill.pattern, fill.customId, fill.scale];
+    });
+
+  it("are kept by their id, wherever an effect can have one", () => {
+    const kept = styleOf({ pattern: "custom", customId: id, scale: 250 });
+    expect(fillsOf(kept)).toEqual(Array(3).fill(["custom", id, 250]));
+    expect(massFxCustomPatternIds(sanitizeMassFxOptions(kept).style)).toEqual([id]);
+  });
+
+  it("become the default pattern when they name none, and the rest of the fill stays", () => {
+    for (const customId of ["", "../../secret", id.toUpperCase(), `${id}0`, 7, undefined]) {
+      const damaged = styleOf({ pattern: "custom", customId, scale: 250 });
+      expect(fillsOf(damaged), String(customId)).toEqual(Array(3).fill(["checker", "", 250]));
+    }
+    // A pattern this version does not know, and an id that a built-in pattern has no use for.
+    expect(fillsOf(styleOf({ pattern: "zebra" }))[0]).toEqual(["checker", "", 100]);
+    expect(fillsOf(styleOf({ pattern: "dots", customId: id }))[0]).toEqual(["dots", "", 100]);
+  });
+
+  it("count as used only while an effect draws with them", () => {
+    const options = sanitizeMassFxOptions(styleOf({ pattern: "custom", customId: id }));
+    const [overlay, stroke, bevel] = options.style.effects;
+    const unused = [
+      { ...overlay, enabled: false },
+      { ...stroke, fillType: "color" },
+      { ...bevel, textureEnabled: false },
+    ] as typeof options.style.effects;
+    expect(massFxCustomPatternIds({ ...options.style, effects: unused })).toEqual([]);
+    expect(massFxCustomPatternIds({ ...options.style, effects: [unused[0], stroke] })).toEqual([id]);
+  });
+});
+
+describe("Icon FX options", () => {
+  it("end their pixel values at 50 and keep every other value", () => {
+    expect(FX_LIMITS.iconFx).toEqual({ sizePx: 50, distancePx: 50, patternOffsetPx: 50 });
+    const options = defaultMassFxOptions();
+    const texture = { ...MASS_FX_EFFECT_DEFAULTS.bevelEmboss.texture, scale: 700, offsetX: -300 };
+    const percent = { ...MASS_FX_EFFECT_DEFAULTS.gradientOverlay.fill, offsetX: 90, scale: 140 };
+    options.style.effects = [
+      { ...defaultMassFxEffect("dropShadow"), size: 250, distance: 2000, opacity: 90, angle: 170 },
+      { ...defaultMassFxEffect("satin"), size: 51, distance: 50 },
+      { ...defaultMassFxEffect("outerGlow"), size: 49, range: 95 },
+      { ...defaultMassFxEffect("bevelEmboss"), size: 80, depth: 900, soften: 16, texture },
+      { ...defaultMassFxEffect("gradientOverlay"), fill: percent },
+    ];
+    const before = structuredClone(options);
+    const fitted = fitIconFxOptions(options);
+    expect(fitted).toEqual({
+      ...before,
+      scaleWithQuality: false,
+      style: {
+        ...before.style,
+        effects: [
+          { ...before.style.effects[0], size: 50, distance: 50 },
+          { ...before.style.effects[1], size: 50 },
+          before.style.effects[2],
+          { ...before.style.effects[3], size: 50, texture: { ...texture, offsetX: -50 } },
+          before.style.effects[4],
+        ],
+      },
+    });
+    expect(options).toEqual(before);
+    expect(fitIconFxOptions(fitted)).toEqual(fitted);
+  });
+
+  it("start with the defaults of Mass FX, all of which are within the limits", () => {
+    expect(defaultIconFxOptions()).toEqual({ ...defaultMassFxOptions(), scaleWithQuality: false });
+    const all = { ...defaultMassFxOptions(), style: styleWith(...MASS_FX_EFFECT_ORDER) };
+    expect(fitIconFxOptions(all).style).toEqual(all.style);
+  });
+});
+
+describe("the defaults of a curve's points and a gradient's stops", () => {
+  it("are the ones of a gradient that was not changed", () => {
+    for (const { gradient } of [
+      MASS_FX_EFFECT_DEFAULTS.gradientOverlay.fill,
+      MASS_FX_EFFECT_DEFAULTS.stroke.gradient,
+      MASS_FX_EFFECT_DEFAULTS.outerGlow,
+      MASS_FX_EFFECT_DEFAULTS.innerGlow,
+    ]) {
+      gradient.opacityStops.forEach((stop, index) => {
+        expect(defaultMassFxGradientStop(gradient.opacityStops.length, index, gradient)).toEqual(stop);
+      });
+      gradient.colorStops.forEach(({ location, midpoint }, index) => {
+        const count = gradient.colorStops.length;
+        expect(defaultMassFxGradientStop(count, index, gradient)).toMatchObject({ location, midpoint });
+      });
+    }
+  });
+
+  it("spread evenly when there are more of them", () => {
+    const { gradient } = MASS_FX_EFFECT_DEFAULTS.outerGlow;
+    const stops = [0, 1, 2, 3, 4].map((index) => defaultMassFxGradientStop(5, index, gradient));
+    expect(stops.map(({ location }) => location)).toEqual([0, 25, 50, 75, 100]);
+    // Between the ends a stop is opaque, as one that was just added is.
+    expect(stops.slice(1, 4).map(({ opacity }) => opacity)).toEqual([100, 100, 100]);
+
+    const points = [0, 90, 255].map((x) => ({ x, y: 7, corner: false }));
+    expect(points.map((_, index) => defaultMassFxContourPoint(points, index))).toEqual([
+      { x: 0, y: 0 },
+      { x: 128, y: 90 },
+      { x: 255, y: 255 },
+    ]);
   });
 });
 

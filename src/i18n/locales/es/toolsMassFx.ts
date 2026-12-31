@@ -64,6 +64,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Añadir nivel",
   removeStop: "Quitar",
   addPoint: "Añadir punto",
+  decreaseByOne: "{{label}}: disminuir en 1",
+  increaseByOne: "{{label}}: aumentar en 1",
   units: {
     px: "px",
     percent: "%",
@@ -229,6 +231,21 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Ladrillos",
     weave: "Tejido",
     noise: "Ruido",
+  },
+  customPatterns: {
+    builtInGroup: "Incluidos",
+    customGroup: "Tus motivos",
+    add: "Añadir motivo…",
+    addHint: "Añade como motivo una imagen de hasta 1024 × 1024 píxeles. La app guarda una copia.",
+    remove: "Quitar motivo",
+    removeQuestion:
+      "¿Quitar «{{name}}»? Los estilos que lo usan se dibujarán sin él hasta que vuelvas a añadir la misma imagen.",
+    removed: "Motivo quitado",
+    missing:
+      "Se quitó el motivo personalizado de {{effects}}, así que no se dibuja. Elige otro motivo o vuelve a añadir la misma imagen.",
+    unnamed: "Motivo sin nombre",
+    pickTitle: "Elige una imagen para el motivo",
+    pickFilter: "Imágenes",
   },
   gradientMethods: {
     perceptual: "Perceptual",

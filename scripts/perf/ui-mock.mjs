@@ -337,6 +337,7 @@ export function installMock(data) {
       keptIcons.set(name, known);
       return { token: name, result: iconFxResult(known, options) };
     },
+    custom_patterns_list_cmd: () => [],
     get_app_settings: () => settings,
     save_app_settings: ({ request }) => Object.assign(settings, request),
     get_phase_defaults: () => ({

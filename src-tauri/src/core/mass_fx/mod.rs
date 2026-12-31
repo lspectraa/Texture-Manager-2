@@ -4,6 +4,7 @@
 pub mod batch;
 pub mod blend;
 pub mod contour;
+pub mod custom_patterns;
 pub mod gradient;
 pub mod icon;
 pub mod memory;
@@ -16,6 +17,8 @@ pub mod render;
 pub mod sprite_types;
 pub mod style;
 
+#[cfg(test)]
+mod custom_patterns_tests;
 #[cfg(test)]
 mod defaults_tests;
 #[cfg(test)]

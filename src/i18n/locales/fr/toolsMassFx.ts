@@ -63,6 +63,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Ajouter une étape",
   removeStop: "Supprimer",
   addPoint: "Ajouter un point",
+  decreaseByOne: "{{label}} : diminuer de 1",
+  increaseByOne: "{{label}} : augmenter de 1",
   units: {
     px: "px",
     percent: "%",
@@ -228,6 +230,22 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Briques",
     weave: "Tissage",
     noise: "Bruit",
+  },
+  customPatterns: {
+    builtInGroup: "Intégrés",
+    customGroup: "Vos motifs",
+    add: "Ajouter un motif…",
+    addHint:
+      "Ajoutez comme motif une image de 1024 × 1024 pixels au maximum. L’application en garde une copie.",
+    remove: "Supprimer le motif",
+    removeQuestion:
+      "Supprimer « {{name}} » ? Les styles qui l’utilisent seront dessinés sans lui jusqu’à ce que vous ajoutiez de nouveau la même image.",
+    removed: "Motif supprimé",
+    missing:
+      "Le motif personnalisé de {{effects}} a été supprimé, il n’est donc pas dessiné. Choisissez un autre motif ou ajoutez de nouveau la même image.",
+    unnamed: "Motif sans nom",
+    pickTitle: "Choisir une image pour le motif",
+    pickFilter: "Images",
   },
   gradientMethods: {
     perceptual: "Perceptuelle",

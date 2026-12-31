@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MASS_FX_PREVIEW_BUSY_AFTER_MS, type MassFxOptions } from "../../../domain/massFx";
+import { useDrawnOptions } from "../../../hooks/useCustomPatterns";
 import { useLatestOnly } from "../../../hooks/useLatestOnly";
 import { getMassFxPreview, type MassFxPreview } from "../../../services/tauriMassFx";
 import { SegmentedControl } from "../layout";
@@ -35,8 +36,9 @@ type Asked = {
  * Every change of the options asks for a new picture at once. One question is out at a time, and
  * of the changes made while it is, only the last is asked about.
  */
-export function PreviewPane({ inputDir, options }: PreviewPaneProps) {
+export function PreviewPane({ inputDir, options: style }: PreviewPaneProps) {
   const { t } = useTranslation("tools");
+  const options = useDrawnOptions(style);
   const [preview, setPreview] = useState<MassFxPreview | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);

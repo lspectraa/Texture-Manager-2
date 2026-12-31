@@ -18,8 +18,6 @@ import {
 export type IconFxIcon = {
   /** `null` until a new sheet is saved for the first time. */
   plistPath: string | null;
-  /** Name of the sheet without `.plist`, which says the quality of its sprites. */
-  sheet: string;
   sprites: IconFxSprite[];
 };
 
@@ -44,8 +42,8 @@ export type IconFxDrawing = {
 };
 
 /** The same for as long as the icon looks the same, wherever its sprites are placed. */
-export const iconFxIconKey = ({ plistPath, sheet, sprites }: IconFxIcon): string =>
-  JSON.stringify([plistPath, sheet, sprites.map(({ name, pngDataUrl }) => [name, pngDataUrl])]);
+export const iconFxIconKey = ({ plistPath, sprites }: IconFxIcon): string =>
+  JSON.stringify([plistPath, sprites.map(({ name, pngDataUrl }) => [name, pngDataUrl])]);
 
 /** Whether the sprites a drawing was made from are still the ones the editor holds. */
 export const isIconFxDrawingOf = (
@@ -64,7 +62,7 @@ export const drawIconFx = async (
   icon: IconFxIcon,
   options: MassFxOptions,
 ): Promise<{ drawing: IconFxDrawing } | { error: string } | null> => {
-  const answer = await renderIconFx({ sheet: icon.sheet, sprites: icon.sprites, options });
+  const answer = await renderIconFx({ sprites: icon.sprites, options });
   if (answer === null || "error" in answer) {
     return answer;
   }

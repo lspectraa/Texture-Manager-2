@@ -23,8 +23,6 @@ export type IconFxResult = {
 };
 
 export type IconFxRequest = {
-  /** Name of the sheet without `.plist`. The engine reads the quality from it, not the file. */
-  sheet: string;
   sprites: IconFxSprite[];
   options: MassFxOptions;
 };
@@ -53,7 +51,6 @@ const sameSprites = (a: readonly IconFxSprite[], b: readonly IconFxSprite[]): bo
  * read or written. `null` outside the desktop/mobile app, where there is no engine to ask.
  */
 export const renderIconFx = async ({
-  sheet,
   sprites,
   options,
 }: IconFxRequest): Promise<{ result: IconFxResult } | { error: string } | null> => {
@@ -63,7 +60,6 @@ export const renderIconFx = async ({
   try {
     if (sent && sameSprites(sent.sprites, sprites)) {
       const { result } = await invoke<IconFxAnswer>("icon_fx_draw_cmd", {
-        sheet,
         token: sent.token,
         options,
       });
@@ -72,7 +68,6 @@ export const renderIconFx = async ({
       }
     }
     const { token, result } = await invoke<IconFxAnswer>("icon_fx_draw_cmd", {
-      sheet,
       sprites,
       options,
     });

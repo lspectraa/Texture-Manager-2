@@ -331,16 +331,14 @@ pub(super) fn sheet_stem(plist: &Path) -> String {
 
 /// The backend work of one Icon FX picture: what the editor asks for after a change of the style.
 pub(super) fn icon_fx_step(
-    stem: &str,
     sprites: &[IconFxSprite],
     options: &MassFxOptions,
 ) -> Result<IconFxResult, AppError> {
-    render_icon_fx(stem, sprites, options)
+    render_icon_fx(sprites, options)
 }
 
 /// Bytes of the request the editor sends for one picture, and of the answer.
 pub(super) fn icon_fx_ipc_bytes(
-    stem: &str,
     sprites: &[IconFxSprite],
     options: &MassFxOptions,
     result: &IconFxResult,
@@ -349,7 +347,7 @@ pub(super) fn icon_fx_ipc_bytes(
         .iter()
         .map(|sprite| json!({ "name": sprite.name, "pngDataUrl": sprite.png_data_url }))
         .collect();
-    let request = json!({ "sheet": stem, "sprites": sprites, "options": options });
+    let request = json!({ "sprites": sprites, "options": options });
     (to_json(&request).len(), to_json(result).len())
 }
 
@@ -395,7 +393,6 @@ pub(super) fn digest_preview(hasher: &mut Sha256, preview: &MassFxPreview) {
 /// One drag of a slider in the Icon FX tab: a picture per step, each timed on its own.
 pub(super) fn icon_fx_drag(
     rec: &mut Recorder,
-    stem: &str,
     sprites: &[IconFxSprite],
     style: &str,
     types: [bool; 4],
@@ -403,11 +400,11 @@ pub(super) fn icon_fx_drag(
     let mut hasher = Sha256::new();
     // The picture that is up when the drag starts.
     let first = options(style, types, DRAG_STEPS);
-    icon_fx_step(stem, sprites, &first).expect("icon fx");
+    icon_fx_step(sprites, &first).expect("icon fx");
     for step in 0..DRAG_STEPS {
         let wanted = options(style, types, step);
-        let result = rec.time(|| icon_fx_step(stem, sprites, &wanted).expect("icon fx"));
-        let (request, response) = icon_fx_ipc_bytes(stem, sprites, &wanted, &result);
+        let result = rec.time(|| icon_fx_step(sprites, &wanted).expect("icon fx"));
+        let (request, response) = icon_fx_ipc_bytes(sprites, &wanted, &result);
         rec.note("ipcRequestKb", request as f64 / 1024.0);
         rec.note("ipcResponseKb", response as f64 / 1024.0);
         digest_icon_fx(&mut hasher, &result);
@@ -419,20 +416,21 @@ pub(super) fn icon_fx_drag(
 /// with the picture that is up when the drag starts, and every step sends only their token.
 /// The pictures are those of [`icon_fx_drag`], so the two have the same digest.
 pub(super) fn icon_fx_drag_by_token(
+    ctx: &Context,
     rec: &mut Recorder,
-    stem: &str,
     sprites: &[IconFxSprite],
     style: &str,
     types: [bool; 4],
 ) -> Sha256 {
+    let root = &ctx.layout.root;
     let mut hasher = Sha256::new();
     let first = options(style, types, DRAG_STEPS);
-    let token = draw_icon_fx(stem, Some(sprites), None, &first).expect("icon fx").token;
+    let token = draw_icon_fx(Some(sprites), None, &first, root).expect("icon fx").token;
     for step in 0..DRAG_STEPS {
         let wanted = options(style, types, step);
         let answer =
-            rec.time(|| draw_icon_fx(stem, None, Some(&token), &wanted).expect("icon fx"));
-        let request = json!({ "sheet": stem, "token": token, "options": wanted });
+            rec.time(|| draw_icon_fx(None, Some(&token), &wanted, root).expect("icon fx"));
+        let request = json!({ "token": token, "options": wanted });
         rec.note("ipcRequestKb", to_json(&request).len() as f64 / 1024.0);
         rec.note("ipcResponseKb", to_json(&answer).len() as f64 / 1024.0);
         digest_icon_fx(&mut hasher, &answer.result.expect("the engine holds the sprites"));
@@ -486,9 +484,9 @@ pub(super) fn sweep(rec: &mut Recorder, icons: &[(String, Vec<IconFxSprite>)]) -
     let mut hasher = Sha256::new();
     rec.note("styles", styles.len() as f64);
     rec.time(|| {
-        for (stem, sprites) in icons {
+        for (_, sprites) in icons {
             for wanted in &styles {
-                match icon_fx_step(stem, sprites, wanted) {
+                match icon_fx_step(sprites, wanted) {
                     Ok(result) => digest_icon_fx(&mut hasher, &result),
                     Err(err) => hasher.update(format!("error: {err}").as_bytes()),
                 }
@@ -564,14 +562,14 @@ fn preview_drag_shown_case(ctx: &Context, rec: &mut Recorder, style: &str, types
 }
 
 fn icon_fx_drag_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {
-    let (stem, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
-    let hasher = icon_fx_drag(rec, &stem, &sprites, style, types);
+    let (_, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
+    let hasher = icon_fx_drag(rec, &sprites, style, types);
     rec.digest = hex(hasher);
 }
 
 fn icon_fx_token_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {
-    let (stem, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
-    let hasher = icon_fx_drag_by_token(rec, &stem, &sprites, style, types);
+    let (_, sprites) = fixture_icon(ctx, "player_01-uhd.plist");
+    let hasher = icon_fx_drag_by_token(ctx, rec, &sprites, style, types);
     rec.digest = hex(hasher);
 }
 
@@ -623,7 +621,7 @@ fn icon_fx_apply_case(ctx: &Context, rec: &mut Recorder, drawn_by_preview: bool)
         let plist = dir.join("player_01-uhd.plist");
         let info = icon_editor_sheet_info(&plist).expect("info");
         let sprites = icon_sprites(&plist).expect("sprites");
-        let draw = || icon_fx_step("player_01-uhd", &sprites, &wanted).expect("icon fx");
+        let draw = || icon_fx_step(&sprites, &wanted).expect("icon fx");
         let preview = drawn_by_preview.then(draw);
         rec.time(|| {
             let drawn;

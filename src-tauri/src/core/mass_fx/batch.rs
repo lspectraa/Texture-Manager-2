@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 
+use super::custom_patterns;
 use super::memory::{
     estimated_styled_pixels, StyleTooLarge, MAX_STYLED_SHEET_PIXELS, STYLE_TOO_LARGE_MESSAGE,
 };
@@ -300,7 +301,9 @@ pub fn execute_mass_fx<F>(
 where
     F: FnMut(OperationProgress) + Send + 'static,
 {
-    ensure_changes_something(options)?;
+    let resolved = custom_patterns::resolve(options, &game_files.root);
+    resolved.ensure_changes_something()?;
+    let options = &resolved.options;
     let icons_dir = icons_dir_of(Path::new(&plan.input_dir))?;
     let styled_dir = styled_dir_of(Path::new(&plan.output_dir));
     fs::create_dir_all(&styled_dir)?;
@@ -336,6 +339,11 @@ where
     run.report(String::new());
 
     let mut issues: Vec<ReportIssue> = Vec::new();
+    issues.extend(resolved.warning().map(|message| ReportIssue {
+        level: ReportLevel::Warning,
+        message,
+        file: None,
+    }));
     for pair in &sheet_pairs {
         if sheet_uses_external_plist(&icons_dir, pair) {
             issues.push(ReportIssue {

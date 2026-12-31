@@ -6,7 +6,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MASS_FX_SPRITE_TYPES, defaultMassFxOptions, type MassFxOptions } from "../../../domain/massFx";
+import {
+  MASS_FX_SPRITE_TYPES,
+  defaultMassFxEffect,
+  defaultMassFxOptions,
+  type MassFxOptions,
+} from "../../../domain/massFx";
+import { addToCustomPatterns, removeFromCustomPatterns } from "../../../hooks/useCustomPatterns";
 import { initAppI18n } from "../../../i18n";
 import type {
   MassFxPreview,
@@ -53,6 +59,14 @@ vi.mock("../../../services/tauriMassFx", () => ({
       });
     });
   },
+}));
+
+const LAVA = { id: "a".repeat(32), name: "Lava", width: 1, height: 1, thumb: "" };
+const WOOD = { ...LAVA, id: "b".repeat(32), name: "Wood" };
+vi.mock("../../../services/tauriCustomPatterns", () => ({
+  listCustomPatterns: async () => ({ patterns: [LAVA, WOOD] }),
+  addCustomPattern: async () => ({ pattern: LAVA }),
+  removeCustomPattern: async () => null,
 }));
 
 /** How long one answer may take before the pane says that it is busy. */
@@ -167,6 +181,27 @@ describe("Mass FX preview", () => {
       expect(requests).toHaveLength(index + 2);
       expect(requests[index + 1].options.spriteTypes).toEqual(spriteTypes);
     }
+  });
+
+  it("asks for a new picture when a custom pattern of the style is removed or added again", async () => {
+    const overlay = defaultMassFxEffect("patternOverlay");
+    const options = defaultMassFxOptions();
+    options.style.effects = [
+      { ...overlay, fill: { ...overlay.fill, pattern: "custom", customId: LAVA.id } },
+    ];
+    await change(options);
+    expect(requests).toHaveLength(1);
+    // A pattern the style does not use is none of its business.
+    await act(async () => void (await removeFromCustomPatterns(WOOD.id)));
+    await wait(FRAME_MS);
+    expect(requests).toHaveLength(1);
+    await act(async () => void (await removeFromCustomPatterns(LAVA.id)));
+    await wait(FRAME_MS);
+    expect(requests).toHaveLength(2);
+    await act(async () => void (await addToCustomPatterns("/pictures/lava.png")));
+    await wait(FRAME_MS);
+    expect(requests).toHaveLength(3);
+    expect(requests.map((request) => request.options)).toEqual([options, options, options]);
   });
 
   it("shows every icon it gets, names their quality and offers no further pages", async () => {

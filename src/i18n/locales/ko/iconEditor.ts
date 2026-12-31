@@ -145,7 +145,6 @@ const iconEditor = {
   },
   iconFx: {
     extraAndCapsule: "추가 및 캡슐",
-    fitTitle: "품질 및 픽셀 아트",
     showPreview: "미리보기 표시",
     apply: "아이콘에 적용",
     applying: "적용 중…",
