@@ -18,6 +18,7 @@ import "./App.css";
 import "./styles/path-shell.css";
 import "./styles/tool-components.css";
 import "./styles/tool-chrome.css";
+import "./styles/color-picker.css";
 import "./styles/tool-page-batch.css";
 import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";

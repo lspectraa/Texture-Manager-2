@@ -42,6 +42,9 @@ export type MobileSheetProps = {
 
 const SHEET_EXIT_MS = 320;
 
+/** The colour picker's sheet opens over this one and has to be closed first. */
+const COVERING_SHEET_SELECTOR = ".tm-cp-sheet-root";
+
 /**
  * Android bottom sheet (mock `.sheet`, SPEC §5.5): scrim, 24px top radius, glass,
  * handle, mono kicker, italic title and a scrolling body. Fixed overlay, so it never
@@ -97,7 +100,7 @@ export function MobileSheet({
       return undefined;
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || document.querySelector(COVERING_SHEET_SELECTOR)) {
         return;
       }
       // The shell's Escape-to-Home listener skips handled events.

@@ -59,6 +59,9 @@ import {
   type ParticleEditorSnapshot,
 } from "../../services/particleEditorHistory";
 import { AppTooltip } from "../AppTooltip";
+import { ColorInspector } from "../colorPicker/ColorInspector";
+import { ColorTrigger } from "../colorPicker/ColorTrigger";
+import { useColorPicker } from "../colorPicker/useColorPicker";
 import {
   ParticlePreviewCanvas,
   ICON_PATH_SPEEDS,
@@ -389,7 +392,8 @@ function ValueVarianceField({
 
 type ColorFieldProps = {
   label: string;
-  alphaLabel: string;
+  /** Names the colour where the label alone does not, as in the picker's title. */
+  title: string;
   r: number;
   g: number;
   b: number;
@@ -400,9 +404,10 @@ type ColorFieldProps = {
   onCommit?: () => void;
 };
 
+/** A particle colour. Its opacity is set in the picker, together with the colour. */
 function ColorField({
   label,
-  alphaLabel,
+  title,
   r,
   g,
   b,
@@ -412,60 +417,32 @@ function ColorField({
   onChange,
   onCommit,
 }: ColorFieldProps) {
-  const hex = useMemo(() => rgbToHex(r, g, b), [r, g, b]);
+  const hex = useMemo(() => rgbToHex(r, g, b).toUpperCase(), [r, g, b]);
+  const picker = useColorPicker();
   return (
     <div className="tm-pe-color">
       <div className="tm-pe-color-head">
-        <span className="tm-pe-field-label">{label}</span>
-        <div className="tm-pe-color-tools">
-          <input
-            type="color"
-            className="tm-pe-color-input"
-            value={hex}
-            aria-label={label}
-            onChange={(e) => {
-              const rgb = hexToRgb(e.target.value);
-              if (rgb) onChange({ ...rgb, a });
-            }}
-            onBlur={() => onCommit?.()}
-          />
-          <span className="tm-pe-color-hex">{hex}</span>
-        </div>
+        <span className="tm-pe-field-label" aria-hidden="true">
+          {label}
+        </span>
+        <ColorTrigger {...picker.triggerProps()} className="is-round" label={title} hex={hex} alpha={a} />
       </div>
-      <label className="tm-pe-color-alpha">
-        <span>{alphaLabel}</span>
-        <FieldTip label={resetHint}>
-          <input
-            type="range"
-            className="tm-geode-slider tm-pe-slider"
-            min={0}
-            max={1}
-            step={0.01}
-            value={a}
-            style={rangeFill(a, 0, 1)}
-            aria-label={`${label} — ${alphaLabel}`}
-            onChange={(e) => onChange({ r, g, b, a: parseFloat(e.target.value) })}
-            onPointerUp={() => onCommit?.()}
-            onDoubleClick={() => {
-              onChange({ r, g, b, a: clamp(defaultA, 0, 1) });
-              onCommit?.();
-            }}
-          />
-        </FieldTip>
-        <input
-          type="number"
-          className="tm-pe-num"
-          min={0}
-          max={1}
-          step={0.01}
-          value={a.toFixed(2)}
-          onChange={(e) => {
-            const next = parseFloat(e.target.value);
-            if (Number.isFinite(next)) onChange({ r, g, b, a: clamp(next, 0, 1) });
+      {picker.open ? (
+        <ColorInspector
+          {...picker.inspectorProps}
+          title={title}
+          value={hex}
+          alpha={{ value: a, defaultValue: clamp(defaultA, 0, 1), resetHint }}
+          onChange={(nextHex, alpha = a) => {
+            // A change of the opacity alone keeps the exact channels of the file.
+            const rgb = nextHex === hex ? { r, g, b } : hexToRgb(nextHex);
+            if (rgb) {
+              onChange({ ...rgb, a: alpha });
+            }
           }}
-          onBlur={() => onCommit?.()}
+          onCommit={onCommit}
         />
-      </label>
+      ) : null}
     </div>
   );
 }
@@ -1850,7 +1827,7 @@ export function ParticleEditorToolPanel() {
                   <p className="tm-pe-hint">{t("particleEditor.fields.colorHint")}</p>
                   <ColorField
                     label={t("particleEditor.fields.startColor")}
-                    alphaLabel={t("particleEditor.fields.alpha")}
+                    title={t("particleEditor.fields.startColorTitle")}
                     r={config.startColorRed}
                     g={config.startColorGreen}
                     b={config.startColorBlue}
@@ -1870,7 +1847,7 @@ export function ParticleEditorToolPanel() {
                   />
                   <ColorField
                     label={t("particleEditor.fields.finishColor")}
-                    alphaLabel={t("particleEditor.fields.alpha")}
+                    title={t("particleEditor.fields.finishColorTitle")}
                     r={config.finishColorRed}
                     g={config.finishColorGreen}
                     b={config.finishColorBlue}
@@ -1902,7 +1879,7 @@ export function ParticleEditorToolPanel() {
                     <>
                       <ColorField
                         label={t("particleEditor.fields.startColorVariance")}
-                        alphaLabel={t("particleEditor.fields.alpha")}
+                        title={t("particleEditor.fields.startColorVarianceTitle")}
                         r={config.startColorVarianceRed}
                         g={config.startColorVarianceGreen}
                         b={config.startColorVarianceBlue}
@@ -1922,7 +1899,7 @@ export function ParticleEditorToolPanel() {
                       />
                       <ColorField
                         label={t("particleEditor.fields.finishColorVariance")}
-                        alphaLabel={t("particleEditor.fields.alpha")}
+                        title={t("particleEditor.fields.finishColorVarianceTitle")}
                         r={config.finishColorVarianceRed}
                         g={config.finishColorVarianceGreen}
                         b={config.finishColorVarianceBlue}

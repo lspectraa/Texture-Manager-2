@@ -135,6 +135,7 @@ import {
   massFxStyleDoesSomething,
   type MassFxOptions,
 } from "../../domain/massFx";
+import { IconEditorColorControls, TINT_TARGETS, type TintTarget } from "./IconEditorColorControls";
 import { IconFxActions, IconFxControls, type IconFxNotice } from "./IconEditorIconFx";
 import { generateSecondarySprite } from "../../utils/iconEditorGeneratedSecondary";
 import { IconEditorGeneratedGlowControls } from "./IconEditorGeneratedGlowControls";
@@ -142,7 +143,6 @@ import { IconEditorGeneratedSecondaryControls } from "./IconEditorGeneratedSecon
 import { MobileSheet } from "../mobile/MobileSheet";
 
 type IconLayerRole = "primary" | "secondary" | "extra" | "glow" | "capsule";
-type TintTarget = "primary" | "secondary" | "glow";
 type RobotPartId = "01" | "02" | "03" | "04";
 type IconEditorMobileSurface = "frames" | "inspector" | "colors" | "iconFx" | "export";
 
@@ -174,7 +174,6 @@ const BASE_ROLES: IconLayerRole[] = ["glow", "secondary", "primary", "extra"];
 const BIRD_CAPSULE_ROLES: IconLayerRole[] = ["capsule"];
 const BASE_LAYER_ROLES: IconLayerRole[] = ["glow", "secondary", "primary", "extra"];
 const BIRD_LAYER_ROLES: IconLayerRole[] = ["glow", "capsule", "secondary", "primary", "extra"];
-const TINT_TARGETS: TintTarget[] = ["primary", "secondary", "glow"];
 
 const ROBOT_PART_DRAW_ORDER: RobotPartId[] = ["02", "03", "04", "01"];
 const ROBOT_PART_KEYS: Record<RobotPartId, string> = {
@@ -341,51 +340,6 @@ function layerDisplaySize(
 }
 /** Only this fraction of the floor strip is visible (anchored to bottom). */
 const FLOOR_VISIBLE_FRACTION = 0.25;
-
-/** Deduped (first occurrence) from design reference; default tints are white via state, not index 0. */
-const ICON_EDITOR_PALETTE = [
-  "#7DFF00",
-  "#00FF00",
-  "#00FF7D",
-  "#00FFFF",
-  "#00C8FF",
-  "#007DFF",
-  "#0000FF",
-  "#7D00FF",
-  "#B900FF",
-  "#FF00FF",
-  "#FF007D",
-  "#FF0000",
-  "#FF4B00",
-  "#FF7D00",
-  "#FFB900",
-  "#FFFF00",
-  "#FFFFFF",
-  "#AFAFAF",
-  "#5A5A5A",
-  "#000000",
-  "#7D7D00",
-  "#649600",
-  "#4BAF00",
-  "#009600",
-  "#00AF4B",
-  "#009664",
-  "#007D7D",
-  "#006496",
-  "#004BAF",
-  "#000096",
-  "#640096",
-  "#7D007D",
-  "#960064",
-  "#AF004B",
-  "#960000",
-  "#963200",
-  "#AF4B00",
-  "#966400",
-  "#FF7D7D",
-  "#7DFFAF",
-  "#7D7DFF",
-];
 
 /** Name offered for a sheet that has none yet. */
 const DEFAULT_SHEET_STEM = "player_01-uhd";
@@ -3871,53 +3825,16 @@ export function IconEditorToolPanel() {
     </nav>
   );
 
-  // Tint target + palette: Android's Colors sheet and the PC Colors tab.
   const colorControls = (
-    <div className="tm-icon-editor-colors-scroll">
-      <div
-        className="tm-icon-editor-tint-targets"
-        role="group"
-        aria-label={t("viewport.colorsTargetsAria")}
-      >
-        {TINT_TARGETS.map((target) => (
-          <button
-            key={target}
-            type="button"
-            className={`menu-btn ${activeTintTarget === target ? "active" : ""}`}
-            onClick={() => {
-              setActiveTintTarget(target);
-              setInspectorRole(target);
-            }}
-          >
-            {t(`roles.${target}`)}
-          </button>
-        ))}
-      </div>
-      <div
-        className="tm-icon-editor-palette"
-        role="group"
-        aria-label={t("viewport.colorsPaletteAria")}
-      >
-        {ICON_EDITOR_PALETTE.map((color) => (
-          <button
-            key={color}
-            type="button"
-            className={`tm-icon-editor-swatch ${
-              tintByTarget[activeTintTarget] === color ? "active" : ""
-            }`}
-            title={color}
-            aria-label={color}
-            style={{ background: color }}
-            onClick={() =>
-              setTintByTarget((previous) => ({
-                ...previous,
-                [activeTintTarget]: color,
-              }))
-            }
-          />
-        ))}
-      </div>
-    </div>
+    <IconEditorColorControls
+      tints={tintByTarget}
+      target={activeTintTarget}
+      onTarget={(target) => {
+        setActiveTintTarget(target);
+        setInspectorRole(target);
+      }}
+      onTint={(target, color) => setTintByTarget((previous) => ({ ...previous, [target]: color }))}
+    />
   );
 
   // PC: zoom + preview toggles float on the canvas (mock .preview-tools). Android uses the zoom HUD; Hide glow and Hide border are rows in the Export sheet.

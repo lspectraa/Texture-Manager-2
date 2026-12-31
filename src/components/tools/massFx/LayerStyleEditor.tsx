@@ -20,7 +20,7 @@ import {
 import { useMissingPatterns } from "../../../hooks/useCustomPatterns";
 import { BlendingEditor, EffectEditor } from "./EffectEditor";
 import { EffectList, type MassFxSelection } from "./EffectList";
-import { FxToolContext } from "./fxTool";
+import { FxPageContext, FxToolContext } from "./fxTool";
 
 /** Typing in a field has its own undo; everywhere else the shortcuts undo the style. */
 export function isTextEntry(target: EventTarget | null): boolean {
@@ -176,17 +176,19 @@ export function LayerStyleEditor({
         </button>
       </header>
       <div className="tm-fx-editor-body">
-        <EffectEditor
-          effect={selectedRow.effect}
-          onChange={(patch, key) =>
-            setStyle(
-              updateMassFxEffect(style, selectedRow.index, patch),
-              `effect:${selectedRow.index}:${key}`,
-            )
-          }
-          globalLight={style.globalLight}
-          onGlobalLight={(globalLight) => setStyle({ ...style, globalLight }, "globalLight")}
-        />
+        <FxPageContext.Provider value={{ effectName: effectName(selectedRow), settle }}>
+          <EffectEditor
+            effect={selectedRow.effect}
+            onChange={(patch, key) =>
+              setStyle(
+                updateMassFxEffect(style, selectedRow.index, patch),
+                `effect:${selectedRow.index}:${key}`,
+              )
+            }
+            globalLight={style.globalLight}
+            onGlobalLight={(globalLight) => setStyle({ ...style, globalLight }, "globalLight")}
+          />
+        </FxPageContext.Provider>
       </div>
     </div>
   ) : (

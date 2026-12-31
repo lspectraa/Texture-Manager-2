@@ -170,6 +170,17 @@ flowchart LR
   - **Android**: while the Icon FX sheet is open, `useStageFitAboveSheet` moves the stage, and shrinks it when needed, so the icon stays visible above the sheet.
 - **Undo base**: the history of a freshly opened sheet starts with the sheet's own extra sprite. An empty `roleMapExtra` in a snapshot means the extra was removed, and saving then deletes the frame.
 
+### Color picker (shared)
+- **Files**: `src/components/colorPicker/` (`ColorInspector.tsx`, `ColorTrigger.tsx`, `useColorPicker.ts`, `recentColors.ts`), `src/domain/color.ts`, `src/styles/color-picker.css`. Locked design: tm2-024, C3 "Docked Inspector".
+- **Used by**: `FxColor` and the color stops of `FxGradient` (Mass FX and Icon FX), `ColorField` (Particle Editor, with alpha), and the Custom tile of the Icon Editor's Colors panel (`IconEditorColorControls.tsx`). Nothing else may use `<input type="color">`: a test looks for it in every component.
+- **Contract**: the picker is controlled. `onChange` gets every change live as uppercase `#RRGGBB` (plus alpha 0–1 where the picker has it), and `onCommit` marks the end of a drag, a key press or an entry, which is where a tool ends its undo step. Opening it changes nothing. One picker is open at a time in the whole app (`openPicker.ts`).
+- **Hue of a gray**: the inspector keeps hue and saturation while the color passes through gray or black. That HSV counts only while it stands for the color that is set, so undo and other outside changes win.
+- **Layout**: on desktop the inspector is a row of its own below the row of its field (`useDockBelow` gives it an explicit grid row, so the other fields stay where they are). On Android it is a sheet over the page or over the sheet it was opened from. It owns a `sheet` history entry, so Back closes only the picker.
+- **RGB / HSV**: RGB shows the H, S, V and the R, G, B rows. HSV leaves the R, G, B rows out. The choice holds until the app closes.
+- **Recent colors**: the last 12 for all tools, in `localStorage` under `tm2.recentColors`, without alpha. A color is recorded when it is finished (the picker closes, or a color is entered or chosen), not for each step of a drag, and not when it was undone.
+- **Platforms**: the eyedropper shows where the `EyeDropper` API exists. macOS has none in WKWebView, so there "System picker…" opens the panel of the system through a hidden color input.
+- **Icon Editor**: a custom color is a tint of the preview, like the colors of the palette. It is not written to the sheet and it is not an undo step.
+
 ### Particle Editor
 - **Files**: `src/components/tools/ParticleEditorToolPanel.tsx`, `src/services/tauriParticleEditor.ts`, `src-tauri/src/core/particle_editor.rs`.
 - **Capabilities**: Opens/saves Cocos particle `.plist` files, canvas simulator in JS, loads GD particle presets (`gdParticleEffects.ts`), in-memory undo/redo (`particleEditorHistory.ts`), and texture previews from Rust. A preview decodes only the requested frame rectangle from the gamesheet PNG (interlaced and non-PNG images still decode the whole file). `textureFileName` must be a bare file name (`ensure_sibling_file_name` in `safe_fs.rs`): Open reduces it to its basename with a warning, and Save rejects anything else before writing. The sibling texture is always a PNG, so Save changes another extension to `.png` in the plist too.

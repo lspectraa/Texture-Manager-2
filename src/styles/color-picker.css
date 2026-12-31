@@ -1,0 +1,808 @@
+/* =============================================================================
+   Colour picker (tm2-024, locked design C3 "Docked Inspector"): the trigger of a colour field,
+   the inspector that opens below it, and the bottom sheet on Android.
+   Ramps and swatches show data, so they look the same in both themes.
+   ============================================================================= */
+
+.tm-cp,
+.tm-cp-trigger,
+.tm-icon-editor-custom {
+  --cp-checker:
+    repeating-conic-gradient(#7d89a6 0 25%, #c9d2e6 0 50%) 0 0 / 8px 8px;
+  --cp-line: rgba(180, 215, 255, 0.1);
+  --cp-rim: rgba(180, 215, 255, 0.2);
+  --cp-focus: var(--paper);
+  --cp-on: var(--paper);
+  --cp-on-text: var(--ink);
+}
+[data-theme="light"] :is(.tm-cp, .tm-cp-trigger, .tm-icon-editor-custom) {
+  --cp-line: var(--hair);
+  --cp-rim: rgba(26, 39, 68, 0.18);
+  --cp-focus: var(--head);
+  --cp-on: #1a2744;
+  --cp-on-text: #f0eef4;
+}
+
+/* ---------- Trigger: swatch, hex value, caret --------------------------------- */
+.tm-cp-trigger {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.tm-cp-trigger:disabled {
+  cursor: default;
+}
+.tm-cp-trigger-swatch {
+  display: block;
+  width: 46px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--picker-swatch-rim);
+}
+/* On the checker, so that an opacity below 1 shows. */
+.tm-cp-trigger-swatch > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background:
+    linear-gradient(var(--cp-color), var(--cp-color)),
+    var(--cp-checker);
+}
+.tm-cp-trigger.is-round .tm-cp-trigger-swatch {
+  width: 36px;
+  padding: 3px;
+  border-radius: 12px;
+}
+.tm-cp-trigger.is-round .tm-cp-trigger-swatch > i {
+  border-radius: 9px;
+}
+.tm-cp-trigger-hex {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.tm-cp-trigger-caret {
+  width: 0;
+  height: 0;
+  margin-left: -2px;
+  border: 4px solid transparent;
+  border-top: 5px solid var(--dim);
+  border-bottom: 0;
+}
+.tm-cp-trigger[aria-expanded="false"]:hover:not(:disabled) .tm-cp-trigger-swatch {
+  box-shadow:
+    0 0 0 1px var(--rim-strong),
+    0 0 10px rgba(76, 188, 255, 0.35);
+}
+.tm-cp-trigger[aria-expanded="true"] .tm-cp-trigger-swatch {
+  box-shadow:
+    0 0 0 2px var(--sky-ink),
+    0 0 12px rgba(76, 188, 255, 0.45);
+}
+.tm-cp-trigger[aria-expanded="true"] .tm-cp-trigger-caret {
+  border-top: 0;
+  border-bottom: 5px solid var(--sky-ink);
+}
+.tm-cp-trigger:focus-visible {
+  outline: none;
+}
+.tm-cp-trigger:focus-visible .tm-cp-trigger-swatch {
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Dock: a row of its own below the field ----------------------------- */
+.tm-cp-dock {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  container: tm-cp / inline-size;
+}
+
+/* Opening the inspector moves what is below it, not the field above it: scroll anchoring would
+   hold on to a field further down and push the colour out of view. */
+:is(.tm-tool-main, .tm-icon-editor-pc-fx-scroll, .tm-icon-editor-pc-colors, .tm-pe-inspector-scroll):has(.tm-cp-trigger) {
+  overflow-anchor: none;
+}
+
+/* ---------- Inspector ---------------------------------------------------------- */
+.tm-cp {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  /* Mirrored by `MAX_INSPECTOR_WIDTH_PX` in `useDockBelow.ts`. */
+  max-width: 440px;
+  margin-left: var(--cp-left, 0);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--picker-bg);
+  box-shadow: inset 0 0 0 1px var(--picker-rim);
+  color: var(--text);
+  font-family: var(--f-ui);
+  font-size: 12px;
+  line-height: normal;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tm-cp *,
+.tm-cp *::before {
+  box-sizing: border-box;
+}
+.tm-cp button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.tm-cp :is(button, [role="slider"]):focus-visible {
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+.tm-cp-lab {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.tm-cp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tm-cp-title {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--f-head);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+.tm-cp-seg {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--cp-rim);
+}
+.tm-cp .tm-cp-seg button {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+.tm-cp .tm-cp-seg button[aria-checked="true"] {
+  background: var(--cp-on);
+  color: var(--cp-on-text);
+}
+
+/* ---------- Gradient the stop belongs to ---------- */
+.tm-cp-gradient {
+  padding: 6px 0 16px;
+}
+.tm-cp-gradient-line {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.tm-cp-gradient-bar {
+  position: relative;
+  height: 18px;
+  margin: 0 5px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.tm-cp .tm-cp-gradient-bar button {
+  position: absolute;
+  top: 20px;
+  width: 10px;
+  height: 12px;
+  border-radius: 0 0 2px 2px;
+  box-shadow: 0 0 0 1px rgba(128, 140, 170, 0.8);
+  transform: translateX(-50%);
+}
+/* More to hit than the marker shows, up to the bar it belongs to. */
+.tm-cp-gradient-bar button::after {
+  content: "";
+  position: absolute;
+  inset: -20px -4px -4px;
+}
+.tm-cp .tm-cp-gradient-bar button.is-selected {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--sky-ink);
+}
+
+/* ---------- Colour area, hue and alpha, before and after ---------- */
+.tm-cp-top {
+  --cp-area: 84px;
+  display: flex;
+  gap: 13px;
+  margin-top: 10px;
+}
+.tm-cp-sv {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: var(--cp-area);
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  cursor: crosshair;
+  touch-action: none;
+}
+.tm-cp-sv > i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.tm-cp-sv-white {
+  background: linear-gradient(90deg, #fff, transparent);
+}
+.tm-cp-sv-black {
+  background: linear-gradient(0deg, #000, transparent);
+}
+.tm-cp-sv-thumb,
+.tm-cp-slider-thumb {
+  position: absolute;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 1px 3px rgba(0, 0, 0, 0.6);
+}
+/* The handle is drawn inside the area, so that it shows in full at the edges. */
+.tm-cp-sv-thumb {
+  left: clamp(7px, calc(var(--cp-s) * 100%), calc(100% - 7px));
+  top: clamp(7px, calc((1 - var(--cp-v)) * 100%), calc(100% - 7px));
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+}
+.tm-cp-sv-thumb > span {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+}
+
+.tm-cp-slider {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: var(--cp-area);
+  border-radius: 999px;
+  background: var(--cp-track);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  touch-action: none;
+}
+.tm-cp-slider.is-alpha {
+  background:
+    var(--cp-track),
+    var(--cp-checker);
+}
+.tm-cp-slider-thumb {
+  --size: 16px;
+  left: 50%;
+  top: calc(var(--cp-at) * 100%);
+  width: var(--size);
+  height: var(--size);
+  transform: translate(-50%, -50%);
+}
+.tm-cp-slider.is-up .tm-cp-slider-thumb {
+  top: calc((1 - var(--cp-at)) * 100%);
+}
+.tm-cp-slider.is-right {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: 8px;
+  margin: 0 5px;
+}
+/* A track of 8 px is hard to hit. */
+.tm-cp-slider.is-right::before {
+  content: "";
+  position: absolute;
+  inset: -7px -6px;
+}
+.tm-cp-slider.is-right .tm-cp-slider-thumb {
+  --size: 14px;
+  left: calc(var(--cp-at) * 100%);
+  top: 50%;
+}
+.tm-cp-compare,
+.tm-cp-chip {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--cp-checker);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.tm-cp-compare {
+  flex-direction: column;
+  width: 26px;
+  height: var(--cp-area);
+}
+.tm-cp :is(.tm-cp-compare, .tm-cp-chip) > i {
+  flex: 1;
+}
+
+/* ---------- Channels ---------- */
+.tm-cp-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+.tm-cp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.tm-cp-row.is-wide {
+  grid-column: 1 / -1;
+}
+.tm-cp-row > .tm-cp-lab {
+  flex: none;
+  width: 12px;
+  letter-spacing: 0;
+  text-align: center;
+}
+.tm-cp .tm-cp-num,
+.tm-cp-hex {
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--cp-rim);
+  color: var(--text);
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+.tm-cp .tm-cp-num {
+  flex: none;
+  width: 40px;
+  height: 22px;
+  min-height: 0;
+  padding: 0 4px;
+  text-align: right;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.tm-cp .tm-cp-num:hover,
+.tm-cp-hex:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+.tm-cp .tm-cp-num:focus,
+.tm-cp-hex:focus-within {
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Eyedropper, hex, chip ---------- */
+.tm-cp-entry {
+  --cp-entry: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+.tm-cp .tm-cp-eye {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: calc(var(--cp-entry) + 2px);
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--cp-rim);
+  color: var(--muted);
+}
+.tm-cp .tm-cp-eye:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--text);
+}
+.tm-cp-hex {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: var(--cp-entry);
+  padding: 0 8px;
+}
+.tm-cp-hex > span {
+  font-size: 11px;
+  color: var(--dim);
+}
+.tm-cp .tm-cp-hex-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.tm-cp-chip {
+  width: 52px;
+  height: var(--cp-entry);
+}
+
+/* ---------- Recent colours ---------- */
+.tm-cp-recent {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--cp-line);
+}
+.tm-cp-recent > .tm-cp-lab {
+  display: block;
+  margin-bottom: 6px;
+}
+.tm-cp-swatches {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 5px;
+  padding: 3px;
+}
+.tm-cp .tm-cp-swatches button {
+  justify-self: center;
+  width: 100%;
+  max-width: 24px;
+  aspect-ratio: 1;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+[data-theme="light"] .tm-cp .tm-cp-swatches button {
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.2);
+}
+.tm-cp .tm-cp-swatches button:hover {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+.tm-cp .tm-cp-swatches button.is-selected {
+  box-shadow: 0 0 0 2px var(--cp-focus);
+}
+.tm-cp .tm-cp-swatches button:focus-visible {
+  outline-color: var(--sky-ink);
+  outline-offset: 3px;
+}
+
+/* ---------- macOS: the way to the system's own panel ---------- */
+.tm-cp-system {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cp-line);
+}
+.tm-cp .tm-cp-system > button {
+  flex: none;
+  border-radius: 3px;
+  font-size: 12px;
+  color: var(--sky-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-cp-system > span {
+  font-size: 11px;
+  text-align: right;
+  color: var(--dim);
+}
+/* The panel opens next to the input, so it lies under the link and takes no clicks. */
+.tm-cp-system > input {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.tm-cp-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Narrow side panels: Particle Editor, Icon FX ---------- */
+@container tm-cp (max-width: 359px) {
+  .tm-cp-rows {
+    gap: 5px 10px;
+  }
+  .tm-cp-row {
+    gap: 8px;
+  }
+  .tm-cp-slider.is-right {
+    margin: 0 3px;
+  }
+  .tm-cp .tm-cp-num {
+    width: 36px;
+    padding: 0 3px;
+    font-size: 11px;
+  }
+  .tm-cp-swatches {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 7px 5px;
+  }
+}
+
+/* ---------- Icon Editor Colors: the palette and the inspector fit together ---------- */
+.tm-cp.is-compact .tm-cp-top {
+  --cp-area: 56px;
+}
+.tm-cp.is-compact .tm-cp-rows {
+  gap: 4px 10px;
+  margin-top: 5px;
+}
+.tm-cp.is-compact .tm-cp-entry {
+  margin-top: 6px;
+}
+.tm-cp.is-compact .tm-cp-recent {
+  margin-top: 6px;
+  padding-top: 5px;
+}
+.tm-cp.is-compact .tm-cp-swatches {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px 2px;
+}
+
+/* The Custom tile at the end of the palette. */
+.tm-icon-editor-custom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 80px;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(180, 215, 255, 0.45);
+  color: var(--text);
+  font: 500 11px/1 var(--f-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-theme="light"] .tm-icon-editor-custom {
+  background: rgba(240, 238, 244, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(26, 39, 68, 0.36);
+}
+.tm-icon-editor-custom.is-custom {
+  box-shadow: 0 0 0 2px var(--cp-focus);
+}
+.tm-icon-editor-custom.is-open {
+  box-shadow: 0 0 0 2px var(--sky-ink);
+}
+.tm-icon-editor-custom:focus-visible {
+  outline: 2px solid var(--cp-focus);
+  outline-offset: 3px;
+}
+.tm-icon-editor-custom-dot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+.tm-icon-editor-custom-dot > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+[data-shell="mobile"] .tm-icon-editor-custom {
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 44px;
+  padding: 3px 0;
+  border-radius: 12px;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-shell="mobile"] .tm-icon-editor-custom-dot {
+  width: 20px;
+  height: 20px;
+}
+[data-shell="mobile"] .tm-icon-editor-custom-dot > i {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- Android: a bottom sheet over the page, or over the sheet it was opened from ------ */
+.tm-cp-sheet-root {
+  position: fixed;
+  inset: 0;
+  /* Above `.tm-m-sheet-root`. */
+  z-index: 90;
+}
+.tm-cp-sheet-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: var(--picker-scrim);
+  animation: tm-cp-fade 0.2s ease;
+}
+.tm-cp.is-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--cp-keyboard, 0);
+  max-width: none;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 8px - var(--cp-keyboard, 0px));
+  margin: 0;
+  padding: 0 12px calc(12px + var(--m-sab, 18px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px 18px 0 0;
+  outline: none;
+  animation: tm-cp-rise 0.28s var(--ease);
+}
+@keyframes tm-cp-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tm-cp-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tm-cp-sheet-back,
+  .tm-cp.is-sheet {
+    animation: none;
+  }
+}
+.is-sheet .tm-cp-head {
+  position: relative;
+  padding: 26px 0 0;
+  touch-action: none;
+}
+.is-sheet .tm-cp-handle {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transform: translateX(-50%);
+}
+.is-sheet .tm-cp-title {
+  margin-right: auto;
+  font-size: 17px;
+}
+.tm-cp.is-sheet .tm-cp-seg button {
+  min-height: 32px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.tm-cp .tm-cp-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--cp-rim);
+  color: var(--muted);
+}
+.is-sheet .tm-cp-gradient {
+  padding: 10px 0 14px;
+}
+.tm-cp.is-sheet .tm-cp-gradient-bar button {
+  width: 14px;
+  height: 14px;
+}
+.is-sheet .tm-cp-top {
+  --cp-area: 104px;
+  gap: 17px;
+  margin-top: 12px;
+}
+.is-sheet .tm-cp-slider:not(.is-right) {
+  width: 20px;
+}
+.is-sheet .tm-cp-slider-thumb {
+  --size: 22px;
+}
+.is-sheet .tm-cp-compare {
+  width: 36px;
+}
+.is-sheet .tm-cp-rows {
+  gap: 9px 14px;
+  margin-top: 12px;
+}
+.is-sheet .tm-cp-slider.is-right {
+  height: 12px;
+}
+.is-sheet .tm-cp-slider.is-right::before {
+  inset: -14px -8px;
+}
+.is-sheet .tm-cp-slider.is-right .tm-cp-slider-thumb {
+  --size: 20px;
+}
+/* The long selectors outweigh the larger controls that App.css gives every field on Android. */
+[data-shell="mobile"] .tm-cp input.tm-cp-num:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  width: 44px;
+  height: 36px;
+  min-height: 0;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+[data-shell="mobile"] .tm-cp input.tm-cp-hex-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) {
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: 14px;
+}
+.is-sheet .tm-cp-entry {
+  --cp-entry: 40px;
+  margin-top: 12px;
+}
+.is-sheet .tm-cp-chip {
+  width: 70px;
+}
+.is-sheet .tm-cp-recent {
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.is-sheet .tm-cp-swatches {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 9px;
+}
+.tm-cp.is-sheet .tm-cp-swatches button {
+  max-width: none;
+  height: 27px;
+  aspect-ratio: auto;
+  border-radius: 8px;
+}
