@@ -106,6 +106,12 @@ fn cases() -> Vec<Case> {
             read: read!(template_variant),
         },
         Case {
+            name: "template.scale",
+            set: || json!({ "template": { "scale": 0.9 } }),
+            none: || json!({ "template": { "scale": none_marker() } }),
+            read: read!(template_scale),
+        },
+        Case {
             name: "icon.set",
             set: || json!({ "icon": { "set": "lucide" } }),
             none: || json!({ "icon": { "set": none_marker() } }),

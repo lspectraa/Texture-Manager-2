@@ -125,13 +125,16 @@ impl SvgImage {
 
     /// The box around everything the file draws, strokes and effects included, in its own units.
     /// `None` when it draws nothing.
+    ///
+    /// Only what is painted counts. Some sets put an invisible square over the whole icon
+    /// (Tabler does), and `usvg`'s own bounding boxes include it.
     pub fn drawn_bounds(&self) -> Option<Bounds> {
-        let rect = self.tree.root().abs_layer_bounding_box()?;
-        Some(Bounds {
-            x: rect.x(),
-            y: rect.y(),
-            width: rect.width(),
-            height: rect.height(),
+        let (left, top, right, bottom) = painted_bounds(self.tree.root())?;
+        (right > left && bottom > top).then_some(Bounds {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
         })
     }
 
@@ -172,6 +175,64 @@ pub struct Bounds {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+/// Left, top, right, bottom.
+type Edges = (f32, f32, f32, f32);
+
+fn union(a: Option<Edges>, b: Option<Edges>) -> Option<Edges> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
+        (one, other) => one.or(other),
+    }
+}
+
+/// The box around what a group paints, in the file's units.
+fn painted_bounds(group: &usvg::Group) -> Option<Edges> {
+    if group.opacity().get() <= 0.0 {
+        return None;
+    }
+    let layer = || {
+        group
+            .abs_layer_bounding_box()
+            .map(|rect| (rect.left(), rect.top(), rect.right(), rect.bottom()))
+    };
+    // A filter can draw anywhere in its region, so the region is the answer.
+    if !group.filters().is_empty() {
+        return layer();
+    }
+    let mut total = None;
+    for node in group.children() {
+        let part = match node {
+            usvg::Node::Group(inner) => painted_bounds(inner),
+            usvg::Node::Path(path) => {
+                let painted =
+                    path.is_visible() && (path.fill().is_some() || path.stroke().is_some());
+                path.abs_stroke_bounding_box()
+                    .filter(|_| painted)
+                    .map(|rect| (rect.left(), rect.top(), rect.right(), rect.bottom()))
+            }
+            usvg::Node::Image(image) => {
+                let rect = image.abs_bounding_box();
+                image
+                    .is_visible()
+                    .then(|| (rect.left(), rect.top(), rect.right(), rect.bottom()))
+            }
+            usvg::Node::Text(text) => painted_bounds(text.flattened()),
+        };
+        total = union(total, part);
+    }
+    // What is clipped away is not drawn.
+    if group.clip_path().is_some() || group.mask().is_some() {
+        let (clip, drawn) = (layer()?, total?);
+        total = Some((
+            drawn.0.max(clip.0),
+            drawn.1.max(clip.1),
+            drawn.2.min(clip.2),
+            drawn.3.min(clip.3),
+        ));
+    }
+    total
 }
 
 /// The picture of a pixmap with plain alpha, as the rest of the app keeps pictures.
@@ -289,6 +350,39 @@ mod tests {
         assert_eq!(image.get_pixel(5, 7).0, [255, 0, 0, 255]);
         assert_eq!(image.get_pixel(0, 0).0, [0, 0, 0, 0]);
         assert_eq!(image.get_pixel(13, 17).0, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn only_what_is_painted_counts_for_the_bounds() {
+        let bounds = |body: &str| {
+            let text = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2">{body}</svg>"##
+            );
+            SvgImage::parse(&text, ICON_LIMITS)
+                .expect("parse")
+                .drawn_bounds()
+                .map(|b| (b.x, b.y, b.width, b.height))
+        };
+        let line = r#"<path d="M6 12h12"/>"#;
+        // The stroke counts: a 12 unit line, 2 units thick, with flat ends.
+        assert_eq!(bounds(line), Some((6.0, 11.0, 12.0, 2.0)));
+        // An unpainted square over the whole icon, as Tabler's files have, does not.
+        let square = r#"<path stroke="none" fill="none" d="M0 0h24v24H0z"/>"#;
+        assert_eq!(bounds(&format!("{square}{line}")), bounds(line));
+        // Nor does a hidden shape, or a group that is fully clear.
+        let hidden = r##"<rect width="24" height="24" fill="#f00" visibility="hidden"/>"##;
+        assert_eq!(bounds(&format!("{hidden}{line}")), bounds(line));
+        let clear = r##"<g opacity="0"><rect width="24" height="24" fill="#f00"/></g>"##;
+        assert_eq!(bounds(&format!("{clear}{line}")), bounds(line));
+        // What a clip path cuts away is not drawn.
+        let clipped = r##"<clipPath id="c"><rect x="8" y="0" width="4" height="24"/></clipPath><g clip-path="url(#c)"><path d="M6 12h12"/></g>"##;
+        assert_eq!(bounds(clipped), Some((8.0, 11.0, 4.0, 2.0)));
+        // Nothing painted at all.
+        assert_eq!(bounds(square), None);
+        assert_eq!(bounds(""), None);
+        // A group's transform is counted.
+        let moved = r#"<g transform="translate(2 3) scale(0.5)"><path d="M6 12h12"/></g>"#;
+        assert_eq!(bounds(moved), Some((5.0, 8.5, 6.0, 1.0)));
     }
 
     #[test]

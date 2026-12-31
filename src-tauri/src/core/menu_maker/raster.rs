@@ -1,0 +1,469 @@
+//! Pictures as layers: scaling, tinting and putting one over another.
+//!
+//! A layer has a place on the button's canvas and may reach past it: a template's shadow, a glow
+//! around an icon. Colors are kept with plain alpha, as everywhere in the app, and are multiplied
+//! by their alpha only while they are scaled or mixed, so a clear pixel never darkens an edge.
+
+use image::imageops::FilterType;
+use image::{ImageBuffer, Rgba, RgbaImage};
+use resvg::tiny_skia;
+
+use super::Rgb;
+use crate::core::mass_fx::render::Padding;
+
+/// A picture and where its top left corner is on the canvas. The canvas's own corner is (0, 0).
+#[derive(Debug, Clone)]
+pub struct Layer {
+    pub image: RgbaImage,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A box in pixels on the canvas, with fractions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoxF {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl BoxF {
+    pub fn center(self) -> (f32, f32) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    /// The same box, `factor` times as large around its middle.
+    pub fn scaled(self, factor: f32) -> Self {
+        let (cx, cy) = self.center();
+        let (w, h) = (self.w * factor, self.h * factor);
+        Self {
+            x: cx - w / 2.0,
+            y: cy - h / 2.0,
+            w,
+            h,
+        }
+    }
+
+    /// The same box without `share` of its size on every side.
+    pub fn inset(self, share: f32) -> Self {
+        let share = share.clamp(0.0, 0.49);
+        Self {
+            x: self.x + self.w * share,
+            y: self.y + self.h * share,
+            w: self.w * (1.0 - 2.0 * share),
+            h: self.h * (1.0 - 2.0 * share),
+        }
+    }
+
+    pub fn moved(self, dx: f32, dy: f32) -> Self {
+        Self {
+            x: self.x + dx,
+            y: self.y + dy,
+            ..self
+        }
+    }
+}
+
+type Premultiplied = ImageBuffer<Rgba<f32>, Vec<f32>>;
+
+fn premultiply(image: &RgbaImage) -> Premultiplied {
+    let mut out = Premultiplied::new(image.width(), image.height());
+    for (to, from) in out.pixels_mut().zip(image.pixels()) {
+        let alpha = f32::from(from[3]) / 255.0;
+        to.0 = [
+            f32::from(from[0]) / 255.0 * alpha,
+            f32::from(from[1]) / 255.0 * alpha,
+            f32::from(from[2]) / 255.0 * alpha,
+            alpha,
+        ];
+    }
+    out
+}
+
+fn unpremultiply(image: &Premultiplied) -> RgbaImage {
+    let mut out = RgbaImage::new(image.width(), image.height());
+    for (to, from) in out.pixels_mut().zip(image.pixels()) {
+        let alpha = from[3].clamp(0.0, 1.0);
+        if alpha <= 0.0 {
+            continue;
+        }
+        let channel = |value: f32| ((value / alpha).clamp(0.0, 1.0) * 255.0).round() as u8;
+        to.0 = [
+            channel(from[0]),
+            channel(from[1]),
+            channel(from[2]),
+            (alpha * 255.0).round() as u8,
+        ];
+    }
+    out
+}
+
+/// `image` at another size. A picture that is already that size is returned as it is.
+pub fn resize(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    let (width, height) = (width.max(1), height.max(1));
+    if image.dimensions() == (width, height) {
+        return image.clone();
+    }
+    let scaled = image::imageops::resize(&premultiply(image), width, height, FilterType::Lanczos3);
+    unpremultiply(&scaled)
+}
+
+/// The box around every pixel that is not fully clear: left, top, width, height.
+pub fn visible_bounds(image: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0u32, 0u32);
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if pixel[3] == 0 {
+            continue;
+        }
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x);
+        bottom = bottom.max(y);
+    }
+    (left != u32::MAX).then(|| (left, top, right - left + 1, bottom - top + 1))
+}
+
+/// Gives every pixel the color `tint` and leaves its alpha: the picture becomes a shape in one
+/// color. This is how a one-color icon is colored, whatever color its file draws it in.
+pub fn tint(image: &mut RgbaImage, tint: Rgb) {
+    for pixel in image.pixels_mut() {
+        if pixel[3] != 0 {
+            pixel.0 = [tint.0[0], tint.0[1], tint.0[2], pixel[3]];
+        }
+    }
+}
+
+/// Multiplies the alpha of every pixel by `opacity`.
+pub fn fade(image: &mut RgbaImage, opacity: f32) {
+    let opacity = opacity.clamp(0.0, 1.0);
+    for pixel in image.pixels_mut() {
+        pixel[3] = (f32::from(pixel[3]) * opacity).round() as u8;
+    }
+}
+
+/// Puts `top` over `base` with its corner at (`x`, `y`). What falls outside `base` is left out.
+pub fn draw_over(base: &mut RgbaImage, top: &RgbaImage, x: i64, y: i64) {
+    let (base_w, base_h) = (i64::from(base.width()), i64::from(base.height()));
+    for (top_x, top_y, pixel) in top.enumerate_pixels() {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 0 {
+            continue;
+        }
+        let (at_x, at_y) = (x + i64::from(top_x), y + i64::from(top_y));
+        if at_x < 0 || at_y < 0 || at_x >= base_w || at_y >= base_h {
+            continue;
+        }
+        let under = base.get_pixel_mut(at_x as u32, at_y as u32);
+        if alpha == 255 || under[3] == 0 {
+            *under = *pixel;
+            continue;
+        }
+        // "Over", on colors multiplied by their alpha.
+        let under_alpha = u32::from(under[3]);
+        let kept = under_alpha * (255 - alpha);
+        let out_alpha = alpha * 255 + kept;
+        for channel in 0..3 {
+            let mixed = u32::from(pixel[channel]) * alpha * 255 + u32::from(under[channel]) * kept;
+            under[channel] = ((mixed + out_alpha / 2) / out_alpha) as u8;
+        }
+        under[3] = ((out_alpha + 127) / 255) as u8;
+    }
+}
+
+/// The layers one over another, the first at the bottom, as one picture: the canvas, and as much
+/// more on each side as the layers draw outside it.
+pub fn flatten(canvas: (u32, u32), layers: &[Layer]) -> (RgbaImage, Padding) {
+    let (mut left, mut top) = (0i64, 0i64);
+    let (mut right, mut bottom) = (i64::from(canvas.0), i64::from(canvas.1));
+    for layer in layers {
+        let Some((x, y, w, h)) = visible_bounds(&layer.image) else {
+            continue;
+        };
+        let (x, y) = (
+            i64::from(layer.x) + i64::from(x),
+            i64::from(layer.y) + i64::from(y),
+        );
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x + i64::from(w));
+        bottom = bottom.max(y + i64::from(h));
+    }
+    let mut out = RgbaImage::new((right - left) as u32, (bottom - top) as u32);
+    for layer in layers {
+        draw_over(
+            &mut out,
+            &layer.image,
+            i64::from(layer.x) - left,
+            i64::from(layer.y) - top,
+        );
+    }
+    let padding = Padding {
+        left: (-left) as u32,
+        top: (-top) as u32,
+        right: (right - i64::from(canvas.0)) as u32,
+        bottom: (bottom - i64::from(canvas.1)) as u32,
+    };
+    (out, padding)
+}
+
+/// `image` turned by `degrees` clockwise around its middle and mirrored, on a picture large
+/// enough to hold it. The second and third value are how far the new picture's corner is left of
+/// and above the old one's.
+pub fn turned(
+    image: &RgbaImage,
+    degrees: f32,
+    flip_x: bool,
+    flip_y: bool,
+) -> (RgbaImage, i32, i32) {
+    if degrees == 0.0 && !flip_x && !flip_y {
+        return (image.clone(), 0, 0);
+    }
+    let (width, height) = (image.width() as f32, image.height() as f32);
+    let radians = degrees.to_radians();
+    let (sin, cos) = (radians.sin().abs(), radians.cos().abs());
+    let out_w = (width * cos + height * sin).ceil() as u32 + 2;
+    let out_h = (width * sin + height * cos).ceil() as u32 + 2;
+    let Some(mut out) = tiny_skia::Pixmap::new(out_w, out_h) else {
+        return (image.clone(), 0, 0);
+    };
+    let Some(source) = pixmap_of(image) else {
+        return (image.clone(), 0, 0);
+    };
+    let transform = tiny_skia::Transform::from_translate(-width / 2.0, -height / 2.0)
+        .post_scale(
+            if flip_x { -1.0 } else { 1.0 },
+            if flip_y { -1.0 } else { 1.0 },
+        )
+        .post_rotate(degrees)
+        .post_translate(out_w as f32 / 2.0, out_h as f32 / 2.0);
+    let paint = tiny_skia::PixmapPaint {
+        quality: tiny_skia::FilterQuality::Bicubic,
+        ..tiny_skia::PixmapPaint::default()
+    };
+    out.draw_pixmap(0, 0, source.as_ref(), &paint, transform, None);
+    let dx = ((out_w as f32 - width) / 2.0).round() as i32;
+    let dy = ((out_h as f32 - height) / 2.0).round() as i32;
+    (rgba_of(&out), dx, dy)
+}
+
+fn pixmap_of(image: &RgbaImage) -> Option<tiny_skia::Pixmap> {
+    let mut pixmap = tiny_skia::Pixmap::new(image.width(), image.height())?;
+    for (to, from) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
+        *to = tiny_skia::ColorU8::from_rgba(from[0], from[1], from[2], from[3]).premultiply();
+    }
+    Some(pixmap)
+}
+
+/// The picture of a pixmap with plain alpha.
+pub fn rgba_of(pixmap: &tiny_skia::Pixmap) -> RgbaImage {
+    let mut image = RgbaImage::new(pixmap.width(), pixmap.height());
+    for (to, from) in image.pixels_mut().zip(pixmap.pixels()) {
+        let color = from.demultiply();
+        to.0 = [color.red(), color.green(), color.blue(), color.alpha()];
+    }
+    image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn solid(width: u32, height: u32, color: [u8; 4]) -> RgbaImage {
+        RgbaImage::from_pixel(width, height, Rgba(color))
+    }
+
+    #[test]
+    fn scaling_does_not_darken_the_edge_of_a_shape() {
+        // White on clear black: mixing the colors without their alpha would give gray edges.
+        let mut image = solid(40, 40, [0, 0, 0, 0]);
+        for y in 4..36 {
+            for x in 4..36 {
+                image.put_pixel(x, y, Rgba([255, 255, 255, 255]));
+            }
+        }
+        let small = resize(&image, 10, 10);
+        assert_eq!(small.dimensions(), (10, 10));
+        let mut soft = 0;
+        for pixel in small.pixels().filter(|pixel| pixel[3] > 8) {
+            assert!(pixel[0] >= 250, "{pixel:?}");
+            soft += usize::from(pixel[3] < 250);
+        }
+        assert!(
+            soft > 0,
+            "the edge is soft, so the check above saw half clear pixels"
+        );
+        assert_eq!(small.get_pixel(5, 5).0, [255, 255, 255, 255]);
+        // The same size is the same picture.
+        assert_eq!(resize(&image, 40, 40), image);
+    }
+
+    #[test]
+    fn a_half_clear_color_over_another_mixes_by_alpha() {
+        let mut base = solid(2, 1, [0, 0, 255, 255]);
+        draw_over(&mut base, &solid(1, 1, [255, 0, 0, 128]), 0, 0);
+        assert_eq!(base.get_pixel(0, 0).0, [128, 0, 127, 255]);
+        assert_eq!(base.get_pixel(1, 0).0, [0, 0, 255, 255]);
+
+        // Over a clear pixel the top is kept as it is; over a half clear one both count.
+        let mut clear = solid(1, 1, [9, 9, 9, 0]);
+        draw_over(&mut clear, &solid(1, 1, [255, 0, 0, 128]), 0, 0);
+        assert_eq!(clear.get_pixel(0, 0).0, [255, 0, 0, 128]);
+        let mut half = solid(1, 1, [0, 0, 255, 128]);
+        draw_over(&mut half, &solid(1, 1, [255, 0, 0, 128]), 0, 0);
+        let mixed = half.get_pixel(0, 0).0;
+        assert_eq!(mixed[3], 192);
+        assert!(
+            mixed[0] > mixed[2],
+            "the top color counts for more: {mixed:?}"
+        );
+
+        // Outside the base nothing is drawn and nothing fails.
+        let mut small = solid(2, 2, [0, 0, 0, 0]);
+        draw_over(&mut small, &solid(4, 4, [1, 2, 3, 255]), -3, -3);
+        assert_eq!(small.get_pixel(0, 0).0, [1, 2, 3, 255]);
+        assert_eq!(small.get_pixel(1, 1).0, [0, 0, 0, 0]);
+        draw_over(&mut small, &solid(4, 4, [1, 2, 3, 255]), 50, -50);
+    }
+
+    #[test]
+    fn layers_are_flattened_onto_the_canvas_and_what_reaches_past_it_is_counted() {
+        let inside = Layer {
+            image: solid(4, 4, [255, 0, 0, 255]),
+            x: 3,
+            y: 3,
+        };
+        let (image, padding) = flatten((10, 10), std::slice::from_ref(&inside));
+        assert_eq!(image.dimensions(), (10, 10));
+        assert_eq!(padding, Padding::default());
+        assert_eq!(image.get_pixel(3, 3).0, [255, 0, 0, 255]);
+        assert_eq!(image.get_pixel(2, 2)[3], 0);
+
+        // A shadow that reaches 3 pixels right and 5 down, and 2 to the left.
+        let shadow = Layer {
+            image: solid(15, 12, [0, 0, 0, 100]),
+            x: -2,
+            y: 3,
+        };
+        let (image, padding) = flatten((10, 10), &[shadow, inside]);
+        assert_eq!(
+            padding,
+            Padding {
+                left: 2,
+                top: 0,
+                right: 3,
+                bottom: 5
+            }
+        );
+        assert_eq!(image.dimensions(), (15, 15));
+        assert_eq!(
+            image.get_pixel(5, 3).0,
+            [255, 0, 0, 255],
+            "the later layer is on top"
+        );
+        assert_eq!(image.get_pixel(0, 3).0, [0, 0, 0, 100]);
+
+        // Clear parts of a layer outside the canvas do not grow the picture.
+        let mut mostly_clear = solid(30, 30, [0, 0, 0, 0]);
+        mostly_clear.put_pixel(12, 12, Rgba([0, 255, 0, 255]));
+        let (image, padding) = flatten(
+            (10, 10),
+            &[Layer {
+                image: mostly_clear,
+                x: -10,
+                y: -10,
+            }],
+        );
+        assert_eq!(
+            (image.dimensions(), padding),
+            ((10, 10), Padding::default())
+        );
+        assert_eq!(image.get_pixel(2, 2).0, [0, 255, 0, 255]);
+        // No layers: an empty canvas.
+        assert_eq!(flatten((3, 2), &[]).0.dimensions(), (3, 2));
+    }
+
+    #[test]
+    fn a_tint_colors_the_shape_and_keeps_its_alpha() {
+        let mut image = solid(2, 1, [10, 200, 30, 77]);
+        image.put_pixel(1, 0, Rgba([5, 5, 5, 0]));
+        tint(&mut image, Rgb([255, 77, 77]));
+        assert_eq!(image.get_pixel(0, 0).0, [255, 77, 77, 77]);
+        assert_eq!(image.get_pixel(1, 0)[3], 0);
+        fade(&mut image, 0.5);
+        assert_eq!(image.get_pixel(0, 0)[3], 39);
+    }
+
+    #[test]
+    fn a_picture_is_turned_and_mirrored_around_its_middle() {
+        // Left half red, right half blue.
+        let mut image = solid(20, 10, [255, 0, 0, 255]);
+        for y in 0..10 {
+            for x in 10..20 {
+                image.put_pixel(x, y, Rgba([0, 0, 255, 255]));
+            }
+        }
+        assert_eq!(turned(&image, 0.0, false, false).0, image);
+
+        let (mirrored, dx, dy) = turned(&image, 0.0, true, false);
+        let at = |picture: &RgbaImage, x: i32, y: i32, dx: i32, dy: i32| {
+            picture.get_pixel((x + dx) as u32, (y + dy) as u32).0
+        };
+        assert_eq!(at(&mirrored, 3, 5, dx, dy), [0, 0, 255, 255]);
+        assert_eq!(at(&mirrored, 16, 5, dx, dy), [255, 0, 0, 255]);
+
+        // A quarter turn clockwise: the left end is now at the top.
+        let (quarter, dx, dy) = turned(&image, 90.0, false, false);
+        assert!(quarter.height() >= 20 && quarter.width() >= 10);
+        // The old middle (10, 5) stays where it was; 7 pixels above it was the left end.
+        assert_eq!(at(&quarter, 10, 5 - 7, dx, dy), [255, 0, 0, 255]);
+        assert_eq!(at(&quarter, 10, 5 + 7, dx, dy), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn the_visible_bounds_leave_clear_edges_out() {
+        let mut image = solid(10, 8, [0, 0, 0, 0]);
+        assert_eq!(visible_bounds(&image), None);
+        image.put_pixel(2, 3, Rgba([1, 1, 1, 1]));
+        image.put_pixel(6, 5, Rgba([1, 1, 1, 255]));
+        assert_eq!(visible_bounds(&image), Some((2, 3, 5, 3)));
+    }
+
+    #[test]
+    fn a_box_is_scaled_inset_and_moved_around_its_middle() {
+        let b = BoxF {
+            x: 10.0,
+            y: 20.0,
+            w: 40.0,
+            h: 20.0,
+        };
+        assert_eq!(b.center(), (30.0, 30.0));
+        assert_eq!(
+            b.scaled(0.5),
+            BoxF {
+                x: 20.0,
+                y: 25.0,
+                w: 20.0,
+                h: 10.0
+            }
+        );
+        assert_eq!(
+            b.inset(0.25),
+            BoxF {
+                x: 20.0,
+                y: 25.0,
+                w: 20.0,
+                h: 10.0
+            }
+        );
+        assert_eq!(
+            b.moved(1.0, -2.0),
+            BoxF {
+                x: 11.0,
+                y: 18.0,
+                w: 40.0,
+                h: 20.0
+            }
+        );
+    }
+}

@@ -190,6 +190,10 @@ pub struct TemplateSettings {
     /// The state whose art of the template is used. Inherited or none: the button's own state.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub variant: Setting<ButtonState>,
+    /// How much of the button the template's face covers: 1 is the size the game's own buttons
+    /// have. 0.1 to 2.
+    #[serde(skip_serializing_if = "Setting::is_inherit")]
+    pub scale: Setting<f32>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -371,6 +375,7 @@ impl LayerSettings {
                 return Err("the icon set has no usable name".to_string());
             }
         }
+        check_number("the template scale", &self.template.scale)?;
         check_number("the icon scale", &self.icon.scale)?;
         check_number("the icon padding", &self.icon.padding)?;
         check_number("the icon rotation", &self.icon.rotation)?;

@@ -193,6 +193,7 @@ pub struct ResolvedButton {
     pub mode: Resolved<ButtonMode>,
     pub template: Resolved<String>,
     pub template_variant: Resolved<ButtonState>,
+    pub template_scale: Resolved<f32>,
     pub icon_set: Resolved<String>,
     pub icon: Resolved<IconChoice>,
     pub icon_scale: Resolved<f32>,
@@ -228,6 +229,10 @@ impl ResolvedButton {
     /// The state whose template art is used.
     pub fn variant(&self) -> ButtonState {
         self.template_variant.value.unwrap_or(self.button.state)
+    }
+
+    pub fn template_scale(&self) -> f32 {
+        self.template_scale.value.unwrap_or(1.0)
     }
 
     pub fn icon_scale(&self) -> f32 {
@@ -477,6 +482,7 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
             high,
         )
     };
+    let template_scale = number(|layer| &layer.template.scale, 0.1, 2.0);
     let icon_scale = number(|layer| &layer.icon.scale, 0.1, 4.0);
     let icon_padding = number(|layer| &layer.icon.padding, 0.0, 0.45);
     let icon_rotation = number(|layer| &layer.icon.rotation, -360.0, 360.0);
@@ -562,6 +568,7 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         mode,
         template,
         template_variant,
+        template_scale,
         icon_set,
         icon,
         icon_scale,

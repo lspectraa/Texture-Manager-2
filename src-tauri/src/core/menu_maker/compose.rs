@@ -1,0 +1,644 @@
+//! Draws one button from its resolved settings.
+//!
+//! 1. The template, with its face in the middle of the canvas.
+//! 2. The icon, scaled so that what it draws fills the template's icon box. Icon sets leave
+//!    different margins around their drawings, so fitting the whole file would make icons of
+//!    different sets different sizes.
+//! 3. The tint, and the Mass FX style of the icon.
+//! 4. The label.
+//! 5. The Mass FX style of the whole button.
+//!
+//! The result is the canvas plus whatever was drawn outside it (a shadow, a glow), and how much
+//! that is on each side. The canvas itself never changes: it is the button's size in the game.
+//!
+//! The preview and the generator both call [`compose`], so they cannot disagree.
+
+use std::path::Path;
+
+use image::RgbaImage;
+use resvg::tiny_skia::Transform;
+use serde::Serialize;
+
+use super::catalog::ButtonMode;
+use super::icons::icon_library;
+use super::library::{AssetArt, AssetKind, AssetOrigin, AssetRecord, Library};
+use super::raster::{flatten, resize, tint, turned, visible_bounds, BoxF, Layer};
+use super::resolver::{IconPick, ResolvedButton};
+use super::settings::Flip;
+use super::svg::{SvgImage, ICON_LIMITS, MAX_RENDER_SIDE};
+use super::template::{
+    bare_face, catalog_slot, place_template, AlignX, AlignY, SlotUse, TemplateManifest,
+    TemplateSlot,
+};
+use super::text::{draw_label, Fonts, LabelStyle};
+use super::Quality;
+use crate::core::errors::AppError;
+use crate::core::mass_fx::custom_patterns;
+use crate::core::mass_fx::memory::DRAWING_BUDGET_BYTES;
+use crate::core::mass_fx::pixel_art::{render_sprite, PixelArt};
+use crate::core::mass_fx::render::{
+    drawing_bytes, style_is_identity, style_padding, Padding, RenderOptions,
+};
+use crate::core::mass_fx::style::{normalize_options, MassFxOptions, MassFxStyle};
+
+/// Most pixels one styled button or icon may have. A 4096 x 4096 texture is the largest sheet.
+const MAX_STYLED_PIXELS: u64 = 4096 * 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteLevel {
+    Info,
+    Warning,
+}
+
+/// What a note is about. The screen can group and word notes by this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteCode {
+    /// A picture of the user's is in use whose source they said they are not sure of.
+    UnknownSource,
+    /// A company's logo was replaced, or a logo icon is in use.
+    Trademark,
+    /// The project names a library picture that is gone. The button is kept as it is.
+    MissingAsset,
+    /// The project names a bundled icon this version does not have. The button is kept.
+    MissingIcon,
+    /// The font asked for is not installed; another was used.
+    FontNotInstalled,
+    /// No font is installed at all, so a label could not be drawn. The button is kept.
+    NoFonts,
+    /// A PNG template is smaller than the button and was enlarged.
+    TemplateUpscaled,
+    /// The chosen icon set has no icon for the button's meaning; the preset's set was used.
+    IconSetFallback,
+    /// A Mass FX style needs too much memory on this button and was left off.
+    StyleTooLarge,
+    /// A custom pattern of a Mass FX style was removed; that effect was left off.
+    PatternMissing,
+    /// The template was made for another shape than the button's.
+    ShapeMismatch,
+    /// The button could not be drawn and is kept as it is.
+    NotDrawn,
+}
+
+/// Something the user should know about one button.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub code: NoteCode,
+    pub level: NoteLevel,
+    /// The frame name of the button.
+    pub sprite: String,
+    pub message: String,
+    /// The library id or icon id the note is about.
+    pub subject: Option<String>,
+}
+
+/// An icon that was drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UsedIcon {
+    #[serde(rename_all = "camelCase")]
+    Bundled { id: String, from_preset: bool },
+    #[serde(rename_all = "camelCase")]
+    User { asset: String },
+}
+
+/// What a button was made of, for the credits and the provenance file.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Used {
+    pub template: Option<String>,
+    pub icon: Option<UsedIcon>,
+    pub art: Option<String>,
+    /// The font family of the label.
+    pub font: Option<String>,
+    pub label: Option<String>,
+    pub mass_fx_icon: bool,
+    pub mass_fx_button: bool,
+}
+
+/// A drawn button.
+pub struct Composed {
+    /// The canvas, and `padding` more on each side.
+    pub image: RgbaImage,
+    pub padding: Padding,
+    pub used: Used,
+    pub notes: Vec<Note>,
+}
+
+/// What drawing needs besides the settings.
+pub struct ComposeContext<'a> {
+    pub library: &'a Library,
+    pub fonts: &'a Fonts,
+    /// The game files folder, where the custom patterns of Mass FX are.
+    pub game_files_root: &'a Path,
+}
+
+struct Notes<'a> {
+    sprite: &'a str,
+    list: Vec<Note>,
+}
+
+impl Notes<'_> {
+    fn add(&mut self, code: NoteCode, level: NoteLevel, message: String, subject: Option<&str>) {
+        self.list.push(Note {
+            code,
+            level,
+            sprite: self.sprite.to_string(),
+            message,
+            subject: subject.map(str::to_string),
+        });
+    }
+
+    fn make(&self, code: NoteCode, message: String, subject: Option<&str>) -> Note {
+        Note {
+            code,
+            level: NoteLevel::Warning,
+            sprite: self.sprite.to_string(),
+            message,
+            subject: subject.map(str::to_string),
+        }
+    }
+
+    /// Says so when the source of a picture of the user's is not known. Never blocks.
+    fn credit(&mut self, record: &AssetRecord) {
+        if record.credit.origin == AssetOrigin::Unknown {
+            self.add(
+                NoteCode::UnknownSource,
+                NoteLevel::Warning,
+                format!(
+                    "The source of \"{}\" is not known. Make sure you are allowed to use it before you share this pack.",
+                    record.name
+                ),
+                Some(&record.id),
+            );
+        }
+    }
+}
+
+/// `image` with a Mass FX style on it, or why the style cannot be drawn on it.
+pub fn styled(
+    image: &RgbaImage,
+    style: &MassFxStyle,
+    quality: Quality,
+    game_files_root: &Path,
+) -> Result<(RgbaImage, Padding, bool), &'static str> {
+    let resolved = custom_patterns::resolve(
+        &MassFxOptions {
+            style: style.clone(),
+            ..MassFxOptions::default()
+        },
+        game_files_root,
+    );
+    let pattern_missing = !resolved.left_out.is_empty();
+    let style = normalize_options(resolved.options)?.style;
+    if style_is_identity(&style) || visible_bounds(image).is_none() {
+        return Ok((image.clone(), Padding::default(), pattern_missing));
+    }
+    let options = RenderOptions {
+        pixel_scale: quality.scale(),
+        hard_edges: false,
+    };
+    let (width, height) = image.dimensions();
+    if drawing_bytes(&style, options, width, height) > DRAWING_BUDGET_BYTES
+        || style_padding(&style, options).grown_pixels(width, height) > MAX_STYLED_PIXELS
+    {
+        return Err(crate::core::mass_fx::memory::STYLE_TOO_LARGE_MESSAGE);
+    }
+    let drawn = render_sprite(image, &style, quality.scale(), PixelArt::SMOOTH);
+    Ok((drawn.image, drawn.padding, pattern_missing))
+}
+
+/// Where a picture of `width` x `height` goes in `area`: as large as fits, placed by `align`.
+fn fitted(area: BoxF, width: f32, height: f32, align: (AlignX, AlignY)) -> BoxF {
+    let scale = (area.w / width).min(area.h / height);
+    let (w, h) = (width * scale, height * scale);
+    let x = match align.0 {
+        AlignX::Left => area.x,
+        AlignX::Center => area.x + (area.w - w) / 2.0,
+        AlignX::Right => area.x + area.w - w,
+    };
+    let y = match align.1 {
+        AlignY::Top => area.y,
+        AlignY::Middle => area.y + (area.h - h) / 2.0,
+        AlignY::Bottom => area.y + area.h - h,
+    };
+    BoxF { x, y, w, h }
+}
+
+/// Draws `svg` so that what it draws fills `area`.
+fn draw_svg(
+    svg: &SvgImage,
+    area: BoxF,
+    align: (AlignX, AlignY),
+) -> Result<Option<Layer>, AppError> {
+    let Some(bounds) = svg.drawn_bounds() else {
+        return Ok(None);
+    };
+    if bounds.width <= 0.0 || bounds.height <= 0.0 || area.w < 1.0 || area.h < 1.0 {
+        return Ok(None);
+    }
+    let place = fitted(area, bounds.width, bounds.height, align);
+    let scale = place.w / bounds.width;
+    let (x, y) = (place.x.floor() as i32 - 1, place.y.floor() as i32 - 1);
+    let width = ((place.x + place.w).ceil() as i32 - x + 1) as u32;
+    let height = ((place.y + place.h).ceil() as i32 - y + 1) as u32;
+    if width > MAX_RENDER_SIDE || height > MAX_RENDER_SIDE {
+        return Ok(None);
+    }
+    let transform = Transform::from_scale(scale, scale).post_translate(
+        place.x - x as f32 - bounds.x * scale,
+        place.y - y as f32 - bounds.y * scale,
+    );
+    Ok(Some(Layer {
+        image: svg.render(width, height, transform)?,
+        x,
+        y,
+    }))
+}
+
+/// Draws the visible part of `image` so that it fills `area`.
+fn draw_raster(image: &RgbaImage, area: BoxF, align: (AlignX, AlignY)) -> Option<Layer> {
+    let (left, top, width, height) = visible_bounds(image)?;
+    if area.w < 1.0 || area.h < 1.0 {
+        return None;
+    }
+    let place = fitted(area, width as f32, height as f32, align);
+    let (w, h) = (
+        (place.w.round() as u32).max(1),
+        (place.h.round() as u32).max(1),
+    );
+    if w > MAX_RENDER_SIDE || h > MAX_RENDER_SIDE {
+        return None;
+    }
+    let visible = image::imageops::crop_imm(image, left, top, width, height).to_image();
+    Some(Layer {
+        image: resize(&visible, w, h),
+        x: place.x.round() as i32,
+        y: place.y.round() as i32,
+    })
+}
+
+fn draw_art(
+    art: &AssetArt,
+    area: BoxF,
+    align: (AlignX, AlignY),
+) -> Result<Option<Layer>, AppError> {
+    match art {
+        AssetArt::Vector(svg) => draw_svg(svg, area, align),
+        AssetArt::Raster(image) => Ok(draw_raster(image, area, align)),
+    }
+}
+
+/// Draws `button` on a canvas of `canvas` pixels at `quality`.
+///
+/// `Err` is a note that says why the button cannot be drawn. The caller keeps the button's
+/// original art and passes the note on; one button never stops a whole menu.
+pub fn compose(
+    context: &ComposeContext,
+    button: &ResolvedButton,
+    canvas: (u32, u32),
+    quality: Quality,
+) -> Result<Composed, Box<Note>> {
+    let name = button.button.name.as_str();
+    let mut notes = Notes {
+        sprite: name,
+        list: Vec::new(),
+    };
+    if canvas.0 == 0 || canvas.1 == 0 || canvas.0 > MAX_RENDER_SIDE || canvas.1 > MAX_RENDER_SIDE {
+        return Err(Box::new(notes.make(
+            NoteCode::NotDrawn,
+            "The button's size in its sheet is not one the app can draw.".to_string(),
+            None,
+        )));
+    }
+    let not_drawn = |notes: &Notes, err: AppError| {
+        Box::new(notes.make(
+            NoteCode::NotDrawn,
+            format!("The button could not be drawn: {err}."),
+            None,
+        ))
+    };
+    let missing = |notes: &Notes, what: &str, id: &str| {
+        Box::new(notes.make(
+            NoteCode::MissingAsset,
+            format!("The {what} of this button is no longer in the library, so the button is kept as it is."),
+            Some(id),
+        ))
+    };
+    let mode = button.mode();
+    let mut used = Used::default();
+    let mut layers: Vec<Layer> = Vec::new();
+
+    if button.button.brand {
+        notes.add(
+            NoteCode::Trademark,
+            NoteLevel::Warning,
+            "This button shows a company's logo in the game. Its replacement is your own responsibility: a logo is a trademark, and its owner decides how it may be shown.".to_string(),
+            None,
+        );
+    }
+
+    if mode == ButtonMode::CustomArt {
+        let id = button.art.value.as_deref().unwrap_or_default();
+        let asset = context
+            .library
+            .load(id)
+            .map_err(|_| missing(&notes, "custom art", id))?;
+        notes.credit(&asset.record);
+        let layer = draw_art(
+            &asset.art,
+            bare_face(canvas),
+            (AlignX::Center, AlignY::Middle),
+        )
+        .map_err(|err| not_drawn(&notes, err))?;
+        layers.extend(layer);
+        used.art = Some(id.to_string());
+    } else {
+        // The base, and the face the slots are measured on.
+        let with_base = matches!(mode, ButtonMode::Compose | ButtonMode::BaseOnly);
+        let template_id = button.template.value.as_deref().filter(|_| with_base);
+        let (face, manifest): (BoxF, Option<TemplateManifest>) = match template_id {
+            Some(id) => {
+                let scale = button.template_scale();
+                let (placed, manifest) = place_template(
+                    context.library,
+                    id,
+                    button.variant(),
+                    canvas,
+                    quality,
+                    scale,
+                )
+                .map_err(|_| missing(&notes, "template", id))?;
+                if let Some(record) = context.library.record(id) {
+                    notes.credit(&record);
+                }
+                if placed.upscaled {
+                    notes.add(
+                        NoteCode::TemplateUpscaled,
+                        NoteLevel::Info,
+                        "The template's picture is smaller than this button and was enlarged. A larger picture, or an SVG, stays sharp.".to_string(),
+                        Some(id),
+                    );
+                }
+                if manifest.shape != button.button.shape {
+                    notes.add(
+                        NoteCode::ShapeMismatch,
+                        NoteLevel::Info,
+                        "The template was made for another shape than this button's.".to_string(),
+                        Some(id),
+                    );
+                }
+                layers.extend(placed.layer);
+                used.template = Some(id.to_string());
+                (placed.face, Some(manifest))
+            }
+            None => (bare_face(canvas), None),
+        };
+        let slot = |which: SlotUse| -> TemplateSlot {
+            match &manifest {
+                Some(manifest) => manifest.slot(which),
+                None => catalog_slot(button.button.shape, which),
+            }
+        };
+
+        let draws_contents = mode != ButtonMode::BaseOnly;
+        let label_text = button
+            .label_text
+            .value
+            .as_deref()
+            .filter(|text| draws_contents && !text.trim().is_empty());
+        let icon_pick = if draws_contents {
+            &button.icon_pick
+        } else {
+            &IconPick::None
+        };
+
+        // The icon.
+        let icon_slot = slot(if label_text.is_some() {
+            SlotUse::IconWithLabel
+        } else {
+            SlotUse::Icon
+        });
+        let offset = button.icon_offset();
+        let icon_area = icon_slot
+            .on_face(face)
+            .inset(button.icon_padding())
+            .scaled(button.icon_scale())
+            .moved(offset[0] * face.w, offset[1] * face.h);
+        let icon_align = (icon_slot.align_x, icon_slot.align_y);
+        // A bundled icon is one color, so it always takes the tint. A picture of the user's
+        // keeps its colors unless a layer asks for a tint.
+        let (icon_layer, tinted) = match icon_pick {
+            IconPick::None => (None, false),
+            IconPick::Missing { id } => {
+                return Err(Box::new(notes.make(
+                    NoteCode::MissingIcon,
+                    format!("This version of the app has no icon called {id}, so the button is kept as it is."),
+                    Some(id),
+                )));
+            }
+            IconPick::Bundled {
+                id,
+                from_preset,
+                set_fallback,
+                trademark,
+                ..
+            } => {
+                let library = icon_library();
+                let svg = library
+                    .icon(id)
+                    .and_then(|record| library.svg_to_draw(record))
+                    .ok_or_else(|| missing(&notes, "icon", id))?;
+                let svg =
+                    SvgImage::parse(&svg, ICON_LIMITS).map_err(|err| not_drawn(&notes, err))?;
+                if *set_fallback {
+                    notes.add(
+                        NoteCode::IconSetFallback,
+                        NoteLevel::Info,
+                        format!(
+                            "The chosen icon set has no icon for this button, so {id} is used."
+                        ),
+                        Some(id),
+                    );
+                }
+                if *trademark && !button.button.brand {
+                    notes.add(
+                        NoteCode::Trademark,
+                        NoteLevel::Warning,
+                        format!("The icon {id} is a company's logo. A logo is a trademark, and its owner decides how it may be shown."),
+                        Some(id),
+                    );
+                }
+                used.icon = Some(UsedIcon::Bundled {
+                    id: id.clone(),
+                    from_preset: *from_preset,
+                });
+                let layer =
+                    draw_svg(&svg, icon_area, icon_align).map_err(|err| not_drawn(&notes, err))?;
+                (layer, true)
+            }
+            IconPick::User { asset } => {
+                let loaded = context
+                    .library
+                    .load(asset)
+                    .map_err(|_| missing(&notes, "icon", asset))?;
+                if loaded.record.kind == AssetKind::Template {
+                    return Err(missing(&notes, "icon", asset));
+                }
+                notes.credit(&loaded.record);
+                used.icon = Some(UsedIcon::User {
+                    asset: asset.clone(),
+                });
+                let layer = draw_art(&loaded.art, icon_area, icon_align)
+                    .map_err(|err| not_drawn(&notes, err))?;
+                (
+                    layer,
+                    button.tint.source != super::resolver::Source::BuiltIn,
+                )
+            }
+        };
+        if let Some(mut layer) = icon_layer {
+            if let Some(color) = button.tint.value.filter(|_| tinted) {
+                tint(&mut layer.image, color);
+            }
+            let flip = button.icon_flip();
+            let (image, dx, dy) = turned(
+                &layer.image,
+                button.icon_rotation(),
+                matches!(flip, Flip::Horizontal | Flip::Both),
+                matches!(flip, Flip::Vertical | Flip::Both),
+            );
+            layer = Layer {
+                image,
+                x: layer.x - dx,
+                y: layer.y - dy,
+            };
+            if let Some(style) = &button.mass_fx_icon.value {
+                match styled(&layer.image, style, quality, context.game_files_root) {
+                    Ok((image, padding, pattern_missing)) => {
+                        layer = Layer {
+                            image,
+                            x: layer.x - padding.left as i32,
+                            y: layer.y - padding.top as i32,
+                        };
+                        used.mass_fx_icon = true;
+                        if pattern_missing {
+                            notes.add(
+                                NoteCode::PatternMissing,
+                                NoteLevel::Warning,
+                                "A custom pattern of the icon's Mass FX style was removed, so that effect is left off.".to_string(),
+                                None,
+                            );
+                        }
+                    }
+                    Err(why) => notes.add(
+                        NoteCode::StyleTooLarge,
+                        NoteLevel::Warning,
+                        format!("The icon's Mass FX style was left off: {why}"),
+                        None,
+                    ),
+                }
+            }
+            layers.push(layer);
+        }
+
+        // The label.
+        if let Some(text) = label_text {
+            let label_slot = slot(if used.icon.is_some() {
+                SlotUse::Label
+            } else {
+                SlotUse::LabelOnly
+            });
+            let area = label_slot.on_face(face).scaled(button.label_scale());
+            let style = LabelStyle {
+                text,
+                family: button.label_font.value.as_deref(),
+                weight: button.label_weight(),
+                italic: button.label_italic(),
+                color: button.label_color(),
+                stroke: button.label_stroke.value,
+                shadow: button.label_shadow.value,
+            };
+            let drawn = draw_label(
+                context.fonts,
+                &style,
+                area,
+                (label_slot.align_x, label_slot.align_y),
+            )
+            .map_err(|err| not_drawn(&notes, err))?;
+            match drawn {
+                Some(label) => {
+                    if let Some(asked) = &label.not_installed {
+                        notes.add(
+                            NoteCode::FontNotInstalled,
+                            NoteLevel::Warning,
+                            format!("The font {asked} is not installed on this computer, so {} is used.", label.family),
+                            None,
+                        );
+                    }
+                    used.font = Some(label.family);
+                    used.label = Some(text.to_string());
+                    layers.extend(label.layers);
+                }
+                None if context.fonts.default_family().is_none() => {
+                    return Err(Box::new(notes.make(
+                        NoteCode::NoFonts,
+                        "No font is installed on this computer, so the label cannot be drawn and the button is kept as it is.".to_string(),
+                        None,
+                    )));
+                }
+                None => {}
+            }
+        }
+    }
+
+    if layers
+        .iter()
+        .all(|layer| visible_bounds(&layer.image).is_none())
+    {
+        return Err(Box::new(notes.make(
+            NoteCode::NotDrawn,
+            "Nothing was drawn for this button, so it is kept as it is.".to_string(),
+            None,
+        )));
+    }
+    let (mut image, mut padding) = flatten(canvas, &layers);
+
+    if let Some(style) = &button.mass_fx_button.value {
+        match styled(&image, style, quality, context.game_files_root) {
+            Ok((with_style, grown, pattern_missing)) => {
+                image = with_style;
+                padding = Padding {
+                    left: padding.left + grown.left,
+                    top: padding.top + grown.top,
+                    right: padding.right + grown.right,
+                    bottom: padding.bottom + grown.bottom,
+                };
+                used.mass_fx_button = true;
+                if pattern_missing {
+                    notes.add(
+                        NoteCode::PatternMissing,
+                        NoteLevel::Warning,
+                        "A custom pattern of the button's Mass FX style was removed, so that effect is left off.".to_string(),
+                        None,
+                    );
+                }
+            }
+            Err(why) => notes.add(
+                NoteCode::StyleTooLarge,
+                NoteLevel::Warning,
+                format!("The button's Mass FX style was left off: {why}"),
+                None,
+            ),
+        }
+    }
+
+    Ok(Composed {
+        image,
+        padding,
+        used,
+        notes: notes.list,
+    })
+}
