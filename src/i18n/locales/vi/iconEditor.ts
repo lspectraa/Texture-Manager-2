@@ -146,7 +146,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
   },
   iconFx: {
     extraAndCapsule: "Extra và viên nang",
-    fitTitle: "Chất lượng và pixel art",
     showPreview: "Hiện xem trước",
     apply: "Áp dụng cho icon",
     applying: "Đang áp dụng…",

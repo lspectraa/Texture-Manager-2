@@ -24,6 +24,23 @@ export function requiredOnboardingVersion(mobileShell: boolean): number {
   return mobileShell ? MOBILE_ONBOARDING_VERSION : CURRENT_ONBOARDING_VERSION;
 }
 
+/**
+ * Library tools that save a copy of a pack before they change it, under their name as a
+ * `PackOperationKind`. The engine reads the choice for each of them in `backs_up_before`.
+ */
+export const PACK_BACKUP_TOOLS = ["convertToNewVersion", "porterSplitter"] as const;
+export type PackBackupTool = (typeof PACK_BACKUP_TOOLS)[number];
+
+/** `default` follows `backupBeforePackChanges`, also after that is changed. */
+export const PACK_BACKUP_MODES = ["default", "on", "off"] as const;
+export type PackBackupMode = (typeof PACK_BACKUP_MODES)[number];
+export type PackBackupModes = Record<PackBackupTool, PackBackupMode>;
+
+export const DEFAULT_PACK_BACKUP_MODES: PackBackupModes = {
+  convertToNewVersion: "default",
+  porterSplitter: "default",
+};
+
 export type AppSettingsView = {
   geometryDashDir: string | null;
   geometryDashResolved: string;
@@ -41,6 +58,8 @@ export type AppSettingsView = {
   onboardingVersion: number;
   /** Save a copy of a library pack before Convert or Port changes it. On by default. */
   backupBeforePackChanges: boolean;
+  /** Tools that do not follow `backupBeforePackChanges`. */
+  packBackupModes: PackBackupModes;
   availableAppBackgrounds: AppBackgroundOption[];
   availableCustomAppBackgrounds: AppBackgroundOption[];
   gameFilesRoot: string;
@@ -57,6 +76,8 @@ export type SaveAppSettingsRequest = {
   appBackgroundOpacity?: number;
   onboardingVersion?: number;
   backupBeforePackChanges?: boolean;
+  /** The tools to change. One that is left out keeps its choice. */
+  packBackupModes?: Partial<PackBackupModes>;
 };
 
 export const DEFAULT_APP_SETTINGS_VIEW: AppSettingsView = {
@@ -72,6 +93,7 @@ export const DEFAULT_APP_SETTINGS_VIEW: AppSettingsView = {
   appBackgroundOpacity: DEFAULT_APP_BACKGROUND_OPACITY,
   onboardingVersion: 0,
   backupBeforePackChanges: true,
+  packBackupModes: DEFAULT_PACK_BACKUP_MODES,
   availableAppBackgrounds: [],
   availableCustomAppBackgrounds: [],
   gameFilesRoot: "",

@@ -64,6 +64,7 @@ describe("theme choices", () => {
           onLanguageChange={noop}
           onConcurrencyChange={noop}
           onBackupBeforePackChangesChange={noop}
+          onPackBackupModeChange={noop}
           onAppBackgroundChange={noop}
           onAppBackgroundOpacityChange={noop}
           onAddCustomAppBackground={noop}

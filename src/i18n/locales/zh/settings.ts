@@ -57,6 +57,18 @@ const settings = {
     subtitle: "保护库中的纹理包",
     beforeChanges: "转换或移植前备份",
     beforeChangesHint: "先保存纹理包的副本。可在库中用“恢复上一版本”找回。每个纹理包保留最近 3 份副本。默认开启。",
+    toolsHint: "“默认”跟随上面的设置，之后更改也会跟随。“开”和“关”只对该工具有效。",
+    followsSettingsHint: "“默认”跟随“设置”中的纹理包备份选项。",
+    tools: {
+      convertToNewVersion: "转换前备份",
+      porterSplitter: "移植前备份",
+    },
+    modes: {
+      defaultOn: "默认（开）",
+      defaultOff: "默认（关）",
+      on: "开",
+      off: "关",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

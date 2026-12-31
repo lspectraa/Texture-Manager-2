@@ -63,6 +63,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Adicionar interrupção",
   removeStop: "Remover",
   addPoint: "Adicionar ponto",
+  decreaseByOne: "{{label}}: diminuir em 1",
+  increaseByOne: "{{label}}: aumentar em 1",
   units: {
     px: "px",
     percent: "%",
@@ -228,6 +230,21 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Tijolos",
     weave: "Trama",
     noise: "Ruído",
+  },
+  customPatterns: {
+    builtInGroup: "Incluídos",
+    customGroup: "Seus padrões",
+    add: "Adicionar padrão…",
+    addHint: "Adicione como padrão uma imagem de até 1024 × 1024 pixels. O app guarda uma cópia.",
+    remove: "Remover padrão",
+    removeQuestion:
+      "Remover “{{name}}”? Os estilos que o usam serão desenhados sem ele até você adicionar a mesma imagem de novo.",
+    removed: "Padrão removido",
+    missing:
+      "O padrão personalizado de {{effects}} foi removido, por isso não é desenhado. Escolha outro padrão ou adicione a mesma imagem de novo.",
+    unnamed: "Padrão sem nome",
+    pickTitle: "Escolha uma imagem para o padrão",
+    pickFilter: "Imagens",
   },
   gradientMethods: {
     perceptual: "Perceptual",

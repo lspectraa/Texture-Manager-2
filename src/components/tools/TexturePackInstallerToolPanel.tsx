@@ -105,6 +105,8 @@ import {
   ToolSelectField,
   ToolTextField,
 } from "./layout";
+import { usePackBackupModes } from "../../hooks/usePackBackupModes";
+import { PackBackupModeField, type PackBackupSettings } from "./PackBackupModeField";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import { DuplicatePackDialog } from "./packLibrary/DuplicatePackDialog";
 import { RestorePackDialog } from "./packLibrary/RestorePackDialog";
@@ -131,6 +133,7 @@ type TexturePackInstallerToolPanelProps = {
   bridge: PackInstallerBridge;
   onBridgeChange: (next: PackInstallerBridge) => void;
   onSidebarActionsChange?: (actions: PackInstallerSidebarActions) => void;
+  packBackupSettings: PackBackupSettings;
   onAppSettingsUpdated?: (settings: AppSettingsView) => void;
   onOpenMobileSideRail?: () => void;
 };
@@ -339,10 +342,11 @@ export function TexturePackInstallerToolPanel({
   bridge,
   onBridgeChange,
   onSidebarActionsChange,
-  onAppSettingsUpdated: _onAppSettingsUpdated,
+  packBackupSettings,
+  onAppSettingsUpdated,
   onOpenMobileSideRail,
 }: TexturePackInstallerToolPanelProps) {
-  const { t } = useTranslation(["tools", "errors", "common", "reports"]);
+  const { t } = useTranslation(["tools", "errors", "common", "reports", "settings"]);
   const mobileShell = isMobileShell();
   const packIoReady = geometryDashFound;
   const [plan, setPlan] = useState<InstallPlan | null>(null);
@@ -1128,6 +1132,31 @@ export function TexturePackInstallerToolPanel({
     }
   }, [setBridge, t]);
 
+  const onBackupModeSaved = useCallback(
+    (view: AppSettingsView): void => onAppSettingsUpdated?.(view),
+    [onAppSettingsUpdated],
+  );
+  const onBackupModeError = useCallback(
+    (error: unknown): void => {
+      setStatusTone("error");
+      setStatusMessage(
+        redactAbsolutePathsInText(
+          invokeErrorMessage(error, t("errors:packInstaller.operationFailed")),
+        ),
+      );
+    },
+    [t],
+  );
+  const {
+    modes: packBackupModes,
+    change: changePackBackupMode,
+    saved: packBackupModesSaved,
+  } = usePackBackupModes(packBackupSettings.packBackupModes, onBackupModeSaved, onBackupModeError);
+  const shownPackBackupSettings: PackBackupSettings = {
+    backupBeforePackChanges: packBackupSettings.backupBeforePackChanges,
+    packBackupModes,
+  };
+
   const runLibraryOperation = useCallback(
     async (kind: PackOperationKind): Promise<void> => {
       const pack = bridgeRef.current.libraryPack;
@@ -1170,6 +1199,9 @@ export function TexturePackInstallerToolPanel({
       });
 
       try {
+        // The engine reads the backup choice from the settings file. When the last one could not
+        // be saved, the pack is left alone: it might be changed without the wanted backup.
+        await packBackupModesSaved();
         const result = await runPackOperation(
           pack.path,
           kind,
@@ -1224,6 +1256,7 @@ export function TexturePackInstallerToolPanel({
       libraryPortLowGraphics,
       librarySplitConcurrency,
       librarySplitOutputDir,
+      packBackupModesSaved,
       refreshLibrary,
       showCompletionOverlay,
       t,
@@ -2865,6 +2898,13 @@ export function TexturePackInstallerToolPanel({
                       options={CONVERT_VERSION_OPTIONS}
                       onChange={setLibraryConvertVersion}
                     />
+                    <PackBackupModeField
+                      tool="convertToNewVersion"
+                      settings={shownPackBackupSettings}
+                      hint={t("settings:packBackups.followsSettingsHint")}
+                      disabled={busy !== null}
+                      onChange={changePackBackupMode}
+                    />
                     <div className="tm-pack-library-action-buttons">
                       <button
                         type="button"
@@ -2895,6 +2935,13 @@ export function TexturePackInstallerToolPanel({
                       label={t("packInstaller.portLowGraphics")}
                       checked={libraryPortLowGraphics}
                       onChange={setLibraryPortLowGraphics}
+                    />
+                    <PackBackupModeField
+                      tool="porterSplitter"
+                      settings={shownPackBackupSettings}
+                      hint={t("settings:packBackups.followsSettingsHint")}
+                      disabled={busy !== null}
+                      onChange={changePackBackupMode}
                     />
                     <div className="tm-pack-library-action-buttons">
                       <button

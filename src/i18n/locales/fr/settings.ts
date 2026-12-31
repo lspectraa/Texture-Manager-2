@@ -58,6 +58,19 @@ const settings = {
     beforeChanges: "Sauvegarder avant la conversion ou le portage",
     beforeChangesHint:
       "Enregistre d’abord une copie du pack. « Restaurer la version précédente » dans la bibliothèque la récupère. Les 3 dernières copies de chaque pack sont conservées. Activé par défaut.",
+    toolsHint:
+      "« Par défaut » suit le réglage ci-dessus, même si vous le changez plus tard. « Oui » et « Non » ne concernent que cet outil.",
+    followsSettingsHint: "« Par défaut » suit le réglage des sauvegardes de packs dans les Paramètres.",
+    tools: {
+      convertToNewVersion: "Sauvegarder avant la conversion",
+      porterSplitter: "Sauvegarder avant le portage",
+    },
+    modes: {
+      defaultOn: "Par défaut (oui)",
+      defaultOff: "Par défaut (non)",
+      on: "Oui",
+      off: "Non",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

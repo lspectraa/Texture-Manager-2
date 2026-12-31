@@ -115,10 +115,13 @@ export type MassFxPatternKind =
   | "grid"
   | "bricks"
   | "weave"
-  | "noise";
+  | "noise"
+  | "custom";
 
 export interface MassFxPatternFill {
   pattern: MassFxPatternKind;
+  /** Which pattern of the user "custom" is. Empty for every other pattern. */
+  customId: string;
   angle: number;
   scale: number;
   linkWithLayer: boolean;
@@ -313,6 +316,7 @@ type MassFxDefaults = {
   contourOrder: Exclude<MassFxContourPreset, "custom">[];
   patterns: MassFxPatternKind[];
   limits: { sizePx: number; distancePx: number };
+  iconFxMaxPx: number;
 };
 
 const DEFAULTS = defaultsJson as unknown as MassFxDefaults;
@@ -323,8 +327,31 @@ export const MASS_FX_EFFECT_ORDER: readonly MassFxEffectKind[] = DEFAULTS.effect
 export const MASS_FX_BLEND_MODES: readonly MassFxBlendMode[] = DEFAULTS.blendModes;
 export const MASS_FX_CONTOUR_PRESETS: readonly Exclude<MassFxContourPreset, "custom">[] =
   DEFAULTS.contourOrder;
+/** The patterns the engine draws itself. The ones the user added are "custom". */
 export const MASS_FX_PATTERNS: readonly MassFxPatternKind[] = DEFAULTS.patterns;
-export const MASS_FX_LIMITS = DEFAULTS.limits;
+/** What a value goes back to when its slider is double-clicked. Read only: the app shares them. */
+export const MASS_FX_EFFECT_DEFAULTS: Readonly<MassFxDefaults["effects"]> = DEFAULTS.effects;
+export const MASS_FX_STYLE_DEFAULTS: Readonly<MassFxStyle> = DEFAULTS.options.style;
+
+/** The two tools that edit a layer style. */
+export type FxTool = "massFx" | "iconFx";
+
+/** The largest values of the controls that are in pixels. */
+export type FxLimits = {
+  sizePx: number;
+  distancePx: number;
+  /** How far a pattern can be moved either way. */
+  patternOffsetPx: number;
+};
+
+export const FX_LIMITS: Readonly<Record<FxTool, FxLimits>> = {
+  massFx: { ...DEFAULTS.limits, patternOffsetPx: 512 },
+  iconFx: {
+    sizePx: DEFAULTS.iconFxMaxPx,
+    distancePx: DEFAULTS.iconFxMaxPx,
+    patternOffsetPx: DEFAULTS.iconFxMaxPx,
+  },
+};
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -393,6 +420,43 @@ export function addMassFxContourPoint(points: MassFxContourPoint[]): MassFxConto
   }
   const added = { x, y: Math.min(CONTOUR_MAX, Math.max(0, Math.round(y))), corner: false };
   return [...sorted, added].sort((a, b) => a.x - b.x);
+}
+
+/** Where the ramp of a gradient ends, and where a midpoint lies unless it was moved. */
+const RAMP_END = 100;
+const RAMP_MIDDLE = 50;
+
+const evenlySpread = (index: number, count: number, end: number): number =>
+  count > 1 ? Math.round((index * end) / (count - 1)) : 0;
+
+/**
+ * What the values of a contour point go back to: the points spread evenly over the inputs, each
+ * with the output a straight line has there.
+ */
+export function defaultMassFxContourPoint(
+  points: readonly MassFxContourPoint[],
+  index: number,
+): Pick<MassFxContourPoint, "x" | "y"> {
+  return { x: evenlySpread(index, points.length, CONTOUR_MAX), y: points[index]?.x ?? 0 };
+}
+
+/**
+ * What the values of a gradient's stop go back to: the stops spread evenly over the ramp. The two
+ * ends have the opacity of the gradient the effect starts with, and a stop between them is opaque
+ * like one that was just added.
+ */
+export function defaultMassFxGradientStop(
+  count: number,
+  index: number,
+  defaults: Readonly<MassFxGradient>,
+): { location: number; midpoint: number; opacity: number } {
+  const ends = defaults.opacityStops;
+  const end = index === 0 ? ends[0] : index === count - 1 ? ends[ends.length - 1] : undefined;
+  return {
+    location: evenlySpread(index, count, RAMP_END),
+    midpoint: RAMP_MIDDLE,
+    opacity: end?.opacity ?? 100,
+  };
 }
 
 export function countMassFxEffects(style: MassFxStyle, kind: MassFxEffectKind): number {
@@ -508,6 +572,31 @@ export function moveMassFxEffect(
   return { style: { ...style, effects }, index: other };
 }
 
+/** The pattern an effect draws with, or `null` when it draws with none. */
+export function massFxPatternInUse(effect: MassFxEffect): MassFxPatternFill | null {
+  if (!effect.enabled) {
+    return null;
+  }
+  switch (effect.type) {
+    case "patternOverlay":
+      return effect.fill;
+    case "stroke":
+      return effect.fillType === "pattern" ? effect.pattern : null;
+    case "bevelEmboss":
+      return effect.textureEnabled ? effect.texture : null;
+    default:
+      return null;
+  }
+}
+
+/** The patterns of the user that the style draws with, by their ids. */
+export function massFxCustomPatternIds(style: MassFxStyle): string[] {
+  const ids = style.effects
+    .map(massFxPatternInUse)
+    .flatMap((fill) => (fill?.pattern === "custom" ? [fill.customId] : []));
+  return [...new Set(ids)];
+}
+
 export function updateMassFxEffect(
   style: MassFxStyle,
   index: number,
@@ -567,6 +656,34 @@ function overlay<T>(base: T, raw: unknown): T {
   return typeof raw === typeof base && raw !== null ? (raw as T) : base;
 }
 
+const CUSTOM_PATTERN_ID = /^[0-9a-f]{32}$/;
+
+/** A stored pattern as one the engine knows, or the default one in its place. */
+function knownPattern(fill: MassFxPatternFill, base: Readonly<MassFxPatternFill>): MassFxPatternFill {
+  if (fill.pattern === "custom" && CUSTOM_PATTERN_ID.test(fill.customId)) {
+    return fill;
+  }
+  const pattern = MASS_FX_PATTERNS.includes(fill.pattern) ? fill.pattern : base.pattern;
+  return { ...fill, pattern, customId: "" };
+}
+
+/** `effect` with every pattern it holds, in use or not, passed through `change`. */
+function mapMassFxPatterns(
+  effect: MassFxEffect,
+  change: (fill: MassFxPatternFill) => MassFxPatternFill,
+): MassFxEffect {
+  switch (effect.type) {
+    case "patternOverlay":
+      return { ...effect, fill: change(effect.fill) };
+    case "stroke":
+      return { ...effect, pattern: change(effect.pattern) };
+    case "bevelEmboss":
+      return { ...effect, texture: change(effect.texture) };
+    default:
+      return effect;
+  }
+}
+
 /** A stored or imported value as usable options. Anything it does not hold is the default. */
 export function sanitizeMassFxOptions(raw: unknown): MassFxOptions {
   const base = defaultMassFxOptions();
@@ -593,9 +710,41 @@ export function sanitizeMassFxOptions(raw: unknown): MassFxOptions {
     }
     counts.set(kind, count + 1);
     const effect = overlay(defaultMassFxEffect(kind) as MassFxEffect, item);
-    effects.push({ ...effect, type: kind } as MassFxEffect);
+    effects.push(
+      mapMassFxPatterns({ ...effect, type: kind } as MassFxEffect, (fill) =>
+        knownPattern(fill, DEFAULTS.effects.patternOverlay.fill),
+      ),
+    );
   }
   return { ...options, pixelArt, style: { ...options.style, effects } };
+}
+
+/**
+ * `options` as Icon FX uses them. It draws at the icon's own size, whatever the quality of its
+ * sheet, and its pixel values end at `FX_LIMITS.iconFx`: a larger one, which a style saved before
+ * that limit can hold, becomes the limit. The engine does the same with what it is sent.
+ */
+export function fitIconFxOptions(options: MassFxOptions): MassFxOptions {
+  const limits = FX_LIMITS.iconFx;
+  const furthest = limits.patternOffsetPx;
+  const within = (offset: number): number => Math.min(furthest, Math.max(-furthest, offset));
+  const effects = options.style.effects.map((effect) => {
+    const fitted = mapMassFxPatterns(effect, (fill) => ({
+      ...fill,
+      offsetX: within(fill.offsetX),
+      offsetY: within(fill.offsetY),
+    }));
+    return {
+      ...fitted,
+      ...("size" in fitted ? { size: Math.min(fitted.size, limits.sizePx) } : {}),
+      ...("distance" in fitted ? { distance: Math.min(fitted.distance, limits.distancePx) } : {}),
+    } as MassFxEffect;
+  });
+  return { ...options, scaleWithQuality: false, style: { ...options.style, effects } };
+}
+
+export function defaultIconFxOptions(): MassFxOptions {
+  return fitIconFxOptions(defaultMassFxOptions());
 }
 
 // ---------------------------------------------------------------------------------------------

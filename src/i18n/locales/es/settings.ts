@@ -61,6 +61,19 @@ const settings: AppLocaleResources["settings"] = {
     beforeChanges: "Copia de seguridad antes de Convertir o Port",
     beforeChangesHint:
       "Guarda antes una copia del pack. “Restaurar versión anterior” en la biblioteca la recupera. Se conservan las 3 últimas copias de cada pack. Activado por defecto.",
+    toolsHint:
+      "“Predeterminado” sigue el ajuste de arriba, también si lo cambias más tarde. “Sí” y “No” solo se aplican a esa herramienta.",
+    followsSettingsHint: "“Predeterminado” sigue el ajuste de copias de seguridad de packs en Ajustes.",
+    tools: {
+      convertToNewVersion: "Copia de seguridad antes de Convertir",
+      porterSplitter: "Copia de seguridad antes de Port",
+    },
+    modes: {
+      defaultOn: "Predeterminado (sí)",
+      defaultOff: "Predeterminado (no)",
+      on: "Sí",
+      off: "No",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

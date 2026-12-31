@@ -429,8 +429,8 @@ fn cases() -> Vec<PackCase> {
                     return;
                 }
                 let mut digests = String::new();
-                for (stem, sprites) in &icons {
-                    let drag = mass_fx::icon_fx_drag(rec, stem, sprites, "typical", mass_fx::ALL_TYPES);
+                for (_, sprites) in &icons {
+                    let drag = mass_fx::icon_fx_drag(rec, sprites, "typical", mass_fx::ALL_TYPES);
                     digests += &hex(drag);
                 }
                 rec.digest = digest_text(&digests);
@@ -461,9 +461,9 @@ fn cases() -> Vec<PackCase> {
                     return;
                 }
                 let mut digests = String::new();
-                for (stem, sprites) in &icons {
+                for (_, sprites) in &icons {
                     let types = mass_fx::ALL_TYPES;
-                    let drag = mass_fx::icon_fx_drag_by_token(rec, stem, sprites, "typical", types);
+                    let drag = mass_fx::icon_fx_drag_by_token(ctx, rec, sprites, "typical", types);
                     digests += &hex(drag);
                 }
                 rec.digest = digest_text(&digests);

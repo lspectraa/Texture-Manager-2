@@ -61,6 +61,8 @@ const massFx = {
   addStop: "Add stop",
   removeStop: "Remove",
   addPoint: "Add point",
+  decreaseByOne: "Decrease {{label}} by 1",
+  increaseByOne: "Increase {{label}} by 1",
   units: {
     px: "px",
     percent: "%",
@@ -226,6 +228,21 @@ const massFx = {
     bricks: "Bricks",
     weave: "Weave",
     noise: "Noise",
+  },
+  customPatterns: {
+    builtInGroup: "Built-in",
+    customGroup: "Your patterns",
+    add: "Add pattern…",
+    addHint: "Add a picture of up to 1024 × 1024 pixels as a pattern. The app keeps a copy of it.",
+    remove: "Remove pattern",
+    removeQuestion:
+      "Remove “{{name}}”? Styles that use it are drawn without it until you add the same picture again.",
+    removed: "Removed pattern",
+    missing:
+      "The custom pattern of {{effects}} was removed, so it is not drawn. Choose another pattern, or add the same picture again.",
+    unnamed: "Unnamed pattern",
+    pickTitle: "Choose a picture for the pattern",
+    pickFilter: "Pictures",
   },
   gradientMethods: {
     perceptual: "Perceptual",

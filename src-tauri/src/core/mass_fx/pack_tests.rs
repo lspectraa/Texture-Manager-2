@@ -70,7 +70,7 @@ impl Drop for Scratch {
     }
 }
 
-fn layout_without_geometry_dash(root: &Path) -> GameFilesLayout {
+pub(super) fn layout_without_geometry_dash(root: &Path) -> GameFilesLayout {
     GameFilesLayout {
         root: root.to_path_buf(),
         geometry_dash_dir: root.join("missing-gd"),

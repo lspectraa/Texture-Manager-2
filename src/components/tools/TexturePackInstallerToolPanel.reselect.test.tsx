@@ -11,6 +11,7 @@ import {
   type InstallPlan,
   type PackInstallerBridge,
 } from "../../domain/packInstaller";
+import { DEFAULT_APP_SETTINGS_VIEW } from "../../domain/settings";
 import { initAppI18n } from "../../i18n";
 import {
   cleanupPackInstallTemp,
@@ -87,6 +88,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      packBackupSettings={DEFAULT_APP_SETTINGS_VIEW}
     />
   );
 }

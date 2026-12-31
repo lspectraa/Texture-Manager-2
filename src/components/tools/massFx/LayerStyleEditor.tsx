@@ -5,18 +5,22 @@ import {
   addMassFxEffect,
   defaultMassFxEffect,
   massFxEffectRows,
+  massFxPatternInUse,
   massFxStyleDoesSomething,
   moveMassFxEffect,
   removeMassFxEffect,
   updateMassFxEffect,
+  type FxTool,
   type MassFxEffect,
   type MassFxEffectKind,
   type MassFxHistory,
   type MassFxHistoryAction,
   type MassFxStyle,
 } from "../../../domain/massFx";
+import { useMissingPatterns } from "../../../hooks/useCustomPatterns";
 import { BlendingEditor, EffectEditor } from "./EffectEditor";
 import { EffectList, type MassFxSelection } from "./EffectList";
+import { FxToolContext } from "./fxTool";
 
 /** Typing in a field has its own undo; everywhere else the shortcuts undo the style. */
 export function isTextEntry(target: EventTarget | null): boolean {
@@ -56,13 +60,19 @@ type LayerStyleEditorProps = {
   /** The options that hold the style, with their undo and redo steps. */
   history: MassFxHistory;
   onHistory: (action: MassFxHistoryAction) => void;
+  /** Icon FX has smaller limits than Mass FX, and buttons beside its sliders. */
+  tool?: FxTool;
 };
 
 /**
  * The Layer Style dialog: undo, redo and reset, the list of effects, and the page of the selected
  * one. Mass FX and Icon FX both show it.
  */
-export function LayerStyleEditor({ history, onHistory }: LayerStyleEditorProps) {
+export function LayerStyleEditor({
+  history,
+  onHistory,
+  tool = "massFx",
+}: LayerStyleEditorProps) {
   const { t } = useTranslation("tools");
   const options = history.present;
   const style = options.style;
@@ -106,6 +116,12 @@ export function LayerStyleEditor({ history, onHistory }: LayerStyleEditorProps) 
     const name = t(`massFx.effects.${row.effect.type}`);
     return row.instances > 1 ? t("massFx.effectInstance", { name, number: row.instance }) : name;
   };
+
+  const missingPatterns = useMissingPatterns(style);
+  const withoutPattern = rows.filter((row) => {
+    const fill = massFxPatternInUse(row.effect);
+    return fill?.pattern === "custom" && missingPatterns.includes(fill.customId);
+  });
 
   const settle = (): void => onHistory({ type: "settle" });
   const toolbarButton = "tm-btn tm-btn-ghost tm-btn--sm";
@@ -192,21 +208,30 @@ export function LayerStyleEditor({ history, onHistory }: LayerStyleEditorProps) 
   );
 
   return (
-    // A drag or a run of typing is one undo step; letting go or leaving the field ends it.
-    <div className="tm-fx-style" onPointerUp={settle} onBlur={settle}>
-      {toolbar}
-      <div className="tm-fx-layout">
-        <EffectList
-          style={style}
-          selection={selectedRow ? selection : { page: "blending" }}
-          onSelect={setSelection}
-          onToggle={toggleEffect}
-          onAdd={addEffect}
-          onRemove={removeEffect}
-          onMove={moveEffect}
-        />
-        {editor}
+    <FxToolContext.Provider value={tool}>
+      {/* A drag or a run of typing is one undo step; letting go or leaving the field ends it. */}
+      <div className="tm-fx-style" onPointerUp={settle} onBlur={settle}>
+        {toolbar}
+        {withoutPattern.length > 0 ? (
+          <p className="tm-fx-missing-pattern" role="status">
+            {t("massFx.customPatterns.missing", {
+              effects: withoutPattern.map(effectName).join(", "),
+            })}
+          </p>
+        ) : null}
+        <div className="tm-fx-layout">
+          <EffectList
+            style={style}
+            selection={selectedRow ? selection : { page: "blending" }}
+            onSelect={setSelection}
+            onToggle={toggleEffect}
+            onAdd={addEffect}
+            onRemove={removeEffect}
+            onMove={moveEffect}
+          />
+          {editor}
+        </div>
       </div>
-    </div>
+    </FxToolContext.Provider>
   );
 }

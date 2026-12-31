@@ -63,6 +63,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Unterbrechung hinzufügen",
   removeStop: "Entfernen",
   addPoint: "Punkt hinzufügen",
+  decreaseByOne: "{{label}} um 1 verringern",
+  increaseByOne: "{{label}} um 1 erhöhen",
   units: {
     px: "px",
     percent: "%",
@@ -228,6 +230,22 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Ziegel",
     weave: "Gewebe",
     noise: "Rauschen",
+  },
+  customPatterns: {
+    builtInGroup: "Integriert",
+    customGroup: "Eigene Muster",
+    add: "Muster hinzufügen…",
+    addHint:
+      "Ein Bild mit bis zu 1024 × 1024 Pixeln als Muster hinzufügen. Die App behält eine Kopie davon.",
+    remove: "Muster entfernen",
+    removeQuestion:
+      "„{{name}}“ entfernen? Stile, die es verwenden, werden ohne es gezeichnet, bis du dasselbe Bild wieder hinzufügst.",
+    removed: "Entferntes Muster",
+    missing:
+      "Das eigene Muster von {{effects}} wurde entfernt und wird daher nicht gezeichnet. Wähle ein anderes Muster oder füge dasselbe Bild wieder hinzu.",
+    unnamed: "Muster ohne Namen",
+    pickTitle: "Bild für das Muster auswählen",
+    pickFilter: "Bilder",
   },
   gradientMethods: {
     perceptual: "Perzeptiv",

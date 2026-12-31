@@ -62,6 +62,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Добавить точку",
   removeStop: "Удалить",
   addPoint: "Добавить точку",
+  decreaseByOne: "{{label}}: уменьшить на 1",
+  increaseByOne: "{{label}}: увеличить на 1",
   units: {
     px: "px",
     percent: "%",
@@ -227,6 +229,22 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Кирпичи",
     weave: "Плетение",
     noise: "Шум",
+  },
+  customPatterns: {
+    builtInGroup: "Встроенные",
+    customGroup: "Ваши узоры",
+    add: "Добавить узор…",
+    addHint:
+      "Добавьте в качестве узора изображение размером до 1024 × 1024 пикселей. Приложение сохранит его копию.",
+    remove: "Удалить узор",
+    removeQuestion:
+      "Удалить «{{name}}»? Стили с этим узором будут рисоваться без него, пока вы снова не добавите то же изображение.",
+    removed: "Удалённый узор",
+    missing:
+      "Пользовательский узор удалён и не рисуется. Эффекты: {{effects}}. Выберите другой узор или снова добавьте то же изображение.",
+    unnamed: "Узор без названия",
+    pickTitle: "Выберите изображение для узора",
+    pickFilter: "Изображения",
   },
   gradientMethods: {
     perceptual: "Перцепционный",

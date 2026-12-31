@@ -10,8 +10,8 @@ use serde_json::{json, Map, Value};
 
 use super::contour::preset_points;
 use super::style::{
-    BlendMode, ContourPreset, Effect, EffectKind, MassFxOptions, PatternKind, MAX_DISTANCE_PX,
-    MAX_SIZE_PX,
+    BlendMode, ContourPreset, Effect, EffectKind, MassFxOptions, PatternKind, ICON_FX_MAX_PX,
+    MAX_DISTANCE_PX, MAX_SIZE_PX,
 };
 
 const WRITE_ENV: &str = "TM_MASS_FX_WRITE_DEFAULTS";
@@ -46,6 +46,7 @@ fn defaults() -> Value {
         "contourOrder": ContourPreset::ALL.map(name_of),
         "patterns": PatternKind::ALL.map(name_of),
         "limits": { "sizePx": MAX_SIZE_PX, "distancePx": MAX_DISTANCE_PX },
+        "iconFxMaxPx": ICON_FX_MAX_PX,
     })
 }
 

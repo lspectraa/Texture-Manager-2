@@ -38,6 +38,7 @@ The backend is a mock, so a UI case measures the frontend only: how long it take
 
 - Rust cases `mass_fx_run_*` (a whole run), `mass_fx_preview_*` (the preview: cold, and each step of a dragged slider), `icon_fx_*` (Icon FX: a dragged slider, Apply and save) and `mass_fx_style_sweep` (every option of the Layer Style dialog, digested). With `--packs` the same on every pack that has icons.
 - A case named `*_shown`, `*_token` or `*_drawn` asks as the tool asks since tm2-022: without the pictures before the style, with a token in place of the sprites, with Apply taking the drawing of the preview. The case without the suffix asks as the tool did before (both pictures, all sprites with every request, a second render on Apply). Compare a `*_token` or `*_drawn` case with the case without the suffix: same digest, less work. A `*_shown` case has another digest, because the pictures that are left out are not in it.
+- `mass_fx_style_sweep` draws through Icon FX. Since tm2-023 that draws every icon at its own size, so the digest differs from an older build where the icons include HD or low ones. With UHD icons only it is the same.
 - UI cases `ui_massfx_*`, `ui_iconfx_*` and `ui_editor_secondary`. The mock answers the Icon FX command of the app before tm2-022 (`icon_fx_render_cmd`) and the one since (`icon_fx_draw_cmd`), so one script measures both builds.
 - The secondary color generator runs in Node, without a browser:
 

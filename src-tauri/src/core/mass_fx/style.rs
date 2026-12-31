@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::pattern::PatternImage;
 use super::sprite_types::StyledSpriteTypes;
 
 /// Photoshop allows up to ten instances of the effects that carry a "+" in its dialog.
@@ -14,6 +15,9 @@ pub const MAX_EFFECT_INSTANCES: usize = 10;
 pub const MAX_SIZE_PX: u16 = 250;
 /// Largest Distance, in pixels, this tool accepts. Photoshop allows 30000; a sprite is far smaller.
 pub const MAX_DISTANCE_PX: u16 = 2000;
+/// Largest Size, Distance and pattern offset, in pixels, of Icon FX, which draws on one icon at
+/// the icon's own size.
+pub const ICON_FX_MAX_PX: u16 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -342,9 +346,12 @@ pub enum PatternKind {
     Bricks,
     Weave,
     Noise,
+    /// An image the user added, named by [`PatternFill::custom_id`].
+    Custom,
 }
 
 impl PatternKind {
+    /// The patterns this tool draws itself.
     pub const ALL: [PatternKind; 9] = [
         PatternKind::Checker,
         PatternKind::Dots,
@@ -362,6 +369,12 @@ impl PatternKind {
 #[serde(rename_all = "camelCase", default)]
 pub struct PatternFill {
     pub pattern: PatternKind,
+    /// Which image of the user [`PatternKind::Custom`] is. Empty for every other pattern.
+    pub custom_id: String,
+    /// That image, once [`super::custom_patterns::resolve`] has read it. It is never part of a
+    /// request or of a saved style: those only name it.
+    #[serde(skip)]
+    pub image: Option<PatternImage>,
     /// Degrees, -180 to 180. Positive turns the tiling counterclockwise.
     pub angle: i16,
     /// Percent, 1 to 1000.
@@ -377,6 +390,8 @@ impl Default for PatternFill {
     fn default() -> Self {
         Self {
             pattern: PatternKind::Checker,
+            custom_id: String::new(),
+            image: None,
             angle: 0,
             scale: 100,
             link_with_layer: true,
@@ -978,10 +993,43 @@ impl Default for MassFxOptions {
     }
 }
 
+/// The largest pixel values a tool accepts. Every other unit has the same range in both tools.
+struct PixelLimits {
+    size: u16,
+    distance: u16,
+    /// How far a pattern can be moved either way. Mass FX takes any offset.
+    pattern_offset: i16,
+}
+
+const MASS_FX_LIMITS: PixelLimits = PixelLimits {
+    size: MAX_SIZE_PX,
+    distance: MAX_DISTANCE_PX,
+    pattern_offset: i16::MAX,
+};
+
+const ICON_FX_LIMITS: PixelLimits = PixelLimits {
+    size: ICON_FX_MAX_PX,
+    distance: ICON_FX_MAX_PX,
+    pattern_offset: ICON_FX_MAX_PX as i16,
+};
+
 /// `options` with every value of its style inside Photoshop's ranges, or why it cannot run.
-pub fn normalize_options(mut options: MassFxOptions) -> Result<MassFxOptions, &'static str> {
+pub fn normalize_options(options: MassFxOptions) -> Result<MassFxOptions, &'static str> {
+    normalize_within(options, &MASS_FX_LIMITS)
+}
+
+/// [`normalize_options`] for Icon FX: a pixel value above [`ICON_FX_MAX_PX`], which a style saved
+/// before that limit can hold, becomes the limit.
+pub fn normalize_icon_fx_options(options: MassFxOptions) -> Result<MassFxOptions, &'static str> {
+    normalize_within(options, &ICON_FX_LIMITS)
+}
+
+fn normalize_within(
+    mut options: MassFxOptions,
+    limits: &PixelLimits,
+) -> Result<MassFxOptions, &'static str> {
     validate_style(&options.style)?;
-    normalize_style(&mut options.style);
+    normalize_style_within(&mut options.style, limits);
     Ok(options)
 }
 
@@ -1048,26 +1096,32 @@ fn normalize_gradient_fill(fill: &mut GradientFill) {
     fill.offset_y = fill.offset_y.clamp(-100, 100);
 }
 
-fn normalize_pattern_fill(fill: &mut PatternFill) {
+fn normalize_pattern_fill(fill: &mut PatternFill, limits: &PixelLimits) {
     fill.angle = clamp_angle(fill.angle);
     fill.scale = fill.scale.clamp(1, 1000);
+    let furthest = limits.pattern_offset;
+    fill.offset_x = fill.offset_x.clamp(-furthest, furthest);
+    fill.offset_y = fill.offset_y.clamp(-furthest, furthest);
+    if fill.pattern != PatternKind::Custom {
+        fill.custom_id.clear();
+    }
 }
 
-fn normalize_shadow(effect: &mut ShadowEffect) {
+fn normalize_shadow(effect: &mut ShadowEffect, limits: &PixelLimits) {
     effect.opacity = effect.opacity.min(100);
     effect.angle = clamp_angle(effect.angle);
-    effect.distance = effect.distance.min(MAX_DISTANCE_PX);
+    effect.distance = effect.distance.min(limits.distance);
     effect.spread = effect.spread.min(100);
-    effect.size = effect.size.min(MAX_SIZE_PX);
+    effect.size = effect.size.min(limits.size);
     effect.noise = effect.noise.min(100);
     normalize_contour(&mut effect.contour);
 }
 
-fn normalize_glow(effect: &mut GlowEffect) {
+fn normalize_glow(effect: &mut GlowEffect, limits: &PixelLimits) {
     effect.opacity = effect.opacity.min(100);
     effect.noise = effect.noise.min(100);
     effect.spread = effect.spread.min(100);
-    effect.size = effect.size.min(MAX_SIZE_PX);
+    effect.size = effect.size.min(limits.size);
     effect.range = effect.range.clamp(1, 100);
     effect.jitter = effect.jitter.min(100);
     normalize_gradient(&mut effect.gradient);
@@ -1075,18 +1129,25 @@ fn normalize_glow(effect: &mut GlowEffect) {
 }
 
 /// Brings every value of `style` into the range Photoshop's dialog allows.
+#[cfg(test)]
 pub fn normalize_style(style: &mut MassFxStyle) {
+    normalize_style_within(style, &MASS_FX_LIMITS);
+}
+
+fn normalize_style_within(style: &mut MassFxStyle, limits: &PixelLimits) {
     style.blending.opacity = style.blending.opacity.min(100);
     style.blending.fill_opacity = style.blending.fill_opacity.min(100);
     style.global_light.angle = clamp_angle(style.global_light.angle);
     style.global_light.altitude = style.global_light.altitude.min(90);
     for effect in &mut style.effects {
         match effect {
-            Effect::DropShadow(effect) | Effect::InnerShadow(effect) => normalize_shadow(effect),
-            Effect::OuterGlow(effect) | Effect::InnerGlow(effect) => normalize_glow(effect),
+            Effect::DropShadow(effect) | Effect::InnerShadow(effect) => {
+                normalize_shadow(effect, limits);
+            }
+            Effect::OuterGlow(effect) | Effect::InnerGlow(effect) => normalize_glow(effect, limits),
             Effect::BevelEmboss(effect) => {
                 effect.depth = effect.depth.clamp(1, 1000);
-                effect.size = effect.size.min(MAX_SIZE_PX);
+                effect.size = effect.size.min(limits.size);
                 effect.soften = effect.soften.min(16);
                 effect.angle = clamp_angle(effect.angle);
                 effect.altitude = effect.altitude.min(90);
@@ -1096,13 +1157,13 @@ pub fn normalize_style(style: &mut MassFxStyle) {
                 effect.texture_depth = effect.texture_depth.clamp(-1000, 1000);
                 normalize_contour(&mut effect.gloss_contour);
                 normalize_contour(&mut effect.contour);
-                normalize_pattern_fill(&mut effect.texture);
+                normalize_pattern_fill(&mut effect.texture, limits);
             }
             Effect::Satin(effect) => {
                 effect.opacity = effect.opacity.min(100);
                 effect.angle = clamp_angle(effect.angle);
-                effect.distance = effect.distance.clamp(1, MAX_SIZE_PX);
-                effect.size = effect.size.min(MAX_SIZE_PX);
+                effect.distance = effect.distance.clamp(1, limits.size);
+                effect.size = effect.size.min(limits.size);
                 normalize_contour(&mut effect.contour);
             }
             Effect::ColorOverlay(effect) => effect.opacity = effect.opacity.min(100),
@@ -1112,13 +1173,13 @@ pub fn normalize_style(style: &mut MassFxStyle) {
             }
             Effect::PatternOverlay(effect) => {
                 effect.opacity = effect.opacity.min(100);
-                normalize_pattern_fill(&mut effect.fill);
+                normalize_pattern_fill(&mut effect.fill, limits);
             }
             Effect::Stroke(effect) => {
-                effect.size = effect.size.clamp(1, MAX_SIZE_PX);
+                effect.size = effect.size.clamp(1, limits.size);
                 effect.opacity = effect.opacity.min(100);
                 normalize_gradient_fill(&mut effect.gradient);
-                normalize_pattern_fill(&mut effect.pattern);
+                normalize_pattern_fill(&mut effect.pattern, limits);
             }
         }
     }

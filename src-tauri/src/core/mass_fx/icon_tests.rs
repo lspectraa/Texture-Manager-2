@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use image::{Rgba, RgbaImage};
+use serde_json::json;
 
 use super::batch::styled_dir_of;
 use super::icon::{
@@ -21,7 +22,10 @@ use super::pack_tests::{
 };
 use super::pixel_art::{render_sprite, PixelArt};
 use super::sprite_types::{SpriteType, StyledSpriteTypes};
-use super::style::MassFxOptions;
+use super::style::{
+    normalize_icon_fx_options, normalize_options, MassFxOptions, ICON_FX_MAX_PX, MAX_DISTANCE_PX,
+    MAX_SIZE_PX,
+};
 use crate::core::errors::AppError;
 use crate::core::icon_editor::{
     icon_editor_extract_frames, icon_editor_load_sheet_sprites, icon_editor_save_plist,
@@ -58,7 +62,7 @@ fn apply_and_save(icons: &Path, stem: &str, options: &MassFxOptions) -> Result<(
             png_data_url: frame.png_data_url,
         })
         .collect();
-    let updates: Vec<IconEditorFrameTextureUpdate> = render_icon_fx(stem, &sprites, options)?
+    let updates: Vec<IconEditorFrameTextureUpdate> = render_icon_fx(&sprites, options)?
         .sprites
         .into_iter()
         .map(|styled| {
@@ -132,6 +136,8 @@ fn what_the_editor_saves_is_what_a_run_writes_and_other_icons_stay_as_they_are()
         }
         let options = MassFxOptions {
             sprite_types,
+            // The editor draws at the icon's own size; a run does when it is told not to scale.
+            scale_with_quality: false,
             // The shadow makes a sprite grow by more below than above, so its offset changes.
             ..options_with(vec![stroke(4, [255, 0, 0]), shadow(11, 4)])
         };
@@ -171,7 +177,7 @@ fn only_the_primary_sprites_get_the_style_by_default() {
         .map(|(name, image)| sprite(name, image))
         .collect();
     let names = |options: &MassFxOptions| -> Vec<String> {
-        let result = render_icon_fx("bird_01-uhd", &sprites, options).expect("styled");
+        let result = render_icon_fx(&sprites, options).expect("styled");
         result
             .sprites
             .into_iter()
@@ -212,7 +218,7 @@ fn loose_pixels_are_cleared_before_the_effects_on_every_layer_that_gets_them() {
     };
     let styled = |image: &RgbaImage| {
         let sprites: Vec<_> = names.iter().map(|name| sprite(name, image)).collect();
-        pictures(&render_icon_fx("bird_01-uhd", &sprites, &options).expect("styled"))
+        pictures(&render_icon_fx(&sprites, &options).expect("styled"))
     };
     let (from_clean, from_dirty) = (styled(&clean), styled(&dirty));
     assert_eq!(from_clean.len(), names.len());
@@ -227,20 +233,25 @@ fn loose_pixels_are_cleared_before_the_effects_on_every_layer_that_gets_them() {
 }
 
 #[test]
-fn the_shift_is_what_the_sprite_grows_by_and_sizes_follow_the_quality() {
+fn the_shift_is_what_the_sprite_grows_by_and_sizes_are_pixels_of_the_icon() {
     let icon = roomy_icon();
     let sprites = [sprite("ship_02_001.png", &icon)];
-    let options = options_with(vec![shadow(12, 0)]);
-    for (stem, pixel_scale) in [("ship_02-uhd", 1.0), ("ship_02-hd", 0.5), ("ship_02", 0.25)] {
-        let result = render_icon_fx(stem, &sprites, &options).expect("styled");
-        let drawn = render_sprite(&icon, &options.style, pixel_scale, PixelArt::SMOOTH);
+    // tm2-023: the style is drawn at the icon's own size. A style saved by an earlier version may
+    // still ask for sizes that follow the quality of the sheet, which now changes nothing.
+    for (saved, scale_with_quality) in [("saved before", true), ("saved since", false)] {
+        let options = MassFxOptions {
+            scale_with_quality,
+            ..options_with(vec![shadow(12, 0)])
+        };
+        let result = render_icon_fx(&sprites, &options).expect("styled");
+        let drawn = render_sprite(&icon, &options.style, 1.0, PixelArt::SMOOTH);
         let padding = drawn.padding;
         let styled = &result.sprites[0];
         assert_eq!(
             (styled.size.width, styled.size.height),
             drawn.image.dimensions()
         );
-        assert!(padding.bottom > padding.top, "{stem}: {padding:?}");
+        assert!(padding.bottom > padding.top, "{saved}: {padding:?}");
         let shift = (
             padding.right as f32 - padding.left as f32,
             padding.top as f32 - padding.bottom as f32,
@@ -249,7 +260,88 @@ fn the_shift_is_what_the_sprite_grows_by_and_sizes_follow_the_quality() {
             (styled.offset_shift.x, styled.offset_shift.y),
             (shift.0 / 2.0, shift.1 / 2.0)
         );
-        assert_same_picture(stem, &pictures(&result)["ship_02_001.png"], &drawn.image);
+        assert_same_picture(saved, &pictures(&result)["ship_02_001.png"], &drawn.image);
+    }
+}
+
+/// A style with every pixel value at 9999 and every other value far past the end of its range.
+fn wild_options() -> MassFxOptions {
+    let pattern = json!({ "scale": 9999, "angle": 170, "offsetX": 9999, "offsetY": -9999 });
+    let shadow = json!({ "size": 9999, "distance": 9999, "spread": 99, "opacity": 98,
+                         "noise": 97, "angle": 135 });
+    let glow = json!({ "size": 9999, "spread": 99, "range": 96, "jitter": 95, "opacity": 98 });
+    let with_type = |name: &str, value: &serde_json::Value| {
+        let mut value = value.clone();
+        value["type"] = name.into();
+        value
+    };
+    serde_json::from_value(json!({ "style": { "effects": [
+        with_type("dropShadow", &shadow),
+        with_type("innerShadow", &shadow),
+        with_type("outerGlow", &glow),
+        with_type("innerGlow", &glow),
+        { "type": "bevelEmboss", "size": 9999, "soften": 99, "depth": 900, "altitude": 80,
+          "texture": pattern, "textureDepth": 800 },
+        { "type": "satin", "size": 9999, "distance": 9999, "angle": 135 },
+        { "type": "gradientOverlay", "fill": { "offsetX": 90, "offsetY": -90, "scale": 140 } },
+        { "type": "patternOverlay", "fill": pattern },
+        { "type": "stroke", "size": 9999, "pattern": pattern },
+    ] } }))
+    .expect("options")
+}
+
+/// The values under `key` anywhere in `value`.
+fn values_of(value: &serde_json::Value, key: &str) -> Vec<i64> {
+    match value {
+        serde_json::Value::Object(entries) => entries
+            .iter()
+            .flat_map(|(name, inner)| match inner.as_i64() {
+                Some(number) if name == key => vec![number],
+                _ => values_of(inner, key),
+            })
+            .collect(),
+        serde_json::Value::Array(entries) => {
+            entries.iter().flat_map(|inner| values_of(inner, key)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn icon_fx_takes_no_pixel_value_above_its_limit_and_leaves_the_other_units_alone() {
+    let values = |options: &MassFxOptions, key: &str| {
+        values_of(&serde_json::to_value(&options.style.effects).expect("json"), key)
+    };
+    let icon_fx = normalize_icon_fx_options(wild_options()).expect("options");
+    let limit = i64::from(ICON_FX_MAX_PX);
+    assert_eq!(limit, 50);
+    assert_eq!(values(&icon_fx, "size"), [limit; 7]);
+    assert_eq!(values(&icon_fx, "distance"), [limit; 3]);
+    // The offsets of a gradient are percent; those of a pattern are pixels.
+    assert_eq!(values(&icon_fx, "offsetX"), [limit, 90, limit, 0, limit]);
+    assert_eq!(values(&icon_fx, "offsetY"), [-limit, -90, -limit, 0, -limit]);
+
+    // Mass FX keeps Photoshop's ranges, and what is not a pixel value is the same in both.
+    let mass_fx = normalize_options(wild_options()).expect("options");
+    assert_eq!(values(&mass_fx, "size"), [i64::from(MAX_SIZE_PX); 7]);
+    let distances = [MAX_DISTANCE_PX, MAX_DISTANCE_PX, MAX_SIZE_PX].map(i64::from);
+    assert_eq!(values(&mass_fx, "distance"), distances);
+    assert_eq!(values(&mass_fx, "offsetX"), [9999, 90, 9999, 0, 9999]);
+    for (key, highest) in [
+        ("opacity", 98),
+        ("spread", 99),
+        ("noise", 97),
+        ("range", 96),
+        ("jitter", 95),
+        ("angle", 170),
+        ("altitude", 80),
+        ("depth", 900),
+        ("textureDepth", 800),
+        ("scale", 1000),
+        ("soften", 16),
+    ] {
+        assert_eq!(values(&icon_fx, key), values(&mass_fx, key), "{key}");
+        assert!(values(&icon_fx, key).contains(&highest), "{key}");
     }
 }
 
@@ -314,7 +406,7 @@ fn the_empty_edges_sent_with_a_sprite_are_the_ones_the_editor_would_find() {
 
     // And a styled sprite says its own: a shadow that falls down leaves empty rows above it.
     let options = options_with(vec![shadow(12, 0)]);
-    let result = render_icon_fx("ship_02-uhd", &[sprite("ship_02_001.png", &roomy_icon())], &options)
+    let result = render_icon_fx(&[sprite("ship_02_001.png", &roomy_icon())], &options)
         .expect("styled");
     let picture = &pictures(&result)["ship_02_001.png"];
     assert_eq!(result.sprites[0].trim, edges_by_looking_at_every_pixel(picture));
@@ -328,12 +420,8 @@ fn an_icon_on_a_pixel_grid_is_drawn_as_pixel_art() {
         _ => Rgba([40, 40, 200, 255]),
     });
     let options = options_with(vec![stroke(3, [255, 255, 255])]);
-    let result = render_icon_fx(
-        "player_01-uhd",
-        &[sprite("player_01_001.png", &blocks)],
-        &options,
-    )
-    .expect("styled");
+    let result =
+        render_icon_fx(&[sprite("player_01_001.png", &blocks)], &options).expect("styled");
     assert_eq!((result.pixel_art, result.block), (true, 4));
 }
 
@@ -341,7 +429,7 @@ fn an_icon_on_a_pixel_grid_is_drawn_as_pixel_art() {
 fn what_cannot_be_applied_is_refused() {
     let icon = sprite("player_01_001.png", &soft_disc(60, [240, 240, 240]));
     let refused = |sprites: &[IconFxSprite], options: &MassFxOptions| {
-        render_icon_fx("player_01-uhd", sprites, options)
+        render_icon_fx(sprites, options)
             .expect_err("refused")
             .to_string()
     };
@@ -378,7 +466,8 @@ fn sent(result: &IconFxResult) -> serde_json::Value {
 fn a_token_stands_for_the_sprites_until_the_engine_lets_go_of_them() {
     // One test for everything about tokens: the sprites the engine holds are the same for all
     // tests, and no other test may push these out while this one counts on them.
-    let stem = "player_01-uhd";
+    let scratch = Scratch::new("icon-fx-token");
+    let root = scratch.path();
     let icon = |tint: u8| {
         // A loose pixel in the corner, which is cleared before the style is drawn.
         let mut primary = soft_disc(40, [240, tint, 40]);
@@ -396,47 +485,47 @@ fn a_token_stands_for_the_sprites_until_the_engine_lets_go_of_them() {
     wide.sprite_types = ALL_SPRITE_TYPES;
 
     // With the sprites: what the question without a token gets, and a token.
-    let first = draw_icon_fx(stem, Some(&sprites), None, &thin).expect("drawn");
-    let expected = render_icon_fx(stem, &sprites, &thin).expect("drawn");
+    let first = draw_icon_fx(Some(&sprites), None, &thin, root).expect("drawn");
+    let expected = render_icon_fx(&sprites, &thin).expect("drawn");
     assert_eq!(sent(first.result.as_ref().expect("a result")), sent(&expected));
     assert_eq!(pictures(first.result.as_ref().expect("a result")).len(), 1);
 
     // With the token alone: the same sprites, whatever the style is now.
     for options in [&wide, &thin, &wide] {
-        let answer = draw_icon_fx(stem, None, Some(&first.token), options).expect("drawn");
-        let expected = render_icon_fx(stem, &sprites, options).expect("drawn");
+        let answer = draw_icon_fx(None, Some(&first.token), options, root).expect("drawn");
+        let expected = render_icon_fx(&sprites, options).expect("drawn");
         assert_eq!(answer.token, first.token);
         assert_eq!(sent(&answer.result.expect("the engine holds the sprites")), sent(&expected));
     }
 
     // The same sprites sent again are the same token; other sprites are another.
-    let again = draw_icon_fx(stem, Some(&sprites), None, &wide).expect("drawn");
+    let again = draw_icon_fx(Some(&sprites), None, &wide, root).expect("drawn");
     assert_eq!(again.token, first.token);
     let edited = icon(90);
-    let other = draw_icon_fx(stem, Some(&edited), Some(&first.token), &wide).expect("drawn");
+    let other = draw_icon_fx(Some(&edited), Some(&first.token), &wide, root).expect("drawn");
     assert_ne!(other.token, first.token);
-    let expected = render_icon_fx(stem, &edited, &wide).expect("drawn");
+    let expected = render_icon_fx(&edited, &wide).expect("drawn");
     assert_eq!(sent(&other.result.expect("a result")), sent(&expected));
 
     // A token nobody was given, and one whose sprites made room for those of later icons: no
     // result, so that the editor sends the sprites, which works as it did the first time.
-    let unknown = draw_icon_fx(stem, None, Some("no-such-token"), &thin).expect("answered");
+    let unknown = draw_icon_fx(None, Some("no-such-token"), &thin, root).expect("answered");
     assert!(unknown.result.is_none());
     assert_eq!(unknown.token, "no-such-token");
     for tint in 0..KEPT_ICONS_MAX as u8 {
-        draw_icon_fx(stem, Some(&icon(tint)), None, &thin).expect("drawn");
+        draw_icon_fx(Some(&icon(tint)), None, &thin, root).expect("drawn");
     }
-    let let_go = draw_icon_fx(stem, None, Some(&first.token), &thin).expect("answered");
+    let let_go = draw_icon_fx(None, Some(&first.token), &thin, root).expect("answered");
     assert!(let_go.result.is_none());
-    let resent = draw_icon_fx(stem, Some(&sprites), Some(&first.token), &thin).expect("drawn");
+    let resent = draw_icon_fx(Some(&sprites), Some(&first.token), &thin, root).expect("drawn");
     assert_eq!(resent.token, first.token);
     assert!(resent.result.is_some());
 
     // What cannot be applied is refused before any sprite is looked at, and a question about
     // nothing is refused too.
     let nothing_on = options_with(vec![]);
-    assert!(draw_icon_fx(stem, None, Some(&first.token), &nothing_on).is_err());
-    assert!(draw_icon_fx(stem, None, None, &thin).is_err());
+    assert!(draw_icon_fx(None, Some(&first.token), &nothing_on, root).is_err());
+    assert!(draw_icon_fx(None, None, &thin, root).is_err());
 }
 
 /// Where the middle of what a sprite shows sits: the offset a sheet has once its empty edges are cut.
@@ -496,6 +585,8 @@ fn real_icons_are_saved_as_a_run_writes_them() {
     let options = MassFxOptions {
         style: combined_style(),
         sprite_types: ALL_SPRITE_TYPES,
+        // The editor draws at the icon's own size; a run does when it is told not to scale.
+        scale_with_quality: false,
         ..MassFxOptions::default()
     };
     let (mut compared, mut read_differently, mut differences) = (0usize, 0usize, Vec::new());

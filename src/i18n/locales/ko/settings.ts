@@ -60,6 +60,19 @@ const settings = {
     beforeChanges: "변환 또는 포팅 전에 백업",
     beforeChangesHint:
       "먼저 팩의 복사본을 저장합니다. 라이브러리의 “이전 버전 복원”으로 되돌릴 수 있습니다. 팩마다 최근 복사본 3개를 보관합니다. 기본값은 켜짐입니다.",
+    toolsHint:
+      "“기본값”은 위 설정을 따르며, 나중에 바꿔도 그대로 따릅니다. “켜기”와 “끄기”는 해당 도구에만 적용됩니다.",
+    followsSettingsHint: "“기본값”은 설정의 팩 백업 옵션을 따릅니다.",
+    tools: {
+      convertToNewVersion: "변환 전에 백업",
+      porterSplitter: "포팅 전에 백업",
+    },
+    modes: {
+      defaultOn: "기본값(켜짐)",
+      defaultOff: "기본값(꺼짐)",
+      on: "켜기",
+      off: "끄기",
+    },
   },
   geometryDash: {
     title: "Geometry Dash",

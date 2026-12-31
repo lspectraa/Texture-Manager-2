@@ -2,10 +2,12 @@ import { useId, type CSSProperties, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  FX_LIMITS,
   MASS_FX_BLEND_MODES,
   MASS_FX_CONTOUR_PRESETS,
-  MASS_FX_PATTERNS,
   addMassFxContourPoint,
+  defaultMassFxContourPoint,
+  defaultMassFxGradientStop,
   massFxContourPoints,
   massFxGradientCss,
   massFxHexToRgb,
@@ -20,10 +22,12 @@ import {
   type MassFxGradientStyle,
   type MassFxOpacityStop,
   type MassFxPatternFill,
-  type MassFxPatternKind,
   type MassFxRgb,
 } from "../../../domain/massFx";
+import { useRangeDoubleReset } from "../../../hooks/useRangeDoubleReset";
 import { ToolCheckboxField, ToolSelectField } from "../layout";
+import { useFxTool } from "./fxTool";
+import { PatternPicker } from "./PatternPicker";
 
 /** The units a value is shown in; the text itself comes from the translations. */
 export type FxUnit = "px" | "percent" | "degrees" | "none";
@@ -39,11 +43,16 @@ type FxSliderProps = {
   unit?: FxUnit;
   /** Where the slider ends when the number field allows more (Photoshop's long ranges). */
   sliderMax?: number;
+  /** What a double-click or a double-tap on the slider goes back to. */
+  defaultValue: number;
   disabled?: boolean;
   onChange: (value: number) => void;
 };
 
-/** A Photoshop value row: a slider to drag and the number to type, in Photoshop's unit. */
+/**
+ * A Photoshop value row: a slider to drag and the number to type, in Photoshop's unit. Icon FX,
+ * whose icons are small enough for a single pixel to matter, has buttons for one step as well.
+ */
 export function FxSlider({
   label,
   value,
@@ -51,17 +60,57 @@ export function FxSlider({
   max,
   unit = "none",
   sliderMax,
+  defaultValue,
   disabled = false,
   onChange,
 }: FxSliderProps) {
   const { t } = useTranslation("tools");
   const id = useId();
+  const hasStepButtons = useFxTool() === "iconFx";
+  const doubleReset = useRangeDoubleReset(() => {
+    if (!disabled) {
+      onChange(clamp(defaultValue, min, max));
+    }
+  });
   const top = sliderMax ?? max;
   const safe = Number.isFinite(value) ? clamp(value, min, max) : min;
   const shown = clamp(safe, min, top);
   const pct = top > min ? ((shown - min) / (top - min)) * 100 : 0;
   const style = { "--p": `${pct.toFixed(2)}%` } as CSSProperties;
   const unitText = unit === "none" ? "" : t(`massFx.units.${unit}`);
+  const stepButton = (step: -1 | 1) => {
+    const name = t(step < 0 ? "massFx.decreaseByOne" : "massFx.increaseByOne", { label });
+    return (
+      <button
+        type="button"
+        className="tm-step-btn"
+        aria-label={name}
+        title={name}
+        disabled={disabled || (step < 0 ? safe <= min : safe >= max)}
+        onClick={() => onChange(clamp(safe + step, min, max))}
+      >
+        {step < 0 ? "−" : "+"}
+      </button>
+    );
+  };
+  const meter = (
+    <span className="tm-meter">
+      <i />
+      <input
+        type="range"
+        min={min}
+        max={top}
+        step={1}
+        value={shown}
+        disabled={disabled}
+        aria-label={label}
+        aria-valuetext={`${safe}${unitText ? ` ${unitText}` : ""}`}
+        title={t("particleEditor.fields.resetHint")}
+        onChange={(event) => onChange(Number(event.currentTarget.value))}
+        {...doubleReset}
+      />
+    </span>
+  );
   return (
     <div className={`tm-sld-c tm-fx-sld${disabled ? " is-disabled" : ""}`} style={style}>
       <label className="tm-sld-lab" htmlFor={id}>
@@ -85,20 +134,15 @@ export function FxSlider({
         />
         {unitText ? <span className="tm-fx-unit">{unitText}</span> : null}
       </span>
-      <span className="tm-meter">
-        <i />
-        <input
-          type="range"
-          min={min}
-          max={top}
-          step={1}
-          value={shown}
-          disabled={disabled}
-          aria-label={label}
-          aria-valuetext={`${safe}${unitText ? ` ${unitText}` : ""}`}
-          onChange={(event) => onChange(Number(event.currentTarget.value))}
-        />
-      </span>
+      {hasStepButtons ? (
+        <span className="tm-fx-steps">
+          {stepButton(-1)}
+          {meter}
+          {stepButton(1)}
+        </span>
+      ) : (
+        meter
+      )}
     </div>
   );
 }
@@ -263,6 +307,7 @@ export function FxContour({
                 value={point.x}
                 min={0}
                 max={255}
+                defaultValue={defaultMassFxContourPoint(points, index).x}
                 onChange={(x) => setPoint(index, { x })}
               />
               <FxSlider
@@ -270,6 +315,7 @@ export function FxContour({
                 value={point.y}
                 min={0}
                 max={255}
+                defaultValue={defaultMassFxContourPoint(points, index).y}
                 onChange={(y) => setPoint(index, { y })}
               />
               <ToolCheckboxField
@@ -316,12 +362,18 @@ function sortedByLocation<T extends { location: number }>(stops: T[]): T[] {
 
 type FxGradientProps = {
   value: MassFxGradient;
+  /** The gradient the effect starts with. */
+  defaults: Readonly<MassFxGradient>;
   onChange: (value: MassFxGradient) => void;
 };
 
 /** The Gradient Editor: colour stops, opacity stops, their midpoints and the smoothness. */
-export function FxGradient({ value, onChange }: FxGradientProps) {
+export function FxGradient({ value, defaults, onChange }: FxGradientProps) {
   const { t } = useTranslation("tools");
+  const colorStopDefault = (index: number) =>
+    defaultMassFxGradientStop(value.colorStops.length, index, defaults);
+  const opacityStopDefault = (index: number) =>
+    defaultMassFxGradientStop(value.opacityStops.length, index, defaults);
   const setColorStop = (index: number, patch: Partial<MassFxColorStop>): void => {
     onChange({
       ...value,
@@ -374,6 +426,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
               min={0}
               max={100}
               unit="percent"
+              defaultValue={colorStopDefault(index).location}
               onChange={(location) => setColorStop(index, { location })}
             />
             <FxSlider
@@ -382,6 +435,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
               min={5}
               max={95}
               unit="percent"
+              defaultValue={colorStopDefault(index).midpoint}
               // The midpoint lies between a stop and the one before it; the first has none.
               disabled={index === 0}
               onChange={(midpoint) => setColorStop(index, { midpoint })}
@@ -422,6 +476,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
               min={0}
               max={100}
               unit="percent"
+              defaultValue={opacityStopDefault(index).opacity}
               onChange={(opacity) => setOpacityStop(index, { opacity })}
             />
             <FxSlider
@@ -430,6 +485,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
               min={0}
               max={100}
               unit="percent"
+              defaultValue={opacityStopDefault(index).location}
               onChange={(location) => setOpacityStop(index, { location })}
             />
             <FxSlider
@@ -438,6 +494,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
               min={5}
               max={95}
               unit="percent"
+              defaultValue={opacityStopDefault(index).midpoint}
               disabled={index === 0}
               onChange={(midpoint) => setOpacityStop(index, { midpoint })}
             />
@@ -473,6 +530,7 @@ export function FxGradient({ value, onChange }: FxGradientProps) {
         min={0}
         max={100}
         unit="percent"
+        defaultValue={defaults.smoothness}
         onChange={(smoothness) => onChange({ ...value, smoothness })}
       />
     </div>
@@ -519,13 +577,20 @@ const GRADIENT_STYLES: readonly MassFxGradientStyle[] = [
 
 type FxGradientFillProps = {
   value: MassFxGradientFill;
+  /** The fill the effect starts with. */
+  defaults: Readonly<MassFxGradientFill>;
   /** A stroke can also run its ramp across its own width (Shape Burst). */
   allowShapeBurst?: boolean;
   onChange: (value: MassFxGradientFill) => void;
 };
 
 /** A gradient as an overlay or a stroke lays it out: the ramp plus style, angle and scale. */
-export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxGradientFillProps) {
+export function FxGradientFill({
+  value,
+  defaults,
+  allowShapeBurst = false,
+  onChange,
+}: FxGradientFillProps) {
   const { t } = useTranslation("tools");
   const styles: MassFxGradientStyle[] = allowShapeBurst
     ? [...GRADIENT_STYLES, "shapeBurst"]
@@ -534,6 +599,7 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
     <>
       <FxGradient
         value={value.gradient}
+        defaults={defaults.gradient}
         onChange={(gradient) => onChange({ ...value, gradient })}
       />
       <FxGradientMethod value={value.method} onChange={(method) => onChange({ ...value, method })} />
@@ -553,6 +619,7 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
         min={-180}
         max={180}
         unit="degrees"
+        defaultValue={defaults.angle}
         onChange={(angle) => onChange({ ...value, angle })}
       />
       <FxSlider
@@ -561,6 +628,7 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
         min={10}
         max={150}
         unit="percent"
+        defaultValue={defaults.scale}
         onChange={(scale) => onChange({ ...value, scale })}
       />
       <FxSlider
@@ -569,6 +637,7 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
         min={-100}
         max={100}
         unit="percent"
+        defaultValue={defaults.offsetX}
         onChange={(offsetX) => onChange({ ...value, offsetX })}
       />
       <FxSlider
@@ -577,6 +646,7 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
         min={-100}
         max={100}
         unit="percent"
+        defaultValue={defaults.offsetY}
         onChange={(offsetY) => onChange({ ...value, offsetY })}
       />
       <ToolCheckboxField
@@ -600,30 +670,25 @@ export function FxGradientFill({ value, allowShapeBurst = false, onChange }: FxG
 
 type FxPatternFillProps = {
   value: MassFxPatternFill;
+  /** The fill the effect starts with. */
+  defaults: Readonly<MassFxPatternFill>;
   onChange: (value: MassFxPatternFill) => void;
 };
 
 /** A pattern as an overlay, a stroke or a bevel texture tiles it. */
-export function FxPatternFill({ value, onChange }: FxPatternFillProps) {
+export function FxPatternFill({ value, defaults, onChange }: FxPatternFillProps) {
   const { t } = useTranslation("tools");
+  const { patternOffsetPx } = FX_LIMITS[useFxTool()];
   return (
     <>
-      <ToolSelectField
-        label={t("massFx.fields.pattern")}
-        value={value.pattern}
-        options={MASS_FX_PATTERNS.map((pattern) => ({
-          value: pattern,
-          label: t(`massFx.patterns.${pattern}`),
-        }))}
-        onChange={(next) => onChange({ ...value, pattern: next as MassFxPatternKind })}
-        menuClassName="tm-fx-menu"
-      />
+      <PatternPicker value={value} onChange={onChange} />
       <FxSlider
         label={t("massFx.fields.angle")}
         value={value.angle}
         min={-180}
         max={180}
         unit="degrees"
+        defaultValue={defaults.angle}
         onChange={(angle) => onChange({ ...value, angle })}
       />
       <FxSlider
@@ -633,22 +698,25 @@ export function FxPatternFill({ value, onChange }: FxPatternFillProps) {
         max={1000}
         sliderMax={400}
         unit="percent"
+        defaultValue={defaults.scale}
         onChange={(scale) => onChange({ ...value, scale })}
       />
       <FxSlider
         label={t("massFx.fields.offsetX")}
         value={value.offsetX}
-        min={-512}
-        max={512}
+        min={-patternOffsetPx}
+        max={patternOffsetPx}
         unit="px"
+        defaultValue={defaults.offsetX}
         onChange={(offsetX) => onChange({ ...value, offsetX })}
       />
       <FxSlider
         label={t("massFx.fields.offsetY")}
         value={value.offsetY}
-        min={-512}
-        max={512}
+        min={-patternOffsetPx}
+        max={patternOffsetPx}
         unit="px"
+        defaultValue={defaults.offsetY}
         onChange={(offsetY) => onChange({ ...value, offsetY })}
       />
       <ToolCheckboxField

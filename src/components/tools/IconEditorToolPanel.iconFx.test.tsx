@@ -9,10 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ICON_FX_STORAGE_KEY,
   MASS_FX_STORAGE_KEY,
+  defaultMassFxEffect,
+  defaultMassFxOptions,
+  type MassFxEffect,
   type MassFxOptions,
   type MassFxSpriteType,
 } from "../../domain/massFx";
+import { removeFromCustomPatterns } from "../../hooks/useCustomPatterns";
 import { initAppI18n } from "../../i18n";
+import type { CustomPattern } from "../../services/tauriCustomPatterns";
 import type { IconFxRequest, IconFxResult, IconFxSprite } from "../../services/tauriIconFx";
 import type { IconEditorFrameTextureUpdate } from "../../services/tauriIconEditor";
 import { IconEditorToolPanel } from "./IconEditorToolPanel";
@@ -116,7 +121,6 @@ function engine({ sprites, options }: IconFxRequest): IconFxResult {
 /** The styled picture of a sprite drawn with `rows`. */
 const styled = (rows: readonly string[], size: number): string =>
   engine({
-    sheet: "",
     sprites: [{ name: "a_1_001.png", pngDataUrl: drawing(rows) }],
     options: {
       style: { effects: [{ type: "stroke", enabled: true, size }] },
@@ -156,6 +160,15 @@ const requestsWithSprites = (): DrawRequest[] =>
     .filter(([command, request]) => command === "icon_fx_draw_cmd" && (request as DrawRequest).sprites)
     .map(([, request]) => request as DrawRequest);
 
+/** The patterns the user added, as the engine lists them. */
+const LAVA: CustomPattern = {
+  id: "a".repeat(32),
+  name: "Lava",
+  width: 1,
+  height: 1,
+  thumb: "data:image/png;base64,",
+};
+
 /** Lets the answers that are ready reach the editor. The preview itself waits for no time. */
 async function pause(ms = 30): Promise<void> {
   await act(async () => {
@@ -186,12 +199,17 @@ async function toggle(label: string): Promise<void> {
   await act(async () => checkbox(label).click());
 }
 
-/** Types into the Size of the open Stroke page. */
-async function setStrokeSize(size: number): Promise<void> {
+/** The number of the Size slider on the page that is open. */
+function sizeField(): HTMLInputElement {
   const caption = [...document.querySelectorAll<HTMLLabelElement>(".tm-fx-editor label.tm-sld-lab")].find(
     (node) => node.textContent === "Size",
   );
-  const input = document.getElementById(caption!.htmlFor) as HTMLInputElement;
+  return document.getElementById(caption!.htmlFor) as HTMLInputElement;
+}
+
+/** Types into the Size of the open Stroke page. */
+async function setStrokeSize(size: number): Promise<void> {
+  const input = sizeField();
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   await act(async () => {
     setValue?.call(input, String(size));
@@ -251,6 +269,9 @@ beforeEach(async () => {
   drawn = [];
   Object.values(mocks).forEach((mock) => mock.mockReset());
   mocks.invoke.mockImplementation((command: string, { sprites, token, ...rest }: DrawRequest) => {
+    if (command === "custom_patterns_list_cmd") {
+      return Promise.resolve([LAVA]);
+    }
     if (command !== "icon_fx_draw_cmd") {
       return Promise.resolve(undefined);
     }
@@ -330,7 +351,7 @@ describe("Icon FX in the Icon Editor", () => {
     await pause();
 
     // The engine gets the sprites as they are in the sheet and clears loose pixels itself.
-    expect(lastRequest().sheet).toBe("player_01-uhd");
+    expect(lastRequest()).not.toHaveProperty("sheet");
     expect(Object.fromEntries(lastRequest().sprites.map((sprite) => [sprite.name, sprite.pngDataUrl]))).toEqual(
       Object.fromEntries(Object.entries(ICON).map(([name, { rows }]) => [name, drawing(rows)])),
     );
@@ -346,6 +367,104 @@ describe("Icon FX in the Icon Editor", () => {
 
     await click("Inspector");
     expect(Object.keys(ICON).map(onStage)).toEqual(before);
+  });
+
+  it("draws at the icon's own size, and has no option to scale with the quality", async () => {
+    await openWithStroke();
+    expect(document.querySelector(".tm-icon-fx")?.textContent).not.toContain("quality");
+    expect(document.querySelector(".tm-icon-fx")?.textContent).toContain("Pixel art");
+    expect(lastRequest()).not.toHaveProperty("sheet");
+    expect(lastRequest().options.scaleWithQuality).toBe(false);
+    // A reset goes back to the defaults of Icon FX, not to those of a whole pack.
+    await click("Reset style");
+    await toggle("Switch Stroke on or off");
+    await pause();
+    expect(lastRequest().options.scaleWithQuality).toBe(false);
+  });
+
+  it("brings a style saved before the limits to them", async () => {
+    await act(async () => root.unmount());
+    const saved = defaultMassFxOptions();
+    const effects: MassFxEffect[] = [
+      { ...defaultMassFxEffect("stroke"), size: 120 },
+      { ...defaultMassFxEffect("dropShadow"), distance: 900, size: 12, opacity: 80 },
+    ];
+    saved.style.effects = effects;
+    expect(saved.scaleWithQuality).toBe(true);
+    window.localStorage.setItem(ICON_FX_STORAGE_KEY, JSON.stringify(saved));
+    window.localStorage.setItem(MASS_FX_STORAGE_KEY, JSON.stringify(saved));
+    await render("desktop");
+    await openSheet(ICON);
+    await click("Icon FX");
+    await pause();
+
+    const fitted = [
+      { ...effects[0], size: 50 },
+      { ...effects[1], distance: 50, size: 12, opacity: 80 },
+    ];
+    expect(lastRequest().options).toMatchObject({ scaleWithQuality: false, style: { effects: fitted } });
+    expect(sizeField().value).toBe("50");
+    expect(JSON.parse(window.localStorage.getItem(ICON_FX_STORAGE_KEY)!)).toMatchObject({
+      style: { effects: fitted },
+    });
+    // The style of Mass FX is another one and has other limits.
+    expect(JSON.parse(window.localStorage.getItem(MASS_FX_STORAGE_KEY)!)).toEqual(saved);
+  });
+
+  it("draws the default again after a double-click on a slider", async () => {
+    await openWithStroke();
+    await setStrokeSize(9);
+    await pause();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 9));
+    const range = sizeField().closest(".tm-fx-sld")!.querySelector('input[type="range"]')!;
+    await act(async () => {
+      range.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await pause();
+    expect(strokeSize(lastRequest().options)).toBe(3);
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+  });
+
+  it("draws every step of the buttons beside a slider", async () => {
+    await openWithStroke();
+    await click("Increase Size by 1");
+    await pause();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 4));
+    await click("Decrease Size by 1");
+    await click("Decrease Size by 1");
+    await pause();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 2));
+  });
+
+  it("draws the icon again when a pattern of the style is removed, also for Apply", async () => {
+    await act(async () => root.unmount());
+    const saved = defaultMassFxOptions();
+    const overlay = defaultMassFxEffect("patternOverlay");
+    saved.style.effects = [
+      defaultMassFxEffect("stroke"),
+      { ...overlay, fill: { ...overlay.fill, pattern: "custom", customId: LAVA.id } },
+    ];
+    window.localStorage.setItem(ICON_FX_STORAGE_KEY, JSON.stringify(saved));
+    await render("desktop");
+    await openSheet(ICON);
+    await click("Icon FX");
+    await pause();
+    expect(requests()).toHaveLength(1);
+    expect(document.querySelector(".tm-fx-missing-pattern")).toBeNull();
+
+    // Held, so that the drawing on the stage is still the one with the pattern.
+    held = true;
+    await act(async () => {
+      await removeFromCustomPatterns(LAVA.id);
+    });
+    await pause();
+    expect(requests()).toHaveLength(2);
+    expect(document.querySelector(".tm-fx-missing-pattern")).not.toBeNull();
+    // Apply does not take a drawing with a pattern that is gone: it asks the engine again.
+    await act(async () => button("Apply to icon").click());
+    expect(requests()).toHaveLength(3);
+    for (const answer of answers) await answer();
+    expect(notice()).toBe("Effects applied. Save the icon to keep them.");
   });
 
   it("styles the sprite types that are on", async () => {
@@ -585,13 +704,13 @@ describe("Icon FX in the Icon Editor", () => {
     // The same frame name in another file, opened while the engine draws the first icon.
     await openSheet(other, "/game/icons/player_02-uhd.plist");
     expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
-    expect(lastRequest().sheet).toBe("player_01-uhd");
+    expect(lastRequest()).not.toHaveProperty("sheet");
     await answers[0]();
     expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
 
     // The new icon was asked about once the engine was done with the old one.
     await pause();
-    expect(lastRequest().sheet).toBe("player_02-uhd");
+    expect(lastRequest().sprites.map(({ pngDataUrl }) => pngDataUrl)).toEqual([drawing(["W#W"])]);
     await answers[1]();
     expect(onStage("player_01_001.png").png).toBe(styled(["W#W"], 6));
   });

@@ -58,6 +58,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "添加色标",
   removeStop: "移除",
   addPoint: "添加点",
+  decreaseByOne: "将{{label}}减少 1",
+  increaseByOne: "将{{label}}增加 1",
   units: {
     px: "px",
     percent: "%",
@@ -223,6 +225,19 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "砖块",
     weave: "编织",
     noise: "杂色",
+  },
+  customPatterns: {
+    builtInGroup: "内置",
+    customGroup: "你的图案",
+    add: "添加图案…",
+    addHint: "将一张不超过 1024 × 1024 像素的图片添加为图案。应用会保留一份副本。",
+    remove: "移除图案",
+    removeQuestion: "要移除“{{name}}”吗？在你重新添加同一张图片之前，使用它的样式将不再绘制该图案。",
+    removed: "已移除的图案",
+    missing: "{{effects}}的自定义图案已被移除，因此不会绘制。请选择其他图案，或重新添加同一张图片。",
+    unnamed: "未命名图案",
+    pickTitle: "选择用作图案的图片",
+    pickFilter: "图片",
   },
   gradientMethods: {
     perceptual: "可感知",

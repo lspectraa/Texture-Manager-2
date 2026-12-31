@@ -159,7 +159,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
   },
   iconFx: {
     extraAndCapsule: "Extra y cápsula",
-    fitTitle: "Calidad y pixel art",
     showPreview: "Mostrar vista previa",
     apply: "Aplicar al icono",
     applying: "Aplicando…",

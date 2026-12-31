@@ -33,6 +33,9 @@ function Harness(): ReactElement {
       onBackupBeforePackChangesChange={(value) => {
         void saveAppSettings({ backupBeforePackChanges: value }).then(setSettings);
       }}
+      onPackBackupModeChange={(tool, mode) => {
+        void saveAppSettings({ packBackupModes: { [tool]: mode } }).then(setSettings);
+      }}
       onAppBackgroundChange={noop}
       onAppBackgroundOpacityChange={noop}
       onAddCustomAppBackground={noop}
@@ -63,6 +66,28 @@ function backupToggle(): HTMLInputElement {
 async function toggle(): Promise<void> {
   await act(async () => {
     backupToggle().click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** The three choices of one tool, each with whether it is the one that is on. */
+function choices(tool: string): [string | null, boolean][] {
+  return [...document.querySelectorAll(`[role="radiogroup"][aria-label="${tool}"] button`)].map(
+    (node) => [node.textContent, node.getAttribute("aria-checked") === "true"],
+  );
+}
+
+async function choose(tool: string, choice: string): Promise<void> {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      `[role="radiogroup"][aria-label="${tool}"] button`,
+    ),
+  ].find((node) => node.textContent === choice);
+  if (!found) {
+    throw new Error(`missing choice: ${tool} ${choice}`);
+  }
+  await act(async () => {
+    found.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -99,5 +124,40 @@ describe("Settings: pack backups", () => {
     await toggle();
     expect(backupToggle().checked).toBe(true);
     expect((await getAppSettings()).backupBeforePackChanges).toBe(true);
+  });
+
+  it("lets each tool leave the setting and follow it again", async () => {
+    const [convert, port] = ["Back up before Convert", "Back up before Port"];
+    const follows = (label: string) => [
+      [label, true],
+      ["On", false],
+      ["Off", false],
+    ];
+    expect(choices(convert)).toEqual(follows("Default (on)"));
+    expect(choices(port)).toEqual(follows("Default (on)"));
+
+    await choose(convert, "Off");
+    expect((await getAppSettings()).packBackupModes).toEqual({
+      convertToNewVersion: "off",
+      porterSplitter: "default",
+    });
+
+    // The setting changes: the tool that follows it says so, the other keeps its choice.
+    await toggle();
+    expect(choices(convert)[2]).toEqual(["Off", true]);
+    expect(choices(port)).toEqual(follows("Default (off)"));
+    await choose(port, "On");
+    expect((await getAppSettings()).packBackupModes).toEqual({
+      convertToNewVersion: "off",
+      porterSplitter: "on",
+    });
+
+    await choose(convert, "Default (off)");
+    await choose(port, "Default (off)");
+    expect((await getAppSettings()).packBackupModes).toEqual(
+      DEFAULT_APP_SETTINGS_VIEW.packBackupModes,
+    );
+    await toggle();
+    expect(choices(convert)).toEqual(follows("Default (on)"));
   });
 });

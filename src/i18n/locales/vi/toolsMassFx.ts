@@ -61,6 +61,8 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   addStop: "Thêm điểm dừng",
   removeStop: "Gỡ",
   addPoint: "Thêm điểm",
+  decreaseByOne: "Giảm {{label}} đi 1",
+  increaseByOne: "Tăng {{label}} thêm 1",
   units: {
     px: "px",
     percent: "%",
@@ -226,6 +228,22 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     bricks: "Gạch",
     weave: "Đan",
     noise: "Nhiễu",
+  },
+  customPatterns: {
+    builtInGroup: "Có sẵn",
+    customGroup: "Họa tiết của bạn",
+    add: "Thêm họa tiết…",
+    addHint:
+      "Thêm một ảnh tối đa 1024 × 1024 pixel làm họa tiết. Ứng dụng giữ một bản sao của ảnh.",
+    remove: "Gỡ họa tiết",
+    removeQuestion:
+      "Gỡ “{{name}}”? Các kiểu dùng họa tiết này sẽ được vẽ không có nó cho đến khi bạn thêm lại đúng ảnh đó.",
+    removed: "Họa tiết đã gỡ",
+    missing:
+      "Họa tiết tùy chỉnh của {{effects}} đã bị gỡ nên không được vẽ. Hãy chọn họa tiết khác hoặc thêm lại đúng ảnh đó.",
+    unnamed: "Họa tiết không tên",
+    pickTitle: "Chọn ảnh làm họa tiết",
+    pickFilter: "Ảnh",
   },
   gradientMethods: {
     perceptual: "Cảm quan",

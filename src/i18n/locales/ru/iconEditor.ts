@@ -155,7 +155,6 @@ const iconEditor: AppLocaleResources["iconEditor"] = {
   },
   iconFx: {
     extraAndCapsule: "Дополнительный слой и капсула",
-    fitTitle: "Качество и пиксель-арт",
     showPreview: "Показать предпросмотр",
     apply: "Применить к иконке",
     applying: "Применение…",

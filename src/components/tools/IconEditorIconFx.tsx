@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { MassFxHistory, MassFxHistoryAction, MassFxOptions } from "../../domain/massFx";
 import { ToolCheckboxField } from "./layout";
 import { LayerStyleEditor, massFxHistoryShortcut } from "./massFx/LayerStyleEditor";
-import { SpriteTypeToggles, StyleFitFields } from "./massFx/StyleOptions";
+import { PixelArtField, SpriteTypeToggles } from "./massFx/StyleOptions";
 
 type IconFxControlsProps = {
   /** The style of Icon FX with its undo and redo steps, apart from the one of Mass FX. */
@@ -45,12 +45,9 @@ export function IconFxControls({ history, onHistory, hasCapsule }: IconFxControl
       </section>
       <section className="tm-icon-fx-sec" aria-labelledby={`${headingId}-style`}>
         <h4 id={`${headingId}-style`}>{t("tools:massFx.styleTitle")}</h4>
-        <LayerStyleEditor history={history} onHistory={onHistory} />
+        <LayerStyleEditor history={history} onHistory={onHistory} tool="iconFx" />
       </section>
-      <section className="tm-icon-fx-sec" aria-labelledby={`${headingId}-fit`}>
-        <h4 id={`${headingId}-fit`}>{t("iconFx.fitTitle")}</h4>
-        <StyleFitFields options={options} onChange={setOptions} />
-      </section>
+      <PixelArtField options={options} onChange={setOptions} />
     </div>
   );
 }
