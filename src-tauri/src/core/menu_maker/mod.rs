@@ -42,6 +42,8 @@ mod generate_tests;
 #[cfg(test)]
 mod resolver_tests;
 #[cfg(test)]
+mod sample_tests;
+#[cfg(test)]
 mod test_support;
 
 use serde::{Deserialize, Serialize};

@@ -98,12 +98,12 @@ fn used_things<'a>(facts: &'a PackFacts, library: &Library) -> UsedThings<'a> {
 fn changes_made(set: &SymbolSet) -> &'static str {
     match set.background {
         super::symbols::SymbolBackground::FirstPath => {
-            "Changes: the square background of each symbol was removed, and the symbols were resized, \
-             recolored and given outlines or other effects to fit the buttons of this pack."
+            "the square background of each symbol was removed, and the symbols were resized, recolored \
+             and given outlines or other effects to fit the buttons of this pack."
         }
         super::symbols::SymbolBackground::None => {
-            "Changes: the symbols were resized, recolored and given outlines or other effects to fit \
-             the buttons of this pack."
+            "the symbols were resized, recolored and given outlines or other effects to fit the \
+             buttons of this pack."
         }
     }
 }
@@ -203,7 +203,7 @@ pub fn credits_text(facts: &PackFacts, library: &Library) -> String {
             None => out.push_str(&format!("  License: {}\n", license_name(&set.license))),
         }
         out.push_str("  The full license text is at the end of this file.\n");
-        out.push_str(&format!("  {}\n", changes_made(set)));
+        out.push_str(&format!("  Changes: {}\n", changes_made(set)));
         // A set with one author lists its symbols on one line; game-icons.net credits each
         // symbol to the person who drew it.
         let per_symbol = symbols.values().any(|symbol| symbol.author != set.author);
