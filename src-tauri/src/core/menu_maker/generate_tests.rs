@@ -770,6 +770,21 @@ fn the_games_own_sheets_generate_every_button_of_the_catalog_that_is_on() {
     let mut request = request(project);
     request.qualities = vec![Quality::Uhd];
     let report = run(&studio, &request).expect("generated");
+    println!(
+        "[vanilla] {} generated, {} kept, {} sheets, {} notes, {} ms",
+        report.generated,
+        report.kept,
+        report.sheets.len(),
+        report.notes.len(),
+        report.elapsed_ms
+    );
+    let mut by_code = std::collections::BTreeMap::new();
+    for note in &report.notes {
+        *by_code
+            .entry(format!("{:?} {:?}", note.level, note.code))
+            .or_insert(0usize) += 1;
+    }
+    println!("[vanilla] notes: {by_code:?}");
     let record = provenance_of(&report);
     let made = record["sprites"].as_object().expect("sprites");
     let missing: Vec<&String> = expected
@@ -827,6 +842,18 @@ fn geodes_own_blank_bases_are_found_and_generated() {
         "global": { "template": all_shape_templates(&studio) }
     }));
     let report = run(&studio, &request(project)).expect("generated");
+    println!(
+        "[geode] {} generated, {} kept, {} sheets, {} ms: {:?}",
+        report.generated,
+        report.kept,
+        report.sheets.len(),
+        report.elapsed_ms,
+        report
+            .sheets
+            .iter()
+            .map(|sheet| (sheet.sheet.as_str(), sheet.generated, sheet.kept))
+            .collect::<Vec<_>>()
+    );
     let blank = report
         .sheets
         .iter()

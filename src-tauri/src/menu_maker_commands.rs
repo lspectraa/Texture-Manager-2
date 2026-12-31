@@ -482,3 +482,68 @@ mod not_desktop {
 
 #[cfg(not(desktop))]
 pub use not_desktop::*;
+
+#[cfg(all(test, desktop))]
+mod tests {
+    //! The phone build needs the Android toolchain, which not every machine has. So the three
+    //! lists of command names are compared as text here: the desktop commands, the phone's
+    //! stand-ins for them, and the commands the app registers. A name missing from one of them
+    //! would otherwise only show when the Android app is built.
+
+    const THIS_FILE: &str = include_str!("menu_maker_commands.rs");
+    const LIB: &str = include_str!("lib.rs");
+
+    fn sorted(mut names: Vec<&str>) -> Vec<&str> {
+        names.sort_unstable();
+        names
+    }
+
+    #[test]
+    fn the_phone_has_a_stand_in_for_every_command_and_the_app_registers_them_all() {
+        let source = THIS_FILE
+            .split_once("\nmod tests {")
+            .expect("the commands come before the tests")
+            .0;
+        let (desktop, phone) = source
+            .split_once("mod not_desktop {")
+            .expect("the phone's stand-ins");
+
+        let lines: Vec<&str> = desktop.lines().map(str::trim).collect();
+        let commands: Vec<&str> = lines
+            .windows(2)
+            .filter(|pair| pair[0] == "#[tauri::command]")
+            .map(|pair| {
+                let name = pair[1]
+                    .strip_prefix("pub async fn ")
+                    .or_else(|| pair[1].strip_prefix("pub fn "))
+                    .unwrap_or_else(|| panic!("not a command: {}", pair[1]));
+                name.split('(').next().expect("a name")
+            })
+            .collect();
+        assert!(commands.len() >= 30, "{commands:?}");
+        assert!(commands.iter().all(|name| name.starts_with("menu_maker_")));
+
+        let listed = phone
+            .split_once("desktop_only!(\n")
+            .and_then(|(_, list)| list.split_once(");"))
+            .expect("the list of stand-ins")
+            .0;
+        let stand_ins: Vec<&str> = listed
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .collect();
+
+        let registered: Vec<&str> = LIB
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("menu_maker_commands::"))
+            .map(|name| name.trim_end_matches(','))
+            .collect();
+
+        let commands = sorted(commands);
+        assert_eq!(sorted(stand_ins), commands, "the phone's stand-ins");
+        assert_eq!(sorted(registered), commands, "the commands in lib.rs");
+        // No name twice.
+        assert!(commands.windows(2).all(|pair| pair[0] != pair[1]));
+    }
+}
