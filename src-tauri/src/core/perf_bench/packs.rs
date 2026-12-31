@@ -14,6 +14,7 @@ use super::*;
 use crate::core::discovery::SheetCandidate;
 use crate::core::errors::AppError;
 use crate::core::icon_editor::icon_editor_save_plist;
+use crate::core::mass_fx::preview::mass_fx_preview;
 use crate::core::particle_editor::{
     particle_editor_open, particle_editor_save, ParticleSaveRequest,
 };
@@ -24,6 +25,10 @@ const THUMB_PAGES: usize = 4;
 /// Icons opened, previewed or edited per pack, spread over the whole list.
 const ICON_SAMPLE: usize = 24;
 const GLOW_PREVIEW_SAMPLE: usize = 2;
+/// Icons a slider is dragged on in the Icon FX tab, and icons every style of the sweep is drawn on.
+const ICON_FX_SAMPLE: usize = 6;
+const SWEEP_SAMPLE: usize = 2;
+const NO_ICONS: &str = "not applicable: no icons folder";
 
 struct Pack {
     name: String,
@@ -361,6 +366,123 @@ fn cases() -> Vec<PackCase> {
             },
         },
         PackCase {
+            name: "mass_fx_run",
+            section: "mass_fx",
+            workload: "Mass FX run on the largest icons folder of the pack: stroke, drop shadow, outer glow, gradient overlay and bevel on the primary sprites",
+            run: |ctx, pack, rec| match pack.icons_parent() {
+                Some(dir) => tool(ctx, rec, &dir, || {
+                    OperationOptions::MassFx(mass_fx::run_options("typical", mass_fx::PRIMARY_ONLY))
+                }),
+                None => rec.digest = NO_ICONS.to_string(),
+            },
+        },
+        PackCase {
+            name: "mass_fx_run_all_types",
+            section: "mass_fx",
+            workload: "Mass FX run on the largest icons folder of the pack: the same five effects on all four sprite types",
+            run: |ctx, pack, rec| match pack.icons_parent() {
+                Some(dir) => tool(ctx, rec, &dir, || {
+                    OperationOptions::MassFx(mass_fx::run_options("typical", mass_fx::ALL_TYPES))
+                }),
+                None => rec.digest = NO_ICONS.to_string(),
+            },
+        },
+        PackCase {
+            name: "mass_fx_preview_cold",
+            section: "mass_fx",
+            workload: "first Mass FX preview of the pack (one icon per type), nothing cached, five effects",
+            run: |ctx, pack, rec| {
+                let Some(dir) = pack.icons_parent() else {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                };
+                let wanted = mass_fx::run_options("typical", mass_fx::PRIMARY_ONLY);
+                let preview = rec.time(|| mass_fx_preview(&dir, &wanted, false, &ctx.layout));
+                rec.digest = outcome(preview, |preview| {
+                    let mut hasher = Sha256::new();
+                    mass_fx::digest_preview(&mut hasher, &preview);
+                    hex(hasher)
+                });
+            },
+        },
+        PackCase {
+            name: "mass_fx_preview_drag",
+            section: "mass_fx",
+            workload: "Mass FX preview while a slider is dragged (12 steps): shadow distance in a five-effect style, all sprite types",
+            run: |ctx, pack, rec| {
+                let Some(dir) = pack.icons_parent() else {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                };
+                let drag = mass_fx::preview_drag(ctx, rec, &dir, "typical", mass_fx::ALL_TYPES);
+                rec.digest = outcome(drag, hex);
+            },
+        },
+        PackCase {
+            name: "icon_fx_drag",
+            section: "mass_fx",
+            workload: "Icon FX picture while a slider is dragged (12 steps) on up to 6 icons: five effects on all sprites",
+            run: |ctx, pack, rec| {
+                let icons = icon_fx_icons(ctx, pack, ICON_FX_SAMPLE);
+                if icons.is_empty() {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                }
+                let mut digests = String::new();
+                for (stem, sprites) in &icons {
+                    let drag = mass_fx::icon_fx_drag(rec, stem, sprites, "typical", mass_fx::ALL_TYPES);
+                    digests += &hex(drag);
+                }
+                rec.digest = digest_text(&digests);
+            },
+        },
+        PackCase {
+            name: "mass_fx_preview_drag_shown",
+            section: "mass_fx",
+            workload: "as mass_fx_preview_drag, asked as the tool asks in its first view since tm2-022: styled pictures only",
+            run: |ctx, pack, rec| {
+                let Some(dir) = pack.icons_parent() else {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                };
+                let types = mass_fx::ALL_TYPES;
+                let drag = mass_fx::preview_drag_of(ctx, rec, &dir, "typical", types, false);
+                rec.digest = outcome(drag, hex);
+            },
+        },
+        PackCase {
+            name: "icon_fx_drag_token",
+            section: "mass_fx",
+            workload: "as icon_fx_drag, asked as the editor asks since tm2-022: the sprites once, then their token",
+            run: |ctx, pack, rec| {
+                let icons = icon_fx_icons(ctx, pack, ICON_FX_SAMPLE);
+                if icons.is_empty() {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                }
+                let mut digests = String::new();
+                for (stem, sprites) in &icons {
+                    let types = mass_fx::ALL_TYPES;
+                    let drag = mass_fx::icon_fx_drag_by_token(rec, stem, sprites, "typical", types);
+                    digests += &hex(drag);
+                }
+                rec.digest = digest_text(&digests);
+            },
+        },
+        PackCase {
+            name: "mass_fx_style_sweep",
+            section: "mass_fx",
+            workload: "every blend mode, contour, pattern, gradient and bevel option on up to 2 icons of the pack",
+            run: |ctx, pack, rec| {
+                let icons = icon_fx_icons(ctx, pack, SWEEP_SAMPLE);
+                if icons.is_empty() {
+                    rec.digest = NO_ICONS.to_string();
+                    return;
+                }
+                rec.digest = hex(mass_fx::sweep(rec, &icons));
+            },
+        },
+        PackCase {
             name: "apply_split",
             section: "apply",
             workload: "Splitter on the whole pack",
@@ -532,6 +654,22 @@ fn cases() -> Vec<PackCase> {
             },
         },
     ]
+}
+
+/// Up to `limit` icons of the pack with their sprites, as the Icon Editor sends them to Icon FX.
+/// A sheet the editor cannot open is left out.
+fn icon_fx_icons(
+    ctx: &Context,
+    pack: &Pack,
+    limit: usize,
+) -> Vec<(String, Vec<crate::core::mass_fx::icon::IconFxSprite>)> {
+    pack.icon_sheets(ctx, limit)
+        .iter()
+        .filter_map(|pair| {
+            let sprites = mass_fx::icon_sprites(&pair.plist_path).ok()?;
+            Some((mass_fx::sheet_stem(&pair.plist_path), sprites))
+        })
+        .collect()
 }
 
 /// Installs every unit the app finds and returns the folders or files it created.

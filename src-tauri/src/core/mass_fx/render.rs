@@ -9,7 +9,9 @@
 //! the icon, Pattern Overlay, Gradient Overlay, Color Overlay, Satin, Inner Glow, Inner Shadow,
 //! Bevel & Emboss, Stroke. Several effects of one kind stack with the first of the list on top.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
+use std::rc::Rc;
 
 use image::RgbaImage;
 
@@ -20,7 +22,7 @@ use super::memory::DRAWING_MEMORY;
 use super::pattern::PatternSampler;
 use super::raster::{
     band, blur_width, choked, grown, inside_distance, outside_distance, signed_distance,
-    tent_blur, Plane,
+    tent_blur, tent_blurred, Plane,
 };
 use super::style::{
     BevelDirection, BevelEmbossEffect, BevelStyle, BevelTechnique, BlendMode, Effect, GlowEffect,
@@ -165,21 +167,57 @@ impl Canvas {
     }
 
     pub fn to_image(&self) -> RgbaImage {
+        // Every byte starts at zero, which is what a pixel without alpha is.
         let mut image = RgbaImage::new(self.width as u32, self.height as u32);
-        for (pixel, out) in self.pixels.iter().zip(image.pixels_mut()) {
+        let bytes: &mut [u8] = &mut image;
+        for (pixel, out) in self.pixels.iter().zip(bytes.as_chunks_mut::<4>().0) {
             let alpha = pixel[3].clamp(0.0, 1.0);
-            let byte = (alpha * 255.0).round() as u8;
+            let byte = nearest_byte(alpha * 255.0);
             if byte == 0 {
-                out.0 = [0, 0, 0, 0];
                 continue;
             }
-            let inverse = 1.0 / alpha;
-            let channel = |value: f32| ((value * inverse).clamp(0.0, 1.0) * 255.0).round() as u8;
-            out.0 = [channel(pixel[0]), channel(pixel[1]), channel(pixel[2]), byte];
+            // An opaque pixel divides by one, which changes nothing: it is not divided at all.
+            let inverse = if alpha == 1.0 { 1.0 } else { 1.0 / alpha };
+            let channel = |value: f32| nearest_byte((value * inverse).clamp(0.0, 1.0) * 255.0);
+            *out = [channel(pixel[0]), channel(pixel[1]), channel(pixel[2]), byte];
         }
         image
     }
 }
+
+/// `value` (255 at most) as the nearest byte, a half rounded up: `value.round() as u8`, which
+/// calls into the maths library and then converts with care, for every channel of every pixel.
+///
+/// Adding [`WHOLE_FROM`] leaves a whole number, the nearest one, and its low bits are that
+/// number. A half goes to the even number there, so one that went down is put up again.
+#[inline]
+fn nearest_byte(value: f32) -> u8 {
+    /// From here on an `f32` has no fraction.
+    const WHOLE_FROM: f32 = 8_388_608.0;
+    debug_assert!(value.is_nan() || value <= 255.0);
+    let shifted = value + WHOLE_FROM;
+    let nearest = shifted.to_bits() & 0x1FF;
+    // Exact: the two are at most a half apart.
+    let rest = value - (shifted - WHOLE_FROM);
+    let byte = (nearest + u32::from(rest == 0.5)) as u8;
+    // Nothing, less than nothing and not a number are all 0.
+    if value > 0.0 {
+        byte
+    } else {
+        0
+    }
+}
+
+/// `byte / 255` for every byte, so that reading a sprite does not divide four times per pixel.
+static UNIT_OF_BYTE: [f32; 256] = {
+    let mut table = [0.0f32; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        table[byte] = byte as f32 / 255.0;
+        byte += 1;
+    }
+    table
+};
 
 /// A layer on the grid of the canvas it is composited onto.
 #[derive(Debug, Clone)]
@@ -192,40 +230,139 @@ pub struct Layer {
     pub frame: PixelBox,
 }
 
+/// The colour of a pass. Two passes can share one plane of colours: a stroke has one pass on the
+/// icon and one beside it.
+#[derive(Clone)]
 enum Paint {
     Solid(Color),
-    PerPixel(Vec<Color>),
+    PerPixel(Rc<Vec<Color>>),
 }
 
-impl Paint {
-    #[inline]
-    fn at(&self, index: usize) -> Color {
-        match self {
-            Paint::Solid(color) => *color,
-            Paint::PerPixel(colors) => colors[index],
-        }
+/// How much of each pixel a pass covers. Two passes can share one plane.
+#[derive(Clone)]
+enum Coverage {
+    /// All of every pixel.
+    Whole,
+    PerPixel(Rc<Vec<f32>>),
+}
+
+impl Coverage {
+    fn plane(values: Vec<f32>) -> Self {
+        Coverage::PerPixel(Rc::new(values))
     }
 }
 
 /// One thing to composite: a colour, how much of each pixel it covers, and how it blends.
+#[derive(Clone)]
 struct Pass {
     paint: Paint,
-    coverage: Vec<f32>,
+    coverage: Coverage,
     mode: BlendMode,
     opacity: f32,
     seed: u32,
 }
 
+/// A pass as the loop over the pixels reads it: the planes themselves, not what shares them.
+struct Drawn<'a> {
+    solid: Color,
+    colors: Option<&'a [Color]>,
+    coverage: Option<&'a [f32]>,
+    mode: BlendMode,
+    opacity: f32,
+    seed: u32,
+}
+
+impl<'a> Drawn<'a> {
+    fn of(pass: &'a Pass) -> Self {
+        let (solid, colors) = match &pass.paint {
+            Paint::Solid(color) => (*color, None),
+            Paint::PerPixel(colors) => ([0.0; 3], Some(colors.as_slice())),
+        };
+        Self {
+            solid,
+            colors,
+            coverage: match &pass.coverage {
+                Coverage::Whole => None,
+                Coverage::PerPixel(plane) => Some(plane.as_slice()),
+            },
+            mode: pass.mode,
+            opacity: pass.opacity,
+            seed: pass.seed,
+        }
+    }
+
+    /// The passes of one place that can show at all. One without opacity never does.
+    fn all(passes: &'a [Pass]) -> Vec<Self> {
+        let shows = passes.iter().filter(|pass| pass.opacity > 0.0);
+        shows.map(Self::of).collect()
+    }
+
+    #[inline]
+    fn covered(&self, index: usize) -> f32 {
+        match self.coverage {
+            Some(plane) => plane[index],
+            None => 1.0,
+        }
+    }
+
+    #[inline]
+    fn color(&self, index: usize) -> Color {
+        match self.colors {
+            Some(colors) => colors[index],
+            None => self.solid,
+        }
+    }
+
+    /// Whether the pass draws anything on the pixel `index`.
+    #[inline]
+    fn shows(&self, index: usize) -> bool {
+        self.covered(index) * self.opacity > 0.0
+    }
+
+    /// `under` with this pass on it at the pixel `index`, which lies at `(x, y)` of the grain.
+    #[inline]
+    fn over(&self, under: Premul, index: usize, x: u32, y: u32) -> Premul {
+        let alpha = self.covered(index) * self.opacity;
+        if alpha > 0.0 {
+            composite_at(under, self.color(index), alpha, self.mode, x, y, self.seed)
+        } else {
+            under
+        }
+    }
+}
+
+/// The pixels a pass is read at. Nothing else of it has to be worked out.
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    /// Where the icon covers at least a part of the pixel.
+    OnIcon,
+    /// Where the icon leaves at least a part of the pixel free.
+    BesideIcon,
+    Everywhere,
+}
+
+impl Reach {
+    /// Whether a pixel the icon's shape covers `region` of is read.
+    #[inline]
+    fn reads(self, region: f32) -> bool {
+        match self {
+            Reach::OnIcon => region > 0.0,
+            Reach::BesideIcon => region < 1.0,
+            Reach::Everywhere => true,
+        }
+    }
+}
+
 /// The shape every effect is measured from, with the measurements made at most once.
-struct Geometry {
-    shape: Plane,
+struct Geometry<'a> {
+    shape: Cow<'a, Plane>,
     outside: OnceCell<Plane>,
     inside: OnceCell<Plane>,
     signed: OnceCell<Plane>,
 }
 
-impl Geometry {
-    fn new(shape: Plane) -> Self {
+impl<'a> Geometry<'a> {
+    fn new(shape: Cow<'a, Plane>) -> Self {
         Self {
             shape,
             outside: OnceCell::new(),
@@ -256,12 +393,25 @@ struct Grain {
 }
 
 impl Grain {
+    /// The grain's column of the canvas column `x`.
     #[inline]
-    fn at(self, index: usize) -> (u32, u32) {
-        (
-            self.origin.0 + (index % self.width) as u32,
-            self.origin.1 + (index / self.width) as u32,
-        )
+    fn column(self, x: usize) -> u32 {
+        self.origin.0 + x as u32
+    }
+
+    /// The grain's row of the canvas row `y`.
+    #[inline]
+    fn row(self, y: usize) -> u32 {
+        self.origin.1 + y as u32
+    }
+
+    /// The rows of a plane of the canvas, each with the row of the grain it lies on. Walking the
+    /// rows saves the division that finding a pixel from its index takes.
+    fn rows<T>(self, plane: &mut [T]) -> impl Iterator<Item = (u32, &mut [T])> {
+        plane
+            .chunks_mut(self.width.max(1))
+            .enumerate()
+            .map(move |(y, row)| (self.row(y), row))
     }
 }
 
@@ -269,7 +419,7 @@ struct Context<'a> {
     layer: &'a Layer,
     style: &'a MassFxStyle,
     options: RenderOptions,
-    geometry: Geometry,
+    geometry: Geometry<'a>,
     grain: Grain,
 }
 
@@ -295,40 +445,60 @@ impl Context<'_> {
         PatternSampler::new(fill, (bounds.0, bounds.1), self.options.pixel_scale)
     }
 
-    fn pattern_paint(&self, fill: &PatternFill) -> Paint {
+    /// The colours of a pattern fill at the pixels `reads` names. The others are never looked at
+    /// and stay black.
+    fn pattern_paint(&self, fill: &PatternFill, reads: impl Fn(usize) -> bool) -> Paint {
         let sampler = self.pattern_sampler(fill);
         let (w, h) = (self.geometry.shape.width, self.geometry.shape.height);
-        let mut colors = Vec::with_capacity(w * h);
+        let mut colors = vec![[0.0f32; 3]; w * h];
         for y in 0..h {
             for x in 0..w {
-                let grey = sampler.at(x as f32, y as f32);
-                colors.push([grey; 3]);
+                let index = y * w + x;
+                if reads(index) {
+                    colors[index] = [sampler.at(x as f32, y as f32); 3];
+                }
             }
         }
-        Paint::PerPixel(colors)
+        Paint::PerPixel(Rc::new(colors))
     }
 
-    /// The colours of a gradient fill and the opacity its ramp has at every pixel.
-    fn gradient_paint(&self, fill: &GradientFill, bounds: PixelBox) -> (Paint, Vec<f32>) {
+    /// The colours of a gradient fill and the opacity its ramp has, at the pixels `reads` names.
+    /// The others are never looked at: they stay black and without opacity.
+    fn gradient_paint(
+        &self,
+        fill: &GradientFill,
+        bounds: PixelBox,
+        reads: impl Fn(usize) -> bool,
+    ) -> (Paint, Vec<f32>) {
         let ramp = GradientRamp::new(&fill.gradient, fill.method);
         let layout = GradientLayout::new(fill, bounds);
         let (w, h) = (self.geometry.shape.width, self.geometry.shape.height);
-        let mut colors = Vec::with_capacity(w * h);
-        let mut opacity = Vec::with_capacity(w * h);
+        let mut colors = vec![[0.0f32; 3]; w * h];
+        let mut opacity = vec![0.0f32; w * h];
         for y in 0..h {
+            let grain_y = self.grain.row(y);
             for x in 0..w {
+                let index = y * w + x;
+                if !reads(index) {
+                    continue;
+                }
                 let entry = ramp.at(layout.position(x as f32, y as f32));
                 let color = [entry[0], entry[1], entry[2]];
-                colors.push(if fill.dither {
-                    let (grain_x, grain_y) = self.grain.at(y * w + x);
-                    dithered(color, grain_x, grain_y)
+                colors[index] = if fill.dither {
+                    dithered(color, self.grain.column(x), grain_y)
                 } else {
                     color
-                });
-                opacity.push(entry[3]);
+                };
+                opacity[index] = entry[3];
             }
         }
-        (Paint::PerPixel(colors), opacity)
+        (Paint::PerPixel(Rc::new(colors)), opacity)
+    }
+
+    /// Whether `reach` reads the pixel `index`.
+    #[inline]
+    fn reads(&self, reach: Reach, index: usize) -> bool {
+        reach.reads(self.geometry.shape.data[index])
     }
 }
 
@@ -356,50 +526,61 @@ fn percent(value: u8) -> f32 {
     f32::from(value.min(100)) / 100.0
 }
 
-fn apply_noise(coverage: &mut [f32], grain: Grain, noise: u8, seed: u32) {
+/// Noise on the pixels of `coverage` that `reach` reads.
+fn apply_noise(coverage: &mut [f32], context: &Context, reach: Reach, noise: u8, seed: u32) {
     if noise == 0 {
         return;
     }
     let amount = percent(noise);
-    for (index, value) in coverage.iter_mut().enumerate() {
-        if *value <= 0.0 {
-            continue;
+    let grain = context.grain;
+    let regions = context.geometry.shape.data.chunks(grain.width.max(1));
+    for ((y, row), regions) in grain.rows(coverage).zip(regions) {
+        for (x, (value, &region)) in row.iter_mut().zip(regions).enumerate() {
+            if *value <= 0.0 || !reach.reads(region) {
+                continue;
+            }
+            let grain = hash01(grain.column(x), y, seed);
+            *value = (*value * (1.0 + amount * (2.0 * grain - 1.0))).clamp(0.0, 1.0);
         }
-        let (x, y) = grain.at(index);
-        *value = (*value * (1.0 + amount * (2.0 * hash01(x, y, seed) - 1.0))).clamp(0.0, 1.0);
     }
 }
 
-fn apply_contour(coverage: &mut [f32], contour: &ContourCurve, anti_aliased: bool) {
+/// The contour on the pixels of `coverage` that `reach` reads.
+fn apply_contour(
+    coverage: &mut [f32],
+    context: &Context,
+    reach: Reach,
+    contour: &ContourCurve,
+    anti_aliased: bool,
+) {
     if contour.is_linear() {
         return;
     }
-    for value in coverage {
-        *value = contour.apply(*value, anti_aliased);
+    for (value, &region) in coverage.iter_mut().zip(&context.geometry.shape.data) {
+        if reach.reads(region) {
+            *value = contour.apply(*value, anti_aliased);
+        }
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Shadows and glows
 
-/// Coverage of a drop shadow on the whole canvas, before the icon knocks it out.
-fn drop_shadow_coverage(context: &Context, effect: &ShadowEffect, seed: u32) -> Vec<f32> {
+/// Coverage of a drop shadow, before the icon knocks it out, at the pixels `reach` reads.
+fn drop_shadow_coverage(context: &Context, effect: &ShadowEffect, reach: Reach, seed: u32) -> Vec<f32> {
     let size = context.px(effect.size);
     let grow = size * percent(effect.spread);
-    let matte = if grow > 0.0 {
-        grown(context.geometry.outside(), grow)
+    let width = blur_width(size - grow);
+    let blurred = if grow > 0.0 {
+        tent_blurred(grown(context.geometry.outside(), grow), width, 0.0)
     } else {
-        context.geometry.shape.clone()
+        tent_blur(&context.geometry.shape, width, 0.0)
     };
-    let blurred = tent_blur(&matte, blur_width(size - grow), 0.0);
     let (dx, dy) = cast_offset(context.style, effect, context.options);
-    let mut coverage = blurred.shifted(dx, dy, 0.0).data;
-    apply_contour(
-        &mut coverage,
-        &ContourCurve::new(&effect.contour),
-        effect.anti_aliased,
-    );
-    apply_noise(&mut coverage, context.grain, effect.noise, seed);
+    let mut coverage = blurred.moved(dx, dy, 0.0).data;
+    let contour = ContourCurve::new(&effect.contour);
+    apply_contour(&mut coverage, context, reach, &contour, effect.anti_aliased);
+    apply_noise(&mut coverage, context, reach, effect.noise, seed);
     coverage
 }
 
@@ -409,15 +590,12 @@ fn inner_shadow_coverage(context: &Context, effect: &ShadowEffect, seed: u32) ->
     let grow = size * percent(effect.spread);
     // The shadow is cast by everything that is not the icon, onto the icon.
     let matte = choked(context.geometry.inside(), grow);
-    let blurred = tent_blur(&matte, blur_width(size - grow), 1.0);
+    let blurred = tent_blurred(matte, blur_width(size - grow), 1.0);
     let (dx, dy) = cast_offset(context.style, effect, context.options);
-    let mut coverage = blurred.shifted(dx, dy, 1.0).data;
-    apply_contour(
-        &mut coverage,
-        &ContourCurve::new(&effect.contour),
-        effect.anti_aliased,
-    );
-    apply_noise(&mut coverage, context.grain, effect.noise, seed);
+    let mut coverage = blurred.moved(dx, dy, 1.0).data;
+    let contour = ContourCurve::new(&effect.contour);
+    apply_contour(&mut coverage, context, Reach::OnIcon, &contour, effect.anti_aliased);
+    apply_noise(&mut coverage, context, Reach::OnIcon, effect.noise, seed);
     coverage
 }
 
@@ -432,17 +610,17 @@ fn glow_strength(context: &Context, effect: &GlowEffect, inner: bool) -> Vec<f32
     } else {
         context.geometry.outside()
     };
-    let raw: Vec<f32> = match effect.technique {
+    let mut strength: Vec<f32> = match effect.technique {
         GlowTechnique::Softer => {
-            let matte = if inner {
-                choked(distance, grow)
+            let width = blur_width(size - grow);
+            let blurred = if inner {
+                tent_blurred(choked(distance, grow), width, 1.0)
             } else if grow > 0.0 {
-                grown(distance, grow)
+                tent_blurred(grown(distance, grow), width, 0.0)
             } else {
-                context.geometry.shape.clone()
+                tent_blur(&context.geometry.shape, width, 0.0)
             };
-            let edge = if inner { 1.0 } else { 0.0 };
-            tent_blur(&matte, blur_width(size - grow), edge).data
+            blurred.data
         }
         GlowTechnique::Precise => {
             // A straight ramp over the size, measured from the grown edge.
@@ -454,55 +632,68 @@ fn glow_strength(context: &Context, effect: &GlowEffect, inner: bool) -> Vec<f32
                 .collect()
         }
     };
-    raw.into_iter()
-        .map(|value| {
-            let value = if from_center {
-                match effect.technique {
-                    GlowTechnique::Softer => 1.0 - value,
-                    GlowTechnique::Precise => 0.5 - value,
-                }
-            } else {
-                value
-            };
-            (value * gain).clamp(0.0, 1.0)
-        })
-        .collect()
+    // Measured from the centre, the glow is strongest where the edge is furthest.
+    let turned = match (from_center, effect.technique) {
+        (false, _) => None,
+        (true, GlowTechnique::Softer) => Some(1.0),
+        (true, GlowTechnique::Precise) => Some(0.5),
+    };
+    for value in &mut strength {
+        let from = match turned {
+            Some(most) => most - *value,
+            None => *value,
+        };
+        *value = (from * gain).clamp(0.0, 1.0);
+    }
+    strength
 }
 
 fn glow_pass(context: &Context, effect: &GlowEffect, inner: bool, seed: u32) -> Pass {
+    // An inner glow lies on the icon and an outer glow beside it: the rest is never read.
+    let reach = if inner {
+        Reach::OnIcon
+    } else {
+        Reach::BesideIcon
+    };
     let mut strength = glow_strength(context, effect, inner);
-    apply_contour(
-        &mut strength,
-        &ContourCurve::new(&effect.contour),
-        effect.anti_aliased,
-    );
+    let contour = ContourCurve::new(&effect.contour);
+    apply_contour(&mut strength, context, reach, &contour, effect.anti_aliased);
     let paint = match effect.fill {
         GlowFill::Color => {
-            apply_noise(&mut strength, context.grain, effect.noise, seed);
+            apply_noise(&mut strength, context, reach, effect.noise, seed);
             Paint::Solid(rgb_from_u8(effect.color))
         }
         GlowFill::Gradient => {
             // The ramp runs from the strongest part of the glow to where it ends.
             let ramp = GradientRamp::new(&effect.gradient, effect.gradient_method);
             let jitter = percent(effect.jitter);
-            let mut colors = Vec::with_capacity(strength.len());
-            for (index, value) in strength.iter_mut().enumerate() {
-                let mut position = 1.0 - *value;
-                if jitter > 0.0 {
-                    let (x, y) = context.grain.at(index);
-                    position = (position + jitter * hash01(x, y, seed ^ 0x6A77)).rem_euclid(1.0);
+            let mut colors = vec![[0.0f32; 3]; strength.len()];
+            let regions = context.geometry.shape.data.chunks(context.grain.width.max(1));
+            let rows = context.grain.rows(&mut strength).zip(colors.chunks_mut(context.grain.width.max(1)));
+            for (((y, row), colors), regions) in rows.zip(regions) {
+                for (x, ((value, color), &region)) in row.iter_mut().zip(colors).zip(regions).enumerate() {
+                    // Where the glow has no strength it stays without: nothing is drawn there
+                    // and its colour is not looked at.
+                    if *value <= 0.0 || !reach.reads(region) {
+                        continue;
+                    }
+                    let mut position = 1.0 - *value;
+                    if jitter > 0.0 {
+                        let grain = hash01(context.grain.column(x), y, seed ^ 0x6A77);
+                        position = (position + jitter * grain).rem_euclid(1.0);
+                    }
+                    let entry = ramp.at(position);
+                    *color = [entry[0], entry[1], entry[2]];
+                    *value = entry[3] * (*value / GRADIENT_GLOW_FADE).min(1.0);
                 }
-                let entry = ramp.at(position);
-                colors.push([entry[0], entry[1], entry[2]]);
-                *value = entry[3] * (*value / GRADIENT_GLOW_FADE).min(1.0);
             }
-            apply_noise(&mut strength, context.grain, effect.noise, seed);
-            Paint::PerPixel(colors)
+            apply_noise(&mut strength, context, reach, effect.noise, seed);
+            Paint::PerPixel(Rc::new(colors))
         }
     };
     Pass {
         paint,
-        coverage: strength,
+        coverage: Coverage::plane(strength),
         mode: effect.blend_mode,
         opacity: percent(effect.opacity),
         seed,
@@ -521,9 +712,14 @@ fn satin_pass(context: &Context, effect: &SatinEffect, seed: u32) -> Pass {
     let dy = (-distance * angle.sin()).round() as isize;
     let (w, h) = (blurred.width as isize, blurred.height as isize);
     let contour = ContourCurve::new(&effect.contour);
-    let mut coverage = Vec::with_capacity(blurred.data.len());
+    // Satin lies on the icon: beside it nothing is read, and nothing is worked out.
+    let mut coverage = vec![0.0f32; blurred.data.len()];
     for y in 0..h {
         for x in 0..w {
+            let index = (y * w + x) as usize;
+            if !context.reads(Reach::OnIcon, index) {
+                continue;
+            }
             // Two copies of the blurred shape, moved apart; satin is where they differ.
             let ahead = blurred.at_or(x + dx, y + dy, 0.0);
             let behind = blurred.at_or(x - dx, y - dy, 0.0);
@@ -533,12 +729,12 @@ fn satin_pass(context: &Context, effect: &SatinEffect, seed: u32) -> Pass {
             } else {
                 difference
             };
-            coverage.push(contour.apply(value, effect.anti_aliased));
+            coverage[index] = contour.apply(value, effect.anti_aliased);
         }
     }
     Pass {
         paint: Paint::Solid(rgb_from_u8(effect.color)),
-        coverage,
+        coverage: Coverage::plane(coverage),
         mode: effect.blend_mode,
         opacity: percent(effect.opacity),
         seed,
@@ -550,11 +746,19 @@ fn satin_pass(context: &Context, effect: &SatinEffect, seed: u32) -> Pass {
 
 struct StrokeDraw {
     /// Share of the icon's own pixels the stroke covers.
-    inside: Vec<f32>,
+    inside: Rc<Vec<f32>>,
     /// Share of the rest of each pixel the stroke covers.
-    beside: Vec<f32>,
+    beside: Rc<Vec<f32>>,
     /// How far the stroke reaches past the icon's edge, in pixels.
     reach: f32,
+}
+
+impl StrokeDraw {
+    /// Whether the stroke covers any of the pixel `index`. Its colour is read nowhere else.
+    #[inline]
+    fn covers(&self, index: usize) -> bool {
+        self.inside[index] > 0.0 || self.beside[index] > 0.0
+    }
 }
 
 fn stroke_limits(effect: &StrokeEffect, size: f32) -> (f32, f32) {
@@ -571,14 +775,19 @@ fn stroke_draw(context: &Context, effect: &StrokeEffect) -> StrokeDraw {
     let signed = context.geometry.signed();
     let shape = &context.geometry.shape;
     let hard = context.options.hard_edges;
-    let mut inside = Vec::with_capacity(signed.data.len());
-    let mut beside = Vec::with_capacity(signed.data.len());
-    for (&distance, &region) in signed.data.iter().zip(&shape.data) {
-        if size <= 0.0 {
-            inside.push(0.0);
-            beside.push(0.0);
-            continue;
-        }
+    // A stroke without a size covers nothing, and neither does it where its band is not.
+    let mut inside = vec![0.0f32; signed.data.len()];
+    let mut beside = vec![0.0f32; signed.data.len()];
+    let pixels = signed.data.iter().zip(&shape.data);
+    let drawn = inside.iter_mut().zip(&mut beside);
+    if size <= 0.0 {
+        return StrokeDraw {
+            inside: Rc::new(inside),
+            beside: Rc::new(beside),
+            reach: hi.max(0.0),
+        };
+    }
+    for ((&distance, &region), (inside, beside)) in pixels.zip(drawn) {
         if hard {
             // Whole pixels only: a pixel is in the stroke when its centre is. Where the icon's
             // own soft edge crosses a pixel the stroke takes all of its side of that pixel, so
@@ -586,11 +795,15 @@ fn stroke_draw(context: &Context, effect: &StrokeEffect) -> StrokeDraw {
             // edge puts its extra pixel outside.
             let on_icon = lo < 0.0 && distance > lo + HARD_EDGE_SLACK;
             let off_icon = hi > 0.0 && distance <= hi + HARD_EDGE_SLACK;
-            inside.push(if region > 0.0 && on_icon { 1.0 } else { 0.0 });
-            beside.push(if region < 1.0 && off_icon { 1.0 } else { 0.0 });
+            *inside = if region > 0.0 && on_icon { 1.0 } else { 0.0 };
+            *beside = if region < 1.0 && off_icon { 1.0 } else { 0.0 };
             continue;
         }
         let coverage = band(distance, lo, hi);
+        if coverage <= 0.0 {
+            // Outside the band: every share below comes out as nothing.
+            continue;
+        }
         // The part of the band that lies inside the icon's edge.
         let within = if hi <= 0.0 {
             coverage
@@ -606,22 +819,22 @@ fn stroke_draw(context: &Context, effect: &StrokeEffect) -> StrokeDraw {
             }
         };
         let overlap = within.min(region);
-        inside.push(if region > 0.0 {
+        *inside = if region > 0.0 {
             (overlap / region).min(1.0)
         } else {
             0.0
-        });
+        };
         let rest = 1.0 - region;
         let outside = (coverage - overlap).min(rest);
-        beside.push(if rest > 0.0 {
+        *beside = if rest > 0.0 {
             (outside / rest).clamp(0.0, 1.0)
         } else {
             0.0
-        });
+        };
     }
     StrokeDraw {
-        inside,
-        beside,
+        inside: Rc::new(inside),
+        beside: Rc::new(beside),
         reach: hi.max(0.0),
     }
 }
@@ -643,11 +856,17 @@ fn half_covered_bounds(shape: &Plane) -> Option<PixelBox> {
     (x1 > 0).then_some((x0 as f32, y0 as f32, x1 as f32, y1 as f32))
 }
 
-/// The colours of a stroke and the opacity of its fill at every pixel.
-fn stroke_paint(context: &Context, effect: &StrokeEffect, size: f32) -> (Paint, Option<Vec<f32>>) {
+/// The colours of a stroke and the opacity of its fill, at the pixels the stroke covers.
+fn stroke_paint(
+    context: &Context,
+    effect: &StrokeEffect,
+    size: f32,
+    draw: &StrokeDraw,
+) -> (Paint, Option<Vec<f32>>) {
+    let covers = |index: usize| draw.covers(index);
     match effect.fill_type {
         StrokeFillType::Color => (Paint::Solid(rgb_from_u8(effect.color)), None),
-        StrokeFillType::Pattern => (context.pattern_paint(&effect.pattern), None),
+        StrokeFillType::Pattern => (context.pattern_paint(&effect.pattern, covers), None),
         StrokeFillType::Gradient => {
             let (lo, hi) = stroke_limits(effect, size);
             if effect.gradient.style == GradientStyle::ShapeBurst {
@@ -655,24 +874,31 @@ fn stroke_paint(context: &Context, effect: &StrokeEffect, size: f32) -> (Paint, 
                 let ramp = GradientRamp::new(&effect.gradient.gradient, effect.gradient.method);
                 let signed = context.geometry.signed();
                 let span = (hi - lo).max(1e-6);
-                let mut colors = Vec::with_capacity(signed.data.len());
-                let mut opacity = Vec::with_capacity(signed.data.len());
-                for (index, &distance) in signed.data.iter().enumerate() {
-                    let mut position = ((hi - distance) / span).clamp(0.0, 1.0);
-                    if effect.gradient.reverse {
-                        position = 1.0 - position;
+                let mut colors = vec![[0.0f32; 3]; signed.data.len()];
+                let mut opacity = vec![0.0f32; signed.data.len()];
+                let width = context.grain.width.max(1);
+                let rows = context.grain.rows(&mut colors).zip(opacity.chunks_mut(width));
+                for (row, ((y, colors), opacity)) in rows.enumerate() {
+                    for (x, (color, opacity)) in colors.iter_mut().zip(opacity).enumerate() {
+                        let index = row * width + x;
+                        if !covers(index) {
+                            continue;
+                        }
+                        let mut position = ((hi - signed.data[index]) / span).clamp(0.0, 1.0);
+                        if effect.gradient.reverse {
+                            position = 1.0 - position;
+                        }
+                        let entry = ramp.at(position);
+                        let plain = [entry[0], entry[1], entry[2]];
+                        *color = if effect.gradient.dither {
+                            dithered(plain, context.grain.column(x), y)
+                        } else {
+                            plain
+                        };
+                        *opacity = entry[3];
                     }
-                    let entry = ramp.at(position);
-                    let color = [entry[0], entry[1], entry[2]];
-                    colors.push(if effect.gradient.dither {
-                        let (x, y) = context.grain.at(index);
-                        dithered(color, x, y)
-                    } else {
-                        color
-                    });
-                    opacity.push(entry[3]);
                 }
-                return (Paint::PerPixel(colors), Some(opacity));
+                return (Paint::PerPixel(Rc::new(colors)), Some(opacity));
             }
             // The ramp spans the stroke's own box: the pixels the icon at least half covers,
             // and as far past them as the stroke reaches. Measured on Photoshop.
@@ -688,7 +914,7 @@ fn stroke_paint(context: &Context, effect: &StrokeEffect, size: f32) -> (Paint, 
                 bounds.2 + reach,
                 bounds.3 + reach,
             );
-            let (paint, opacity) = context.gradient_paint(&effect.gradient, grown);
+            let (paint, opacity) = context.gradient_paint(&effect.gradient, grown, covers);
             (paint, Some(opacity))
         }
     }
@@ -760,12 +986,13 @@ fn bevel_reach(effect: &BevelEmbossEffect, pixel_scale: f32) -> u32 {
     ceil_px(band) + slope + softening as u32
 }
 
-/// Height of the bevel (0..1) and the slope a full rise over one pixel stands for.
-fn bevel_height(
+/// Height of the bevel (0..1) and the slope a full rise over one pixel stands for. `signed`
+/// measures the shape when it is first asked to, and only then.
+fn bevel_height<'a>(
     effect: &BevelEmbossEffect,
     style: BevelStyle,
     shape: &Plane,
-    signed: &dyn Fn() -> Plane,
+    signed: &dyn Fn() -> &'a Plane,
     size: f32,
 ) -> (Plane, f32) {
     let halved = matches!(style, BevelStyle::Emboss | BevelStyle::PillowEmboss);
@@ -789,7 +1016,7 @@ fn bevel_height(
                 BevelStyle::Emboss | BevelStyle::PillowEmboss => (0.5 - d / size).clamp(0.0, 1.0),
             });
             let height = if effect.technique == BevelTechnique::ChiselSoft {
-                tent_blur(&height, chisel_soft_width(size), 0.0)
+                tent_blurred(height, chisel_soft_width(size), 0.0)
             } else {
                 height
             };
@@ -798,15 +1025,29 @@ fn bevel_height(
     }
 }
 
+/// The slope of `plane` at `(x, y)`, measured one pixel to either side; past the rim the plane
+/// reads `edge`.
+#[inline]
+fn slope_at(plane: &Plane, x: usize, y: usize, edge: f32) -> (f32, f32) {
+    let (w, h) = (plane.width, plane.height);
+    let at = y * w + x;
+    let left = if x > 0 { plane.data[at - 1] } else { edge };
+    let right = if x + 1 < w { plane.data[at + 1] } else { edge };
+    let above = if y > 0 { plane.data[at - w] } else { edge };
+    let below = if y + 1 < h { plane.data[at + w] } else { edge };
+    ((right - left) / 2.0, (below - above) / 2.0)
+}
+
 /// Highlights and shadows of a bevel on `shape`. `flip` turns the slope over, as the outside
-/// half of a Pillow Emboss needs.
-fn bevel_shading(
+/// half of a Pillow Emboss needs. `read` names the pixels the shading is read at.
+fn bevel_shading<'a>(
     context: &Context,
     effect: &BevelEmbossEffect,
     style: BevelStyle,
     shape: &Plane,
-    signed: &dyn Fn() -> Plane,
+    signed: &dyn Fn() -> &'a Plane,
     flip: bool,
+    read: &dyn Fn(usize) -> bool,
 ) -> BevelShading {
     let size = context.px(effect.size);
     let (mut height, mut rise) = bevel_height(effect, style, shape, signed, size);
@@ -877,16 +1118,11 @@ fn bevel_shading(
 
     let mut highlight = vec![0.0f32; w * h];
     let mut shadow = vec![0.0f32; w * h];
-    let gradient = |plane: &Plane, x: usize, y: usize, edge: f32| -> (f32, f32) {
-        let (xi, yi) = (x as isize, y as isize);
-        (
-            (plane.at_or(xi + 1, yi, edge) - plane.at_or(xi - 1, yi, edge)) / 2.0,
-            (plane.at_or(xi, yi + 1, edge) - plane.at_or(xi, yi - 1, edge)) / 2.0,
-        )
-    };
+    // Flat ground is neither lit nor in shadow, unless a gloss contour or a texture shades it.
+    let flat_is_bare = texture.is_none() && gloss.is_linear();
     // A gloss contour and a texture shade flat ground as well, and the ground around an icon has
     // no end. They are kept to the band the bevel lies in: this far from the icon's edge.
-    let band_end = bevel_band(effect, style, size).filter(|_| texture.is_some() || !gloss.is_linear());
+    let band_end = bevel_band(effect, style, size).filter(|_| !flat_is_bare);
     let in_band: Option<Vec<f32>> = band_end.map(|end| {
         signed()
             .data
@@ -894,17 +1130,25 @@ fn bevel_shading(
             .map(|&distance| (end + 0.5 - distance).clamp(0.0, 1.0))
             .collect()
     });
+    let width = soften_width(effect.soften, context.options.pixel_scale);
+    // Soften spreads the shading from pixel to pixel, so it needs the shading of all of them.
+    let read_everywhere = width > 0;
 
     for y in 0..h {
         for x in 0..w {
-            let share = in_band.as_ref().map_or(1.0, |band| band[y * w + x]);
-            if share <= 0.0 {
+            let index = y * w + x;
+            let share = in_band.as_ref().map_or(1.0, |band| band[index]);
+            if share <= 0.0 || !(read_everywhere || read(index)) {
                 continue;
             }
-            let (hx, hy) = gradient(&height, x, y, ground);
+            let (hx, hy) = slope_at(&height, x, y, ground);
+            if flat_is_bare && hx == 0.0 && hy == 0.0 {
+                // Lit exactly as flat ground is: no highlight and no shadow, as the planes say.
+                continue;
+            }
             let (mut gx, mut gy) = (hx * slope, hy * slope);
             if let Some((plane, amount)) = &texture {
-                let (tx, ty) = gradient(plane, x + 1, y + 1, 0.0);
+                let (tx, ty) = slope_at(plane, x + 1, y + 1, 0.0);
                 gx += tx * amount;
                 gy += ty * amount;
             }
@@ -926,13 +1170,11 @@ fn bevel_shading(
             if !gloss.is_linear() {
                 value = gloss.apply(value, effect.gloss_anti_aliased);
             }
-            let index = y * w + x;
             highlight[index] = (2.0 * value - 1.0).max(0.0) * share;
             shadow[index] = (1.0 - 2.0 * value).max(0.0) * share;
         }
     }
 
-    let width = soften_width(effect.soften, context.options.pixel_scale);
     if width > 0 {
         let soften = |data: Vec<f32>| {
             tent_blur(
@@ -952,31 +1194,35 @@ fn bevel_shading(
     BevelShading { highlight, shadow }
 }
 
-fn bevel_passes(shading: BevelShading, effect: &BevelEmbossEffect, mask: Option<&[f32]>, seed: u32) -> [Pass; 2] {
-    let masked = |mut coverage: Vec<f32>| {
-        if let Some(mask) = mask {
-            for (value, &share) in coverage.iter_mut().zip(mask) {
-                *value *= share;
-            }
-        }
-        coverage
-    };
+/// The two passes of a bevel: its highlights and its shadows.
+fn bevel_passes(shading: BevelShading, effect: &BevelEmbossEffect, seed: u32) -> [Pass; 2] {
     [
         Pass {
             paint: Paint::Solid(rgb_from_u8(effect.highlight_color)),
-            coverage: masked(shading.highlight),
+            coverage: Coverage::plane(shading.highlight),
             mode: effect.highlight_mode,
             opacity: percent(effect.highlight_opacity),
             seed,
         },
         Pass {
             paint: Paint::Solid(rgb_from_u8(effect.shadow_color)),
-            coverage: masked(shading.shadow),
+            coverage: Coverage::plane(shading.shadow),
             mode: effect.shadow_mode,
             opacity: percent(effect.shadow_opacity),
             seed: seed ^ 0x5AD0,
         },
     ]
+}
+
+impl BevelShading {
+    /// The shading where `mask` lets it show: each value times the mask's share of its pixel.
+    fn masked(&self, mask: &[f32]) -> BevelShading {
+        let by = |plane: &[f32]| plane.iter().zip(mask).map(|(&value, &share)| value * share).collect();
+        BevelShading {
+            highlight: by(&self.highlight),
+            shadow: by(&self.shadow),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1015,9 +1261,9 @@ struct StrokeLayer<'a> {
     paint: Paint,
     /// What the stroke's fill covers of the icon's own pixels: its band, less whatever the
     /// opacity stops of a gradient let through.
-    inside: Vec<f32>,
+    inside: Rc<Vec<f32>>,
     /// The same for the rest of each pixel.
-    beside: Vec<f32>,
+    beside: Rc<Vec<f32>>,
 }
 
 fn build_passes(context: &Context) -> Passes {
@@ -1032,16 +1278,19 @@ fn build_passes(context: &Context) -> Passes {
     // The first row of a kind is on top, so every kind is drawn from its last row up.
     let bottom_up = || effects.iter().rev();
     let seed_of = |index: usize| 0x7F4A_7C15u32.wrapping_mul(index as u32 + 1);
+    let on_icon = |index: usize| context.reads(Reach::OnIcon, index);
+    let beside_icon = |index: usize| context.reads(Reach::BesideIcon, index);
 
     let strokes: Vec<StrokeLayer> = bottom_up()
         .filter_map(|(index, effect)| match effect {
             Effect::Stroke(stroke) => {
                 let draw = stroke_draw(context, stroke);
-                let (paint, fill_opacity) = stroke_paint(context, stroke, context.px(stroke.size));
-                let filled = |band: &[f32]| -> Vec<f32> {
+                let (paint, fill_opacity) = stroke_paint(context, stroke, context.px(stroke.size), &draw);
+                // A fill that is opaque everywhere covers what the band does: the same plane.
+                let filled = |band: &Rc<Vec<f32>>| -> Rc<Vec<f32>> {
                     match &fill_opacity {
-                        Some(opacity) => band.iter().zip(opacity).map(|(&c, &o)| c * o).collect(),
-                        None => band.to_vec(),
+                        Some(opacity) => Rc::new(band.iter().zip(opacity).map(|(&c, &o)| c * o).collect()),
+                        None => Rc::clone(band),
                     }
                 };
                 Some(StrokeLayer {
@@ -1059,58 +1308,54 @@ fn build_passes(context: &Context) -> Passes {
     // What a stroke's fill covers beside the icon also knocks a shadow out, and a gradient that
     // fades out covers less there. The stroke is composited over the shadow afterwards and hides
     // its own share of it, so the shadow only gives up what would still show through a stroke
-    // that is not opaque.
-    let stroke_cut: Option<Vec<f32>> = (!strokes.is_empty()).then(|| {
-        let mut kept = vec![1.0f32; context.geometry.shape.data.len()];
-        for stroke in &strokes {
-            let opacity = percent(stroke.effect.opacity);
-            for (value, &covered) in kept.iter_mut().zip(&stroke.beside) {
-                let shown = 1.0 - covered * opacity;
-                *value *= if shown > 1e-6 {
-                    ((1.0 - covered) / shown).min(1.0)
-                } else {
-                    0.0
-                };
-            }
-        }
-        kept
-    });
+    // that is not opaque. Worked out when the first shadow asks for it: many styles have a stroke
+    // and no shadow the icon knocks out.
+    let cut: OnceCell<Option<Vec<f32>>> = OnceCell::new();
+    let stroke_cut = || {
+        let cut = cut.get_or_init(|| {
+            (!strokes.is_empty()).then(|| {
+                let mut kept = vec![1.0f32; context.geometry.shape.data.len()];
+                for stroke in &strokes {
+                    let opacity = percent(stroke.effect.opacity);
+                    for (value, &covered) in kept.iter_mut().zip(stroke.beside.iter()) {
+                        let shown = 1.0 - covered * opacity;
+                        *value *= if shown > 1e-6 {
+                            ((1.0 - covered) / shown).min(1.0)
+                        } else {
+                            0.0
+                        };
+                    }
+                }
+                kept
+            })
+        });
+        cut.as_deref()
+    };
 
     for (index, effect) in bottom_up() {
         if let Effect::DropShadow(shadow) = effect {
-            let coverage = drop_shadow_coverage(context, shadow, seed_of(*index));
-            let paint = || Paint::Solid(rgb_from_u8(shadow.color));
+            let seed = seed_of(*index);
+            let pass = |coverage: Vec<f32>| Pass {
+                paint: Paint::Solid(rgb_from_u8(shadow.color)),
+                coverage: Coverage::plane(coverage),
+                mode: shadow.blend_mode,
+                opacity: percent(shadow.opacity),
+                seed,
+            };
             if shadow.layer_knocks_out {
-                let coverage = match &stroke_cut {
-                    Some(kept) => coverage
-                        .iter()
-                        .zip(kept)
-                        .map(|(&value, &kept)| value * kept)
-                        .collect(),
-                    None => coverage,
-                };
-                passes.outer.push(Pass {
-                    paint: paint(),
-                    coverage,
-                    mode: shadow.blend_mode,
-                    opacity: percent(shadow.opacity),
-                    seed: seed_of(*index),
-                });
+                // Only the part of each pixel beside the icon shows the shadow.
+                let mut coverage = drop_shadow_coverage(context, shadow, Reach::BesideIcon, seed);
+                if let Some(kept) = stroke_cut() {
+                    for (value, &kept) in coverage.iter_mut().zip(kept) {
+                        *value *= kept;
+                    }
+                }
+                passes.outer.push(pass(coverage));
             } else {
-                passes.under.push(Pass {
-                    paint: paint(),
-                    coverage: coverage.clone(),
-                    mode: shadow.blend_mode,
-                    opacity: percent(shadow.opacity),
-                    seed: seed_of(*index),
-                });
-                passes.outer.push(Pass {
-                    paint: paint(),
-                    coverage,
-                    mode: shadow.blend_mode,
-                    opacity: percent(shadow.opacity),
-                    seed: seed_of(*index),
-                });
+                // The same shadow lies under the icon and beside it.
+                let under = pass(drop_shadow_coverage(context, shadow, Reach::Everywhere, seed));
+                passes.under.push(under.clone());
+                passes.outer.push(under);
             }
         }
     }
@@ -1122,10 +1367,9 @@ fn build_passes(context: &Context) -> Passes {
 
     for (index, effect) in bottom_up() {
         if let Effect::PatternOverlay(overlay) = effect {
-            let count = context.geometry.shape.data.len();
             passes.interior.push(Pass {
-                paint: context.pattern_paint(&overlay.fill),
-                coverage: vec![1.0; count],
+                paint: context.pattern_paint(&overlay.fill, on_icon),
+                coverage: Coverage::Whole,
                 mode: overlay.blend_mode,
                 opacity: percent(overlay.opacity),
                 seed: seed_of(*index),
@@ -1135,10 +1379,10 @@ fn build_passes(context: &Context) -> Passes {
     for (index, effect) in bottom_up() {
         if let Effect::GradientOverlay(overlay) = effect {
             let bounds = context.gradient_bounds(&overlay.fill);
-            let (paint, coverage) = context.gradient_paint(&overlay.fill, bounds);
+            let (paint, coverage) = context.gradient_paint(&overlay.fill, bounds, on_icon);
             passes.interior.push(Pass {
                 paint,
-                coverage,
+                coverage: Coverage::plane(coverage),
                 mode: overlay.blend_mode,
                 opacity: percent(overlay.opacity),
                 seed: seed_of(*index),
@@ -1149,7 +1393,7 @@ fn build_passes(context: &Context) -> Passes {
         if let Effect::ColorOverlay(overlay) = effect {
             passes.interior.push(Pass {
                 paint: Paint::Solid(rgb_from_u8(overlay.color)),
-                coverage: vec![1.0; context.geometry.shape.data.len()],
+                coverage: Coverage::Whole,
                 mode: overlay.blend_mode,
                 opacity: percent(overlay.opacity),
                 seed: seed_of(*index),
@@ -1171,7 +1415,7 @@ fn build_passes(context: &Context) -> Passes {
         if let Effect::InnerShadow(shadow) = effect {
             passes.inner.push(Pass {
                 paint: Paint::Solid(rgb_from_u8(shadow.color)),
-                coverage: inner_shadow_coverage(context, shadow, seed_of(*index)),
+                coverage: Coverage::plane(inner_shadow_coverage(context, shadow, seed_of(*index))),
                 mode: shadow.blend_mode,
                 opacity: percent(shadow.opacity),
                 seed: seed_of(*index),
@@ -1186,52 +1430,48 @@ fn build_passes(context: &Context) -> Passes {
     let mut stroke_emboss: Option<(usize, &BevelEmbossEffect)> = None;
     if let Some((index, bevel)) = bevel {
         let seed = seed_of(index);
-        let shape = &context.geometry.shape;
-        let signed = || context.geometry.signed().clone();
+        let shape: &Plane = &context.geometry.shape;
+        let signed = || context.geometry.signed();
+        let everywhere = |_: usize| true;
         match bevel.style {
             BevelStyle::InnerBevel => {
-                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false);
-                passes.inner.extend(bevel_passes(shading, bevel, None, seed));
+                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false, &on_icon);
+                passes.inner.extend(bevel_passes(shading, bevel, seed));
             }
             BevelStyle::OuterBevel => {
-                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false);
-                passes.outer.extend(bevel_passes(shading, bevel, None, seed));
+                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false, &beside_icon);
+                passes.outer.extend(bevel_passes(shading, bevel, seed));
             }
             BevelStyle::Emboss => {
-                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false);
-                let again = BevelShading {
-                    highlight: shading.highlight.clone(),
-                    shadow: shading.shadow.clone(),
-                };
-                passes.inner.extend(bevel_passes(shading, bevel, None, seed));
-                passes.outer.extend(bevel_passes(again, bevel, None, seed));
+                // One shading, on the icon and around it.
+                let shading = bevel_shading(context, bevel, bevel.style, shape, &signed, false, &everywhere);
+                let drawn = bevel_passes(shading, bevel, seed);
+                passes.inner.extend(drawn.clone());
+                passes.outer.extend(drawn);
             }
             BevelStyle::PillowEmboss => {
                 // The icon rises from its edge and so does everything around it.
-                let inside = bevel_shading(context, bevel, bevel.style, shape, &signed, false);
-                let around = bevel_shading(context, bevel, bevel.style, shape, &signed, true);
-                passes.inner.extend(bevel_passes(inside, bevel, None, seed));
-                passes.outer.extend(bevel_passes(around, bevel, None, seed));
+                let inside = bevel_shading(context, bevel, bevel.style, shape, &signed, false, &on_icon);
+                let around = bevel_shading(context, bevel, bevel.style, shape, &signed, true, &beside_icon);
+                passes.inner.extend(bevel_passes(inside, bevel, seed));
+                passes.outer.extend(bevel_passes(around, bevel, seed));
             }
             BevelStyle::StrokeEmboss => stroke_emboss = Some((index, bevel)),
         }
     }
 
     // The bevel of a Stroke Emboss is kept to the pixels of the topmost stroke.
-    let embossed = strokes
-        .last()
-        .map(|stroke| (stroke.draw.reach, stroke.draw.inside.clone(), stroke.draw.beside.clone()));
+    let embossed = strokes.last().map(|stroke| {
+        let draw = &stroke.draw;
+        (draw.reach, Rc::clone(&draw.inside), Rc::clone(&draw.beside))
+    });
 
     for stroke in strokes {
         let effect = stroke.effect;
-        let paint_beside = match &stroke.paint {
-            Paint::Solid(color) => Paint::Solid(*color),
-            Paint::PerPixel(colors) => Paint::PerPixel(colors.clone()),
-        };
         passes.strokes.push(StrokePass {
             pass: Pass {
-                paint: stroke.paint,
-                coverage: stroke.inside,
+                paint: stroke.paint.clone(),
+                coverage: Coverage::PerPixel(stroke.inside),
                 mode: effect.blend_mode,
                 opacity: percent(effect.opacity),
                 seed: seed_of(stroke.index),
@@ -1239,8 +1479,8 @@ fn build_passes(context: &Context) -> Passes {
             replaces: !effect.overprint,
         });
         passes.outer.push(Pass {
-            paint: paint_beside,
-            coverage: stroke.beside,
+            paint: stroke.paint,
+            coverage: Coverage::PerPixel(stroke.beside),
             mode: effect.blend_mode,
             opacity: percent(effect.opacity),
             seed: seed_of(stroke.index),
@@ -1249,27 +1489,26 @@ fn build_passes(context: &Context) -> Passes {
 
     if let (Some((index, bevel)), Some((reach, inside, beside))) = (stroke_emboss, embossed) {
         let outline = if reach > 0.0 {
-            grown(context.geometry.outside(), reach)
+            Cow::Owned(grown(context.geometry.outside(), reach))
         } else {
-            context.geometry.shape.clone()
+            Cow::Borrowed(&*context.geometry.shape)
         };
+        // Measured once, however often the bevel asks.
+        let measured: OnceCell<Plane> = OnceCell::new();
         let signed = || {
-            let outside = outside_distance(&outline);
-            let inside = inside_distance(&outline);
-            signed_distance(&outline, &outside, &inside)
+            measured.get_or_init(|| {
+                let outside = outside_distance(&outline);
+                let inside = inside_distance(&outline);
+                signed_distance(&outline, &outside, &inside)
+            })
         };
         let seed = seed_of(index);
-        let shading = bevel_shading(context, bevel, BevelStyle::StrokeEmboss, &outline, &signed, false);
-        let again = BevelShading {
-            highlight: shading.highlight.clone(),
-            shadow: shading.shadow.clone(),
-        };
-        passes
-            .top
-            .extend(bevel_passes(shading, bevel, Some(&inside), seed));
-        passes
-            .outer
-            .extend(bevel_passes(again, bevel, Some(&beside), seed));
+        // Nothing of the bevel shows where the stroke is not.
+        let on_stroke = |index: usize| inside[index] > 0.0 || beside[index] > 0.0;
+        let style = BevelStyle::StrokeEmboss;
+        let shading = bevel_shading(context, bevel, style, &outline, &signed, false, &on_stroke);
+        passes.top.extend(bevel_passes(shading.masked(&inside), bevel, seed));
+        passes.outer.extend(bevel_passes(shading.masked(&beside), bevel, seed));
     }
     passes
 }
@@ -1281,7 +1520,7 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
     debug_assert_eq!(layer.alpha.height, h);
     let blending = &style.blending;
     let shape = if blending.transparency_shapes_layer {
-        layer.alpha.clone()
+        Cow::Borrowed(&layer.alpha)
     } else {
         // Without Transparency Shapes Layer the effects treat the icon's whole box as the shape.
         let mut plane = Plane::filled(w, h, 0.0);
@@ -1291,7 +1530,7 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
                 plane.data[y * w + x] = 1.0;
             }
         }
-        plane
+        Cow::Owned(plane)
     };
     let context = Context {
         layer,
@@ -1309,23 +1548,42 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
     let fill = percent(blending.fill_opacity);
     let layer_seed = 0x1B87_3593u32;
 
+    let outer = Drawn::all(&passes.outer);
+    let under_icon = Drawn::all(&passes.under);
+    let interior = Drawn::all(&passes.interior);
+    let inner = Drawn::all(&passes.inner);
+    let top = Drawn::all(&passes.top);
+    // A stroke with no opacity at all does nothing, not even replace the icon.
+    let strokes: Vec<(Drawn, bool)> = passes
+        .strokes
+        .iter()
+        .filter(|stroke| stroke.pass.opacity > 0.0)
+        .map(|stroke| (Drawn::of(&stroke.pass), stroke.replaces))
+        .collect();
+    let channels = &blending.channels;
+    let keeps_a_channel = !(channels.r && channels.g && channels.b);
+    // At full Opacity a pixel nothing is drawn on is not blended with what it was either.
+    let fades_nothing = opacity >= 1.0;
+
     for y in 0..h {
+        let py = context.grain.row(y);
         for x in 0..w {
             let index = y * w + x;
             let region = shape.data[index];
+            if region <= 0.0 && fades_nothing && !outer.iter().any(|pass| pass.shows(index)) {
+                // Nothing of the icon or its effects is on this pixel: it stays as it is, and a
+                // canvas that reaches far past the icon is not even looked at there.
+                continue;
+            }
             let base = canvas.pixels[index];
-            let (px, py) = context.grain.at(index);
+            let px = context.grain.column(x);
 
             // The layer's Opacity fades the icon and its effects as one picture, so everything is
             // composited at full strength first.
             let mut beside = base;
             if region < 1.0 {
-                for pass in &passes.outer {
-                    let alpha = pass.coverage[index] * pass.opacity;
-                    if alpha > 0.0 {
-                        beside =
-                            composite_at(beside, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
-                    }
+                for pass in &outer {
+                    beside = pass.over(beside, index, px, py);
                 }
                 if opacity < 1.0 {
                     beside = lerp_premul(base, beside, opacity);
@@ -1334,12 +1592,8 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
 
             let result = if region > 0.0 {
                 let mut under = base;
-                for pass in &passes.under {
-                    let alpha = pass.coverage[index] * pass.opacity;
-                    if alpha > 0.0 {
-                        under =
-                            composite_at(under, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
-                    }
+                for pass in &under_icon {
+                    under = pass.over(under, index, px, py);
                 }
                 let own = (layer.alpha.data[index] / region).min(1.0);
                 let color = layer.color[index];
@@ -1347,19 +1601,8 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
                 if blending.blend_interior_effects_as_group {
                     // The interior effects blend with the icon, then the result blends as one.
                     let mut group: Premul = [color[0] * own, color[1] * own, color[2] * own, own];
-                    for pass in &passes.interior {
-                        let alpha = pass.coverage[index] * pass.opacity;
-                        if alpha > 0.0 {
-                            group = composite_at(
-                                group,
-                                pass.paint.at(index),
-                                alpha,
-                                pass.mode,
-                                px,
-                                py,
-                                pass.seed,
-                            );
-                        }
+                    for pass in &interior {
+                        group = pass.over(group, index, px, py);
                     }
                     if group[3] > 0.0 {
                         let inverse = 1.0 / group[3];
@@ -1376,32 +1619,24 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
                     }
                 } else {
                     on = composite_at(on, color, own * fill, blending.blend_mode, px, py, layer_seed);
-                    for pass in &passes.interior {
-                        let alpha = pass.coverage[index] * pass.opacity;
-                        if alpha > 0.0 {
-                            on = composite_at(on, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
-                        }
+                    for pass in &interior {
+                        on = pass.over(on, index, px, py);
                     }
                 }
-                for pass in &passes.inner {
-                    let alpha = pass.coverage[index] * pass.opacity;
-                    if alpha > 0.0 {
-                        on = composite_at(on, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
-                    }
+                for pass in &inner {
+                    on = pass.over(on, index, px, py);
                 }
                 // What the pixel would hold without the icon's own pixels and the effects on
                 // them: this is what a stroke without Overprint is blended with.
                 let mut bare = under;
-                for stroke in &passes.strokes {
-                    let pass = &stroke.pass;
-                    let covered = pass.coverage[index].min(1.0);
-                    // A stroke with no opacity at all does nothing, not even replace the icon.
-                    if covered <= 0.0 || pass.opacity <= 0.0 {
+                for (pass, replaces) in &strokes {
+                    let covered = pass.covered(index).min(1.0);
+                    if covered <= 0.0 {
                         continue;
                     }
-                    let paint = pass.paint.at(index);
+                    let paint = pass.color(index);
                     let alpha = covered * pass.opacity;
-                    if stroke.replaces {
+                    if *replaces {
                         let replaced =
                             composite_at(bare, paint, pass.opacity, pass.mode, px, py, pass.seed);
                         on = lerp_premul(on, replaced, covered);
@@ -1410,11 +1645,8 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
                     }
                     bare = composite_at(bare, paint, alpha, pass.mode, px, py, pass.seed);
                 }
-                for pass in &passes.top {
-                    let alpha = pass.coverage[index] * pass.opacity;
-                    if alpha > 0.0 {
-                        on = composite_at(on, pass.paint.at(index), alpha, pass.mode, px, py, pass.seed);
-                    }
+                for pass in &top {
+                    on = pass.over(on, index, px, py);
                 }
                 if opacity < 1.0 {
                     on = lerp_premul(base, on, opacity);
@@ -1426,14 +1658,16 @@ pub fn composite_layer(canvas: &mut Canvas, layer: &Layer, style: &MassFxStyle, 
 
             let mut out = result;
             // A channel that is switched off keeps what was on the canvas before the icon.
-            if !blending.channels.r {
-                out[0] = base[0];
-            }
-            if !blending.channels.g {
-                out[1] = base[1];
-            }
-            if !blending.channels.b {
-                out[2] = base[2];
+            if keeps_a_channel {
+                if !channels.r {
+                    out[0] = base[0];
+                }
+                if !channels.g {
+                    out[1] = base[1];
+                }
+                if !channels.b {
+                    out[2] = base[2];
+                }
             }
             canvas.pixels[index] = out;
         }
@@ -1600,11 +1834,14 @@ pub(super) fn draw_padded(
     let h = pad_y + sh + padding.bottom as usize;
     let mut alpha = Plane::filled(w, h, 0.0);
     let mut color = vec![[0.0f32; 3]; w * h];
+    let unit = |byte: u8| UNIT_OF_BYTE[usize::from(byte)];
     for (y, row) in sprite.as_raw().chunks_exact(sw * 4).enumerate() {
         let start = (y + pad_y) * w + pad_x;
-        for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
-            alpha.data[start + x] = f32::from(pixel[3]) / 255.0;
-            color[start + x] = rgb_from_u8([pixel[0], pixel[1], pixel[2]]);
+        let pixels = row.as_chunks::<4>().0.iter();
+        let planes = alpha.data[start..start + sw].iter_mut().zip(&mut color[start..start + sw]);
+        for (pixel, (alpha, color)) in pixels.zip(planes) {
+            *alpha = unit(pixel[3]);
+            *color = [unit(pixel[0]), unit(pixel[1]), unit(pixel[2])];
         }
     }
     let (pad_x, pad_y) = (pad_x as f32, pad_y as f32);
@@ -1628,4 +1865,126 @@ pub(super) fn draw_padded(
     );
     composite_layer(&mut canvas, &layer, style, options);
     canvas.to_image()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::mass_fx::style::BlendingOptions;
+
+    /// A value in 0..1 that only depends on `turn`.
+    fn dice(turn: u32) -> f32 {
+        hash01(turn, turn >> 7, 0x51ED)
+    }
+
+    #[test]
+    fn a_byte_is_rounded_as_the_maths_library_rounds_it() {
+        let mut values = vec![0.0f32, -0.0, f32::NAN, -1.0, -0.4, 1e-30, 0.499_999_97, 254.5, 255.0];
+        for whole in 0..=255u32 {
+            let half = whole as f32 + 0.5;
+            // A whole number, the half above it, and the values right beside the two: where
+            // rounding turns, and where a half would go to the even number.
+            for value in [whole as f32, half] {
+                let bits = value.to_bits();
+                values.extend([value, f32::from_bits(bits.saturating_sub(1)), f32::from_bits(bits + 1)]);
+            }
+            // What a channel holds once it is back from 0..1.
+            values.push(whole as f32 / 255.0 * 255.0);
+        }
+        values.extend((0..200_000).map(|turn| dice(turn) * 255.0));
+        for value in values.into_iter().filter(|value| value.is_nan() || *value <= 255.0) {
+            assert_eq!(nearest_byte(value), value.round() as u8, "{value:e}");
+        }
+    }
+
+    #[test]
+    fn the_table_of_bytes_holds_what_dividing_gives() {
+        for byte in 0..=255u8 {
+            let divided = f32::from(byte) / 255.0;
+            assert_eq!(UNIT_OF_BYTE[usize::from(byte)].to_bits(), divided.to_bits(), "{byte}");
+        }
+    }
+
+    /// A square icon in the middle of a canvas that already holds a picture.
+    fn icon_on_a_picture(side: usize) -> (Canvas, Layer) {
+        let (from, to) = (side / 2 - 6, side / 2 + 6);
+        let mut canvas = Canvas::transparent(side, side);
+        for (index, pixel) in canvas.pixels.iter_mut().enumerate() {
+            let alpha = 0.2 + 0.8 * dice(index as u32);
+            *pixel = [dice(index as u32 + 9000) * alpha, 0.3 * alpha, 0.0, alpha];
+        }
+        let mut alpha = Plane::filled(side, side, 0.0);
+        for y in from..to {
+            for x in from..to {
+                alpha.data[y * side + x] = 1.0;
+            }
+        }
+        let bounds = (from as f32, from as f32, to as f32, to as f32);
+        let layer = Layer {
+            color: vec![[0.9, 0.2, 0.1]; side * side],
+            alpha,
+            bounds,
+            frame: (0.0, 0.0, side as f32, side as f32),
+        };
+        (canvas, layer)
+    }
+
+    #[test]
+    fn a_pixel_no_effect_reaches_keeps_what_the_canvas_held() {
+        let side = 64usize;
+        let effects: Vec<Effect> = serde_json::from_value(serde_json::json!([
+            { "type": "dropShadow", "distance": 4, "size": 4, "opacity": 80 },
+            { "type": "stroke", "size": 3, "color": [0, 0, 255] },
+            { "type": "outerGlow", "size": 5, "opacity": 70 },
+        ]))
+        .expect("effects");
+        // At full Opacity such a pixel is passed over; below it, it is blended with itself.
+        for opacity in [100u8, 60] {
+            let style = MassFxStyle {
+                blending: BlendingOptions {
+                    opacity,
+                    ..BlendingOptions::default()
+                },
+                effects: effects.clone(),
+                ..MassFxStyle::default()
+            };
+            let (mut canvas, layer) = icon_on_a_picture(side);
+            let before = canvas.pixels.clone();
+            composite_layer(&mut canvas, &layer, &style, RenderOptions::default());
+            let bits = |pixel: Premul| pixel.map(f32::to_bits);
+            let same = |x: usize, y: usize| bits(canvas.pixels[y * side + x]) == bits(before[y * side + x]);
+            for (x, y) in [(0, 0), (side - 1, 0), (3, side - 2), (side - 1, side - 1), (side / 2, 2)] {
+                assert!(same(x, y), "({x}, {y}) at Opacity {opacity}");
+            }
+            // Beside the icon the stroke is drawn, and on it the icon.
+            assert!(!same(side / 2 - 8, side / 2), "the stroke at Opacity {opacity}");
+            assert!(!same(side / 2, side / 2), "the icon at Opacity {opacity}");
+        }
+    }
+
+    #[test]
+    fn a_pass_without_opacity_is_left_out_and_changes_nothing() {
+        let side = 48usize;
+        let with = |opacity: u32| -> Vec<Effect> {
+            serde_json::from_value(serde_json::json!([
+                { "type": "stroke", "size": 2, "color": [0, 255, 0] },
+                { "type": "innerShadow", "size": 3, "distance": 2, "opacity": opacity },
+                { "type": "outerGlow", "size": 6, "opacity": opacity },
+                { "type": "colorOverlay", "opacity": opacity, "color": [0, 0, 255] },
+            ]))
+            .expect("effects")
+        };
+        let draw = |effects: Vec<Effect>| {
+            let style = MassFxStyle {
+                effects,
+                ..MassFxStyle::default()
+            };
+            let (mut canvas, layer) = icon_on_a_picture(side);
+            composite_layer(&mut canvas, &layer, &style, RenderOptions::default());
+            canvas.pixels.iter().map(|pixel| pixel.map(f32::to_bits)).collect::<Vec<_>>()
+        };
+        let stroke_only: Vec<Effect> = with(0).into_iter().take(1).collect();
+        assert_eq!(draw(with(0)), draw(stroke_only));
+        assert_ne!(draw(with(0)), draw(with(50)));
+    }
 }

@@ -10,7 +10,6 @@ import {
   canvasToPngDataUrl,
   cropCanvasByTrimInsets,
   mergeAdjustedSpriteOffset,
-  trimTransparentEdgesFromCanvas,
   type PendingFrameTextureEdit,
   type TrimInsets,
 } from "./iconEditorCanvas";
@@ -37,6 +36,8 @@ export type IconFxFrame = {
 export type IconFxDrawing = {
   /** What the effects were drawn on. */
   icon: IconFxIcon;
+  /** The style that was drawn: the very object, which a change of the style replaces. */
+  options: MassFxOptions;
   frames: Record<string, IconFxFrame>;
   pixelArt: boolean;
   block: number;
@@ -69,14 +70,14 @@ export const drawIconFx = async (
   }
   const { sprites, pixelArt, block } = answer.result;
   const frames = await Promise.all(
-    sprites.map(async ({ name, pngDataUrl, size, offsetShift }) => {
+    sprites.map(async ({ name, pngDataUrl, size, offsetShift, trim }) => {
       const sourceCanvas = await buildCanvasFromSpritePng(pngDataUrl);
-      const trim = trimTransparentEdgesFromCanvas(sourceCanvas);
+      // The engine says where the picture's empty edges end, so the canvas is not read back.
       const displayCanvas = cropCanvasByTrimInsets(sourceCanvas, trim);
       return [name, { sourceCanvas, displayCanvas, trim, size, offsetShift }] as const;
     }),
   );
-  return { drawing: { icon, frames: Object.fromEntries(frames), pixelArt, block } };
+  return { drawing: { icon, options, frames: Object.fromEntries(frames), pixelArt, block } };
 };
 
 /** What the editor knows about the sprites before they get the effects. */

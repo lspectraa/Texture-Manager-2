@@ -1,5 +1,6 @@
 // Deterministic stand-in for the Tauri backend, used by run-ui-bench.mjs.
 import { deflateSync } from "node:zlib";
+import { pngDataUrl, readSheetFrames, syntheticIcon } from "./pack-icons.mjs";
 
 function crc32(bytes) {
   let crc = ~0;
@@ -68,10 +69,129 @@ const EDITOR_FRAMES = ["01", "02", "03", "04"].flatMap((part) =>
   ["", "_2", "_glow"].map((layer) => `robot_01_${part}${layer}_001.png`),
 );
 
-export function mockData() {
+/** Pictures an effect can turn a sprite into: a slider that is dragged asks for another each time. */
+const FX_VARIANTS = 12;
+/** Icon types a Mass FX preview shows for the generated pack. */
+const FX_PREVIEW_SHEETS = ["player_01-uhd", "ship_01-uhd", "player_ball_01-uhd", "bird_01-uhd", "dart_01-uhd"];
+const FX_ICON_SIZE = 200;
+
+/**
+ * `pixels` as an effect would leave them: larger by `pad` on every side, with a flat rim around
+ * the drawing. Not what the engine draws, but a PNG of the size and kind it sends back.
+ */
+function styledPixels({ width, height, data }, pad, tint) {
+  const out = {
+    width: width + 2 * pad,
+    height: height + 2 * pad,
+    data: new Uint8ClampedArray((width + 2 * pad) * (height + 2 * pad) * 4),
+  };
+  const alphaAt = (x, y) =>
+    x < 0 || y < 0 || x >= width || y >= height ? 0 : data[(y * width + x) * 4 + 3];
+  for (let y = 0; y < out.height; y += 1) {
+    for (let x = 0; x < out.width; x += 1) {
+      const [sx, sy] = [x - pad, y - pad];
+      const at = (y * out.width + x) * 4;
+      const own = alphaAt(sx, sy);
+      if (own === 255) {
+        out.data.set(data.subarray((sy * width + sx) * 4, (sy * width + sx) * 4 + 4), at);
+        continue;
+      }
+      // A rim wherever the drawing is at most `pad` pixels away, straight or diagonal.
+      let near = own;
+      for (let reach = 1; reach <= pad && near < 255; reach += 1) {
+        near = Math.max(
+          near,
+          alphaAt(sx - reach, sy),
+          alphaAt(sx + reach, sy),
+          alphaAt(sx, sy - reach),
+          alphaAt(sx, sy + reach),
+          alphaAt(sx - reach, sy - reach),
+          alphaAt(sx + reach, sy + reach),
+        );
+      }
+      if (near > 0) {
+        out.data.set([tint[0], tint[1], tint[2], near], at);
+      }
+    }
+  }
+  return out;
+}
+
+const fxTint = (variant) => [255 - variant * 14, 120 + variant * 9, 40 + variant * 17];
+
+/** The rows and columns at each edge of `pixels` with nothing on them, as the engine counts them. */
+function emptyEdges({ width, height, data }) {
+  let [minX, minY, maxX, maxY] = [width, height, -1, -1];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] !== 0) {
+        [minX, minY, maxX, maxY] = [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)];
+      }
+    }
+  }
+  return maxX < 0
+    ? { left: 0, top: 0, right: Math.max(0, width - 1), bottom: Math.max(0, height - 1) }
+    : { left: minX, top: minY, right: width - (maxX + 1), bottom: height - (maxY + 1) };
+}
+
+/** The frames of the icon the Icon FX and secondary color cases open, with their styled pictures. */
+function editorIcon(frames, plistPath) {
+  return {
+    plistPath,
+    atlasSize: frames[0].atlasSize,
+    frames: frames.map(({ pixels: _pixels, atlasSize: _atlasSize, ...frame }) => frame),
+    pngs: Object.fromEntries(frames.map((frame) => [frame.name, pngDataUrl(frame.pixels)])),
+    styled: Object.fromEntries(
+      frames.map((frame) => [
+        frame.name,
+        Array.from({ length: FX_VARIANTS }, (_, variant) => {
+          const pixels = styledPixels(frame.pixels, 3 + variant, fxTint(variant));
+          return {
+            pngDataUrl: pngDataUrl(pixels),
+            width: pixels.width,
+            height: pixels.height,
+            trim: emptyEdges(pixels),
+          };
+        }),
+      ]),
+    ),
+  };
+}
+
+/**
+ * `realIconPlist` puts a real icon sheet in the Icon Editor cases instead of the generated one.
+ * The file is only read.
+ */
+export function mockData({ realIconPlist } = {}) {
+  const fxIcon = realIconPlist
+    ? editorIcon(readSheetFrames(realIconPlist), realIconPlist)
+    : editorIcon(syntheticIcon("player_01", FX_ICON_SIZE, 1), "/fixture/icons/player_01-uhd.plist");
+  const fxPreview = FX_PREVIEW_SHEETS.map((sheet, index) => {
+    const [primary] = syntheticIcon(sheet.replace(/-uhd$/, ""), FX_ICON_SIZE, index + 2);
+    const pad = 3 + FX_VARIANTS;
+    // Both pictures of an icon have one size, as the engine sends them.
+    const before = styledPixels(primary.pixels, pad, [0, 0, 0]);
+    for (let at = 3; at < before.data.length; at += 4) {
+      const [x, y] = [((at - 3) / 4) % before.width, Math.floor((at - 3) / 4 / before.width)];
+      const inside = x >= pad && y >= pad && x < before.width - pad && y < before.height - pad;
+      before.data[at] = inside ? primary.pixels.data[((y - pad) * primary.pixels.width + x - pad) * 4 + 3] : 0;
+    }
+    return {
+      sheet,
+      frame: primary.name,
+      width: before.width,
+      height: before.height,
+      before: pngDataUrl(before),
+      after: Array.from({ length: FX_VARIANTS }, (_, variant) =>
+        pngDataUrl(styledPixels(primary.pixels, pad, fxTint(variant))),
+      ),
+    };
+  });
   const thumbs = Array.from({ length: 48 }, (_, index) => spritePng(72, index + 1));
   const kinds = ["btn", "square01", "difficulty", "label", "portal", "block"];
   return {
+    fxIcon,
+    fxPreview,
     background: spritePng(1024, 99),
     icon: spritePng(256, 7),
     packPng: spritePng(256, 11),
@@ -120,8 +240,11 @@ export function installMock(data) {
   const listeners = new Map();
   let nextId = 1;
   const calls = [];
+  /** Per command: how often it was called and the bytes of its arguments and answers as JSON. */
+  const traffic = {};
   window.__perf = {
     calls,
+    traffic,
     emit(event, payload) {
       for (const id of listeners.get(event) ?? []) {
         callbacks.get(id)?.({ event, id, payload });
@@ -158,7 +281,62 @@ export function installMock(data) {
     }
     return data.thumbs[hash % data.thumbs.length];
   };
+  /**
+   * Which of the prepared pictures a style gets: the same one for the same options, and another
+   * one for the options asked for next, so every change of the style changes the picture.
+   */
+  const variants = new Map();
+  const variantOf = (options) => {
+    const key = JSON.stringify(options);
+    if (!variants.has(key)) {
+      variants.set(key, variants.size % data.fxPreview[0].after.length);
+    }
+    return variants.get(key);
+  };
+  const spriteTypeOf = (name) => {
+    const base = name.toLowerCase().replace(/\.png$/, "");
+    if (base.includes("_glow_")) return "glow";
+    if (base.endsWith("_extra_001") || base.endsWith("_3_001")) return "extra";
+    return base.endsWith("_2_001") ? "secondary" : "primary";
+  };
+  const isFxIcon = (plistPath) => plistPath === data.fxIcon.plistPath;
+  const iconFxResult = (sprites, options) => ({
+    sprites: sprites
+      .filter(({ name }) => options.spriteTypes[spriteTypeOf(name)] && data.fxIcon.styled[name])
+      .map(({ name }) => {
+        const { pngDataUrl, width, height, trim } = data.fxIcon.styled[name][variantOf(options)];
+        // The app before tm2-022 read the empty edges from the picture and ignores `trim`.
+        return { name, pngDataUrl, size: { width, height }, offsetShift: { x: 0, y: 0 }, trim };
+      }),
+    pixelArt: false,
+    block: 1,
+  });
+  /** The sprites the engine holds for Icon FX, by the token it gave for them. */
+  const keptIcons = new Map();
   const handlers = {
+    // As the engine does: without the pictures before the style only when told to leave them out.
+    mass_fx_preview_cmd: ({ options, includeBefore }) => ({
+      icons: data.fxPreview.map(({ after, before, ...icon }) => ({
+        ...icon,
+        before: includeBefore === false ? "" : before,
+        after: after[variantOf(options)],
+        pixelArt: false,
+        block: 1,
+        quality: "uhd",
+      })),
+    }),
+    // The command of the app before tm2-022, which got all the sprites with every request.
+    icon_fx_render_cmd: ({ sprites, options }) => iconFxResult(sprites, options),
+    icon_fx_draw_cmd: ({ sprites, token, options }) => {
+      const known = sprites ?? keptIcons.get(token);
+      if (!known) {
+        return { token, result: null };
+      }
+      const name =
+        token ?? known.map(({ name, pngDataUrl }) => `${name}:${pngDataUrl.length}`).join("|");
+      keptIcons.set(name, known);
+      return { token: name, result: iconFxResult(known, options) };
+    },
     get_app_settings: () => settings,
     save_app_settings: ({ request }) => Object.assign(settings, request),
     get_phase_defaults: () => ({
@@ -219,11 +397,13 @@ export function installMock(data) {
     icon_editor_sheet_info: ({ plistPath }) => ({
       plistPath,
       atlasPath: plistPath.replace(/\.plist$/, ".png"),
-      atlasSize: { width: 600, height: 600 },
-      frames: data.frames,
+      atlasSize: isFxIcon(plistPath) ? data.fxIcon.atlasSize : { width: 600, height: 600 },
+      frames: isFxIcon(plistPath) ? data.fxIcon.frames : data.frames,
     }),
-    icon_editor_extract_frames: () =>
-      data.frames.map((frame) => ({ name: frame.name, pngDataUrl: thumbFor(frame.name) })),
+    icon_editor_extract_frames: ({ plistPath }) =>
+      isFxIcon(plistPath)
+        ? data.fxIcon.frames.map(({ name }) => ({ name, pngDataUrl: data.fxIcon.pngs[name] }))
+        : data.frames.map((frame) => ({ name: frame.name, pngDataUrl: thumbFor(frame.name) })),
     glow_maker_preview_cmd: () => data.icon,
     generate_icon_glow_cmd: () => data.icon,
     particle_editor_preview_icon_cmd: () => ({ dataUrl: data.icon, anchorX: 128, anchorY: 128 }),
@@ -286,9 +466,18 @@ export function installMock(data) {
       if (!handler) {
         return null;
       }
+      const sent = traffic[command] ?? (traffic[command] = { calls: 0, requestBytes: 0, responseBytes: 0 });
+      sent.calls += 1;
+      // The arguments cross the IPC boundary as JSON too.
+      sent.requestBytes += JSON.stringify(args).length;
       const result = await handler(args);
+      if (result === undefined) {
+        return null;
+      }
+      const answer = JSON.stringify(result);
+      sent.responseBytes += answer.length;
       // A real reply crosses the IPC boundary as JSON, so the page parses a fresh copy.
-      return result === undefined ? null : JSON.parse(JSON.stringify(result));
+      return JSON.parse(answer);
     },
   };
 }

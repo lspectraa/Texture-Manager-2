@@ -8,13 +8,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ICON_FX_STORAGE_KEY,
-  MASS_FX_PREVIEW_DEBOUNCE_MS,
   MASS_FX_STORAGE_KEY,
   type MassFxOptions,
   type MassFxSpriteType,
 } from "../../domain/massFx";
 import { initAppI18n } from "../../i18n";
-import type { IconFxRequest, IconFxResult } from "../../services/tauriIconFx";
+import type { IconFxRequest, IconFxResult, IconFxSprite } from "../../services/tauriIconFx";
 import type { IconEditorFrameTextureUpdate } from "../../services/tauriIconEditor";
 import { IconEditorToolPanel } from "./IconEditorToolPanel";
 import {
@@ -107,6 +106,8 @@ function engine({ sprites, options }: IconFxRequest): IconFxResult {
           pngDataUrl: toDataUrl({ width, height, data }),
           size: { width, height },
           offsetShift: { x: 0, y: -1 },
+          // The edge is filled all around.
+          trim: { left: 0, top: 0, right: 0, bottom: 0 },
         };
       }),
   };
@@ -128,13 +129,35 @@ let root: Root;
 let held = false;
 let answers: ((error?: string) => Promise<void>)[] = [];
 
-const requests = (): IconFxRequest[] =>
-  mocks.invoke.mock.calls
-    .filter(([command]) => command === "icon_fx_render_cmd")
-    .map(([, request]) => request as IconFxRequest);
-const lastRequest = (): IconFxRequest => requests()[requests().length - 1];
+/** What goes to the engine: the sprites of the icon, or the token it gave for them before. */
+type DrawRequest = Omit<IconFxRequest, "sprites"> & { sprites?: IconFxSprite[]; token?: string };
 
-async function pause(ms = MASS_FX_PREVIEW_DEBOUNCE_MS + 30): Promise<void> {
+/**
+ * The sprites the engine holds, by the token it gave for them. Like the app, it holds them for
+ * longer than one test, and so does the editor's memory of what it sent.
+ */
+const kept = new Map<string, IconFxSprite[]>();
+/** The token of every set of sprites the engine has seen. */
+const tokens = new Map<string, string>();
+const tokenOf = (sprites: IconFxSprite[]): string => {
+  const key = JSON.stringify(sprites);
+  const token = tokens.get(key) ?? `sprites-${tokens.size + 1}`;
+  tokens.set(key, token);
+  return token;
+};
+/** What the engine was asked to draw, the sprites of a token looked up. */
+let drawn: IconFxRequest[] = [];
+
+const requests = (): IconFxRequest[] => drawn;
+const lastRequest = (): IconFxRequest => requests()[requests().length - 1];
+/** The requests that carried sprites and not just their token. */
+const requestsWithSprites = (): DrawRequest[] =>
+  mocks.invoke.mock.calls
+    .filter(([command, request]) => command === "icon_fx_draw_cmd" && (request as DrawRequest).sprites)
+    .map(([, request]) => request as DrawRequest);
+
+/** Lets the answers that are ready reach the editor. The preview itself waits for no time. */
+async function pause(ms = 30): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
@@ -225,19 +248,31 @@ beforeEach(async () => {
   stubBrowser();
   held = false;
   answers = [];
+  drawn = [];
   Object.values(mocks).forEach((mock) => mock.mockReset());
-  mocks.invoke.mockImplementation((command: string, request: IconFxRequest) => {
-    if (command !== "icon_fx_render_cmd") {
+  mocks.invoke.mockImplementation((command: string, { sprites, token, ...rest }: DrawRequest) => {
+    if (command !== "icon_fx_draw_cmd") {
       return Promise.resolve(undefined);
     }
+    const known = sprites ?? kept.get(token ?? "");
+    if (!known) {
+      // The engine has let go of these sprites and wants them again.
+      return Promise.resolve({ token, result: null });
+    }
+    const request: IconFxRequest = { ...rest, sprites: known };
+    const answer = (): { token: string; result: IconFxResult } => {
+      kept.set(tokenOf(known), known);
+      return { token: tokenOf(known), result: engine(request) };
+    };
+    drawn.push(request);
     if (!held) {
-      return Promise.resolve(engine(request));
+      return Promise.resolve(answer());
     }
     return new Promise((resolve, reject) => {
       answers.push(async (error) => {
         await act(async () => {
           if (error) reject(error);
-          else resolve(engine(request));
+          else resolve(answer());
           await settle();
         });
       });
@@ -355,9 +390,12 @@ describe("Icon FX in the Icon Editor", () => {
   it("applies what the preview shows, in the same place, and saves the engine's own picture", async () => {
     await openWithStroke();
     const preview = onStage("player_01_001.png");
+    const asked = requests().length;
     await click("Apply to icon");
     expect(onStage("player_01_001.png")).toEqual(preview);
     expect(notice()).toBe("Effects applied. Save the icon to keep them.");
+    // What the preview shows is what gets applied: the engine does not draw it a second time.
+    expect(requests()).toHaveLength(asked);
     // The preview must not draw the effects a second time.
     await pause();
     expect(onStage("player_01_001.png")).toEqual(preview);
@@ -421,8 +459,7 @@ describe("Icon FX in the Icon Editor", () => {
     const before = drawing(["#W", "W#"]);
     imageDecoding.hold = true;
     await act(async () => button("Apply to icon").click());
-    // The drawing for Apply itself, then the snapshot it committed.
-    await act(async () => imageDecoding.release());
+    // Apply takes the drawing of the preview, so only the snapshot it committed is decoded.
     expect(imageDecoding.waiting).toHaveLength(1);
     await click("Undo");
     await act(async () => imageDecoding.release());
@@ -475,23 +512,68 @@ describe("Icon FX in the Icon Editor", () => {
     expect(sprites[0].spriteOffset).toEqual({ x: 2, y: -2.5 });
   });
 
-  it("asks the engine once the user pauses, and only the last answer counts", async () => {
+  it("asks the engine at once, one question at a time, and ends on the style that is set", async () => {
     await openSheet(ICON);
     await click("Icon FX");
     held = true;
     await toggle("Switch Stroke on or off");
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
     await setStrokeSize(4);
     await setStrokeSize(5);
-    await pause();
-    expect(requests().map(({ options }) => strokeSize(options))).toEqual([5]);
+    await pause(1000);
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
 
-    await setStrokeSize(8);
+    // The answer is shown, and once the page has painted it the next question goes out. That
+    // one is about the last change.
+    await answers[0]();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3]);
     await pause();
-    expect(requests()).toHaveLength(2);
-    // The newer answer comes first, the older one after it.
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3, 5]);
+    await setStrokeSize(8);
+    await answers[1]();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 5));
+    await pause();
+    await answers[2]();
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 8));
+    await pause(1000);
+    expect(requests()).toHaveLength(3);
+  });
+
+  it("sends the sprites of the icon once, and after that only the style", async () => {
+    const icon: Record<string, SheetFrame> = { "player_09_001.png": { rows: ["W##W"] } };
+    await openWithStroke(icon);
+    const sent = requestsWithSprites().length;
+    expect(sent).toBeGreaterThan(0);
+    for (const size of [4, 5, 6]) {
+      await setStrokeSize(size);
+      await pause();
+      expect(onStage("player_09_001.png").png).toBe(styled(["W##W"], size));
+    }
+    expect(requestsWithSprites()).toHaveLength(sent);
+    // The request names the sprites and has none of their pixels.
+    expect(JSON.stringify(mocks.invoke.mock.lastCall)).not.toContain("data:image/png");
+
+    // The engine lets go of the sprites. The editor sends them again and shows the same picture.
+    kept.clear();
+    await setStrokeSize(7);
+    await pause();
+    expect(requestsWithSprites()).toHaveLength(sent + 1);
+    expect(onStage("player_09_001.png").png).toBe(styled(["W##W"], 7));
+  });
+
+  it("draws the style that is set when Apply comes before the preview has caught up", async () => {
+    await openWithStroke();
+    held = true;
+    await setStrokeSize(6);
+    // The stage still shows the stroke of 3 px. That is not what Apply may take.
+    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 3));
+    await act(async () => button("Apply to icon").click());
+    expect(requests().map(({ options }) => strokeSize(options))).toEqual([3, 6, 6]);
     await answers[1]();
     await answers[0]();
-    expect(onStage("player_01_001.png").png).toBe(styled(SPRITE, 8));
+    expect(notice()).toBe("Effects applied. Save the icon to keep them.");
+    expect((await save()).sprites.map(({ pngDataUrl }) => pngDataUrl)).toEqual([styled(SPRITE, 6)]);
   });
 
   it("never shows the effects of one icon on another", async () => {
@@ -503,9 +585,11 @@ describe("Icon FX in the Icon Editor", () => {
     // The same frame name in another file, opened while the engine draws the first icon.
     await openSheet(other, "/game/icons/player_02-uhd.plist");
     expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
+    expect(lastRequest().sheet).toBe("player_01-uhd");
     await answers[0]();
     expect(onStage("player_01_001.png").png).toBe(drawing(["W#W"]));
 
+    // The new icon was asked about once the engine was done with the old one.
     await pause();
     expect(lastRequest().sheet).toBe("player_02-uhd");
     await answers[1]();
@@ -514,6 +598,8 @@ describe("Icon FX in the Icon Editor", () => {
 
   it("does not put the effects on an icon that was opened in the meantime", async () => {
     await openWithStroke();
+    // Without a preview there is no drawing to take, so Apply asks the engine.
+    await toggle("Show preview");
     held = true;
     await click("Apply to icon");
     expect(button("Applying…").disabled).toBe(true);
@@ -588,7 +674,8 @@ describe("Icon FX in the Icon Editor", () => {
     await openSheet(ICON);
     await click("Glow");
     await toggleGeneratedGlow();
-    await pause();
+    // Glow Maker waits for a pause of its own before it draws.
+    await pause(230);
     await click("Icon FX");
     await toggle("Switch Stroke on or off");
     await toggle("Glow");

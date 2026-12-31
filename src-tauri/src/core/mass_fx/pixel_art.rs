@@ -5,6 +5,7 @@
 //! stroke adds is as hard as the art's.
 
 use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 
 use image::RgbaImage;
 use plist::Value;
@@ -311,15 +312,7 @@ pub fn style_shown_sprites(
             .map(|(_, sprite)| sprite)
     };
     let pixel_art = detect_pixel_art(to_style(), mode);
-
-    let mut styled_pixels = 0u64;
-    for sprite in to_style() {
-        let cost = frame_cost(sprite, style, pixel_scale, pixel_art);
-        styled_pixels = styled_pixels.saturating_add(cost.styled_pixels);
-        if cost.drawing_bytes > DRAWING_BUDGET_BYTES || styled_pixels > MAX_STYLED_SHEET_PIXELS {
-            return Err(StyleTooLarge);
-        }
-    }
+    check_limits(to_style(), style, pixel_scale, pixel_art)?;
 
     let grown: Vec<(&String, Padding)> = sprites
         .par_iter_mut()
@@ -331,17 +324,153 @@ pub fn style_shown_sprites(
         })
         .collect();
     for (name, padding) in &grown {
-        if let Some(frame) = frame_dict_mut(plist_root, name) {
-            shift_sprite_offset(
-                frame,
-                -(padding.left as f32),
-                -(padding.top as f32),
-                -(padding.right as f32),
-                -(padding.bottom as f32),
-            );
-        }
+        keep_in_place(plist_root, name, *padding);
     }
     Ok((pixel_art, grown.len()))
+}
+
+/// Refuses the frames of a sheet that would go over one of the limits of [`super::memory`] with
+/// `style`. `frames` are the ones a run styles, cleared of loose pixels.
+fn check_limits<'a>(
+    frames: impl IntoIterator<Item = &'a RgbaImage>,
+    style: &MassFxStyle,
+    pixel_scale: f32,
+    pixel_art: PixelArt,
+) -> Result<(), StyleTooLarge> {
+    let mut styled_pixels = 0u64;
+    for sprite in frames {
+        let cost = frame_cost(sprite, style, pixel_scale, pixel_art);
+        styled_pixels = styled_pixels.saturating_add(cost.styled_pixels);
+        if cost.drawing_bytes > DRAWING_BUDGET_BYTES || styled_pixels > MAX_STYLED_SHEET_PIXELS {
+            return Err(StyleTooLarge);
+        }
+    }
+    Ok(())
+}
+
+/// Moves the `spriteOffset` of the frame `name` by what it grew by, so that the icon keeps its
+/// place in the game.
+fn keep_in_place(plist_root: &mut Value, name: &str, padding: Padding) {
+    if let Some(frame) = frame_dict_mut(plist_root, name) {
+        shift_sprite_offset(
+            frame,
+            -(padding.left as f32),
+            -(padding.top as f32),
+            -(padding.right as f32),
+            -(padding.bottom as f32),
+        );
+    }
+}
+
+/// How many ways of reading a sheet's grid [`KeptSheet`] remembers. The four sprite types and the
+/// two modes that look for a grid give 32.
+const KEPT_GRIDS_MAX: usize = 32;
+
+/// The frames of one sheet, kept while a style that is drawn on them again and again changes.
+///
+/// A preview draws the same frames for every step of a slider. What does not depend on the style
+/// is worked out once here: the frames cleared of loose pixels, and the grid of the sheet for
+/// each set of frames a run would style. [`KeptSheet::styled`] then draws what
+/// [`style_shown_sprites`] draws, without a copy of the frames it does not draw.
+pub struct KeptSheet {
+    frames: BTreeMap<String, RgbaImage>,
+    cleared: OnceLock<BTreeMap<String, RgbaImage>>,
+    /// The grid found for the frames a run styles: `true` marks a frame it skips.
+    grids: Mutex<Vec<(Vec<bool>, PixelArtMode, PixelArt)>>,
+}
+
+impl KeptSheet {
+    pub fn new(frames: BTreeMap<String, RgbaImage>) -> Self {
+        Self {
+            frames,
+            cleared: OnceLock::new(),
+            grids: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// The frames as they are in the sheet.
+    pub fn frames(&self) -> &BTreeMap<String, RgbaImage> {
+        &self.frames
+    }
+
+    /// Every frame cleared of loose pixels. Clearing a frame does not depend on the others, so a
+    /// frame a run skips is simply not taken from here.
+    ///
+    /// The first to ask clears the frames, on its own thread, while the others wait for it. It
+    /// must not share the work with the thread pool: a thread of the pool that waits for its
+    /// share takes up other work meanwhile, and that can be another question to this very sheet,
+    /// which then waits for the thread it runs on.
+    fn cleared(&self) -> &BTreeMap<String, RgbaImage> {
+        self.cleared.get_or_init(|| {
+            let mut cleared = self.frames.clone();
+            cleared
+                .values_mut()
+                .for_each(clear_orthogonally_isolated_pixels_in_place);
+            cleared
+        })
+    }
+
+    fn pixel_art(&self, skipped: &[bool], mode: PixelArtMode) -> PixelArt {
+        if mode == PixelArtMode::Off {
+            return PixelArt::SMOOTH;
+        }
+        let known = |grids: &Vec<(Vec<bool>, PixelArtMode, PixelArt)>| {
+            let same = |(of, with, _): &&(Vec<bool>, PixelArtMode, PixelArt)| of == skipped && *with == mode;
+            grids.iter().find(same).map(|(_, _, found)| *found)
+        };
+        let grids = || self.grids.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(found) = known(&grids()) {
+            return found;
+        }
+        let styled = self.cleared().values().zip(skipped).filter(|(_, skip)| !**skip);
+        let found = detect_pixel_art(styled.map(|(sprite, _)| sprite), mode);
+        let mut grids = grids();
+        if known(&grids).is_none() {
+            if grids.len() >= KEPT_GRIDS_MAX {
+                grids.clear();
+            }
+            grids.push((skipped.to_vec(), mode, found));
+        }
+        found
+    }
+
+    /// The frames [`style_shown_sprites`] draws, drawn the same: those `skip` lets through and
+    /// `shown` names, with `style` on them. The `spriteOffset` of each in `plist_root` is moved
+    /// along. The second value is how the sheet was read.
+    ///
+    /// Nothing is drawn when the sheet would go over one of the limits of [`super::memory`].
+    pub fn styled(
+        &self,
+        plist_root: &mut Value,
+        style: &MassFxStyle,
+        pixel_scale: f32,
+        mode: PixelArtMode,
+        skip: impl Fn(&str) -> bool + Sync,
+        shown: impl Fn(&str) -> bool + Sync,
+    ) -> Result<(BTreeMap<String, RgbaImage>, PixelArt), StyleTooLarge> {
+        use rayon::prelude::*;
+
+        let cleared = self.cleared();
+        let skipped: Vec<bool> = cleared.keys().map(|name| skip(name)).collect();
+        let pixel_art = self.pixel_art(&skipped, mode);
+        let to_style = || cleared.iter().zip(&skipped).filter(|(_, skip)| !**skip);
+        check_limits(to_style().map(|((_, sprite), _)| sprite), style, pixel_scale, pixel_art)?;
+
+        let wanted: Vec<(&String, &RgbaImage)> = to_style()
+            .map(|(frame, _)| frame)
+            .filter(|(name, _)| shown(name))
+            .collect();
+        let drawn: Vec<(&String, Styled)> = wanted
+            .into_par_iter()
+            .map(|(name, sprite)| (name, render_sprite(sprite, style, pixel_scale, pixel_art)))
+            .collect();
+        let mut frames = BTreeMap::new();
+        for (name, styled) in drawn {
+            keep_in_place(plist_root, name, styled.padding);
+            frames.insert(name.clone(), styled.image);
+        }
+        Ok((frames, pixel_art))
+    }
 }
 
 #[cfg(test)]
@@ -526,5 +655,127 @@ mod tests {
         assert_eq!(sprites["player_01_glow_001.png"], before["player_01_glow_001.png"]);
         assert!(sprites["player_01_001.png"].width() > before["player_01_001.png"].width());
         assert!(sprites["player_01_2_001.png"].width() > before["player_01_2_001.png"].width());
+    }
+
+    /// A sheet of two icons: blocks with a loose pixel beside them, a soft disc, a glow, and a
+    /// frame of another icon. Every frame has an entry in the plist.
+    fn two_icon_sheet() -> (BTreeMap<String, RgbaImage>, Value) {
+        let mut blocks = blocky(8, 3, 4);
+        blocks.put_pixel(1, 1, Rgba([255, 255, 0, 255]));
+        let frames = BTreeMap::from([
+            ("icon_01_001.png".to_string(), blocks),
+            ("icon_01_2_001.png".to_string(), soft_disc(21)),
+            ("icon_01_glow_001.png".to_string(), blocky(9, 3, 2)),
+            ("other_02_001.png".to_string(), soft_disc(15)),
+        ]);
+        let entries = frames
+            .keys()
+            .map(|name| (name.clone(), Value::Dictionary(plist::Dictionary::new())));
+        let root = plist::Dictionary::from_iter([(
+            "frames".to_string(),
+            Value::Dictionary(plist::Dictionary::from_iter(entries)),
+        )]);
+        (frames, Value::Dictionary(root))
+    }
+
+    #[test]
+    fn a_kept_sheet_draws_what_styling_the_sheet_draws() {
+        let (frames, plist) = two_icon_sheet();
+        let kept = KeptSheet::new(frames.clone());
+        let skips: [fn(&str) -> bool; 3] = [
+            |_| false,
+            |name| name.contains("_glow_"),
+            |name| name.contains("_2_") || name.starts_with("other"),
+        ];
+        let shows: [fn(&str) -> bool; 2] = [|_| true, |name| name.starts_with("icon_01")];
+        let modes = [PixelArtMode::Auto, PixelArtMode::On, PixelArtMode::Off];
+        // Twice, so that the second round reads what the first one remembered.
+        for round in 0..2 {
+            for (skip, shown) in skips.iter().flat_map(|skip| shows.iter().map(move |shown| (skip, shown))) {
+                for mode in modes {
+                    let style = stroke_style(2);
+                    let (mut all, mut plist_all) = (frames.clone(), plist.clone());
+                    let (pixel_art, count) =
+                        style_shown_sprites(&mut all, &mut plist_all, &style, 0.5, mode, skip, shown)
+                            .expect("within the limits");
+                    let mut plist_kept = plist.clone();
+                    let (drawn, kept_art) = kept
+                        .styled(&mut plist_kept, &style, 0.5, mode, skip, shown)
+                        .expect("within the limits");
+                    let case = format!("round {round}, {mode:?}");
+                    assert_eq!(kept_art, pixel_art, "{case}");
+                    assert_eq!(drawn.len(), count, "{case}");
+                    assert_eq!(plist_kept, plist_all, "{case}");
+                    for (name, image) in &all {
+                        let styled = !skip(name) && shown(name);
+                        assert_eq!(drawn.contains_key(name), styled, "{case}, {name}");
+                        if let Some(drawn) = drawn.get(name) {
+                            assert_eq!(drawn, image, "{case}, {name}");
+                        }
+                    }
+                }
+            }
+        }
+        // The frames themselves are as they were: loose pixel and all.
+        assert_eq!(kept.frames(), &frames);
+    }
+
+    #[test]
+    fn many_threads_of_the_pool_can_ask_a_new_kept_sheet_at_once() {
+        use rayon::prelude::*;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        // Two previews that overlap ask the same sheet from threads of the pool. Whichever is
+        // first clears the frames while the others wait for it.
+        let (done, waiting) = mpsc::channel();
+        std::thread::spawn(move || {
+            let style = stroke_style(1);
+            for _ in 0..200 {
+                let frames = (0..24).map(|at| (format!("icon_{at:02}_001.png"), soft_disc(9)));
+                let kept = KeptSheet::new(frames.collect());
+                let entries = kept.frames().keys().cloned();
+                let entries = entries.map(|name| (name, Value::Dictionary(plist::Dictionary::new())));
+                let plist = Value::Dictionary(plist::Dictionary::from_iter([(
+                    "frames".to_string(),
+                    Value::Dictionary(plist::Dictionary::from_iter(entries)),
+                )]));
+                let drawn: Vec<usize> = (0..16)
+                    .into_par_iter()
+                    .map(|_| {
+                        let mut plist = plist.clone();
+                        let mode = PixelArtMode::Auto;
+                        let all = kept.styled(&mut plist, &style, 1.0, mode, |_| false, |_| true);
+                        all.expect("within the limits").0.len()
+                    })
+                    .collect();
+                assert_eq!(drawn, vec![24; 16]);
+            }
+            done.send(()).expect("the test still waits");
+        });
+        let finished = waiting.recv_timeout(Duration::from_secs(120));
+        assert!(finished.is_ok(), "the threads wait for each other and never finish");
+    }
+
+    #[test]
+    fn a_kept_sheet_is_over_a_limit_when_the_sheet_is() {
+        let (frames, plist) = two_icon_sheet();
+        let kept = KeptSheet::new(frames.clone());
+        let huge = MassFxStyle {
+            effects: vec![Effect::Stroke(StrokeEffect {
+                size: u16::MAX,
+                ..StrokeEffect::default()
+            })],
+            ..MassFxStyle::default()
+        };
+        let mode = PixelArtMode::Off;
+        let (mut all, mut plist_all) = (frames, plist.clone());
+        let whole = style_shown_sprites(&mut all, &mut plist_all, &huge, 1.0, mode, |_| false, |_| true);
+        assert_eq!(whole.err(), Some(StyleTooLarge));
+        // Also when the frame that is over the limit is not one of those that are shown.
+        let mut plist_kept = plist.clone();
+        let some = kept.styled(&mut plist_kept, &huge, 1.0, mode, |_| false, |name| name.starts_with("other"));
+        assert_eq!(some.err(), Some(StyleTooLarge));
+        assert_eq!(plist_kept, plist);
     }
 }

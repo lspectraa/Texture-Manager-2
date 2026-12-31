@@ -20,7 +20,7 @@ use super::batch::styled_dir_of;
 use super::memory::{StyleTooLarge, STYLE_TOO_LARGE_MESSAGE};
 use super::pixel_art::{render_sprite, style_sheet_sprites, style_shown_sprites, PixelArt};
 use super::render::{draw_padded, style_extent, Padding, RenderOptions, Styled};
-use super::preview::mass_fx_preview;
+use super::preview::{mass_fx_preview, mass_fx_preview_of, MassFxPreview, MassFxPreviewIcon};
 use super::sprite_types::{SpriteType, StyledSpriteTypes};
 use super::style::{
     BevelEmbossEffect, BevelStyle, BlendMode, ColorOverlayEffect, Effect, EffectKind, GlowEffect,
@@ -830,6 +830,102 @@ fn the_preview_shows_what_a_run_writes() {
     let (bx, by, bw, bh) = occupied_bounds(&before).expect("before");
     let middle = after.get_pixel(bx + bw / 2, by + bh / 2);
     assert_eq!(middle.0, [255, 180, 40, 255]);
+}
+
+#[test]
+fn a_preview_that_leaves_the_before_pictures_out_draws_the_same_icons() {
+    let pack = synthetic_pack("preview-after-only");
+    let layout = layout_without_geometry_dash(pack.scratch.path());
+    let options = options_with(vec![stroke(4, [255, 0, 0]), shadow(6, 5)]);
+    let both = mass_fx_preview(&pack.pack, &options, true, &layout).expect("preview");
+    let after_only =
+        mass_fx_preview_of(&pack.pack, &options, false, &layout, false).expect("preview");
+    assert_eq!(after_only.icons.len(), both.icons.len());
+    assert!(!both.icons.is_empty());
+    for (shown, whole) in after_only.icons.iter().zip(&both.icons) {
+        assert!(shown.before.is_empty(), "{}", shown.sheet);
+        assert!(!whole.before.is_empty(), "{}", whole.sheet);
+        // Everything else is the same: the styled picture, its size, how the sheet was read.
+        let with_before = MassFxPreviewIcon {
+            before: whole.before.clone(),
+            ..shown.clone()
+        };
+        assert_eq!(&with_before, whole);
+    }
+}
+
+#[test]
+fn a_preview_drawn_from_what_the_last_one_kept_is_the_one_drawn_from_disk() {
+    let pack = synthetic_pack("preview-kept");
+    let layout = layout_without_geometry_dash(pack.scratch.path());
+    // Styles that grow the frames by different amounts, so the picture without the style moves
+    // on its canvas from one to the next; and sprite types and pixel art modes, which change the
+    // frames a sheet's grid is read from.
+    let mut steps = vec![
+        options_with(vec![stroke(4, [255, 0, 0])]),
+        options_with(vec![stroke(4, [0, 0, 255])]),
+        options_with(vec![stroke(9, [255, 0, 0]), shadow(30, 12)]),
+        options_with(vec![shadow(6, 5)]),
+    ];
+    let mut no_secondary = steps[0].clone();
+    no_secondary.sprite_types.secondary = false;
+    let mut no_glow = steps[2].clone();
+    no_glow.sprite_types.glow = false;
+    let mut as_pixel_art = steps[0].clone();
+    as_pixel_art.pixel_art = PixelArtMode::On;
+    steps.extend([no_secondary, no_glow, as_pixel_art]);
+    // Each one asked for in turn without a reload, twice over, and then read from disk again.
+    let kept: Vec<MassFxPreview> = steps
+        .iter()
+        .chain(steps.iter())
+        .map(|options| mass_fx_preview(&pack.pack, options, false, &layout).expect("preview"))
+        .collect();
+    for (index, options) in steps.iter().enumerate() {
+        let fresh = mass_fx_preview(&pack.pack, options, true, &layout).expect("preview");
+        assert!(!fresh.icons.is_empty());
+        assert_eq!(kept[index], fresh, "step {index}");
+        assert_eq!(kept[index + steps.len()], fresh, "step {index}, the second time");
+    }
+}
+
+#[test]
+fn previews_asked_for_at_the_same_time_are_each_the_one_asked_for_alone() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    // The tool has one question out at a time, but a tool that is opened again while its first
+    // question is out asks at once, and so does every test of this file.
+    let pack = synthetic_pack("preview-at-once");
+    let layout = layout_without_geometry_dash(pack.scratch.path());
+    let steps = [
+        options_with(vec![stroke(4, [255, 0, 0])]),
+        options_with(vec![stroke(9, [0, 0, 255]), shadow(30, 12)]),
+        options_with(vec![shadow(6, 5)]),
+    ];
+    let alone: Vec<MassFxPreview> = steps
+        .iter()
+        .map(|options| mass_fx_preview(&pack.pack, options, true, &layout).expect("preview"))
+        .collect();
+    assert!(alone.iter().all(|preview| !preview.icons.is_empty()));
+
+    let (done, waiting) = mpsc::channel();
+    for round in 0..12 {
+        let (pack_dir, layout, steps) = (pack.pack.clone(), layout.clone(), steps.clone());
+        let done = done.clone();
+        std::thread::spawn(move || {
+            let step = round % steps.len();
+            // The first round reads the pack again, so that the others meet sheets nobody has
+            // drawn from yet.
+            let preview = mass_fx_preview(&pack_dir, &steps[step], round == 0, &layout);
+            done.send((step, preview.expect("preview"))).expect("the test still waits");
+        });
+    }
+    for _ in 0..12 {
+        let (step, preview) = waiting
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the previews wait for each other and never finish");
+        assert_eq!(preview, alone[step], "step {step}");
+    }
 }
 
 #[test]

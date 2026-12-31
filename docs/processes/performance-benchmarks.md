@@ -30,4 +30,25 @@ node scripts/perf/run-ui-bench.mjs --out <results.json>
 
 This loads `dist/` in headless Chromium with a mocked backend (`scripts/perf/ui-mock.mjs`) and reports main-thread, script, and style and layout time for each case. `--dist <folder>` measures another build. `--shots <folder>` saves one screenshot per case to compare the look of two builds. `--profile` prints the script time per function; use it with a build made by `npx vite build --minify false`, and do not compare its times with a normal run. `--browser <file>` uses an installed Chromium instead of the one Playwright expects. Chromium is close to WebView2 on Windows. It is not WebKit, so check macOS and Linux in the real app.
 
+`--icon <plist>` opens a real icon sheet in the Icon FX and secondary color cases instead of the generated one. The file is only read.
+
+The backend is a mock, so a UI case measures the frontend only: how long it takes from a change to the picture on screen, how many requests go out and how large they are, and how many pictures are shown while a slider is dragged. Headless Chromium draws in software, so the time one frame takes says little about a real window.
+
+## Mass FX, Icon FX and the secondary color
+
+- Rust cases `mass_fx_run_*` (a whole run), `mass_fx_preview_*` (the preview: cold, and each step of a dragged slider), `icon_fx_*` (Icon FX: a dragged slider, Apply and save) and `mass_fx_style_sweep` (every option of the Layer Style dialog, digested). With `--packs` the same on every pack that has icons.
+- A case named `*_shown`, `*_token` or `*_drawn` asks as the tool asks since tm2-022: without the pictures before the style, with a token in place of the sprites, with Apply taking the drawing of the preview. The case without the suffix asks as the tool did before (both pictures, all sprites with every request, a second render on Apply). Compare a `*_token` or `*_drawn` case with the case without the suffix: same digest, less work. A `*_shown` case has another digest, because the pictures that are left out are not in it.
+- UI cases `ui_massfx_*`, `ui_iconfx_*` and `ui_editor_secondary`. The mock answers the Icon FX command of the app before tm2-022 (`icon_fx_render_cmd`) and the one since (`icon_fx_draw_cmd`), so one script measures both builds.
+- The secondary color generator runs in Node, without a browser:
+
+```
+node scripts/perf/run-secondary-bench.mjs --out <results.json> [--packs <folder>] [--source <generator .ts>]
+```
+
+`--source` measures another version of the generator, for example a copy of the file from before the change. Equal digests mean every generated secondary is pixel for pixel the same.
+
+## On a machine that other jobs use
+
+A pass of one build followed by a pass of the other measures the other jobs: in tm2-022 a case whose code had not changed came out twice as slow in the second pass. Run the two builds in turns instead, one process each per case (`--bin`, `--dist` or `--source` with `--runs 1 --only <case>`), start a process only while the machine is quiet, and report the fastest sample next to the median. Keep a few cases whose code did not change in the run: their "speedup" shows how much the numbers move by themselves.
+
 When you change a case, take new "before" numbers. Numbers from two versions of a case are not comparable.

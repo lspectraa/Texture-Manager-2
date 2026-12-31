@@ -10,8 +10,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
-use crate::core::mass_fx::icon::{render_icon_fx, IconFxResult, IconFxSprite};
-use crate::core::mass_fx::preview::{mass_fx_preview, MassFxPreview};
+use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
+use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
 use crate::core::mass_fx::style::{normalize_options as normalize_mass_fx_options, MassFxOptions};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
@@ -1157,6 +1157,7 @@ async fn mass_fx_preview_cmd(
     input_dir: String,
     options: MassFxOptions,
     refresh: Option<bool>,
+    include_before: Option<bool>,
     game_files: tauri::State<'_, GameFilesState>,
 ) -> Result<MassFxPreview, String> {
     let layout = game_files.snapshot();
@@ -1166,11 +1167,14 @@ async fn mass_fx_preview_cmd(
             .map_err(|err| err.to_string())?;
         crate::core::safe_fs::ensure_user_directory_path(&input).map_err(|err| err.to_string())?;
         let options = normalize_mass_fx_options(options).map_err(|err| err.to_string())?;
-        mass_fx_preview(
+        // The pictures without the style are left out only for a view that says it has no use
+        // for them.
+        mass_fx_preview_of(
             &input,
             &options,
             refresh.unwrap_or(false),
             &layout,
+            include_before.unwrap_or(true),
         )
         .map_err(|err| err.to_string())
     })
@@ -1178,15 +1182,18 @@ async fn mass_fx_preview_cmd(
 }
 
 /// Icon FX. `sheet` is only the name of the open sheet, which tells its quality; no file is touched.
+/// The icon is `sprites`, or the sprites an earlier answer named with `token`.
 #[tauri::command]
-async fn icon_fx_render_cmd(
+async fn icon_fx_draw_cmd(
     sheet: String,
-    sprites: Vec<IconFxSprite>,
+    sprites: Option<Vec<IconFxSprite>>,
+    token: Option<String>,
     options: MassFxOptions,
-) -> Result<IconFxResult, String> {
+) -> Result<IconFxAnswer, String> {
     run_blocking(move || {
         let options = normalize_mass_fx_options(options).map_err(|err| err.to_string())?;
-        render_icon_fx(&sheet, &sprites, &options).map_err(|err| err.to_string())
+        draw_icon_fx(&sheet, sprites.as_deref(), token.as_deref(), &options)
+            .map_err(|err| err.to_string())
     })
     .await
 }
@@ -1322,7 +1329,7 @@ pub fn run() {
             generate_icon_glow_cmd,
             glow_maker_preview_cmd,
             mass_fx_preview_cmd,
-            icon_fx_render_cmd,
+            icon_fx_draw_cmd,
             particle_editor_preview_icon_cmd,
             particle_editor_sheet_frame_cmd,
             icon_editor_sheet_info,

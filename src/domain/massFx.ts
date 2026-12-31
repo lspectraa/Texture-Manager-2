@@ -415,8 +415,11 @@ export function massFxStyleDoesSomething(style: MassFxStyle): boolean {
   );
 }
 
-/** Wait this long after the last change before asking the engine for a new preview. */
-export const MASS_FX_PREVIEW_DEBOUNCE_MS = 200;
+/**
+ * A preview says that it is being drawn only once one answer of the engine has taken this long.
+ * A quicker answer just replaces the picture, so nothing blinks while a slider is dragged.
+ */
+export const MASS_FX_PREVIEW_BUSY_AFTER_MS = 200;
 
 /** True when at least one kind of sprite gets the style. */
 export function hasMassFxSpriteType(options: MassFxOptions): boolean {

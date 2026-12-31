@@ -19,8 +19,8 @@ Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upsca
 | `tauriIconGlow.ts` / `tauriGlowMaker.ts` | Glow previews | [[architecture]] |
 | `tauriGeodeButtons.ts` | Template index/preview + `get_game_files_layout` | [[architecture]] |
 | `tauriMenuRecolor.ts` | `menu_recolor_default_input_cmd` (cached menu sheets and standalone PNGs; reuses that cache on open, including when Geometry Dash is not detected), discover, thumbs. Run uses `run_operation` | [[architecture]] |
-| `tauriMassFx.ts` | `mass_fx_preview_cmd`: the first icon of every type in the pack before and after the style, drawn by the code a run uses. Read-only. Run uses `run_operation` | [[architecture]] |
-| `tauriIconFx.ts` | `icon_fx_render_cmd`: the sprites of the icon open in the Icon Editor with a Mass FX style applied. Gets and returns PNG data; opens and writes no file | [[architecture]] |
+| `tauriMassFx.ts` | `mass_fx_preview_cmd`: the first icon of every type in the pack before and after the style, drawn by the code a run uses. `includeBefore: false` leaves the pictures before the style out (`before` is then empty); the tool asks for them only in a view that shows them. Read-only. Run uses `run_operation` | [[architecture]] |
+| `tauriIconFx.ts` | `icon_fx_draw_cmd`: the sprites of the icon open in the Icon Editor with a Mass FX style applied. Gets the sprites as PNG data once and answers with a `token` for them; later requests send only the token, and `result: null` asks for the sprites again. Returns PNG data with each picture's empty edges (`trim`); opens and writes no file | [[architecture]] |
 | `tauriParticleEditor.ts` | Particle open/save/texture/preview | [[architecture]] |
 | `tauriPicker.ts` | Android SAF / desktop dialogs | [[architecture]] |
 | `tauriMobileFs.ts` | Import, allocate output, zip export | [[architecture]] |

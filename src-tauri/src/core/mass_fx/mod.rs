@@ -11,6 +11,7 @@ pub mod pattern;
 pub mod pixel_art;
 pub mod preview;
 pub mod raster;
+mod recent;
 pub mod render;
 pub mod sprite_types;
 pub mod style;
@@ -19,6 +20,8 @@ pub mod style;
 mod defaults_tests;
 #[cfg(test)]
 mod icon_tests;
+#[cfg(test)]
+mod identity_tests;
 #[cfg(test)]
 mod pack_tests;
 #[cfg(test)]

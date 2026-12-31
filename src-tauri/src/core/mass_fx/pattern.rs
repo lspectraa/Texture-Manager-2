@@ -6,6 +6,7 @@
 use std::sync::OnceLock;
 
 use super::blend::hash01;
+use super::raster::floor_exact;
 use super::style::{PatternFill, PatternKind};
 
 /// A square tile of grey values in 0..1.
@@ -127,14 +128,14 @@ impl PatternSampler {
         let x = px - self.anchor.0;
         let y = py - self.anchor.1;
         if self.exact {
-            return self.texel(x.floor() as i64, y.floor() as i64);
+            return self.texel(floor_exact(x) as i64, floor_exact(y) as i64);
         }
         // A positive angle turns the tiling counterclockwise on screen, where rows run down.
         let u = (x * self.cos - y * self.sin) * self.inverse_scale;
         let v = (x * self.sin + y * self.cos) * self.inverse_scale;
         // Texel centres sit on the half; the four around the point are mixed.
         let (fu, fv) = (u - 0.5, v - 0.5);
-        let (x0, y0) = (fu.floor(), fv.floor());
+        let (x0, y0) = (floor_exact(fu), floor_exact(fv));
         let (ax, ay) = (fu - x0, fv - y0);
         let (x0, y0) = (x0 as i64, y0 as i64);
         let top = self.texel(x0, y0) * (1.0 - ax) + self.texel(x0 + 1, y0) * ax;
