@@ -326,7 +326,7 @@ pub fn geode_dirs(
 
 /// The relative folder a mod's sheet is written to in a pack: the mod's id, as Geode's texture
 /// loader expects.
-pub fn output_folder(sheet: &GeodeSheet) -> &Path {
+pub fn pack_folder(sheet: &GeodeSheet) -> &Path {
     Path::new(&sheet.mod_id)
 }
 
@@ -491,7 +491,7 @@ mod tests {
         let blank = &found[1];
         assert_eq!(blank.frames[0].button.kind, "geode.circle");
         assert_eq!(blank.frames[0].size, [40, 30]);
-        assert_eq!(output_folder(blank), Path::new("geode.loader"));
+        assert_eq!(pack_folder(blank), Path::new("geode.loader"));
         assert_eq!(blank.info().stem, "BlankSheet-uhd");
 
         // One quality only.

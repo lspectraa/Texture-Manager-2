@@ -158,7 +158,8 @@ pub struct FxStack {
 }
 
 impl FxStack {
-    /// How many settings the layer has here: the number the screen shows beside a target.
+    /// How many settings the layer has here.
+    #[cfg(test)]
     pub fn local_changes(&self) -> usize {
         usize::from(!self.blending.is_inherit())
             + usize::from(!self.global_light.is_inherit())
@@ -241,18 +242,12 @@ impl MenuFxSettings {
         }
     }
 
-    pub fn stack_mut(&mut self, target: FxTarget) -> &mut FxStack {
-        match target {
-            FxTarget::Template => &mut self.template,
-            FxTarget::Icon => &mut self.icon,
-        }
-    }
-
     pub fn tidy(&mut self) {
         self.template.tidy();
         self.icon.tidy();
     }
 
+    #[cfg(test)]
     pub fn local_changes(&self) -> usize {
         self.template.local_changes() + self.icon.local_changes()
     }
@@ -297,6 +292,7 @@ impl ResolvedFx {
         })
     }
 
+    #[cfg(test)]
     pub fn effect(&self, slot: EffectSlot) -> Option<&Resolved<Effect>> {
         self.effects
             .iter()
@@ -346,7 +342,7 @@ mod tests {
             }
         }
         // The order is the order of the dialog, then the number.
-        let mut slots = vec![
+        let mut slots = [
             slot("dropShadow").unwrap(),
             slot("stroke#2").unwrap(),
             slot("bevelEmboss").unwrap(),

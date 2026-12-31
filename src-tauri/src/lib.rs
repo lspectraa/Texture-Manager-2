@@ -1,6 +1,7 @@
 mod android_apk_update;
 mod android_storage;
 mod core;
+mod menu_maker_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -129,7 +130,7 @@ fn save_settings_and_refresh(
 }
 
 /// Run blocking filesystem / image work off the async runtime so the webview stays responsive.
-async fn run_blocking<T, F>(work: F) -> Result<T, String>
+pub(crate) async fn run_blocking<T, F>(work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
@@ -1286,6 +1287,12 @@ pub fn run() {
             .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
+    // Menu Maker's engine is desktop only; its commands answer so on a phone.
+    #[cfg(desktop)]
+    {
+        builder = builder.manage(crate::core::menu_maker::api::MenuMakerSession::default());
+    }
+
     builder
         .plugin(crate::android_storage::init())
         .plugin(crate::android_apk_update::init())
@@ -1388,7 +1395,39 @@ pub fn run() {
             icon_editor_save_png_data_url,
             particle_editor_open,
             particle_editor_save,
-            particle_editor_load_texture
+            particle_editor_load_texture,
+            menu_maker_commands::menu_maker_catalog,
+            menu_maker_commands::menu_maker_geode_kinds,
+            menu_maker_commands::menu_maker_icon_library,
+            menu_maker_commands::menu_maker_preset_data,
+            menu_maker_commands::menu_maker_preset_icons,
+            menu_maker_commands::menu_maker_icon_svgs,
+            menu_maker_commands::menu_maker_icon_license,
+            menu_maker_commands::menu_maker_fonts,
+            menu_maker_commands::menu_maker_new_project,
+            menu_maker_commands::menu_maker_list_projects,
+            menu_maker_commands::menu_maker_load_project,
+            menu_maker_commands::menu_maker_save_project,
+            menu_maker_commands::menu_maker_delete_project,
+            menu_maker_commands::menu_maker_apply_preset,
+            menu_maker_commands::menu_maker_reset_icons,
+            menu_maker_commands::menu_maker_resolve,
+            menu_maker_commands::menu_maker_preview,
+            menu_maker_commands::menu_maker_library_list,
+            menu_maker_commands::menu_maker_library_import,
+            menu_maker_commands::menu_maker_library_update,
+            menu_maker_commands::menu_maker_library_remove,
+            menu_maker_commands::menu_maker_library_preview,
+            menu_maker_commands::menu_maker_styles_list,
+            menu_maker_commands::menu_maker_style_save,
+            menu_maker_commands::menu_maker_style_delete,
+            menu_maker_commands::menu_maker_style_export,
+            menu_maker_commands::menu_maker_style_import,
+            menu_maker_commands::menu_maker_style_to_stack,
+            menu_maker_commands::menu_maker_describe_source,
+            menu_maker_commands::menu_maker_discover_geode,
+            menu_maker_commands::menu_maker_generate,
+            menu_maker_commands::menu_maker_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -24,7 +24,7 @@ use serde_json::Value;
 
 use super::catalog::{catalog, ButtonState, Shape, Slot};
 use super::library::{AssetArt, Library};
-use super::raster::{resize, visible_bounds, BoxF, Layer};
+use super::raster::{resize, BoxF, Layer};
 use super::settings::is_asset_id;
 use super::Quality;
 use crate::core::errors::AppError;
@@ -548,7 +548,8 @@ pub fn nine_slice(image: &RgbaImage, borders: [u32; 4], width: u32, height: u32)
     out
 }
 
-/// The solid part of a drawn template, for tests and for the import screen's guides.
+/// The solid part of a drawn template.
+#[cfg(test)]
 pub fn solid_bounds(image: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
     let mut solid = image.clone();
     for pixel in solid.pixels_mut() {
@@ -556,5 +557,5 @@ pub fn solid_bounds(image: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
             pixel[3] = 0;
         }
     }
-    visible_bounds(&solid)
+    super::raster::visible_bounds(&solid)
 }

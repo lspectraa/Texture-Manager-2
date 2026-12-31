@@ -224,6 +224,7 @@ impl Catalog {
         self.kind_index.get(id).map(|&at| &self.kinds[at])
     }
 
+    #[cfg(test)]
     pub fn family(&self, id: &str) -> Option<&Family> {
         self.families.iter().find(|family| family.id == id)
     }

@@ -638,6 +638,7 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
 }
 
 /// What `project` gives a sprite of the catalog.
+#[cfg(test)]
 pub fn resolve_sprite(project: &Project, name: &str) -> Option<ResolvedButton> {
     let catalog = catalog();
     let sprite = catalog.sprite(name)?;

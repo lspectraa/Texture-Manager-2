@@ -16,6 +16,7 @@
 //!
 //! The data files are in `src-tauri/resources/menu-maker` and are part of the program.
 
+pub mod api;
 pub mod catalog;
 pub mod compose;
 pub mod credits;
@@ -96,6 +97,7 @@ pub struct Rgb(pub [u8; 3]);
 
 impl Rgb {
     pub const WHITE: Rgb = Rgb([255, 255, 255]);
+    #[cfg(test)]
     pub const BLACK: Rgb = Rgb([0, 0, 0]);
 
     pub fn parse(text: &str) -> Option<Self> {

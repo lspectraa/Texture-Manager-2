@@ -28,7 +28,7 @@ use super::compose::{compose, ComposeContext, Composed, Note, NoteLevel, Used};
 use super::credits::{
     credits_text, provenance, GeneratedSprite, PackFacts, CREDITS_FILE, PROVENANCE_FILE,
 };
-use super::geode::{discover_geode, geode_dirs, GeodeSheet};
+use super::geode::{discover_geode, geode_dirs, pack_folder, GeodeSheet};
 use super::library::Library;
 use super::project::{write_whole, Project, MENU_MAKER_DIR};
 use super::resolver::{resolve, resolve_catalog, ResolvedButton};
@@ -160,7 +160,6 @@ struct SheetOutcome {
     quality: Quality,
     drawn: Vec<Drawn>,
     kept: usize,
-    notes: Vec<Note>,
 }
 
 /// `path` with every part that exists resolved, so two spellings of one folder compare equal.
@@ -437,7 +436,6 @@ fn generate_sheet(
             quality: job.quality,
             kept: total - made.len(),
             drawn: made,
-            notes: Vec::new(),
         }),
         notes,
     ))
@@ -508,7 +506,7 @@ fn plan_jobs(env: &GenerateEnv, request: &GenerateRequest) -> Result<Plan, AppEr
             jobs.push((
                 pixels,
                 Job {
-                    folder: PathBuf::from(&sheet.mod_id),
+                    folder: pack_folder(&sheet).to_path_buf(),
                     base: format!("{}/{}", sheet.mod_id, sheet.base),
                     quality: sheet.quality,
                     candidate: sheet.candidate,
