@@ -97,7 +97,12 @@ struct Sample {
 }
 
 impl Sample {
-    fn new(stem: String, frame: String, plist_root: Value, sprites: BTreeMap<String, RgbaImage>) -> Self {
+    fn new(
+        stem: String,
+        frame: String,
+        plist_root: Value,
+        sprites: BTreeMap<String, RgbaImage>,
+    ) -> Self {
         Self {
             stem,
             frame,
@@ -302,9 +307,16 @@ fn aligned(before: &Picture, after: &Picture) -> (Placement, Placement) {
     let (after, ax, ay) = after;
     let left = bx.max(*ax).ceil();
     let top = by.max(*ay).ceil();
-    let right = (before.width() as f32 - bx).max(after.width() as f32 - ax).ceil();
-    let bottom = (before.height() as f32 - by).max(after.height() as f32 - ay).ceil();
-    let (width, height) = ((left + right).max(1.0) as u32, (top + bottom).max(1.0) as u32);
+    let right = (before.width() as f32 - bx)
+        .max(after.width() as f32 - ax)
+        .ceil();
+    let bottom = (before.height() as f32 - by)
+        .max(after.height() as f32 - ay)
+        .ceil();
+    let (width, height) = (
+        (left + right).max(1.0) as u32,
+        (top + bottom).max(1.0) as u32,
+    );
     let place = |x: f32, y: f32| Placement {
         width,
         height,
@@ -326,7 +338,12 @@ fn load_samples(
         // A sheet that cannot be read is left out of the preview; a run reports it.
         let split = split_sheet_candidate_memory(&pair, &splitter, || {}).ok()?;
         let frame = main_frame(&split.sprites)?;
-        Some(Sample::new(pair.stem, frame, split.plist_root, split.sprites))
+        Some(Sample::new(
+            pair.stem,
+            frame,
+            split.plist_root,
+            split.sprites,
+        ))
     };
     // Of each list, the first sheet that has an icon. No other sheet is decoded.
     let samples = preview_candidates(pairs)
@@ -350,7 +367,11 @@ enum Drawn {
 }
 
 /// The icon of `sample` with the style of `options`, and without it when `with_before` is set.
-fn draw_sample(sample: &Sample, options: &MassFxOptions, with_before: bool) -> Result<Drawn, AppError> {
+fn draw_sample(
+    sample: &Sample,
+    options: &MassFxOptions,
+    with_before: bool,
+) -> Result<Drawn, AppError> {
     let frame = sample.frame.as_str();
     let with_glow = options.sprite_types.glow;
     let mut styled_plist = sample.plist_root.clone();
@@ -427,7 +448,9 @@ pub fn mass_fx_preview_of(
     let icons_dir = icons_dir_of(input_dir)?;
     let game_files = GameFilesKey::of(layout);
     let samples = {
-        let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut cache = CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let reusable = cache.as_ref().is_some_and(|cache| {
             !refresh && cache.icons_dir == icons_dir && cache.game_files == game_files
         });

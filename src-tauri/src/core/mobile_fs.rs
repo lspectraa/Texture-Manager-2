@@ -101,7 +101,11 @@ pub fn allocate_output_dir(tool_id: &str) -> Result<PathBuf, AppError> {
             if !root.exists() {
                 continue;
             }
-            for sub in &["Download/TextureManager2", "Documents/TextureManager2", "TextureManager2"] {
+            for sub in &[
+                "Download/TextureManager2",
+                "Documents/TextureManager2",
+                "TextureManager2",
+            ] {
                 let candidate = root.join(sub).join("outputs").join(safe_tool);
                 if fs::create_dir_all(&candidate).is_ok() {
                     return Ok(candidate);
@@ -110,9 +114,7 @@ pub fn allocate_output_dir(tool_id: &str) -> Result<PathBuf, AppError> {
         }
     }
 
-    let dir = resolve_game_files_root()
-        .join("outputs")
-        .join(safe_tool);
+    let dir = resolve_game_files_root().join("outputs").join(safe_tool);
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -130,7 +132,11 @@ const ZIP_EXPORT_FILES_PER_THREAD: usize = 8;
 
 pub(crate) enum ZipWalkEntry {
     Directory(String),
-    File { name: String, path: PathBuf, len: u64 },
+    File {
+        name: String,
+        path: PathBuf,
+        len: u64,
+    },
 }
 
 fn zip_export_threads() -> usize {
@@ -140,7 +146,11 @@ fn zip_export_threads() -> usize {
         .clamp(1, ZIP_EXPORT_MAX_THREADS)
 }
 
-fn collect_zip_entries(root: &Path, current: &Path, out: &mut Vec<ZipWalkEntry>) -> Result<(), AppError> {
+fn collect_zip_entries(
+    root: &Path,
+    current: &Path,
+    out: &mut Vec<ZipWalkEntry>,
+) -> Result<(), AppError> {
     for entry in fs::read_dir(current)? {
         let entry = entry?;
         let path = entry.path();
@@ -572,8 +582,16 @@ mod tests {
         for name in expected_order.iter().filter(|name| !name.ends_with('/')) {
             let mut new_entry = new_archive.by_name(name).expect("new entry");
             let mut old_entry = old_archive.by_name(name).expect("old entry");
-            assert_eq!(new_entry.compression(), CompressionMethod::Deflated, "{name}");
-            assert_eq!(old_entry.compression(), CompressionMethod::Deflated, "{name}");
+            assert_eq!(
+                new_entry.compression(),
+                CompressionMethod::Deflated,
+                "{name}"
+            );
+            assert_eq!(
+                old_entry.compression(),
+                CompressionMethod::Deflated,
+                "{name}"
+            );
             let mut new_bytes = Vec::new();
             let mut old_bytes = Vec::new();
             new_entry.read_to_end(&mut new_bytes).expect("unzip new");
@@ -611,7 +629,10 @@ mod tests {
             if entry.is_file() {
                 let mut bytes = Vec::new();
                 std::io::Read::read_to_end(&mut entry, &mut bytes).expect("read");
-                assert_eq!(bytes, fs::read(root.join(path_from_zip_name(name))).expect("source"));
+                assert_eq!(
+                    bytes,
+                    fs::read(root.join(path_from_zip_name(name))).expect("source")
+                );
             }
         }
         let _ = fs::remove_dir_all(&root);

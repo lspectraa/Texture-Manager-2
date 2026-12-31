@@ -328,17 +328,29 @@ mod tests {
         let b = [0.25, 0.5, 0.75];
         let s = [0.5, 0.25, 1.0];
         assert!(close(blend(BlendMode::Normal, b, s), s));
-        assert!(close(blend(BlendMode::Multiply, b, s), [0.125, 0.125, 0.75]));
+        assert!(close(
+            blend(BlendMode::Multiply, b, s),
+            [0.125, 0.125, 0.75]
+        ));
         assert!(close(blend(BlendMode::Screen, b, s), [0.625, 0.625, 1.0]));
         assert!(close(blend(BlendMode::Darken, b, s), [0.25, 0.25, 0.75]));
         assert!(close(blend(BlendMode::Lighten, b, s), [0.5, 0.5, 1.0]));
         assert!(close(blend(BlendMode::LinearBurn, b, s), [0.0, 0.0, 0.75]));
-        assert!(close(blend(BlendMode::LinearDodge, b, s), [0.75, 0.75, 1.0]));
-        assert!(close(blend(BlendMode::Difference, b, s), [0.25, 0.25, 0.25]));
+        assert!(close(
+            blend(BlendMode::LinearDodge, b, s),
+            [0.75, 0.75, 1.0]
+        ));
+        assert!(close(
+            blend(BlendMode::Difference, b, s),
+            [0.25, 0.25, 0.25]
+        ));
         assert!(close(blend(BlendMode::Exclusion, b, s), [0.5, 0.5, 0.25]));
         assert!(close(blend(BlendMode::Subtract, b, s), [0.0, 0.25, 0.0]));
         assert!(close(blend(BlendMode::Divide, b, s), [0.5, 1.0, 0.75]));
-        assert!(close(blend(BlendMode::ColorDodge, b, s), [0.5, 2.0 / 3.0, 1.0]));
+        assert!(close(
+            blend(BlendMode::ColorDodge, b, s),
+            [0.5, 2.0 / 3.0, 1.0]
+        ));
         assert!(close(blend(BlendMode::ColorBurn, b, s), [0.0, 0.0, 0.75]));
         assert!(close(blend(BlendMode::HardLight, b, s), [0.25, 0.25, 1.0]));
         assert!(close(blend(BlendMode::Overlay, b, s), [0.25, 0.25, 1.0]));
@@ -478,6 +490,9 @@ mod tests {
                 }
             }
         }
-        assert!((2700..3300).contains(&shown), "{shown} of 10000 pixels shown");
+        assert!(
+            (2700..3300).contains(&shown),
+            "{shown} of 10000 pixels shown"
+        );
     }
 }

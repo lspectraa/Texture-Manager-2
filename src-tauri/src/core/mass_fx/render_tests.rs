@@ -4,8 +4,8 @@
 use image::{Rgba, RgbaImage};
 
 use super::blend::rgb_from_u8;
-use super::raster::Plane;
 use super::memory::DRAWING_BUDGET_BYTES;
+use super::raster::Plane;
 use super::render::{
     apply_style, composite_layer, draw_padded, drawing_bytes, style_extent, style_is_identity,
     style_padding, Canvas, Layer, Padding, RenderOptions, Styled,
@@ -13,9 +13,9 @@ use super::render::{
 use super::style::{
     BevelDirection, BevelEmbossEffect, BevelStyle, BevelTechnique, BlendMode, BlendingOptions,
     Channels, ColorOverlayEffect, Contour, ContourPreset, Effect, GlobalLight, GlowEffect,
-    Gradient, GradientFill, GradientOverlayEffect, MassFxStyle, OpacityStop,
-    PatternOverlayEffect, SatinEffect, ShadowEffect, StrokeEffect, StrokeFillType, StrokePosition,
-    MAX_DISTANCE_PX, MAX_SIZE_PX,
+    Gradient, GradientFill, GradientOverlayEffect, MassFxStyle, OpacityStop, PatternOverlayEffect,
+    SatinEffect, ShadowEffect, StrokeEffect, StrokeFillType, StrokePosition, MAX_DISTANCE_PX,
+    MAX_SIZE_PX,
 };
 
 /// Side of the test sprites, and where the square on them starts and ends.
@@ -72,7 +72,12 @@ fn draw_with(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) ->
     assert_eq!(image.height(), sprite.height() + top + bottom);
     let even = left.max(top).max(right).max(bottom);
     let mut centred = RgbaImage::new(sprite.width() + 2 * even, sprite.height() + 2 * even);
-    image::imageops::replace(&mut centred, &image, i64::from(even - left), i64::from(even - top));
+    image::imageops::replace(
+        &mut centred,
+        &image,
+        i64::from(even - left),
+        i64::from(even - top),
+    );
     centred
 }
 
@@ -82,14 +87,23 @@ fn draw(sprite: &RgbaImage, style: &MassFxStyle) -> RgbaImage {
 
 /// How far the drawn picture reaches past the sprite on every side.
 fn pad(sprite: &RgbaImage, drawn: &RgbaImage) -> u32 {
-    assert_eq!(drawn.width() - sprite.width(), drawn.height() - sprite.height());
-    assert_eq!((drawn.width() - sprite.width()) % 2, 0, "the sprite must stay in the middle");
+    assert_eq!(
+        drawn.width() - sprite.width(),
+        drawn.height() - sprite.height()
+    );
+    assert_eq!(
+        (drawn.width() - sprite.width()) % 2,
+        0,
+        "the sprite must stay in the middle"
+    );
     (drawn.width() - sprite.width()) / 2
 }
 
 /// The pixel of `drawn` that lies over pixel `x`,`y` of the sprite; either may be outside it.
 fn at(drawn: &RgbaImage, pad: u32, x: i32, y: i32) -> [u8; 4] {
-    drawn.get_pixel((x + pad as i32) as u32, (y + pad as i32) as u32).0
+    drawn
+        .get_pixel((x + pad as i32) as u32, (y + pad as i32) as u32)
+        .0
 }
 
 fn stroke(size: u16, position: StrokePosition, color: [u8; 3]) -> Effect {
@@ -172,7 +186,10 @@ fn a_sprite_grows_evenly_and_only_for_effects_that_reach_outside() {
         Effect::PatternOverlay(PatternOverlayEffect::default()),
     ]);
     assert_eq!(style_extent(&on_the_icon, 1.0), 0);
-    assert_eq!(draw(&sprite, &on_the_icon).dimensions(), sprite.dimensions());
+    assert_eq!(
+        draw(&sprite, &on_the_icon).dimensions(),
+        sprite.dimensions()
+    );
 }
 
 #[test]
@@ -232,8 +249,14 @@ fn the_overlays_stack_color_over_gradient_over_pattern_whatever_the_list_order()
     let gradient = Effect::GradientOverlay(GradientOverlayEffect::default());
     let pattern = Effect::PatternOverlay(PatternOverlayEffect::default());
 
-    let one_order = draw(&sprite, &style(vec![color.clone(), gradient.clone(), pattern.clone()]));
-    let other_order = draw(&sprite, &style(vec![pattern.clone(), gradient.clone(), color]));
+    let one_order = draw(
+        &sprite,
+        &style(vec![color.clone(), gradient.clone(), pattern.clone()]),
+    );
+    let other_order = draw(
+        &sprite,
+        &style(vec![pattern.clone(), gradient.clone(), color]),
+    );
     assert_eq!(one_order, other_order);
     assert_eq!(at(&one_order, 0, MIDDLE as i32, MIDDLE as i32), opaque(RED));
 
@@ -244,8 +267,12 @@ fn the_overlays_stack_color_over_gradient_over_pattern_whatever_the_list_order()
     let bottom = at(&drawn, 0, MIDDLE as i32, FAR as i32 - 2);
     assert!(top[0] > 200 && bottom[0] < 55, "{top:?} {bottom:?}");
     for y in NEAR..FAR {
-        let row: Vec<[u8; 4]> = (NEAR..FAR).map(|x| at(&drawn, 0, x as i32, y as i32)).collect();
-        assert!(row.iter().all(|pixel| pixel == &row[0] && pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+        let row: Vec<[u8; 4]> = (NEAR..FAR)
+            .map(|x| at(&drawn, 0, x as i32, y as i32))
+            .collect();
+        assert!(row
+            .iter()
+            .all(|pixel| pixel == &row[0] && pixel[0] == pixel[1] && pixel[1] == pixel[2]));
     }
 }
 
@@ -284,7 +311,10 @@ fn a_stroke_lies_outside_inside_or_across_the_edge() {
     let y = MIDDLE as i32;
     let near = NEAR as i32;
 
-    let outside = draw(&sprite, &style(vec![stroke(4, StrokePosition::Outside, RED)]));
+    let outside = draw(
+        &sprite,
+        &style(vec![stroke(4, StrokePosition::Outside, RED)]),
+    );
     let p = pad(&sprite, &outside);
     for x in near - 4..near {
         assert_eq!(at(&outside, p, x, y), opaque(RED), "x {x}");
@@ -292,7 +322,10 @@ fn a_stroke_lies_outside_inside_or_across_the_edge() {
     assert_eq!(at(&outside, p, near, y), opaque(GREY));
     assert_eq!(at(&outside, p, near - 5, y)[3], 0);
 
-    let inside = draw(&sprite, &style(vec![stroke(4, StrokePosition::Inside, RED)]));
+    let inside = draw(
+        &sprite,
+        &style(vec![stroke(4, StrokePosition::Inside, RED)]),
+    );
     assert_eq!(inside.dimensions(), sprite.dimensions());
     for x in near..near + 4 {
         assert_eq!(at(&inside, 0, x, y), opaque(RED), "x {x}");
@@ -300,7 +333,10 @@ fn a_stroke_lies_outside_inside_or_across_the_edge() {
     assert_eq!(at(&inside, 0, near + 4, y), opaque(GREY));
     assert_eq!(at(&inside, 0, near - 1, y)[3], 0);
 
-    let center = draw(&sprite, &style(vec![stroke(4, StrokePosition::Center, RED)]));
+    let center = draw(
+        &sprite,
+        &style(vec![stroke(4, StrokePosition::Center, RED)]),
+    );
     let p = pad(&sprite, &center);
     for x in near - 2..near + 2 {
         assert_eq!(at(&center, p, x, y), opaque(RED), "x {x}");
@@ -363,7 +399,10 @@ fn the_icon_knocks_out_its_drop_shadow_unless_told_not_to() {
     let knocked_out = draw(&sprite, &with(true));
     let p = pad(&sprite, &knocked_out);
     assert_eq!(at(&knocked_out, p, centre.0, centre.1)[3], 0);
-    assert_eq!(at(&knocked_out, p, centre.0, FAR as i32 + 2), [0, 0, 0, 255]);
+    assert_eq!(
+        at(&knocked_out, p, centre.0, FAR as i32 + 2),
+        [0, 0, 0, 255]
+    );
 
     let showing = draw(&sprite, &with(false));
     assert_eq!(at(&showing, p, centre.0, centre.1), [0, 0, 0, 255]);
@@ -383,7 +422,10 @@ fn fill_opacity_hides_the_icon_and_keeps_its_effects() {
         ..MassFxStyle::default()
     };
 
-    let outline = draw(&sprite, &hidden_icon(vec![stroke(3, StrokePosition::Outside, RED)], false));
+    let outline = draw(
+        &sprite,
+        &hidden_icon(vec![stroke(3, StrokePosition::Outside, RED)], false),
+    );
     let p = pad(&sprite, &outline);
     assert_eq!(at(&outline, p, centre.0, centre.1)[3], 0);
     assert_eq!(at(&outline, p, NEAR as i32 - 1, centre.1), opaque(RED));
@@ -534,7 +576,10 @@ fn an_outer_glow_is_the_same_on_every_side_and_fades_with_distance() {
         assert_eq!(left, right, "distance {distance}");
         assert_eq!(left, above, "distance {distance}");
         assert_eq!(left, below, "distance {distance}");
-        assert!(left[3] > 0 && left[3] <= last, "distance {distance}: {left:?}");
+        assert!(
+            left[3] > 0 && left[3] <= last,
+            "distance {distance}: {left:?}"
+        );
         assert_eq!([left[0], left[1], left[2]], [255, 255, 255]);
         last = left[3];
     }
@@ -714,7 +759,8 @@ fn a_bevel_around_the_icon_is_never_cut_off_at_the_frame() {
                     pixel_scale,
                     hard_edges: true,
                 };
-                let case = format!("{name} size {size} soften {soften} scale {pixel_scale}, pixel art");
+                let case =
+                    format!("{name} size {size} soften {soften} scale {pixel_scale}, pixel art");
                 check(&case, bevel(size, soften), options);
             }
 
@@ -730,7 +776,11 @@ fn a_bevel_around_the_icon_is_never_cut_off_at_the_frame() {
                         gloss_contour: Contour::preset(preset),
                         ..bevel(9, soften)
                     };
-                    check(&format!("{name} soften {soften} gloss {preset:?}"), glossy, smooth);
+                    check(
+                        &format!("{name} soften {soften} gloss {preset:?}"),
+                        glossy,
+                        smooth,
+                    );
                 }
                 for preset in [
                     ContourPreset::Ring,
@@ -744,7 +794,9 @@ fn a_bevel_around_the_icon_is_never_cut_off_at_the_frame() {
                             contour_range,
                             ..bevel(9, soften)
                         };
-                        let case = format!("{name} soften {soften} contour {preset:?} range {contour_range}");
+                        let case = format!(
+                            "{name} soften {soften} contour {preset:?} range {contour_range}"
+                        );
                         check(&case, shaped, smooth);
                     }
                 }
@@ -864,7 +916,12 @@ fn orange_on_grey(style: &MassFxStyle) -> RgbaImage {
     canvas.to_image()
 }
 
-fn blue_stroke(position: StrokePosition, blend_mode: BlendMode, opacity: u8, overprint: bool) -> MassFxStyle {
+fn blue_stroke(
+    position: StrokePosition,
+    blend_mode: BlendMode,
+    opacity: u8,
+    overprint: bool,
+) -> MassFxStyle {
     style(vec![Effect::Stroke(StrokeEffect {
         size: 10,
         position,
@@ -912,10 +969,26 @@ fn a_stroke_replaces_the_icon_under_it_unless_overprint_is_on() {
     // Center: the half outside the layer is the same either way.
     let off = blue_stroke(StrokePosition::Center, BlendMode::Normal, 50, false);
     let on = blue_stroke(StrokePosition::Center, BlendMode::Normal, 50, true);
-    assert_near(look(&off, outside_row), [64, 64, 192], "center 50%, outer half");
-    assert_near(look(&on, outside_row), [64, 64, 192], "center 50% overprint, outer half");
-    assert_near(look(&off, band_row), [64, 64, 192], "center 50%, inner half");
-    assert_near(look(&on, band_row), [127, 64, 128], "center 50% overprint, inner half");
+    assert_near(
+        look(&off, outside_row),
+        [64, 64, 192],
+        "center 50%, outer half",
+    );
+    assert_near(
+        look(&on, outside_row),
+        [64, 64, 192],
+        "center 50% overprint, outer half",
+    );
+    assert_near(
+        look(&off, band_row),
+        [64, 64, 192],
+        "center 50%, inner half",
+    );
+    assert_near(
+        look(&on, band_row),
+        [127, 64, 128],
+        "center 50% overprint, inner half",
+    );
 
     // Outside: Overprint changes nothing.
     for (blend_mode, opacity, expected) in [
@@ -926,7 +999,11 @@ fn a_stroke_replaces_the_icon_under_it_unless_overprint_is_on() {
         let on = blue_stroke(StrokePosition::Outside, blend_mode, opacity, true);
         assert_near(look(&off, outside_row), expected, "outside");
         assert_eq!(orange_on_grey(&off), orange_on_grey(&on));
-        assert_near(look(&off, band_row), ORANGE, "the layer under an outside stroke");
+        assert_near(
+            look(&off, band_row),
+            ORANGE,
+            "the layer under an outside stroke",
+        );
     }
 
     // An opaque Normal stroke hides what is under it, so Overprint cannot be told there.
@@ -980,14 +1057,18 @@ fn draw_evenly(sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) 
 
 /// Checks that `style` draws the same on the padding it asks for as on even padding, and that the
 /// even padding holds nothing the smaller one cuts off.
-fn assert_draws_as_evenly(case: &str, sprite: &RgbaImage, style: &MassFxStyle, options: RenderOptions) {
+fn assert_draws_as_evenly(
+    case: &str,
+    sprite: &RgbaImage,
+    style: &MassFxStyle,
+    options: RenderOptions,
+) {
     let Styled { image, padding } = apply_style(sprite, style, options);
     let reference = draw_evenly(sprite, style, options);
     let even = style_extent(style, options.pixel_scale);
     let (left, top) = (even - padding.left, even - padding.top);
     for (x, y, expected) in reference.enumerate_pixels() {
-        let inside =
-            x >= left && y >= top && x - left < image.width() && y - top < image.height();
+        let inside = x >= left && y >= top && x - left < image.width() && y - top < image.height();
         let drawn = if inside {
             *image.get_pixel(x - left, y - top)
         } else {
@@ -1016,13 +1097,26 @@ fn a_shadow_needs_room_for_its_distance_only_where_it_falls() {
     };
     let near = Padding::even(blur);
     // The light comes from the angle, the shadow falls the other way.
-    assert_eq!(padding(90), Padding { bottom: far, ..near });
+    assert_eq!(
+        padding(90),
+        Padding {
+            bottom: far,
+            ..near
+        }
+    );
     assert_eq!(padding(-90), Padding { top: far, ..near });
     assert_eq!(padding(0), Padding { left: far, ..near });
     assert_eq!(padding(180), Padding { right: far, ..near });
     // 200 pixels at 45 degrees are 141 across and 141 down.
     let slanted = padding(135);
-    assert_eq!(slanted, Padding { right: 141 + blur, bottom: 141 + blur, ..near });
+    assert_eq!(
+        slanted,
+        Padding {
+            right: 141 + blur,
+            bottom: 141 + blur,
+            ..near
+        }
+    );
 
     // The global light decides for a shadow that uses it.
     let mut global = style(vec![Effect::DropShadow(ShadowEffect {
@@ -1046,7 +1140,12 @@ fn a_shadow_needs_room_for_its_distance_only_where_it_falls() {
     ]);
     assert_eq!(
         style_padding(&both, RenderOptions::default()),
-        Padding { left: 51, top: 1, right: 81, bottom: 1 }
+        Padding {
+            left: 51,
+            top: 1,
+            right: 81,
+            bottom: 1
+        }
     );
 }
 
@@ -1057,9 +1156,15 @@ fn an_effect_on_the_icon_asks_for_no_more_than_the_effects_beside_it() {
         ..GlowEffect::default()
     });
     let alone = style(vec![inner_glow.clone()]);
-    assert_eq!(style_padding(&alone, RenderOptions::default()), Padding::default());
+    assert_eq!(
+        style_padding(&alone, RenderOptions::default()),
+        Padding::default()
+    );
     let outlined = style(vec![inner_glow, stroke(4, StrokePosition::Outside, RED)]);
-    assert_eq!(style_padding(&outlined, RenderOptions::default()), Padding::even(5));
+    assert_eq!(
+        style_padding(&outlined, RenderOptions::default()),
+        Padding::even(5)
+    );
 }
 
 #[test]
@@ -1085,7 +1190,10 @@ fn every_effect_beside_a_far_shadow_is_drawn_as_on_even_padding() {
             size: 20,
             ..ShadowEffect::default()
         }),
-        Effect::InnerGlow(GlowEffect { size: 9, ..GlowEffect::default() }),
+        Effect::InnerGlow(GlowEffect {
+            size: 9,
+            ..GlowEffect::default()
+        }),
         Effect::OuterGlow(GlowEffect {
             size: 9,
             noise: 50,
@@ -1094,7 +1202,10 @@ fn every_effect_beside_a_far_shadow_is_drawn_as_on_even_padding() {
         }),
         Effect::Satin(SatinEffect::default()),
         Effect::GradientOverlay(GradientOverlayEffect {
-            fill: GradientFill { dither: true, ..GradientFill::default() },
+            fill: GradientFill {
+                dither: true,
+                ..GradientFill::default()
+            },
             ..GradientOverlayEffect::default()
         }),
         Effect::PatternOverlay(PatternOverlayEffect::default()),
@@ -1147,7 +1258,11 @@ fn mixed_styles_are_drawn_as_on_even_padding() {
         state ^= state << 5;
         state % limit
     };
-    let sprites = [square(GREY), disc(BLUE), RgbaImage::from_pixel(9, 21, Rgba([30, 90, 220, 255]))];
+    let sprites = [
+        square(GREY),
+        disc(BLUE),
+        RgbaImage::from_pixel(9, 21, Rgba([30, 90, 220, 255])),
+    ];
     for round in 0..120 {
         let mut effects = Vec::new();
         for _ in 0..1 + below(2) {
@@ -1163,7 +1278,11 @@ fn mixed_styles_are_drawn_as_on_even_padding() {
             }));
         }
         if below(2) == 0 {
-            let positions = [StrokePosition::Outside, StrokePosition::Center, StrokePosition::Inside];
+            let positions = [
+                StrokePosition::Outside,
+                StrokePosition::Center,
+                StrokePosition::Inside,
+            ];
             effects.push(Effect::Stroke(StrokeEffect {
                 size: 1 + below(9) as u16,
                 position: positions[below(3) as usize],
@@ -1175,8 +1294,11 @@ fn mixed_styles_are_drawn_as_on_even_padding() {
         }
         if below(2) == 0 {
             effects.push(Effect::BevelEmboss(BevelEmbossEffect {
-                style: [BevelStyle::InnerBevel, BevelStyle::Emboss, BevelStyle::StrokeEmboss]
-                    [below(3) as usize],
+                style: [
+                    BevelStyle::InnerBevel,
+                    BevelStyle::Emboss,
+                    BevelStyle::StrokeEmboss,
+                ][below(3) as usize],
                 technique: [BevelTechnique::Smooth, BevelTechnique::ChiselHard][below(2) as usize],
                 size: below(16) as u16,
                 soften: below(8) as u8,
@@ -1198,7 +1320,10 @@ fn mixed_styles_are_drawn_as_on_even_padding() {
             }));
         }
         let mixed = MassFxStyle {
-            global_light: GlobalLight { angle: below(361) as i16 - 180, altitude: 30 },
+            global_light: GlobalLight {
+                angle: below(361) as i16 - 180,
+                altitude: 30,
+            },
             ..style(effects)
         };
         let options = RenderOptions {
@@ -1206,7 +1331,12 @@ fn mixed_styles_are_drawn_as_on_even_padding() {
             hard_edges: below(3) == 0,
         };
         let sprite = &sprites[below(3) as usize];
-        assert_draws_as_evenly(&format!("round {round}: {mixed:?} {options:?}"), sprite, &mixed, options);
+        assert_draws_as_evenly(
+            &format!("round {round}: {mixed:?} {options:?}"),
+            sprite,
+            &mixed,
+            options,
+        );
     }
 }
 
@@ -1223,7 +1353,10 @@ fn the_furthest_and_widest_shadow_fits_the_budget_and_did_not_before() {
         let pixels = style_padding(&shadow, options).grown_pixels(100, 100);
         let even = Padding::even(style_extent(&shadow, 1.0)).grown_pixels(100, 100);
         assert_eq!(even, 4602 * 4602);
-        assert!(pixels * 5 < even, "{pixels} pixels at {angle} degrees instead of {even}");
+        assert!(
+            pixels * 5 < even,
+            "{pixels} pixels at {angle} degrees instead of {even}"
+        );
         assert!(even * (bytes / pixels) > DRAWING_BUDGET_BYTES);
     }
 }

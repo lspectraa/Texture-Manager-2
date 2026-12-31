@@ -19,8 +19,8 @@ use image::{Rgba, RgbaImage};
 use super::batch::styled_dir_of;
 use super::memory::{StyleTooLarge, STYLE_TOO_LARGE_MESSAGE};
 use super::pixel_art::{render_sprite, style_sheet_sprites, style_shown_sprites, PixelArt};
-use super::render::{draw_padded, style_extent, Padding, RenderOptions, Styled};
 use super::preview::{mass_fx_preview, mass_fx_preview_of, MassFxPreview, MassFxPreviewIcon};
+use super::render::{draw_padded, style_extent, Padding, RenderOptions, Styled};
 use super::sprite_types::{SpriteType, StyledSpriteTypes};
 use super::style::{
     BevelEmbossEffect, BevelStyle, BlendMode, ColorOverlayEffect, Effect, EffectKind, GlowEffect,
@@ -51,10 +51,8 @@ impl Scratch {
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "tm-mass-fx-{label}-{}-{nanos}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("tm-mass-fx-{label}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).expect("scratch folder");
         Self(dir)
     }
@@ -99,7 +97,11 @@ pub(super) fn write_icon_sheet(folder: &Path, stem: &str, frames: &[(&str, RgbaI
     const GAP: u32 = 2;
     fs::create_dir_all(folder).expect("sheet folder");
     let width: u32 = frames.iter().map(|(_, sprite)| sprite.width() + GAP).sum();
-    let height = frames.iter().map(|(_, sprite)| sprite.height()).max().unwrap_or(1);
+    let height = frames
+        .iter()
+        .map(|(_, sprite)| sprite.height())
+        .max()
+        .unwrap_or(1);
     let mut atlas = RgbaImage::new(width.max(1), height);
     let mut entries = String::new();
     let mut x = 0u32;
@@ -160,7 +162,11 @@ pub(super) fn trimmed(image: &RgbaImage) -> RgbaImage {
 /// pixel by one level, which is not a difference.
 pub(super) fn picture_difference(packed: &RgbaImage, drawn: &RgbaImage) -> Option<String> {
     if packed.dimensions() != drawn.dimensions() {
-        return Some(format!("{:?} against {:?}", packed.dimensions(), drawn.dimensions()));
+        return Some(format!(
+            "{:?} against {:?}",
+            packed.dimensions(),
+            drawn.dimensions()
+        ));
     }
     for ((x, y, a), b) in packed.enumerate_pixels().zip(drawn.pixels()) {
         let close = (0..3).all(|channel| a[channel].abs_diff(b[channel]) <= 1);
@@ -279,19 +285,34 @@ fn a_run_writes_styled_sheets_to_its_own_folder_and_leaves_the_pack_alone() {
     let report = run(pack.scratch.path(), &pack.pack, &output, options.clone()).expect("run");
 
     assert_eq!(report.operation, "MassFx");
-    assert_eq!((report.files_seen, report.files_processed), (3, 3), "{report:?}");
-    assert!(report
-        .issues
-        .iter()
-        .all(|issue| issue.level == ReportLevel::Info), "{report:?}");
-    assert_eq!(tree_bytes(&pack.pack), before, "the pack that was read has changed");
+    assert_eq!(
+        (report.files_seen, report.files_processed),
+        (3, 3),
+        "{report:?}"
+    );
+    assert!(
+        report
+            .issues
+            .iter()
+            .all(|issue| issue.level == ReportLevel::Info),
+        "{report:?}"
+    );
+    assert_eq!(
+        tree_bytes(&pack.pack),
+        before,
+        "the pack that was read has changed"
+    );
 
     let styled_dir = output.join("icons").join(MASS_FX_OUTPUT_DIR);
     assert_eq!(Path::new(&report.output_dir), styled_dir);
     let (_, sprites) = read_sheet(&styled_dir, "player_01-uhd");
     assert_eq!(
         sprites.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["player_01_001.png", "player_01_2_001.png", "player_01_glow_001.png"]
+        [
+            "player_01_001.png",
+            "player_01_2_001.png",
+            "player_01_glow_001.png"
+        ]
     );
     // By default the primary frame is what the engine draws, and the others are left as they were.
     let name = "player_01_001.png";
@@ -346,7 +367,8 @@ fn a_styled_icon_keeps_its_place_in_the_game() {
     // The file itself: a sheet that is split has its offsets folded back into its frames.
     let plist_root = plist::Value::from_file(styled_dir_of(&output).join("ship_02-uhd.plist"))
         .expect("styled plist");
-    let Styled { image, padding } = render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH);
+    let Styled { image, padding } =
+        render_sprite(&pack.ship, &options.style, 1.0, PixelArt::SMOOTH);
     assert!(padding.bottom > padding.top, "{padding:?}");
     let (left, top, width, height) = occupied_bounds(&image).expect("styled ship");
     // The offset says where the trimmed frame's middle lies from the icon's middle, with y
@@ -358,7 +380,10 @@ fn a_styled_icon_keeps_its_place_in_the_game() {
     let (x, y) = sprite_offset(&plist_root, "ship_02_001.png");
     assert!((x - expected_x).abs() <= 0.5, "x {x} against {expected_x}");
     assert!((y - expected_y).abs() <= 0.5, "y {y} against {expected_y}");
-    assert!(y <= -4.0, "the shadow below the ship moves the frame's middle down: {y}");
+    assert!(
+        y <= -4.0,
+        "the shadow below the ship moves the frame's middle down: {y}"
+    );
 }
 
 #[test]
@@ -710,14 +735,23 @@ fn a_run_into_the_pack_itself_does_not_read_its_own_output_again() {
     let second = run(pack.scratch.path(), &pack.pack, &pack.pack, options).expect("second");
     assert_eq!(first.files_seen, 3);
     assert_eq!(second.files_seen, 3, "the styled sheets were read as input");
-    assert_eq!(tree_bytes(&styled_dir), written, "the second run drew something else");
+    assert_eq!(
+        tree_bytes(&styled_dir),
+        written,
+        "the second run drew something else"
+    );
 }
 
 #[test]
 fn a_run_is_refused_when_it_would_do_nothing_or_has_nothing_to_read() {
     let pack = synthetic_pack("refused");
     let output = pack.scratch.path().join("out");
-    let nothing_on = run(pack.scratch.path(), &pack.pack, &output, MassFxOptions::default());
+    let nothing_on = run(
+        pack.scratch.path(),
+        &pack.pack,
+        &output,
+        MassFxOptions::default(),
+    );
     assert!(
         matches!(nothing_on, Err(AppError::InvalidOperation(message)) if message.contains("no effect")),
         "{nothing_on:?}"
@@ -732,7 +766,10 @@ fn a_run_is_refused_when_it_would_do_nothing_or_has_nothing_to_read() {
         &output,
         options_with(vec![Effect::Stroke(off)]),
     );
-    assert!(matches!(only_off, Err(AppError::InvalidOperation(_))), "{only_off:?}");
+    assert!(
+        matches!(only_off, Err(AppError::InvalidOperation(_))),
+        "{only_off:?}"
+    );
 
     let no_icons = pack.scratch.path().join("empty");
     fs::create_dir_all(&no_icons).expect("folder");
@@ -742,8 +779,14 @@ fn a_run_is_refused_when_it_would_do_nothing_or_has_nothing_to_read() {
         &output,
         options_with(vec![stroke(3, [0, 0, 0])]),
     );
-    assert!(matches!(missing, Err(AppError::InvalidPath(_))), "{missing:?}");
-    assert!(!output.join("icons").exists(), "a refused run wrote something");
+    assert!(
+        matches!(missing, Err(AppError::InvalidPath(_))),
+        "{missing:?}"
+    );
+    assert!(
+        !output.join("icons").exists(),
+        "a refused run wrote something"
+    );
 }
 
 #[test]
@@ -752,7 +795,12 @@ fn a_cancelled_run_stops() {
     let plan = OperationPlan {
         kind: OperationKind::MassFx,
         input_dir: pack.pack.to_string_lossy().into_owned(),
-        output_dir: pack.scratch.path().join("out").to_string_lossy().into_owned(),
+        output_dir: pack
+            .scratch
+            .path()
+            .join("out")
+            .to_string_lossy()
+            .into_owned(),
         options: OperationOptions::MassFx(options_with(vec![stroke(3, [0, 0, 0])])),
     };
     let cancel = Arc::new(AtomicBool::new(false));
@@ -772,7 +820,12 @@ fn a_run_reports_its_progress_to_the_end() {
     let plan = OperationPlan {
         kind: OperationKind::MassFx,
         input_dir: pack.pack.to_string_lossy().into_owned(),
-        output_dir: pack.scratch.path().join("out").to_string_lossy().into_owned(),
+        output_dir: pack
+            .scratch
+            .path()
+            .join("out")
+            .to_string_lossy()
+            .into_owned(),
         options: OperationOptions::MassFx(options_with(vec![stroke(3, [0, 0, 0])])),
     };
     let last = Arc::new(std::sync::Mutex::new(None));
@@ -791,7 +844,9 @@ fn a_run_reports_its_progress_to_the_end() {
 }
 
 pub(super) fn decode_data_url(url: &str) -> RgbaImage {
-    let encoded = url.strip_prefix("data:image/png;base64,").expect("png data url");
+    let encoded = url
+        .strip_prefix("data:image/png;base64,")
+        .expect("png data url");
     let bytes = BASE64_STANDARD.decode(encoded).expect("base64");
     image::load_from_memory(&bytes).expect("png").to_rgba8()
 }
@@ -811,7 +866,10 @@ fn the_preview_shows_what_a_run_writes() {
         .collect();
     assert_eq!(
         names,
-        [("player_01-uhd", "player_01_001.png"), ("ship_02-uhd", "ship_02_001.png")]
+        [
+            ("player_01-uhd", "player_01_001.png"),
+            ("ship_02-uhd", "ship_02_001.png")
+        ]
     );
     for icon in &preview.icons {
         let (before, after) = (decode_data_url(&icon.before), decode_data_url(&icon.after));
@@ -884,7 +942,11 @@ fn a_preview_drawn_from_what_the_last_one_kept_is_the_one_drawn_from_disk() {
         let fresh = mass_fx_preview(&pack.pack, options, true, &layout).expect("preview");
         assert!(!fresh.icons.is_empty());
         assert_eq!(kept[index], fresh, "step {index}");
-        assert_eq!(kept[index + steps.len()], fresh, "step {index}, the second time");
+        assert_eq!(
+            kept[index + steps.len()],
+            fresh,
+            "step {index}, the second time"
+        );
     }
 }
 
@@ -917,7 +979,8 @@ fn previews_asked_for_at_the_same_time_are_each_the_one_asked_for_alone() {
             // The first round reads the pack again, so that the others meet sheets nobody has
             // drawn from yet.
             let preview = mass_fx_preview(&pack_dir, &steps[step], round == 0, &layout);
-            done.send((step, preview.expect("preview"))).expect("the test still waits");
+            done.send((step, preview.expect("preview")))
+                .expect("the test still waits");
         });
     }
     for _ in 0..12 {
@@ -935,7 +998,11 @@ fn the_preview_follows_a_change_of_the_game_files_without_a_reload() {
     let library = TestLibrary::new("mass-fx-preview-game-files");
     let stem = "player_01-uhd";
     let game_icons = library.layout.resources.join("icons");
-    write_icon_sheet(&game_icons, stem, &[("player_01_001.png", soft_disc(24, [255, 180, 40]))]);
+    write_icon_sheet(
+        &game_icons,
+        stem,
+        &[("player_01_001.png", soft_disc(24, [255, 180, 40]))],
+    );
     let pack = library.base().join("pack");
     fs::create_dir_all(pack.join("icons")).expect("pack icons");
     fs::copy(
@@ -987,15 +1054,25 @@ fn sheets_of_one_name_in_different_folders_are_each_written_to_their_own_folder(
         (&["alt", "deep"], soft_disc(24, [40, 40, 240])),
     ];
     let below = |root: &Path, parts: &[&str]| -> PathBuf {
-        parts.iter().fold(root.to_path_buf(), |dir, part| dir.join(part))
+        parts
+            .iter()
+            .fold(root.to_path_buf(), |dir, part| dir.join(part))
     };
     for (parts, sprite) in &places {
-        write_icon_sheet(&below(&icons, parts), stem, &[("player_01_001.png", sprite.clone())]);
+        write_icon_sheet(
+            &below(&icons, parts),
+            stem,
+            &[("player_01_001.png", sprite.clone())],
+        );
     }
     let output = scratch.path().join("out");
     let options = options_with(vec![stroke(4, [255, 255, 255])]);
     let report = run(scratch.path(), &pack, &output, options.clone()).expect("run");
-    assert_eq!((report.files_seen, report.files_processed), (3, 3), "{report:?}");
+    assert_eq!(
+        (report.files_seen, report.files_processed),
+        (3, 3),
+        "{report:?}"
+    );
 
     let styled_dir = styled_dir_of(&output);
     for (parts, sprite) in &places {
@@ -1049,13 +1126,17 @@ fn the_plan_brings_a_style_into_range_and_refuses_too_many_instances() {
         build_operation_plan(request(Some(OperationOptions::MassFx(two_glows)))),
         Err(AppError::InvalidOperation(_))
     ));
-    let other = OperationOptions::Randomizer(crate::core::contracts::RandomizerOptions { seed: None });
+    let other =
+        OperationOptions::Randomizer(crate::core::contracts::RandomizerOptions { seed: None });
     assert!(matches!(
         build_operation_plan(request(Some(other))),
         Err(AppError::InvalidOperation("mass fx options mismatch"))
     ));
     let defaults = build_operation_plan(request(None)).expect("defaults");
-    assert_eq!(defaults.options, OperationOptions::MassFx(MassFxOptions::default()));
+    assert_eq!(
+        defaults.options,
+        OperationOptions::MassFx(MassFxOptions::default())
+    );
 }
 
 fn stroke_effect() -> Effect {
@@ -1107,7 +1188,11 @@ fn a_request_from_the_app_is_read_as_it_is_sent() {
     let kinds: Vec<EffectKind> = options.style.effects.iter().map(Effect::kind).collect();
     assert_eq!(
         kinds,
-        [EffectKind::Stroke, EffectKind::DropShadow, EffectKind::BevelEmboss]
+        [
+            EffectKind::Stroke,
+            EffectKind::DropShadow,
+            EffectKind::BevelEmboss
+        ]
     );
     let Effect::Stroke(stroke) = &options.style.effects[0] else {
         panic!("not a stroke");
@@ -1151,7 +1236,10 @@ pub(super) const REAL_PACKS: [(&str, &str); 5] = [
     ("technical-emiika", ""),
     ("meikyu", "Resources"),
     ("sunix-thingy-2", "Sunix Thingy 2"),
-    ("sunix-complete-2026", "config/geode.texture-loader/packs/Sunix Icons"),
+    (
+        "sunix-complete-2026",
+        "config/geode.texture-loader/packs/Sunix Icons",
+    ),
     ("ssoh", "ssoh v3"),
 ];
 /// Sheets of each pack every single effect is applied to.
@@ -1281,7 +1369,9 @@ pub(super) fn sheet_stems(icons: &Path) -> Vec<String> {
         .expect("icons folder")
         .filter_map(|entry| {
             let path = entry.ok()?.path();
-            let is_plist = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("plist"));
+            let is_plist = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("plist"));
             let stem = path.file_stem()?.to_str()?.to_string();
             (is_plist && path.with_extension("png").is_file()).then_some(stem)
         })
@@ -1303,8 +1393,16 @@ pub(super) fn copy_sheets(source_icons: &Path, stems: &[String], target_pack: &P
 }
 
 /// What must hold for every frame whatever the style: nothing of the icon is lost.
-fn check_frame(name: &str, before: &RgbaImage, styled: &Styled, only_on_icon: bool) -> Result<(), String> {
-    let Styled { image: after, padding } = styled;
+fn check_frame(
+    name: &str,
+    before: &RgbaImage,
+    styled: &Styled,
+    only_on_icon: bool,
+) -> Result<(), String> {
+    let Styled {
+        image: after,
+        padding,
+    } = styled;
     let (pad_x, pad_y) = (padding.left, padding.top);
     if after.width() != before.width() + pad_x + padding.right
         || after.height() != before.height() + pad_y + padding.bottom
@@ -1312,15 +1410,23 @@ fn check_frame(name: &str, before: &RgbaImage, styled: &Styled, only_on_icon: bo
         return Err(format!("{name}: the frame did not grow by its padding"));
     }
     if only_on_icon && *padding != Padding::default() {
-        return Err(format!("{name}: an effect that lies on the icon made the frame larger"));
+        return Err(format!(
+            "{name}: an effect that lies on the icon made the frame larger"
+        ));
     }
     for (x, y, pixel) in before.enumerate_pixels() {
         let out = after.get_pixel(x + pad_x, y + pad_y);
         if only_on_icon && out[3] != pixel[3] {
-            return Err(format!("{name}: alpha changed at {x},{y}: {} to {}", pixel[3], out[3]));
+            return Err(format!(
+                "{name}: alpha changed at {x},{y}: {} to {}",
+                pixel[3], out[3]
+            ));
         }
         if out[3] < pixel[3] {
-            return Err(format!("{name}: the icon lost alpha at {x},{y}: {} to {}", pixel[3], out[3]));
+            return Err(format!(
+                "{name}: the icon lost alpha at {x},{y}: {} to {}",
+                pixel[3], out[3]
+            ));
         }
     }
     Ok(())
@@ -1368,8 +1474,20 @@ fn checker(width: u32, height: u32) -> RgbaImage {
 
 /// Rows of icons, one column per picture, on a checkerboard.
 fn contact_sheet(rows: &[Vec<RgbaImage>]) -> RgbaImage {
-    let cell_w = rows.iter().flatten().map(RgbaImage::width).max().unwrap_or(1) + 12;
-    let cell_h = rows.iter().flatten().map(RgbaImage::height).max().unwrap_or(1) + 12;
+    let cell_w = rows
+        .iter()
+        .flatten()
+        .map(RgbaImage::width)
+        .max()
+        .unwrap_or(1)
+        + 12;
+    let cell_h = rows
+        .iter()
+        .flatten()
+        .map(RgbaImage::height)
+        .max()
+        .unwrap_or(1)
+        + 12;
     let columns = rows.iter().map(Vec::len).max().unwrap_or(1) as u32;
     let mut sheet = checker(cell_w * columns, cell_h * rows.len().max(1) as u32);
     for (row, pictures) in rows.iter().enumerate() {
@@ -1384,7 +1502,9 @@ fn contact_sheet(rows: &[Vec<RgbaImage>]) -> RgbaImage {
 
 #[test]
 fn every_effect_and_a_whole_pack_run_on_real_packs() {
-    let Some(packs_dir) = std::env::var_os(PACKS_DIR_ENV).map(PathBuf::from).filter(|dir| dir.is_dir())
+    let Some(packs_dir) = std::env::var_os(PACKS_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
     else {
         eprintln!("{PACKS_DIR_ENV} is not set; skipping the real pack tests");
         return;
@@ -1407,7 +1527,10 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
     for (pack_name, inner) in REAL_PACKS {
         let source_icons = packs_dir.join(pack_name).join(inner).join("icons");
         if !source_icons.is_dir() {
-            eprintln!("{pack_name}: no icons folder at {}; skipped", source_icons.display());
+            eprintln!(
+                "{pack_name}: no icons folder at {}; skipped",
+                source_icons.display()
+            );
             continue;
         }
         tested += 1;
@@ -1484,7 +1607,9 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
             }
             let (_, after) = read_sheet(&styled_dir, stem);
             if before.keys().ne(after.keys()) {
-                failures.push(format!("{pack_name}/{stem}: the frames of the styled sheet differ"));
+                failures.push(format!(
+                    "{pack_name}/{stem}: the frames of the styled sheet differ"
+                ));
             }
             for (name, sprite) in &before {
                 if options.sprite_types.includes(SpriteType::of(name)) {
@@ -1573,7 +1698,10 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
                     let (_, before) = read_sheet(&pack.join("icons"), stem);
                     let (_, after) = read_sheet(&styled_dir, stem);
                     let frame = main_frame(&before)?;
-                    Some(vec![thumbnail(&before[&frame]), thumbnail(after.get(&frame)?)])
+                    Some(vec![
+                        thumbnail(&before[&frame]),
+                        thumbnail(after.get(&frame)?),
+                    ])
                 })
                 .collect();
             let rows: Vec<Vec<RgbaImage>> = pairs
@@ -1603,7 +1731,11 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
     let table = lines.join("\n");
     println!("{table}\n{}", notes.join("\n"));
     if let Some(dir) = &report_dir {
-        let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
+        let profile = if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        };
         fs::write(
             dir.join(format!("real-pack-results-{profile}.md")),
             format!(
@@ -1615,8 +1747,17 @@ fn every_effect_and_a_whole_pack_run_on_real_packs() {
         )
         .expect("results");
     }
-    assert!(tested > 0, "no pack of {REAL_PACKS:?} was found in {}", packs_dir.display());
-    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        tested > 0,
+        "no pack of {REAL_PACKS:?} was found in {}",
+        packs_dir.display()
+    );
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1641,7 +1782,10 @@ fn effects_around_a_pixel() -> Vec<(&'static str, Effect)> {
                 ..BevelEmbossEffect::default()
             }),
         ),
-        ("color overlay", Effect::ColorOverlay(ColorOverlayEffect::default())),
+        (
+            "color overlay",
+            Effect::ColorOverlay(ColorOverlayEffect::default()),
+        ),
         ("inner shadow", Effect::InnerShadow(ShadowEffect::default())),
     ]
 }
@@ -1664,10 +1808,16 @@ pub(super) fn with_loose_pixels(icon: &RgbaImage) -> RgbaImage {
 }
 
 fn plist_of(names: &[&str]) -> plist::Value {
-    let frames = names
-        .iter()
-        .map(|name| (name.to_string(), plist::Value::Dictionary(plist::Dictionary::new())));
-    let root = [("frames".to_string(), plist::Value::Dictionary(frames.collect()))];
+    let frames = names.iter().map(|name| {
+        (
+            name.to_string(),
+            plist::Value::Dictionary(plist::Dictionary::new()),
+        )
+    });
+    let root = [(
+        "frames".to_string(),
+        plist::Value::Dictionary(frames.collect()),
+    )];
     plist::Value::Dictionary(root.into_iter().collect())
 }
 
@@ -1683,10 +1833,11 @@ fn styled_sheet(
         .collect();
     let mut plist_root = plist_of(&frames.iter().map(|(name, _)| *name).collect::<Vec<_>>());
     let style = options_with(effects).style;
-    let (pixel_art, _) = style_sheet_sprites(&mut sprites, &mut plist_root, &style, 1.0, mode, |name| {
-        name.contains("_glow_")
-    })
-    .expect("a small sheet");
+    let (pixel_art, _) =
+        style_sheet_sprites(&mut sprites, &mut plist_root, &style, 1.0, mode, |name| {
+            name.contains("_glow_")
+        })
+        .expect("a small sheet");
     (sprites, pixel_art)
 }
 
@@ -1696,15 +1847,29 @@ fn a_loose_pixel_gets_no_stroke_glow_or_shadow() {
     let dirty = with_loose_pixels(&clean);
     for (label, effect) in effects_around_a_pixel() {
         let name = "player_01_001.png";
-        let (from_clean, _) = styled_sheet(&[(name, clean.clone())], vec![effect.clone()], PixelArtMode::Off);
-        let (from_dirty, _) = styled_sheet(&[(name, dirty.clone())], vec![effect.clone()], PixelArtMode::Off);
-        assert_eq!(from_dirty[name], from_clean[name], "{label}: a loose pixel shows");
+        let (from_clean, _) = styled_sheet(
+            &[(name, clean.clone())],
+            vec![effect.clone()],
+            PixelArtMode::Off,
+        );
+        let (from_dirty, _) = styled_sheet(
+            &[(name, dirty.clone())],
+            vec![effect.clone()],
+            PixelArtMode::Off,
+        );
+        assert_eq!(
+            from_dirty[name], from_clean[name],
+            "{label}: a loose pixel shows"
+        );
         assert_ne!(from_clean[name], clean, "{label}: nothing was drawn");
 
         // Without the cleanup every one of these effects shows the loose pixels.
         let style = options_with(vec![effect]).style;
         let uncleaned = render_sprite(&dirty, &style, 1.0, PixelArt::SMOOTH);
-        assert_ne!(uncleaned.image, from_clean[name], "{label}: the test proves nothing");
+        assert_ne!(
+            uncleaned.image, from_clean[name],
+            "{label}: the test proves nothing"
+        );
     }
 }
 
@@ -1727,7 +1892,10 @@ fn loose_pixels_are_cleared_in_each_frame_on_its_own() {
     let expected = |sprite: &RgbaImage| render_sprite(sprite, &style, 1.0, PixelArt::SMOOTH).image;
     assert_eq!(sprites["robot_01_01_001.png"], expected(&roomy_icon()));
     assert_eq!(sprites["robot_01_02_001.png"], expected(&solid));
-    assert_eq!(sprites["robot_01_01_glow_001.png"], glow, "a skipped frame is not touched");
+    assert_eq!(
+        sprites["robot_01_01_glow_001.png"], glow,
+        "a skipped frame is not touched"
+    );
 }
 
 /// A checker of ten blocks a side, each `block` pixels wide, in the middle of its frame, with one
@@ -1751,12 +1919,15 @@ fn a_loose_pixel_does_not_hide_the_grid_of_pixel_art_and_a_single_block_stays() 
     let mut dirty = art.clone();
     dirty.put_pixel(1, 2, Rgba([255, 255, 255, 255]));
     let effects = vec![stroke(4, [255, 255, 255])];
-    let (from_art, grid) = styled_sheet(&[(name, art.clone())], effects.clone(), PixelArtMode::Auto);
+    let (from_art, grid) =
+        styled_sheet(&[(name, art.clone())], effects.clone(), PixelArtMode::Auto);
     let (from_dirty, dirty_grid) = styled_sheet(&[(name, dirty)], effects, PixelArtMode::Auto);
     assert_eq!((grid.block, dirty_grid.block), (4, 4));
     assert_eq!(from_dirty[name], from_art[name]);
     // One block is a loose pixel on the grid but a detail of the art.
-    assert!(from_art[name].pixels().any(|pixel| pixel.0 == [250, 220, 10, 255]));
+    assert!(from_art[name]
+        .pixels()
+        .any(|pixel| pixel.0 == [250, 220, 10, 255]));
 }
 
 #[test]
@@ -1795,7 +1966,10 @@ fn neither_a_run_nor_the_preview_shows_a_loose_pixel() {
     .collect();
     assert!(!results[0].0.is_empty());
     assert_eq!(results[1].0, results[0].0, "the run wrote something else");
-    assert_eq!(results[1].1, results[0].1, "the preview shows something else");
+    assert_eq!(
+        results[1].1, results[0].1,
+        "the preview shows something else"
+    );
 }
 
 /// A frame as it was styled when every side grew by the furthest reach of the style.
@@ -1836,7 +2010,10 @@ fn a_packed_sheet_is_the_one_even_padding_gave_offsets_included() {
     let art = blocks_with_a_corner_block(4);
     let smooth = [
         ("player_01_001.png", soft_disc(41, [240, 240, 240])),
-        ("player_01_2_001.png", RgbaImage::from_pixel(24, 20, Rgba([90, 200, 255, 255]))),
+        (
+            "player_01_2_001.png",
+            RgbaImage::from_pixel(24, 20, Rgba([90, 200, 255, 255])),
+        ),
         ("player_01_extra_001.png", roomy_icon()),
     ];
     let blocky = [("ship_02_001.png", art)];
@@ -1858,7 +2035,8 @@ fn a_packed_sheet_is_the_one_even_padding_gave_offsets_included() {
                 ],
                 ..MassFxStyle::default()
             };
-            let pack = |plist_root: &mut plist::Value, sprites: &mut BTreeMap<String, RgbaImage>| {
+            let pack = |plist_root: &mut plist::Value,
+                        sprites: &mut BTreeMap<String, RgbaImage>| {
                 let merger = phase_defaults().merger;
                 let (atlas, ..) =
                     merge_plist_from_memory(plist_root, sprites, "sheet-uhd", &merger, &mut |_| {})
@@ -1895,7 +2073,9 @@ fn a_packed_sheet_is_the_one_even_padding_gave_offsets_included() {
 /// colour starts in each.
 fn first_pixel_of(picture: &RgbaImage, color: [u8; 3]) -> (u32, u32) {
     let own = |pixel: &Rgba<u8>| pixel[3] == 255 && [pixel[0], pixel[1], pixel[2]] == color;
-    let found = picture.enumerate_pixels().filter(|(_, _, pixel)| own(pixel));
+    let found = picture
+        .enumerate_pixels()
+        .filter(|(_, _, pixel)| own(pixel));
     let at: Vec<(u32, u32)> = found.map(|(x, y, _)| (x, y)).collect();
     let left = at.iter().map(|at| at.0).min().expect("the icon's colour");
     let top = at.iter().map(|at| at.1).min().expect("the icon's colour");
@@ -1982,17 +2162,32 @@ fn a_style_no_sheet_has_room_for_fails_the_run_and_the_preview() {
 fn a_sheet_that_would_get_too_large_is_left_out_and_reported() {
     let scratch = Scratch::new("many");
     let icons = scratch.path().join("pack").join("icons");
-    write_icon_sheet(&icons, "ship_02-uhd", &[("ship_02_001.png", soft_disc(30, [255, 180, 40]))]);
+    write_icon_sheet(
+        &icons,
+        "ship_02-uhd",
+        &[("ship_02_001.png", soft_disc(30, [255, 180, 40]))],
+    );
     // Each of these frames is cheap, at 246 x 846 pixels once it is styled. All of them together
     // are over the limit of a sheet.
-    let names: Vec<String> = (0..400).map(|index| format!("part_{index:03}_001.png")).collect();
+    let names: Vec<String> = (0..400)
+        .map(|index| format!("part_{index:03}_001.png"))
+        .collect();
     let dot = RgbaImage::from_pixel(4, 4, Rgba([200, 10, 10, 255]));
-    let frames: Vec<(&str, RgbaImage)> = names.iter().map(|name| (name.as_str(), dot.clone())).collect();
+    let frames: Vec<(&str, RgbaImage)> = names
+        .iter()
+        .map(|name| (name.as_str(), dot.clone()))
+        .collect();
     write_icon_sheet(&icons, "backup-uhd", &frames);
 
     let output = scratch.path().join("out");
     let options = options_with(vec![shadow(600, 120)]);
-    let report = run(scratch.path(), &scratch.path().join("pack"), &output, options).expect("run");
+    let report = run(
+        scratch.path(),
+        &scratch.path().join("pack"),
+        &output,
+        options,
+    )
+    .expect("run");
     assert_eq!((report.files_seen, report.files_processed), (2, 1));
     let warnings: Vec<_> = report
         .issues

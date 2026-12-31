@@ -241,7 +241,6 @@ fn relative_name(root: &Path, path: &Path) -> String {
     slash_path(path.strip_prefix(root).unwrap_or(path))
 }
 
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -282,9 +281,16 @@ mod tests {
     fn folder_entries_in_a_sheet_are_not_sprites() {
         let library = TestLibrary::new("browse-dots");
         let pack = library.add_pack("Demo", "tester.demo");
-        write_sheet(&pack, "GJ_GameSheet03-uhd", &[".", "..", ".dot_001.png", "a_001.png"]);
+        write_sheet(
+            &pack,
+            "GJ_GameSheet03-uhd",
+            &[".", "..", ".dot_001.png", "a_001.png"],
+        );
         let (sprites, _) = open_pack(pack).expect("open");
-        assert_eq!(sprites.sheets[0].sprite_names, [".dot_001.png", "a_001.png"]);
+        assert_eq!(
+            sprites.sheets[0].sprite_names,
+            [".dot_001.png", "a_001.png"]
+        );
     }
 
     #[test]
@@ -344,13 +350,20 @@ mod tests {
         let thumbs = pack_sprite_thumbs(&pack_dir, &request, &library.layout).expect("thumbs");
         let rendered: Vec<bool> = thumbs.iter().map(Option::is_some).collect();
         assert_eq!(rendered, [true, true, false, false, false, false, true]);
-        assert!(thumbs[0].as_ref().unwrap().starts_with("data:image/png;base64,"));
+        assert!(thumbs[0]
+            .as_ref()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
 
         // Also without an open session, which is what a second window or a restart sees.
         close_pack_browser();
         let again = pack_sprite_thumbs(&pack_dir, &request, &library.layout).expect("thumbs");
         assert_eq!(again, thumbs);
-        assert_eq!(tree_bytes(library.base()), before, "browsing writes nothing");
+        assert_eq!(
+            tree_bytes(library.base()),
+            before,
+            "browsing writes nothing"
+        );
     }
 
     #[test]
@@ -366,8 +379,8 @@ mod tests {
             })
             .collect();
 
-        let thumbs = pack_sprite_thumbs(&pack.to_string_lossy(), &request, &library.layout)
-            .expect("thumbs");
+        let thumbs =
+            pack_sprite_thumbs(&pack.to_string_lossy(), &request, &library.layout).expect("thumbs");
         assert_eq!(thumbs.len(), THUMB_BATCH_LIMIT);
         assert!(thumbs.iter().all(Option::is_some));
         let guard = session_lock();

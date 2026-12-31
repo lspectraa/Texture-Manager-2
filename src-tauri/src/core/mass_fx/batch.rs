@@ -97,7 +97,12 @@ pub fn pixel_scale_for_stem(options: &MassFxOptions, stem: &str) -> f32 {
 }
 
 /// About how many pixels the frames of a sheet have together once they are styled.
-fn styled_sheet_pixels(options: &MassFxOptions, stem: &str, frames: usize, sprite_pixels: u64) -> u64 {
+fn styled_sheet_pixels(
+    options: &MassFxOptions,
+    stem: &str,
+    frames: usize,
+    sprite_pixels: u64,
+) -> u64 {
     let padding = style_padding(
         &options.style,
         RenderOptions {
@@ -261,7 +266,8 @@ where
                     file: Some(format!("{stem}.plist")),
                 });
                 // Its frames will not be packed.
-                self.units_done.fetch_add(split.sprites.len(), Ordering::Relaxed);
+                self.units_done
+                    .fetch_add(split.sprites.len(), Ordering::Relaxed);
                 self.sheet_done(stem);
                 return Ok(outcome);
             }
@@ -309,8 +315,11 @@ where
     fs::create_dir_all(&styled_dir)?;
 
     check_cancel(cancel.as_ref())?;
-    let sheet_pairs =
-        discover_sheet_pairs_with_game_plist_fallback_in(&icons_dir, game_files, Path::new("icons"))?;
+    let sheet_pairs = discover_sheet_pairs_with_game_plist_fallback_in(
+        &icons_dir,
+        game_files,
+        Path::new("icons"),
+    )?;
     let plists_total = sheet_pairs.len() as u32;
     let frames_and_pixels = inspect_plists(
         sheet_pairs.iter().map(|pair| pair.plist_path.as_path()),
@@ -453,7 +462,10 @@ mod tests {
         for heaviest in [1_000_000u64, 9_000_000, 20_000_000, 40_000_000] {
             let sheets = u64::from(sheets_at_once(5, heaviest));
             assert!((1..=5).contains(&sheets));
-            assert!(sheets * heaviest <= MAX_STYLED_SHEET_PIXELS, "{sheets} of {heaviest}");
+            assert!(
+                sheets * heaviest <= MAX_STYLED_SHEET_PIXELS,
+                "{sheets} of {heaviest}"
+            );
         }
     }
 }

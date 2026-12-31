@@ -155,7 +155,11 @@ fn every_option_of_a_style_draws_the_pixels_it_drew_before() {
         .map(|style| {
             let drawn: Vec<Styled> = DRAWN_AS
                 .iter()
-                .flat_map(|&options| sprites.iter().map(move |sprite| apply_style(sprite, style, options)))
+                .flat_map(|&options| {
+                    sprites
+                        .iter()
+                        .map(move |sprite| apply_style(sprite, style, options))
+                })
                 .collect();
             digest_of(&drawn)
         })
@@ -166,11 +170,18 @@ fn every_option_of_a_style_draws_the_pixels_it_drew_before() {
             println!("    {},", row.join(", "));
         }
     }
-    assert_eq!(digests.len(), DRAWN_BEFORE.len(), "a digest for every style");
+    assert_eq!(
+        digests.len(),
+        DRAWN_BEFORE.len(),
+        "a digest for every style"
+    );
     let changed: Vec<usize> = (0..digests.len())
         .filter(|&index| digests[index] != DRAWN_BEFORE[index])
         .collect();
-    assert!(changed.is_empty(), "styles that no longer draw the same pixels: {changed:?}");
+    assert!(
+        changed.is_empty(),
+        "styles that no longer draw the same pixels: {changed:?}"
+    );
 }
 
 #[test]

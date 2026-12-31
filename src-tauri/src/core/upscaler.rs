@@ -49,10 +49,10 @@ use crate::core::splitter::{split_sheet_candidate_memory, SplitMemoryResult};
 use crate::core::sprite_index::{
     apply_extracted_geometry_to_frame, extract_indexed_sprites_batch,
     find_best_loose_match_in_batch, find_byte_identical_sheet, find_hash_in_batch,
-    index_sheet_pairs_batch, load_index_snapshot, lookup_hash_any_in_index, prepare_batch_from_images,
-    prepare_frame, probe_and_index_likely_sheets, same_tier_vanilla_batch, stem_for_tier,
-    target_tier_from_graphics, ExtractedIndexedSprite, SheetProbeHint, SpriteExtractRequest,
-    SpriteIndexHit,
+    index_sheet_pairs_batch, load_index_snapshot, lookup_hash_any_in_index,
+    prepare_batch_from_images, prepare_frame, probe_and_index_likely_sheets,
+    same_tier_vanilla_batch, stem_for_tier, target_tier_from_graphics, ExtractedIndexedSprite,
+    SheetProbeHint, SpriteExtractRequest, SpriteIndexHit,
 };
 use crate::core::upscaler_sidecar::{
     last_upscaler_device_label, reset_upscaler_run_state, resolve_models_dir,
@@ -494,12 +494,7 @@ fn probe_modern_icon_sheets_for_legacy_gamesheet(
             }
             match locate_current_sheet_pair(layout, &icons_dir, &stem) {
                 Ok(Some(pair)) => {
-                    sheets.push((
-                        icons_dir.clone(),
-                        pair.stem,
-                        pair.plist_path,
-                        pair.png_path,
-                    ));
+                    sheets.push((icons_dir.clone(), pair.stem, pair.plist_path, pair.png_path));
                     break;
                 }
                 Ok(None) => {}
@@ -1345,11 +1340,8 @@ fn prepare_sheet_sprites(
 
         scale_plist_geometry(&mut split.plist_root, scale as f32)?;
         for hit in &cache_hits {
-            let _ = apply_extracted_geometry_to_frame(
-                &mut split.plist_root,
-                &hit.key,
-                &hit.extracted,
-            );
+            let _ =
+                apply_extracted_geometry_to_frame(&mut split.plist_root, &hit.key, &hit.extracted);
         }
         let glow_n = emit_generated_icon_glows(pair, &mut split, extra_primaries, run);
         glow_generated = glow_n;
@@ -1359,18 +1351,11 @@ fn prepare_sheet_sprites(
             sheet_is_icon,
             run.icon_primaries,
         );
-        upscale_rename_plist_and_sprites(
-            &mut split.plist_root,
-            &mut split.sprites,
-            rename_kind,
-        )?;
+        upscale_rename_plist_and_sprites(&mut split.plist_root, &mut split.sprites, rename_kind)?;
         for hit in &cache_hits {
             let new_key = upscale_rename_identifier(&hit.key, rename_kind);
-            let _ = apply_extracted_geometry_to_frame(
-                &mut split.plist_root,
-                &new_key,
-                &hit.extracted,
-            );
+            let _ =
+                apply_extracted_geometry_to_frame(&mut split.plist_root, &new_key, &hit.extracted);
         }
         let _ = fs::remove_dir_all(&sheet_work);
     } else {
@@ -1428,12 +1413,7 @@ fn merge_and_save_sheet(
         },
     )?;
     issues.extend(merge_issues);
-    save_sheet(
-        &pair_destination,
-        output_stem,
-        &split.plist_root,
-        &atlas,
-    )?;
+    save_sheet(&pair_destination, output_stem, &split.plist_root, &atlas)?;
     let _ = run.plists_done_atomic.fetch_add(1, Ordering::Relaxed);
     Ok(1)
 }
@@ -1504,11 +1484,14 @@ fn process_one_sheet(
 
     if pack_legacy_icon_convert(run.opts, run.all_sheet_pairs) {
         if let Some(quality_suffix) = is_legacy_combined_icon_sheet(&output_stem) {
-            let source_suffix = is_legacy_combined_icon_sheet(&pair.stem)
-                .unwrap_or_else(|| quality_suffix.clone());
-            let glow_pair =
-                find_legacy_glow_sheet_pair(run.all_sheet_pairs, &pair.relative_dir, &source_suffix)
-                    .cloned();
+            let source_suffix =
+                is_legacy_combined_icon_sheet(&pair.stem).unwrap_or_else(|| quality_suffix.clone());
+            let glow_pair = find_legacy_glow_sheet_pair(
+                run.all_sheet_pairs,
+                &pair.relative_dir,
+                &source_suffix,
+            )
+            .cloned();
             let glow_prepared = if let Some(glow_src) = glow_pair.as_ref() {
                 let extras = run.icon_primaries.lock().unwrap().clone();
                 let (glow_split, glow_cache, glow_ai, glow_icon_ai, glow_issues) =
@@ -1650,10 +1633,7 @@ fn process_standalone_pngs_batched(
                     .strip_prefix(input_dir)
                     .unwrap_or_else(|_| Path::new(png_path.file_name().unwrap_or_default()));
                 let rel_dir = rel.parent().unwrap_or(Path::new(""));
-                let file_name = png_path
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("");
+                let file_name = png_path.file_name().and_then(|s| s.to_str()).unwrap_or("");
                 if is_icon_glow_frame(
                     rel_dir,
                     file_name,
@@ -1762,12 +1742,8 @@ fn process_standalone_pngs_batched(
                 let sheet_is_icon = sheet_is_under_icons(rel_dir)
                     || stem_looks_like_icon_id(&job.source_stem)
                     || icon_stem_from_frame_name(file_name).is_some();
-                let is_icon = sprite_gets_icon_finish(
-                    rel_dir,
-                    file_name,
-                    opts.model,
-                    sheet_is_icon,
-                );
+                let is_icon =
+                    sprite_gets_icon_finish(rel_dir, file_name, opts.model, sheet_is_icon);
                 let layers = finish_ai_upscaled_sprite_layers(
                     &up_img,
                     FinishPolicy::for_upscaled_sprite(is_icon, file_name),
@@ -2307,14 +2283,26 @@ mod tests {
 
     #[test]
     fn icon_glow_frames_are_detected_and_not_ai_pipeline() {
-        assert!(is_icon_glow_frame(Path::new(""), "player_02_glow_001.png", false));
+        assert!(is_icon_glow_frame(
+            Path::new(""),
+            "player_02_glow_001.png",
+            false
+        ));
         assert!(is_icon_glow_frame(
             Path::new("icons"),
             "bird_18_glow_001.png",
             false,
         ));
-        assert!(!is_icon_glow_frame(Path::new(""), "player_02_001.png", false));
-        assert!(!is_icon_glow_frame(Path::new(""), "square_01_glow_001.png", false));
+        assert!(!is_icon_glow_frame(
+            Path::new(""),
+            "player_02_001.png",
+            false
+        ));
+        assert!(!is_icon_glow_frame(
+            Path::new(""),
+            "square_01_glow_001.png",
+            false
+        ));
         assert!(is_icon_glow_frame(
             Path::new(""),
             "neonDragon_01_glow_001.png",

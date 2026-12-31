@@ -327,13 +327,10 @@ mod tests {
         let mut root = Dictionary::new();
         root.insert("frames".to_string(), Value::Dictionary(Dictionary::new()));
 
-        let (image, _, _) = composite_icon_layers_for_glow(
-            &sprites,
-            &Value::Dictionary(root),
-            "player_01_001.png",
-        )
-        .expect("composite")
-        .expect("layers");
+        let (image, _, _) =
+            composite_icon_layers_for_glow(&sprites, &Value::Dictionary(root), "player_01_001.png")
+                .expect("composite")
+                .expect("layers");
 
         assert_eq!(image.dimensions(), (5, 5));
         for (x, y, pixel) in image.enumerate_pixels() {

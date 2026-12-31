@@ -73,9 +73,8 @@ fn write_pack_zip(
     entries: &[ZipWalkEntry],
     folder_name: &str,
 ) -> Result<(), AppError> {
-    let zip_error = |err: &dyn std::fmt::Display| {
-        AppError::IoError(format!("failed to write the zip: {err}"))
-    };
+    let zip_error =
+        |err: &dyn std::fmt::Display| AppError::IoError(format!("failed to write the zip: {err}"));
     let file = OpenOptions::new().write(true).truncate(true).open(path)?;
     let mut zip = ZipWriter::new(BufWriter::with_capacity(ZIP_WRITE_BUFFER_BYTES, file));
     zip.set_comment(format!("{EXPORT_COMMENT_PREFIX}{folder_name}"))
@@ -120,7 +119,9 @@ fn ensure_outside_pack(dest: &Path, pack: &Path) -> Result<(), AppError> {
     let parent = dest
         .parent()
         .filter(|parent| parent.is_dir())
-        .ok_or(AppError::InvalidPath("the folder for the zip does not exist"))?;
+        .ok_or(AppError::InvalidPath(
+            "the folder for the zip does not exist",
+        ))?;
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if real(parent).starts_with(real(pack)) {
         return Err(AppError::InvalidOperation(
@@ -142,7 +143,10 @@ impl PartialFile {
             .map_or(0, |elapsed| elapsed.as_nanos());
         let path = dest.with_file_name(format!(".tm2-export-{nanos}.partial"));
         // `create_new` also refuses a link that is already there.
-        OpenOptions::new().write(true).create_new(true).open(&path)?;
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
         Ok(Self { path })
     }
 
@@ -168,7 +172,11 @@ mod tests {
     use crate::core::pack_test_support::{tree_bytes, write_sheet, TestLibrary};
 
     fn export(library: &TestLibrary, pack: &Path, zip: &Path) -> Result<PathBuf, AppError> {
-        export_installed_pack_zip(&pack.to_string_lossy(), &zip.to_string_lossy(), &library.layout)
+        export_installed_pack_zip(
+            &pack.to_string_lossy(),
+            &zip.to_string_lossy(),
+            &library.layout,
+        )
     }
 
     fn discover(library: &TestLibrary, zip: &Path) -> InstallPlan {
@@ -218,7 +226,10 @@ mod tests {
         let mut before = before;
         // The installer writes pack.json again, so its formatting can differ.
         let parsed = |tree: &mut std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>| {
-            let bytes = tree.remove(Path::new("pack.json")).flatten().expect("pack.json");
+            let bytes = tree
+                .remove(Path::new("pack.json"))
+                .flatten()
+                .expect("pack.json");
             serde_json::from_slice::<serde_json::Value>(&bytes).expect("json")
         };
         assert_eq!(parsed(&mut after), parsed(&mut before));
