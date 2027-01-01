@@ -19,7 +19,9 @@ use crate::core::contracts::{phase_defaults, GlowMakerOptions};
 use crate::core::discovery::{discover_sheet_pairs, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
-use crate::core::glow::{parse_hex_rgb, glow_maker_options_for_stem, render_icon_glow_from_primary, tint_glow_rgb};
+use crate::core::glow::{
+    glow_maker_options_for_stem, parse_hex_rgb, render_icon_glow_from_primary, tint_glow_rgb,
+};
 use crate::core::glow_composite::{
     composite_icon_layers_for_glow, icon_stem_from_frame_name, sprite_offset_for_frame,
     trimmed_sprite_anchor,
@@ -627,9 +629,7 @@ fn load_random_bundled_preview_icon(
     let pairs = bundled_uhd_icon_sheet_pairs(icons_dir, audience)?;
     if pairs.is_empty() {
         let detail = match audience {
-            PreviewIconAudience::ParticleShip => {
-                "No bundled ship_-uhd preview icons available"
-            }
+            PreviewIconAudience::ParticleShip => "No bundled ship_-uhd preview icons available",
             PreviewIconAudience::GlowMaker | PreviewIconAudience::ParticleSilhouette => {
                 "No bundled -uhd preview icons available"
             }
@@ -637,9 +637,9 @@ fn load_random_bundled_preview_icon(
         return Err(AppError::InvalidOperation(detail));
     }
 
-    let pair = pick_sheet_pair_excluding(&pairs, exclude_stem).ok_or(AppError::InvalidOperation(
-        "No bundled preview icon sheets available",
-    ))?;
+    let pair = pick_sheet_pair_excluding(&pairs, exclude_stem).ok_or(
+        AppError::InvalidOperation("No bundled preview icon sheets available"),
+    )?;
     // Bundled sheets are not part of the GD sprite index.
     sample_from_sheet_candidate(pair, PrimaryFramePick::Random)
 }
@@ -675,9 +675,9 @@ fn load_random_uhd_preview_icon_from_game(
         return Err(AppError::InvalidOperation(detail));
     }
 
-    let pair = pick_sheet_pair_excluding(&pairs, exclude_stem).ok_or(AppError::InvalidOperation(
-        "No eligible preview icon sheets available",
-    ))?;
+    let pair = pick_sheet_pair_excluding(&pairs, exclude_stem).ok_or(
+        AppError::InvalidOperation("No eligible preview icon sheets available"),
+    )?;
     sample_from_sheet_candidate_indexed(layout, pair, PrimaryFramePick::Random)
 }
 
@@ -995,7 +995,9 @@ mod tests {
         let ship_pairs = bundled_uhd_icon_sheet_pairs(dir, PreviewIconAudience::ParticleShip)
             .expect("ship bundled pairs");
         assert!(
-            ship_pairs.iter().all(|p| p.stem.to_ascii_lowercase().starts_with("ship_")),
+            ship_pairs
+                .iter()
+                .all(|p| p.stem.to_ascii_lowercase().starts_with("ship_")),
             "ship audience must only include ship sheets"
         );
         assert!(ship_pairs.len() >= 2);
@@ -1021,7 +1023,10 @@ mod tests {
         let dir = resolve_bundled_preview_icons_dir().expect("bundled preview icons dir");
         let pairs = bundled_uhd_icon_sheet_pairs(dir, PreviewIconAudience::GlowMaker)
             .expect("glow bundled pairs");
-        assert!(pairs.len() >= 2, "need at least two placeholders to test exclusion");
+        assert!(
+            pairs.len() >= 2,
+            "need at least two placeholders to test exclusion"
+        );
 
         let first = load_random_bundled_preview_icon(PreviewIconAudience::GlowMaker, None)
             .expect("first pick");

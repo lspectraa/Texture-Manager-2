@@ -511,7 +511,10 @@ mod tests {
         assert_eq!(glow_thickness_for_tier(4, PortSourceGraphicsTier::Low), 1);
         assert_eq!(glow_thickness_for_tier(5, PortSourceGraphicsTier::Hd), 3);
         assert_eq!(glow_thickness_for_tier(1, PortSourceGraphicsTier::Low), 1);
-        assert_eq!(glow_thickness_for_tier(999, PortSourceGraphicsTier::Uhd), 128);
+        assert_eq!(
+            glow_thickness_for_tier(999, PortSourceGraphicsTier::Uhd),
+            128
+        );
     }
 
     fn glow_opts() -> GlowMakerOptions {

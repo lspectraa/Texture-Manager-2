@@ -1,5 +1,7 @@
 /** Sprite browser of the pack library: what a pack contains, and which of it is shown. */
 
+import { graphicsTierFromPlistPath } from "../utils/iconEditorGraphicsTier";
+
 export type PackSpriteSheet = {
   /** Plist path below the pack folder. Identifies the sheet. */
   path: string;
@@ -85,6 +87,21 @@ export function packSpriteTiles({ sheets, images }: PackSprites): PackSpriteTile
     });
   }
   return tiles;
+}
+
+/**
+ * Default file name for saving a sprite. Frames have the same name in the sheets of every
+ * quality, so a frame gets the `-hd` or `-uhd` of its sheet, as the game names single images.
+ */
+export function packSpriteFileName({ sheet, name }: PackSpriteRef): string {
+  const stem =
+    baseName(name.replace(/\\/g, "/"))
+      .replace(/\.png$/i, "")
+      // Not allowed in a Windows file name.
+      .replace(/[<>:"|?*\u0000-\u001f]/g, "_") || "sprite";
+  const tier = sheet === null ? "low" : graphicsTierFromPlistPath(sheet);
+  const suffix = tier === "low" || /-u?hd$/i.test(stem) ? "" : `-${tier}`;
+  return `${stem}${suffix}.png`;
 }
 
 /** Sheet choices: sheets of the pack folder, then each subfolder as a whole and its sheets. */

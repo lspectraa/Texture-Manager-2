@@ -60,7 +60,9 @@ fn display_name_for_pack(pack: &InstalledPackSummary) -> String {
         .to_string()
 }
 
-fn installed_packs_by_folder(layout: &GameFilesLayout) -> Result<HashMap<String, InstalledPackSummary>, AppError> {
+fn installed_packs_by_folder(
+    layout: &GameFilesLayout,
+) -> Result<HashMap<String, InstalledPackSummary>, AppError> {
     let packs = list_installed_packs(layout)?;
     Ok(packs
         .into_iter()
@@ -100,14 +102,10 @@ fn read_saved_applied_paths(saved_json: &Path) -> Result<Vec<String>, AppError> 
         return Ok(Vec::new());
     }
     let text = fs::read_to_string(saved_json).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to read texture-loader saved.json: {err}"
-        ))
+        AppError::IoError(format!("failed to read texture-loader saved.json: {err}"))
     })?;
     let value: Value = serde_json::from_str(&text).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to parse texture-loader saved.json: {err}"
-        ))
+        AppError::IoError(format!("failed to parse texture-loader saved.json: {err}"))
     })?;
     let Some(applied) = value.get("applied").and_then(Value::as_array) else {
         return Ok(Vec::new());
@@ -133,14 +131,10 @@ fn read_saved_json_value(saved_json: &Path) -> Result<Value, AppError> {
         }));
     }
     let text = fs::read_to_string(saved_json).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to read texture-loader saved.json: {err}"
-        ))
+        AppError::IoError(format!("failed to read texture-loader saved.json: {err}"))
     })?;
     serde_json::from_str(&text).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to parse texture-loader saved.json: {err}"
-        ))
+        AppError::IoError(format!("failed to parse texture-loader saved.json: {err}"))
     })
 }
 
@@ -298,9 +292,7 @@ pub fn write_texture_loader_applied(
     })?;
 
     fs::write(&saved_json_path, format!("{json}\n")).map_err(|err| {
-        AppError::IoError(format!(
-            "failed to write texture-loader saved.json: {err}"
-        ))
+        AppError::IoError(format!("failed to write texture-loader saved.json: {err}"))
     })?;
 
     Ok(())
@@ -349,7 +341,10 @@ mod tests {
     #[test]
     fn read_saved_json_preserves_extra_fields_in_memory() {
         let save_dir = unique_temp("save");
-        let mod_dir = save_dir.join("geode").join("mods").join("geode.texture-loader");
+        let mod_dir = save_dir
+            .join("geode")
+            .join("mods")
+            .join("geode.texture-loader");
         fs::create_dir_all(&mod_dir).expect("mod dir");
         let saved_json = mod_dir.join("saved.json");
         fs::write(
@@ -376,8 +371,8 @@ mod tests {
 
         let packs_by_folder = installed_packs_by_folder(&layout).expect("packs");
         let stale = "/old/steam/path/geode/config/geode.texture-loader/packs/Sunix Black Arrows";
-        let normalized =
-            normalize_applied_input(&[stale.to_string()], &layout, &packs_by_folder).expect("normalize");
+        let normalized = normalize_applied_input(&[stale.to_string()], &layout, &packs_by_folder)
+            .expect("normalize");
         assert_eq!(normalized.len(), 1);
         assert!(normalized[0].ends_with("Sunix Black Arrows"));
     }

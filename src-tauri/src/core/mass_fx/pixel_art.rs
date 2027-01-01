@@ -162,7 +162,11 @@ pub fn detect_pixel_art<'a>(
 
 /// How one frame of a sheet is drawn: the side of the blocks that are drawn as one pixel each, 1
 /// for a frame that is not on the sheet's grid, and the options it is drawn with.
-fn frame_drawing(sprite: &RgbaImage, pixel_scale: f32, pixel_art: PixelArt) -> (u32, RenderOptions) {
+fn frame_drawing(
+    sprite: &RgbaImage,
+    pixel_scale: f32,
+    pixel_art: PixelArt,
+) -> (u32, RenderOptions) {
     let block = pixel_art.block.max(1);
     let fits_grid = block > 1 && block_of(sprite).is_some_and(|(own, _)| own % block == 0);
     let block = if fits_grid { block } else { 1 };
@@ -415,14 +419,24 @@ impl KeptSheet {
             return PixelArt::SMOOTH;
         }
         let known = |grids: &Vec<(Vec<bool>, PixelArtMode, PixelArt)>| {
-            let same = |(of, with, _): &&(Vec<bool>, PixelArtMode, PixelArt)| of == skipped && *with == mode;
+            let same = |(of, with, _): &&(Vec<bool>, PixelArtMode, PixelArt)| {
+                of == skipped && *with == mode
+            };
             grids.iter().find(same).map(|(_, _, found)| *found)
         };
-        let grids = || self.grids.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let grids = || {
+            self.grids
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
         if let Some(found) = known(&grids()) {
             return found;
         }
-        let styled = self.cleared().values().zip(skipped).filter(|(_, skip)| !**skip);
+        let styled = self
+            .cleared()
+            .values()
+            .zip(skipped)
+            .filter(|(_, skip)| !**skip);
         let found = detect_pixel_art(styled.map(|(sprite, _)| sprite), mode);
         let mut grids = grids();
         if known(&grids).is_none() {
@@ -454,7 +468,12 @@ impl KeptSheet {
         let skipped: Vec<bool> = cleared.keys().map(|name| skip(name)).collect();
         let pixel_art = self.pixel_art(&skipped, mode);
         let to_style = || cleared.iter().zip(&skipped).filter(|(_, skip)| !**skip);
-        check_limits(to_style().map(|((_, sprite), _)| sprite), style, pixel_scale, pixel_art)?;
+        check_limits(
+            to_style().map(|((_, sprite), _)| sprite),
+            style,
+            pixel_scale,
+            pixel_art,
+        )?;
 
         let wanted: Vec<(&String, &RgbaImage)> = to_style()
             .map(|(frame, _)| frame)
@@ -530,7 +549,11 @@ mod tests {
     fn the_block_of_a_grid_is_found_whatever_margin_surrounds_it() {
         for (block, margin) in [(1, 0), (2, 3), (4, 5), (6, 1)] {
             let sprite = blocky(10, block, margin);
-            assert_eq!(block_of(&sprite), Some((block, 10 * block)), "block {block}");
+            assert_eq!(
+                block_of(&sprite),
+                Some((block, 10 * block)),
+                "block {block}"
+            );
         }
         assert_eq!(block_of(&RgbaImage::new(8, 8)), None);
         assert_eq!(block_of(&soft_disc(40)).map(|(block, _)| block), Some(1));
@@ -547,7 +570,10 @@ mod tests {
             }
         );
         let disc = soft_disc(48);
-        assert_eq!(detect_pixel_art([&disc], PixelArtMode::Auto), PixelArt::SMOOTH);
+        assert_eq!(
+            detect_pixel_art([&disc], PixelArtMode::Auto),
+            PixelArt::SMOOTH
+        );
         // One soft frame among the counted ones takes the whole sheet off the grid.
         assert_eq!(
             detect_pixel_art([&grid, &disc], PixelArtMode::Auto),
@@ -572,7 +598,10 @@ mod tests {
     fn off_is_always_smooth_and_on_is_always_hard() {
         let grid = blocky(12, 4, 0);
         let disc = soft_disc(48);
-        assert_eq!(detect_pixel_art([&grid], PixelArtMode::Off), PixelArt::SMOOTH);
+        assert_eq!(
+            detect_pixel_art([&grid], PixelArtMode::Off),
+            PixelArt::SMOOTH
+        );
         assert!(detect_pixel_art([&disc], PixelArtMode::On).hard_edges);
         assert_eq!(detect_pixel_art([&disc], PixelArtMode::On).block, 1);
         let none: [&RgbaImage; 0] = [];
@@ -584,7 +613,10 @@ mod tests {
         let sprite = blocky(10, 4, 3);
         let pixel_art = detect_pixel_art([&sprite], PixelArtMode::Auto);
         // 3 px on a UHD sheet is three quarters of a block: one whole block.
-        let Styled { image: out, padding } = render_sprite(&sprite, &stroke_style(3), 1.0, pixel_art);
+        let Styled {
+            image: out,
+            padding,
+        } = render_sprite(&sprite, &stroke_style(3), 1.0, pixel_art);
         let pad = (out.width() - sprite.width()) / 2;
         assert_eq!(padding, Padding::even(pad));
         assert_eq!(pad % 4, 0, "the padding is whole blocks");
@@ -600,7 +632,11 @@ mod tests {
                 (x as i64 - left as i64).rem_euclid(4) as u32,
                 (y as i64 - top as i64).rem_euclid(4) as u32,
             );
-            assert_eq!(pixel, out.get_pixel(x - bx, y - by), "block broken at {x},{y}");
+            assert_eq!(
+                pixel,
+                out.get_pixel(x - bx, y - by),
+                "block broken at {x},{y}"
+            );
         }
         // The art itself is untouched, and a one-block white stroke surrounds it.
         for (x, y, pixel) in sprite.enumerate_pixels() {
@@ -652,7 +688,10 @@ mod tests {
         .expect("a small sheet");
         assert_eq!(styled, 2);
         assert_eq!(pixel_art.block, 2);
-        assert_eq!(sprites["player_01_glow_001.png"], before["player_01_glow_001.png"]);
+        assert_eq!(
+            sprites["player_01_glow_001.png"],
+            before["player_01_glow_001.png"]
+        );
         assert!(sprites["player_01_001.png"].width() > before["player_01_001.png"].width());
         assert!(sprites["player_01_2_001.png"].width() > before["player_01_2_001.png"].width());
     }
@@ -691,13 +730,23 @@ mod tests {
         let modes = [PixelArtMode::Auto, PixelArtMode::On, PixelArtMode::Off];
         // Twice, so that the second round reads what the first one remembered.
         for round in 0..2 {
-            for (skip, shown) in skips.iter().flat_map(|skip| shows.iter().map(move |shown| (skip, shown))) {
+            for (skip, shown) in skips
+                .iter()
+                .flat_map(|skip| shows.iter().map(move |shown| (skip, shown)))
+            {
                 for mode in modes {
                     let style = stroke_style(2);
                     let (mut all, mut plist_all) = (frames.clone(), plist.clone());
-                    let (pixel_art, count) =
-                        style_shown_sprites(&mut all, &mut plist_all, &style, 0.5, mode, skip, shown)
-                            .expect("within the limits");
+                    let (pixel_art, count) = style_shown_sprites(
+                        &mut all,
+                        &mut plist_all,
+                        &style,
+                        0.5,
+                        mode,
+                        skip,
+                        shown,
+                    )
+                    .expect("within the limits");
                     let mut plist_kept = plist.clone();
                     let (drawn, kept_art) = kept
                         .styled(&mut plist_kept, &style, 0.5, mode, skip, shown)
@@ -735,7 +784,8 @@ mod tests {
                 let frames = (0..24).map(|at| (format!("icon_{at:02}_001.png"), soft_disc(9)));
                 let kept = KeptSheet::new(frames.collect());
                 let entries = kept.frames().keys().cloned();
-                let entries = entries.map(|name| (name, Value::Dictionary(plist::Dictionary::new())));
+                let entries =
+                    entries.map(|name| (name, Value::Dictionary(plist::Dictionary::new())));
                 let plist = Value::Dictionary(plist::Dictionary::from_iter([(
                     "frames".to_string(),
                     Value::Dictionary(plist::Dictionary::from_iter(entries)),
@@ -754,7 +804,10 @@ mod tests {
             done.send(()).expect("the test still waits");
         });
         let finished = waiting.recv_timeout(Duration::from_secs(120));
-        assert!(finished.is_ok(), "the threads wait for each other and never finish");
+        assert!(
+            finished.is_ok(),
+            "the threads wait for each other and never finish"
+        );
     }
 
     #[test]
@@ -770,11 +823,26 @@ mod tests {
         };
         let mode = PixelArtMode::Off;
         let (mut all, mut plist_all) = (frames, plist.clone());
-        let whole = style_shown_sprites(&mut all, &mut plist_all, &huge, 1.0, mode, |_| false, |_| true);
+        let whole = style_shown_sprites(
+            &mut all,
+            &mut plist_all,
+            &huge,
+            1.0,
+            mode,
+            |_| false,
+            |_| true,
+        );
         assert_eq!(whole.err(), Some(StyleTooLarge));
         // Also when the frame that is over the limit is not one of those that are shown.
         let mut plist_kept = plist.clone();
-        let some = kept.styled(&mut plist_kept, &huge, 1.0, mode, |_| false, |name| name.starts_with("other"));
+        let some = kept.styled(
+            &mut plist_kept,
+            &huge,
+            1.0,
+            mode,
+            |_| false,
+            |name| name.starts_with("other"),
+        );
         assert_eq!(some.err(), Some(StyleTooLarge));
         assert_eq!(plist_kept, plist);
     }

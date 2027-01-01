@@ -118,24 +118,74 @@ pub(super) fn run_options(style: &str, types: [bool; 4]) -> MassFxOptions {
 /// they draw matters: it shows that a faster renderer still draws every one of them the same.
 pub(super) fn sweep_options() -> Vec<MassFxOptions> {
     const BLEND_MODES: [&str; 27] = [
-        "normal", "dissolve", "darken", "multiply", "colorBurn", "linearBurn", "darkerColor",
-        "lighten", "screen", "colorDodge", "linearDodge", "lighterColor", "overlay", "softLight",
-        "hardLight", "vividLight", "linearLight", "pinLight", "hardMix", "difference",
-        "exclusion", "subtract", "divide", "hue", "saturation", "color", "luminosity",
+        "normal",
+        "dissolve",
+        "darken",
+        "multiply",
+        "colorBurn",
+        "linearBurn",
+        "darkerColor",
+        "lighten",
+        "screen",
+        "colorDodge",
+        "linearDodge",
+        "lighterColor",
+        "overlay",
+        "softLight",
+        "hardLight",
+        "vividLight",
+        "linearLight",
+        "pinLight",
+        "hardMix",
+        "difference",
+        "exclusion",
+        "subtract",
+        "divide",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
     ];
     const CONTOURS: [&str; 11] = [
-        "cone", "coneInverted", "coveDeep", "coveShallow", "gaussian", "halfRound", "ring",
-        "ringDouble", "rollingSlopeDescending", "roundedSteps", "sawtooth1",
+        "cone",
+        "coneInverted",
+        "coveDeep",
+        "coveShallow",
+        "gaussian",
+        "halfRound",
+        "ring",
+        "ringDouble",
+        "rollingSlopeDescending",
+        "roundedSteps",
+        "sawtooth1",
     ];
     const PATTERNS: [&str; 9] = [
-        "checker", "dots", "diagonalStripes", "horizontalLines", "verticalLines", "grid", "bricks",
-        "weave", "noise",
+        "checker",
+        "dots",
+        "diagonalStripes",
+        "horizontalLines",
+        "verticalLines",
+        "grid",
+        "bricks",
+        "weave",
+        "noise",
     ];
-    const GRADIENT_STYLES: [&str; 6] =
-        ["linear", "radial", "angle", "reflected", "diamond", "shapeBurst"];
+    const GRADIENT_STYLES: [&str; 6] = [
+        "linear",
+        "radial",
+        "angle",
+        "reflected",
+        "diamond",
+        "shapeBurst",
+    ];
     const GRADIENT_METHODS: [&str; 5] = ["perceptual", "linear", "classic", "smooth", "stripes"];
-    const BEVEL_STYLES: [&str; 5] =
-        ["outerBevel", "innerBevel", "emboss", "pillowEmboss", "strokeEmboss"];
+    const BEVEL_STYLES: [&str; 5] = [
+        "outerBevel",
+        "innerBevel",
+        "emboss",
+        "pillowEmboss",
+        "strokeEmboss",
+    ];
     const BEVEL_TECHNIQUES: [&str; 3] = ["smooth", "chiselHard", "chiselSoft"];
     const STROKE_POSITIONS: [&str; 3] = ["outside", "inside", "center"];
 
@@ -282,11 +332,17 @@ pub(super) fn sweep_options() -> Vec<MassFxOptions> {
     };
     // The options around the style.
     for mode in ["auto", "on", "off"] {
-        options.push(with(json!({ "pixelArt": mode, "spriteTypes": sprite_types(ALL_TYPES) })));
+        options.push(with(
+            json!({ "pixelArt": mode, "spriteTypes": sprite_types(ALL_TYPES) }),
+        ));
     }
     options.push(with(json!({ "scaleWithQuality": false })));
-    options.push(with(json!({ "spriteTypes": sprite_types([false, true, false, true]) })));
-    options.push(with(json!({ "spriteTypes": sprite_types([false, false, true, false]) })));
+    options.push(with(
+        json!({ "spriteTypes": sprite_types([false, true, false, true]) }),
+    ));
+    options.push(with(
+        json!({ "spriteTypes": sprite_types([false, false, true, false]) }),
+    ));
     // Blending Options.
     for (index, mode) in ["normal", "multiply", "dissolve", "difference", "luminosity"]
         .iter()
@@ -386,7 +442,9 @@ pub(super) fn digest_preview(hasher: &mut Sha256, preview: &MassFxPreview) {
         );
         // A preview that was asked to leave the pictures without the style out has none to read.
         let pictures = [icon.before.as_str(), icon.after.as_str()];
-        hasher.update(digest_data_urls(pictures.into_iter().filter(|url| !url.is_empty())).as_bytes());
+        hasher.update(
+            digest_data_urls(pictures.into_iter().filter(|url| !url.is_empty())).as_bytes(),
+        );
     }
 }
 
@@ -425,15 +483,19 @@ pub(super) fn icon_fx_drag_by_token(
     let root = &ctx.layout.root;
     let mut hasher = Sha256::new();
     let first = options(style, types, DRAG_STEPS);
-    let token = draw_icon_fx(Some(sprites), None, &first, root).expect("icon fx").token;
+    let token = draw_icon_fx(Some(sprites), None, &first, root)
+        .expect("icon fx")
+        .token;
     for step in 0..DRAG_STEPS {
         let wanted = options(style, types, step);
-        let answer =
-            rec.time(|| draw_icon_fx(None, Some(&token), &wanted, root).expect("icon fx"));
+        let answer = rec.time(|| draw_icon_fx(None, Some(&token), &wanted, root).expect("icon fx"));
         let request = json!({ "token": token, "options": wanted });
         rec.note("ipcRequestKb", to_json(&request).len() as f64 / 1024.0);
         rec.note("ipcResponseKb", to_json(&answer).len() as f64 / 1024.0);
-        digest_icon_fx(&mut hasher, &answer.result.expect("the engine holds the sprites"));
+        digest_icon_fx(
+            &mut hasher,
+            &answer.result.expect("the engine holds the sprites"),
+        );
     }
     hasher
 }
@@ -523,24 +585,31 @@ fn pixel_art_sprites(stem: &str, cells: u32, block: u32) -> Vec<IconFxSprite> {
         }
         image
     };
-    [("_001.png", 0, 0), ("_2_001.png", 1, 2), ("_glow_001.png", 2, 0)]
-        .into_iter()
-        .map(|(suffix, seed, inset)| {
-            let mut png = Vec::new();
-            paint(seed, inset)
-                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                .expect("fixture png");
-            IconFxSprite {
-                name: format!("{stem}{suffix}"),
-                png_data_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png)),
-            }
-        })
-        .collect()
+    [
+        ("_001.png", 0, 0),
+        ("_2_001.png", 1, 2),
+        ("_glow_001.png", 2, 0),
+    ]
+    .into_iter()
+    .map(|(suffix, seed, inset)| {
+        let mut png = Vec::new();
+        paint(seed, inset)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("fixture png");
+        IconFxSprite {
+            name: format!("{stem}{suffix}"),
+            png_data_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png)),
+        }
+    })
+    .collect()
 }
 
 fn fixture_icon(ctx: &Context, name: &str) -> (String, Vec<IconFxSprite>) {
     let plist = ctx.fixtures.resources().join("icons").join(name);
-    (sheet_stem(&plist), icon_sprites(&plist).expect("fixture icon"))
+    (
+        sheet_stem(&plist),
+        icon_sprites(&plist).expect("fixture icon"),
+    )
 }
 
 fn run_case(ctx: &Context, rec: &mut Recorder, style: &str, types: [bool; 4]) {

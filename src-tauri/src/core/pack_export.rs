@@ -7,19 +7,17 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use zip::{ZipArchive, ZipWriter};
 
 use crate::core::discovery::is_reserved_output_dir_name;
 use crate::core::errors::AppError;
+use crate::core::export_file::{export_destination, PartialFile};
 use crate::core::game_files::GameFilesLayout;
 use crate::core::mobile_fs::{write_zip_entries, ZipWalkEntry, ZIP_WRITE_BUFFER_BYTES};
 use crate::core::pack_installer::resolve_unlinked_pack_dir;
 use crate::core::pack_tree::{slash_path, PackTree};
-use crate::core::safe_fs::{
-    ensure_sibling_file_name, parse_user_absolute_path, shorten_path_for_display,
-};
+use crate::core::safe_fs::ensure_sibling_file_name;
 
 /// Start of the zip comment. The folder name of the pack follows.
 const EXPORT_COMMENT_PREFIX: &str = "Texture Manager 2 pack: ";
@@ -32,8 +30,8 @@ pub fn export_installed_pack_zip(
     layout: &GameFilesLayout,
 ) -> Result<PathBuf, AppError> {
     let pack = resolve_unlinked_pack_dir(pack_dir, layout)?;
-    let dest = zip_destination(parse_user_absolute_path(zip_path)?)?;
-    ensure_outside_pack(&dest, &pack)?;
+    // Only a `.zip` can be installed again.
+    let dest = export_destination(zip_path, "zip", &pack)?;
     let tree = PackTree::read_complete(&pack)?;
 
     let mut entries: Vec<ZipWalkEntry> = tree
@@ -73,9 +71,8 @@ fn write_pack_zip(
     entries: &[ZipWalkEntry],
     folder_name: &str,
 ) -> Result<(), AppError> {
-    let zip_error = |err: &dyn std::fmt::Display| {
-        AppError::IoError(format!("failed to write the zip: {err}"))
-    };
+    let zip_error =
+        |err: &dyn std::fmt::Display| AppError::IoError(format!("failed to write the zip: {err}"));
     let file = OpenOptions::new().write(true).truncate(true).open(path)?;
     let mut zip = ZipWriter::new(BufWriter::with_capacity(ZIP_WRITE_BUFFER_BYTES, file));
     zip.set_comment(format!("{EXPORT_COMMENT_PREFIX}{folder_name}"))
@@ -84,79 +81,6 @@ fn write_pack_zip(
     let mut writer = zip.finish().map_err(|err| zip_error(&err))?;
     // Dropping a BufWriter would ignore a failed write, such as on a full disk.
     writer.flush().map_err(|err| zip_error(&err))
-}
-
-/// Save dialogs can return a name without the extension, and only `.zip` can be installed.
-/// Android commits exactly the path it handed out, so it stays as it is there.
-fn zip_destination(path: PathBuf) -> Result<PathBuf, AppError> {
-    let is_zip = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
-    let dest = if is_zip || cfg!(target_os = "android") {
-        path
-    } else {
-        let mut name = path
-            .file_name()
-            .ok_or(AppError::InvalidPath("choose a file name for the zip"))?
-            .to_os_string();
-        name.push(".zip");
-        let dest = path.with_file_name(name);
-        // The dialog asked about the name without the extension, not about this file.
-        if dest.exists() {
-            return Err(AppError::IoError(format!(
-                "`{}` already exists. Choose another name",
-                shorten_path_for_display(&dest)
-            )));
-        }
-        dest
-    };
-    if dest.is_dir() {
-        return Err(AppError::InvalidPath("a folder already has this name"));
-    }
-    Ok(dest)
-}
-
-fn ensure_outside_pack(dest: &Path, pack: &Path) -> Result<(), AppError> {
-    let parent = dest
-        .parent()
-        .filter(|parent| parent.is_dir())
-        .ok_or(AppError::InvalidPath("the folder for the zip does not exist"))?;
-    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if real(parent).starts_with(real(pack)) {
-        return Err(AppError::InvalidOperation(
-            "choose a place outside the pack folder for the zip",
-        ));
-    }
-    Ok(())
-}
-
-/// A new, hidden file next to the final one. It is removed unless [`Self::finish`] succeeds.
-struct PartialFile {
-    path: PathBuf,
-}
-
-impl PartialFile {
-    fn beside(dest: &Path) -> Result<Self, AppError> {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        let path = dest.with_file_name(format!(".tm2-export-{nanos}.partial"));
-        // `create_new` also refuses a link that is already there.
-        OpenOptions::new().write(true).create_new(true).open(&path)?;
-        Ok(Self { path })
-    }
-
-    fn finish(self, dest: &Path) -> Result<(), AppError> {
-        fs::rename(&self.path, dest)?;
-        Ok(())
-    }
-}
-
-impl Drop for PartialFile {
-    fn drop(&mut self) {
-        // Already gone after a successful `finish`.
-        let _ = fs::remove_file(&self.path);
-    }
 }
 
 #[cfg(test)]
@@ -168,7 +92,11 @@ mod tests {
     use crate::core::pack_test_support::{tree_bytes, write_sheet, TestLibrary};
 
     fn export(library: &TestLibrary, pack: &Path, zip: &Path) -> Result<PathBuf, AppError> {
-        export_installed_pack_zip(&pack.to_string_lossy(), &zip.to_string_lossy(), &library.layout)
+        export_installed_pack_zip(
+            &pack.to_string_lossy(),
+            &zip.to_string_lossy(),
+            &library.layout,
+        )
     }
 
     fn discover(library: &TestLibrary, zip: &Path) -> InstallPlan {
@@ -218,7 +146,10 @@ mod tests {
         let mut before = before;
         // The installer writes pack.json again, so its formatting can differ.
         let parsed = |tree: &mut std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>| {
-            let bytes = tree.remove(Path::new("pack.json")).flatten().expect("pack.json");
+            let bytes = tree
+                .remove(Path::new("pack.json"))
+                .flatten()
+                .expect("pack.json");
             serde_json::from_slice::<serde_json::Value>(&bytes).expect("json")
         };
         assert_eq!(parsed(&mut after), parsed(&mut before));

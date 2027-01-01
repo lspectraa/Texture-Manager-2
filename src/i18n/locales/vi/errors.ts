@@ -82,6 +82,7 @@ const errors: AppLocaleResources["errors"] = {
     openPacksFolderFailed: "Không mở được thư mục packs.",
     deleteFailed: "Không xóa được pack.",
     browseSpritesFailed: "Không đọc được sprite trong pack này.",
+    saveSpriteFailed: "Không lưu được sprite.",
     exportZipFailed: "Không xuất được pack.",
     duplicateFailed: "Không nhân bản được pack.",
     restoreFailed: "Không khôi phục được bản trước.",

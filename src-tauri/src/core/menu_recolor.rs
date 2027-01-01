@@ -14,7 +14,9 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::color::{apply_color_recipe, ColorRecipe};
-use crate::core::contracts::{phase_defaults, MenuRecolorOptions, MenuRecolorRuleSet, SpriteOverride};
+use crate::core::contracts::{
+    phase_defaults, MenuRecolorOptions, MenuRecolorRuleSet, SpriteOverride,
+};
 use crate::core::dir_entry::is_dir;
 use crate::core::discovery::{has_extension, FileListing, SheetCandidate};
 use crate::core::errors::AppError;
@@ -213,7 +215,8 @@ pub fn tag_sprite(relative_path: &str, file_name: &str, sheet_stem: Option<&str>
     if is_shop_name(&flat) || sheet.starts_with("gj_shopsheet") {
         tags.push("shop".to_string());
     }
-    if (is_gauntlet_name(&flat) || sheet == "gauntletsheet") && !flat.contains("lostgauntletslabel") {
+    if (is_gauntlet_name(&flat) || sheet == "gauntletsheet") && !flat.contains("lostgauntletslabel")
+    {
         tags.push("gauntlet".to_string());
     }
     if is_chrome_name(&stem, &flat) {
@@ -301,7 +304,11 @@ pub fn discover_menu_sprites(input_dir: &Path) -> Result<Vec<DiscoveredSprite>, 
 }
 
 fn preferred_tier_stems(base: &str) -> [String; 3] {
-    [format!("{base}-uhd"), format!("{base}-hd"), base.to_string()]
+    [
+        format!("{base}-uhd"),
+        format!("{base}-hd"),
+        base.to_string(),
+    ]
 }
 
 fn resolve_first_sheet(
@@ -412,7 +419,10 @@ struct DefaultStageFile {
 fn file_stamp(path: &Path) -> Result<(u64, u64), AppError> {
     let meta = fs::metadata(path)?;
     let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-    let secs = modified.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = modified
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     Ok((meta.len(), secs))
 }
 
@@ -451,7 +461,10 @@ fn stage_matches(
     sheets: &[DefaultStageSheet],
     loose: &[DefaultStageFile],
 ) -> bool {
-    if manifest.version != STAGE_MANIFEST_VERSION || manifest.sheets != sheets || manifest.loose != loose {
+    if manifest.version != STAGE_MANIFEST_VERSION
+        || manifest.sheets != sheets
+        || manifest.loose != loose
+    {
         return false;
     }
     sheets.iter().all(|sheet| {
@@ -518,7 +531,10 @@ fn ready_cached_stage(stage: &Path) -> Option<MenuRecolorDefaultInput> {
             .join(format!("{}.plist", sheet.stem))
             .is_file()
     });
-    let loose_ready = manifest.loose.iter().all(|file| stage.join(&file.name).is_file());
+    let loose_ready = manifest
+        .loose
+        .iter()
+        .all(|file| stage.join(&file.name).is_file());
     if !sheets_ready || !loose_ready {
         return None;
     }
@@ -715,7 +731,11 @@ fn sheet_sources(
         let name = file_name_only(&frame_name);
         let relative_path = sheet_frame_relative(sheet, &name);
         let id = format!("sheet:{relative_path}");
-        let tags = tag_sprite(&sheet_relative_for_tags(sheet, &name), &name, Some(&sheet.stem));
+        let tags = tag_sprite(
+            &sheet_relative_for_tags(sheet, &name),
+            &name,
+            Some(&sheet.stem),
+        );
         SpriteSource {
             sprite: DiscoveredSprite {
                 id,
@@ -1280,7 +1300,11 @@ impl RecolorRun<'_> {
     }
 }
 
-fn write_sprite(output_dir: &Path, sprite: &DiscoveredSprite, image: &RgbaImage) -> Result<(), AppError> {
+fn write_sprite(
+    output_dir: &Path,
+    sprite: &DiscoveredSprite,
+    image: &RgbaImage,
+) -> Result<(), AppError> {
     let relative = path_from_slashes(&sprite.relative_path)?;
     let path = output_dir.join(relative);
     write_creating_folder(&path, || save_rgba_png_fast(&path, image))
@@ -1345,10 +1369,7 @@ fn file_name_only(frame_name: &str) -> String {
 }
 
 fn file_stem(file_name: &str) -> &str {
-    let base = file_name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(file_name);
+    let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
     base.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(base)
 }
 
@@ -1412,13 +1433,15 @@ fn is_exempt_gamesheet_stem(stem: &str) -> bool {
     )
 }
 
-fn is_exempt_gamesheet_reference(sheet_stem: Option<&str>, relative: &str, file_name: &str) -> bool {
+fn is_exempt_gamesheet_reference(
+    sheet_stem: Option<&str>,
+    relative: &str,
+    file_name: &str,
+) -> bool {
     if sheet_stem.is_some_and(is_exempt_gamesheet_stem) || is_exempt_gamesheet_stem(file_name) {
         return true;
     }
-    relative
-        .split(['/', '\\'])
-        .any(is_exempt_gamesheet_stem)
+    relative.split(['/', '\\']).any(is_exempt_gamesheet_stem)
 }
 
 fn is_button_name(stem: &str) -> bool {
@@ -1500,7 +1523,10 @@ fn is_symbol_name(raw_stem: &str, stem: &str, flat: &str) -> bool {
     {
         return false;
     }
-    if name_tokens(raw_stem).iter().any(|token| is_symbol_token(token)) {
+    if name_tokens(raw_stem)
+        .iter()
+        .any(|token| is_symbol_token(token))
+    {
         return true;
     }
     flat.contains("discord")
@@ -1604,7 +1630,11 @@ fn is_chrome_name(stem: &str, flat: &str) -> bool {
     if is_api_menu_chrome(flat) {
         return true;
     }
-    if is_button_name(stem) || is_menu_arrow(flat) || flat.starts_with("gjinfoicon") || flat.contains("gjlogo") {
+    if is_button_name(stem)
+        || is_menu_arrow(flat)
+        || flat.starts_with("gjinfoicon")
+        || flat.contains("gjlogo")
+    {
         return true;
     }
     stem.contains("square")
@@ -1700,8 +1730,8 @@ where
 mod tests {
     use super::*;
     use crate::core::color::{BandDelta, BandId, ColorRecipe};
-    use crate::core::discovery::SheetCandidate;
     use crate::core::contracts::SpriteOverride;
+    use crate::core::discovery::SheetCandidate;
     use crate::core::image_io::save_rgba_png_fast;
     use image::{Rgba, RgbaImage};
     use plist::{Dictionary, Value};
@@ -1741,24 +1771,45 @@ mod tests {
     #[test]
     fn plain_gamesheet_frames_are_not_discovered() {
         let dir = temp_dir("plain_gamesheet");
-        write_split_frame(&dir.join("GJ_GameSheet-uhd"), "GJ_GameSheet-uhd", "block001_01_001.png");
-        write_split_frame(&dir.join("GJ_GameSheet03-uhd"), "GJ_GameSheet03-uhd", "GJ_button_01.png");
+        write_split_frame(
+            &dir.join("GJ_GameSheet-uhd"),
+            "GJ_GameSheet-uhd",
+            "block001_01_001.png",
+        );
+        write_split_frame(
+            &dir.join("GJ_GameSheet03-uhd"),
+            "GJ_GameSheet03-uhd",
+            "GJ_button_01.png",
+        );
         let discovered = discover_menu_sprites(&dir).expect("discover");
         assert!(
-            discovered.iter().all(|sprite| sprite.sheet_stem.as_deref() != Some("GJ_GameSheet-uhd")),
+            discovered
+                .iter()
+                .all(|sprite| sprite.sheet_stem.as_deref() != Some("GJ_GameSheet-uhd")),
             "{:?}",
-            discovered.iter().map(|sprite| sprite.name.clone()).collect::<Vec<_>>()
+            discovered
+                .iter()
+                .map(|sprite| sprite.name.clone())
+                .collect::<Vec<_>>()
         );
-        assert!(discovered.iter().any(|sprite| sprite.name == "GJ_button_01.png"));
+        assert!(discovered
+            .iter()
+            .any(|sprite| sprite.name == "GJ_button_01.png"));
         let _ = fs::remove_dir_all(&dir);
     }
 
     fn write_split_frame(dir: &Path, stem: &str, frame_name: &str) {
         fs::create_dir_all(dir).expect("sheet dir");
         let mut frame = Dictionary::new();
-        frame.insert("textureRect".to_string(), Value::String("{{0,0},{2,2}}".to_string()));
+        frame.insert(
+            "textureRect".to_string(),
+            Value::String("{{0,0},{2,2}}".to_string()),
+        );
         frame.insert("spriteSize".to_string(), Value::String("{2,2}".to_string()));
-        frame.insert("spriteOffset".to_string(), Value::String("{0,0}".to_string()));
+        frame.insert(
+            "spriteOffset".to_string(),
+            Value::String("{0,0}".to_string()),
+        );
         frame.insert("textureRotated".to_string(), Value::Boolean(false));
         let mut frames = Dictionary::new();
         frames.insert(frame_name.to_string(), Value::Dictionary(frame));
@@ -1777,7 +1828,9 @@ mod tests {
     fn gj_button_01_png_included() {
         let tags = tags_for("GJ_button_01.png");
         assert!(rule_set_includes(&tags, MenuRecolorRuleSet::MenuChrome));
-        assert!(!tags.iter().any(|tag| tag == "faces" || tag == "icons" || tag == "font"));
+        assert!(!tags
+            .iter()
+            .any(|tag| tag == "faces" || tag == "icons" || tag == "font"));
     }
 
     #[test]
@@ -1814,7 +1867,10 @@ mod tests {
         assert!(rule_set_includes(&star, MenuRecolorRuleSet::Symbols));
 
         let button = tags_for("GJ_playBtn_001.png");
-        assert!(rule_set_includes(&button, MenuRecolorRuleSet::MenuChrome), "{button:?}");
+        assert!(
+            rule_set_includes(&button, MenuRecolorRuleSet::MenuChrome),
+            "{button:?}"
+        );
 
         for name in [
             "dailyLevelLabel_001.png",
@@ -1866,15 +1922,36 @@ mod tests {
         let rope = tags_for("shopRope_001.png");
         assert!(!rope.iter().any(|tag| tag == "shop"), "{rope:?}");
         let shard_label = tags_for("bonusShardLabel_001.png");
-        assert!(!shard_label.iter().any(|tag| tag == "symbols"), "{shard_label:?}");
-        assert!(!shard_label.iter().any(|tag| tag == "chrome"), "{shard_label:?}");
+        assert!(
+            !shard_label.iter().any(|tag| tag == "symbols"),
+            "{shard_label:?}"
+        );
+        assert!(
+            !shard_label.iter().any(|tag| tag == "chrome"),
+            "{shard_label:?}"
+        );
         let gauntlet_corner = tags_for("gauntletCorner_001.png");
-        assert!(!rule_set_includes(&gauntlet_corner, MenuRecolorRuleSet::MenuChrome));
-        assert!(rule_set_includes(&gauntlet_corner, MenuRecolorRuleSet::Gauntlets));
+        assert!(!rule_set_includes(
+            &gauntlet_corner,
+            MenuRecolorRuleSet::MenuChrome
+        ));
+        assert!(rule_set_includes(
+            &gauntlet_corner,
+            MenuRecolorRuleSet::Gauntlets
+        ));
 
-        for name in ["GJ_arrow_01_001.png", "GJ_arrow_03_001.png", "GJ_infoIcon_001.png", "edit_buildBtn_001.png", "edit_editSBtn_001.png"] {
+        for name in [
+            "GJ_arrow_01_001.png",
+            "GJ_arrow_03_001.png",
+            "GJ_infoIcon_001.png",
+            "edit_buildBtn_001.png",
+            "edit_editSBtn_001.png",
+        ] {
             let tags = tags_for(name);
-            assert!(rule_set_includes(&tags, MenuRecolorRuleSet::MenuChrome), "{name} {tags:?}");
+            assert!(
+                rule_set_includes(&tags, MenuRecolorRuleSet::MenuChrome),
+                "{name} {tags:?}"
+            );
         }
         let achievement_button = tag_sprite(
             "GJ_GameSheet03-uhd/GJ_achBtn_001.png",
@@ -1886,14 +1963,31 @@ mod tests {
             "{achievement_button:?}"
         );
         let editor_tool = tags_for("edit_delBtn_001.png");
-        assert!(!rule_set_includes(&editor_tool, MenuRecolorRuleSet::MenuChrome));
+        assert!(!rule_set_includes(
+            &editor_tool,
+            MenuRecolorRuleSet::MenuChrome
+        ));
         assert!(rule_set_includes(&editor_tool, MenuRecolorRuleSet::Editor));
         let controller = tags_for("controllerBtn_A_001.png");
-        assert!(!rule_set_includes(&controller, MenuRecolorRuleSet::MenuChrome), "{controller:?}");
-        let wordmark = tag_sprite("GJ_logo_001.png", "GJ_logo_001.png", Some("GJ_LaunchSheet-uhd"));
-        assert!(rule_set_includes(&wordmark, MenuRecolorRuleSet::MenuChrome), "{wordmark:?}");
+        assert!(
+            !rule_set_includes(&controller, MenuRecolorRuleSet::MenuChrome),
+            "{controller:?}"
+        );
+        let wordmark = tag_sprite(
+            "GJ_logo_001.png",
+            "GJ_logo_001.png",
+            Some("GJ_LaunchSheet-uhd"),
+        );
+        assert!(
+            rule_set_includes(&wordmark, MenuRecolorRuleSet::MenuChrome),
+            "{wordmark:?}"
+        );
         assert!(!wordmark.iter().any(|tag| tag == "logos"));
-        let robtop = tag_sprite("RobTopLogoBig_001.png", "RobTopLogoBig_001.png", Some("GJ_LaunchSheet-uhd"));
+        let robtop = tag_sprite(
+            "RobTopLogoBig_001.png",
+            "RobTopLogoBig_001.png",
+            Some("GJ_LaunchSheet-uhd"),
+        );
         assert!(rule_set_includes(&robtop, MenuRecolorRuleSet::Logos));
         assert!(!rule_set_includes(&robtop, MenuRecolorRuleSet::MenuChrome));
         let lost = tag_sprite(
@@ -1901,10 +1995,20 @@ mod tests {
             "theLostGauntletsLabel_001.png",
             Some("GauntletSheet-uhd"),
         );
-        assert!(rule_set_includes(&lost, MenuRecolorRuleSet::MenuChrome), "{lost:?}");
+        assert!(
+            rule_set_includes(&lost, MenuRecolorRuleSet::MenuChrome),
+            "{lost:?}"
+        );
         assert!(!lost.iter().any(|tag| tag == "gauntlet"));
-        let blank = tag_sprite("baseCircle_Big_Blue.png", "baseCircle_Big_Blue.png", Some("BlankSheet-uhd"));
-        assert!(rule_set_includes(&blank, MenuRecolorRuleSet::MenuChrome), "{blank:?}");
+        let blank = tag_sprite(
+            "baseCircle_Big_Blue.png",
+            "baseCircle_Big_Blue.png",
+            Some("BlankSheet-uhd"),
+        );
+        assert!(
+            rule_set_includes(&blank, MenuRecolorRuleSet::MenuChrome),
+            "{blank:?}"
+        );
         assert!(!blank.iter().any(|tag| tag == "geode"));
         for name in [
             "mods-list-top.png",
@@ -1915,14 +2019,24 @@ mod tests {
             "updates-installed.png",
         ] {
             let tags = tag_sprite(name, name, Some("APISheet-uhd"));
-            assert!(rule_set_includes(&tags, MenuRecolorRuleSet::MenuChrome), "{name} {tags:?}");
+            assert!(
+                rule_set_includes(&tags, MenuRecolorRuleSet::MenuChrome),
+                "{name} {tags:?}"
+            );
             assert!(!tags.iter().any(|tag| tag == "geode"), "{name} {tags:?}");
         }
         let api_icon = tag_sprite("github.png", "github.png", Some("APISheet-uhd"));
-        assert!(!rule_set_includes(&api_icon, MenuRecolorRuleSet::MenuChrome), "{api_icon:?}");
+        assert!(
+            !rule_set_includes(&api_icon, MenuRecolorRuleSet::MenuChrome),
+            "{api_icon:?}"
+        );
         assert!(api_icon.iter().any(|tag| tag == "geode"), "{api_icon:?}");
 
-        let block = tag_sprite("block001_01_001.png", "block001_01_001.png", Some("GJ_GameSheet-uhd"));
+        let block = tag_sprite(
+            "block001_01_001.png",
+            "block001_01_001.png",
+            Some("GJ_GameSheet-uhd"),
+        );
         assert!(block.iter().any(|tag| tag == "objects"), "{block:?}");
         assert!(!rule_set_includes(&block, MenuRecolorRuleSet::MenuChrome));
         assert!(rule_set_includes(&block, MenuRecolorRuleSet::Objects));
@@ -1935,29 +2049,20 @@ mod tests {
         assert!(effective_recolor(true, &global, &SpriteOverride::Off).is_none());
         assert!(effective_recolor(true, &global, &SpriteOverride::Inherit).is_some());
         let custom = ColorRecipe::identity();
-        assert!(effective_recolor(
-            false,
-            &global,
-            &SpriteOverride::Custom { recipe: custom }
-        )
-        .is_none());
-        assert!(effective_recolor(
-            false,
-            &global,
-            &SpriteOverride::Strength { amount: 1.0 }
-        )
-        .is_none());
+        assert!(
+            effective_recolor(false, &global, &SpriteOverride::Custom { recipe: custom }).is_none()
+        );
+        assert!(
+            effective_recolor(false, &global, &SpriteOverride::Strength { amount: 1.0 }).is_none()
+        );
     }
 
     #[test]
     fn strength_scales_global_recipe() {
         let global = ColorRecipe::identity();
-        let (_recipe, strength) = effective_recolor(
-            true,
-            &global,
-            &SpriteOverride::Strength { amount: 0.25 },
-        )
-        .expect("strength");
+        let (_recipe, strength) =
+            effective_recolor(true, &global, &SpriteOverride::Strength { amount: 0.25 })
+                .expect("strength");
         assert!((strength - 0.25).abs() < 1e-6);
     }
 
@@ -1979,18 +2084,27 @@ mod tests {
         let sheet = sheet_record(&pair).expect("sheet");
         let loose_path = source.join("GJ_button_01-uhd.png");
         fs::write(&loose_path, b"btn").expect("loose");
-        let loose = loose_record(&loose_path).expect("loose record").expect("name");
+        let loose = loose_record(&loose_path)
+            .expect("loose record")
+            .expect("name");
         let stage = dir.join("stage");
         fs::create_dir_all(stage.join(&sheet.stem)).expect("sheet dir");
         fs::write(
-            stage.join(&sheet.stem).join(format!("{}.plist", sheet.stem)),
+            stage
+                .join(&sheet.stem)
+                .join(format!("{}.plist", sheet.stem)),
             b"cached",
         )
         .expect("cached plist");
         fs::write(stage.join(&loose.name), b"btn").expect("cached loose");
         write_stage_manifest(&stage, vec![sheet.clone()], vec![loose.clone()]).expect("manifest");
         let manifest = read_stage_manifest(&stage).expect("read manifest");
-        assert!(stage_matches(&stage, &manifest, &[sheet.clone()], &[loose.clone()]));
+        assert!(stage_matches(
+            &stage,
+            &manifest,
+            &[sheet.clone()],
+            &[loose.clone()]
+        ));
         fs::write(&png, b"png-changed").expect("change");
         let changed = sheet_record(&pair).expect("changed");
         assert!(!stage_matches(&stage, &manifest, &[changed], &[loose]));
@@ -2022,7 +2136,10 @@ mod tests {
             Value::String("{{0,0},{2,2}}".to_string()),
         );
         frame.insert("spriteSize".to_string(), Value::String("{2,2}".to_string()));
-        frame.insert("spriteOffset".to_string(), Value::String("{0,0}".to_string()));
+        frame.insert(
+            "spriteOffset".to_string(),
+            Value::String("{0,0}".to_string()),
+        );
         frame.insert("textureRotated".to_string(), Value::Boolean(false));
         let mut frames = Dictionary::new();
         frames.insert("GJ_button_01.png".to_string(), Value::Dictionary(frame));
@@ -2045,7 +2162,10 @@ mod tests {
             Value::String("{{0,0},{2,2}}".to_string()),
         );
         frame.insert("spriteSize".to_string(), Value::String("{2,2}".to_string()));
-        frame.insert("spriteOffset".to_string(), Value::String("{0,0}".to_string()));
+        frame.insert(
+            "spriteOffset".to_string(),
+            Value::String("{0,0}".to_string()),
+        );
         frame.insert("textureRotated".to_string(), Value::Boolean(false));
         let mut frames = Dictionary::new();
         frames.insert("GJ_button_01.png".to_string(), Value::Dictionary(frame));
@@ -2065,7 +2185,10 @@ mod tests {
             .find(|sprite| sprite.name == "GJ_button_01.png")
             .expect("button");
         assert_eq!(button.sheet_stem.as_deref(), Some("GJ_GameSheet03-uhd"));
-        assert!(button.tags.iter().any(|tag| tag == "sheet:GJ_GameSheet03-uhd"));
+        assert!(button
+            .tags
+            .iter()
+            .any(|tag| tag == "sheet:GJ_GameSheet03-uhd"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2086,14 +2209,17 @@ mod tests {
         save_png(&input.join("whiteShine.png"), Rgba([240, 240, 240, 255]));
 
         let discovered = discover_menu_sprites(&input).expect("discover");
-        assert!(discovered.iter().any(|sprite| sprite.name == "GJ_button_01.png"));
         assert!(discovered
             .iter()
-            .any(|sprite| sprite.name == "diffIcon_05_btn_001-uhd.png" && sprite.tags.iter().any(|t| t == "faces")));
+            .any(|sprite| sprite.name == "GJ_button_01.png"));
         assert!(discovered
             .iter()
-            .any(|sprite| sprite.relative_path.ends_with("icons/player_01.png")
-                && sprite.tags.iter().any(|t| t == "icons")));
+            .any(|sprite| sprite.name == "diffIcon_05_btn_001-uhd.png"
+                && sprite.tags.iter().any(|t| t == "faces")));
+        assert!(discovered.iter().any(|sprite| sprite
+            .relative_path
+            .ends_with("icons/player_01.png")
+            && sprite.tags.iter().any(|t| t == "icons")));
 
         let mut recipe = ColorRecipe::identity();
         for band in [
@@ -2134,8 +2260,15 @@ mod tests {
             Arc::new(AtomicBool::new(false)),
         )
         .expect("run");
-        assert_eq!(report.files_processed, 1, "processed {}", report.files_processed);
-        assert!(output.join("GJ_GameSheet03").join("GJ_button_01.png").is_file());
+        assert_eq!(
+            report.files_processed, 1,
+            "processed {}",
+            report.files_processed
+        );
+        assert!(output
+            .join("GJ_GameSheet03")
+            .join("GJ_button_01.png")
+            .is_file());
         assert!(!output.join("chatFont_01.png").exists());
         assert!(!output.join("diffIcon_05_btn_001-uhd.png").exists());
         assert!(!output.join("icons").join("player_01.png").exists());
@@ -2261,7 +2394,10 @@ mod tests {
         )
         .expect("run");
         assert!(
-            output.join("GJ_GameSheet03").join("GJ_button_01.png").is_file(),
+            output
+                .join("GJ_GameSheet03")
+                .join("GJ_button_01.png")
+                .is_file(),
             "button should still be written, report {report:?}"
         );
         assert!(report.files_processed >= 1, "{report:?}");
@@ -2796,11 +2932,18 @@ mod perf12_tests {
         ids.insert(3, "sheet:missing".to_string());
         let thumbs = menu_recolor_thumbs(&input, &ids).expect("thumbs");
         let expected: Vec<&String> = ids.iter().filter(|id| *id != "sheet:missing").collect();
-        assert_eq!(thumbs.iter().map(|thumb| &thumb.id).collect::<Vec<_>>(), expected);
+        assert_eq!(
+            thumbs.iter().map(|thumb| &thumb.id).collect::<Vec<_>>(),
+            expected
+        );
 
         // The listing of a session is kept, so files that break later fail when they are read.
         fs::write(input.join("GJ_button_03.png"), b"broken").expect("break");
-        let loose = ids.iter().find(|id| id.contains("button_03")).expect("loose").clone();
+        let loose = ids
+            .iter()
+            .find(|id| id.contains("button_03"))
+            .expect("loose")
+            .clone();
         assert!(menu_recolor_thumbs(&input, &[ids[0].clone(), loose]).is_err());
         let _ = fs::remove_dir_all(&input);
     }
@@ -2815,7 +2958,11 @@ mod perf12_tests {
         for pack in 0..12u8 {
             let colour = [250 - pack * 10, 20, 20, 255];
             let folder = input.join(format!("Pack {pack:02}"));
-            write_sheet(&folder, "GJ_GameSheet03-hd", &[("GJ_button_01.png", colour)]);
+            write_sheet(
+                &folder,
+                "GJ_GameSheet03-hd",
+                &[("GJ_button_01.png", colour)],
+            );
         }
         let ids: Vec<String> = discover_menu_sprites(&input)
             .expect("discover")
@@ -2860,7 +3007,11 @@ mod perf12_tests {
         let mut last_green = u8::MAX;
         for pack in 0..12 {
             let path = output.join(format!("Pack {pack:02}/GJ_GameSheet03-hd/GJ_button_01.png"));
-            let green = image::open(&path).expect("sprite").to_rgba8().get_pixel(1, 1).0[1];
+            let green = image::open(&path)
+                .expect("sprite")
+                .to_rgba8()
+                .get_pixel(1, 1)
+                .0[1];
             assert!(green < last_green, "{}", path.display());
             last_green = green;
         }

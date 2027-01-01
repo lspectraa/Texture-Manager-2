@@ -103,7 +103,11 @@ mod tests {
             tree.folders,
             [PathBuf::from("icons"), Path::new("icons").join("empty")]
         );
-        let files: Vec<_> = tree.files.iter().map(|file| file.relative.clone()).collect();
+        let files: Vec<_> = tree
+            .files
+            .iter()
+            .map(|file| file.relative.clone())
+            .collect();
         assert_eq!(
             files,
             [Path::new("icons").join("a.png"), PathBuf::from("pack.json")]

@@ -214,7 +214,10 @@ fn engine_matches_photoshop_reference_renders() {
     };
     assert!(!results.is_empty(), "the reference folder holds no cases");
     let mut failures = Vec::new();
-    println!("{:<64} {:>7} {:>4} {:>8} {:>8}", "case", "mean", "max", ">3", ">16");
+    println!(
+        "{:<64} {:>7} {:>4} {:>8} {:>8}",
+        "case", "mean", "max", ">3", ">16"
+    );
     for (name, difference) in &results {
         println!(
             "{:<64} {:>7.3} {:>4} {:>7.2}% {:>7.2}%",

@@ -252,9 +252,7 @@ const COLOR_MEMO_MAX_SLOTS: usize = 1 << 16;
 /// table read instead of the float math.
 fn map_visible_colors(img: &mut RgbaImage, map: impl Fn([u8; 3]) -> [u8; 3]) -> bool {
     let pixels = (img.width() as usize).saturating_mul(img.height() as usize);
-    let slots = pixels
-        .clamp(2, COLOR_MEMO_MAX_SLOTS)
-        .next_power_of_two();
+    let slots = pixels.clamp(2, COLOR_MEMO_MAX_SLOTS).next_power_of_two();
     let shift = 32 - slots.trailing_zeros();
     // `1 << 24 | color` in the high half marks a used slot, the result is in the low half.
     let mut memo = vec![0u64; slots];
@@ -653,7 +651,11 @@ mod tests {
         );
         apply_color_recipe(&mut img, &recipe, 1.0);
         let out = channels(&img);
-        let (h, _, _) = rgb_to_hsv(out[0] as f32 / 255.0, out[1] as f32 / 255.0, out[2] as f32 / 255.0);
+        let (h, _, _) = rgb_to_hsv(
+            out[0] as f32 / 255.0,
+            out[1] as f32 / 255.0,
+            out[2] as f32 / 255.0,
+        );
         let expected = (GOLD_CENTER_DEG + 30.0) / 360.0;
         let dist = circular_dist(h, expected);
         assert!(dist < 2.0 / 360.0, "hue {h} expected near {expected}");
@@ -667,7 +669,11 @@ mod tests {
         recipe.locks.gold = true;
         apply_color_recipe(&mut img, &recipe, 1.0);
         let out = channels(&img);
-        let (h, s, _) = rgb_to_hsv(out[0] as f32 / 255.0, out[1] as f32 / 255.0, out[2] as f32 / 255.0);
+        let (h, s, _) = rgb_to_hsv(
+            out[0] as f32 / 255.0,
+            out[1] as f32 / 255.0,
+            out[2] as f32 / 255.0,
+        );
         assert!(s > 0.5, "saturation collapsed: {s}");
         let expected = 330.0 / 360.0;
         assert!(
@@ -724,7 +730,13 @@ mod tests {
         (hue_deg / sum, sat_delta / sum, val_delta / sum)
     }
 
-    fn mixed_deltas(r: f32, g: f32, b: f32, recipe: &ColorRecipe, strength: f32) -> Option<(f32, f32, f32)> {
+    fn mixed_deltas(
+        r: f32,
+        g: f32,
+        b: f32,
+        recipe: &ColorRecipe,
+        strength: f32,
+    ) -> Option<(f32, f32, f32)> {
         let (h, s, _v) = rgb_to_hsv(r, g, b);
         let (hue_deg, sat_delta, val_delta) = if s <= NEUTRAL_SAT_MAX {
             let neutral = band_delta(recipe, BandId::Neutral);
@@ -767,7 +779,12 @@ mod tests {
         Some((hue_deg, sat_delta, val_delta))
     }
 
-    fn apply_hsv_delta_reference(img: &mut RgbaImage, hue_deg: f32, sat_delta: f32, val_delta: f32) {
+    fn apply_hsv_delta_reference(
+        img: &mut RgbaImage,
+        hue_deg: f32,
+        sat_delta: f32,
+        val_delta: f32,
+    ) {
         if hue_deg.abs() < 1e-6 && sat_delta.abs() < 1e-6 && val_delta.abs() < 1e-6 {
             return;
         }
@@ -790,7 +807,8 @@ mod tests {
             }
             v = clamp01(v);
             let (nr, ng, nb) = hsv_to_rgb(h, s, v);
-            let (vr, vg, vb) = apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
+            let (vr, vg, vb) =
+                apply_value_delta_rgb(clamp01(nr), clamp01(ng), clamp01(nb), val_delta);
             pixel[0] = (clamp01(vr) * 255.0).round() as u8;
             pixel[1] = (clamp01(vg) * 255.0).round() as u8;
             pixel[2] = (clamp01(vb) * 255.0).round() as u8;
@@ -916,7 +934,13 @@ mod tests {
     fn colliding_colors_match_the_per_pixel_code() {
         let mut rng = Rng(0x1234_5678_9ABC_DEF1);
         let palette: Vec<Rgba<u8>> = (0..300)
-            .map(|_| Rgba(rng.next().to_le_bytes()[..4].try_into().expect("four bytes")))
+            .map(|_| {
+                Rgba(
+                    rng.next().to_le_bytes()[..4]
+                        .try_into()
+                        .expect("four bytes"),
+                )
+            })
             .collect();
         for (w, h) in [(1, 1), (3, 5), (16, 16), (61, 40), (400, 300)] {
             for noisy in [false, true] {

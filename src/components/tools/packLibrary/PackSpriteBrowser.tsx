@@ -10,6 +10,7 @@ import {
   type PackSprites,
 } from "../../../domain/packSprites";
 import { useMobileBackLayer } from "../../../hooks/useMobileBackLayer";
+import { useSavePackSprite } from "../../../hooks/useSavePackSprite";
 import { browsePackSprites, closePackBrowser } from "../../../services/tauriPackSprites";
 import { invokeErrorMessage } from "../../../utils/invokeErrorMessage";
 import { redactAbsolutePathsInText } from "../../../utils/pathDisplay";
@@ -24,7 +25,7 @@ type PackSpriteBrowserProps = {
   onClose: () => void;
 };
 
-/** Read-only view of the sprites in an installed pack. */
+/** View of the sprites in an installed pack. Each can be saved as a PNG outside the pack. */
 export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBrowserProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const [sprites, setSprites] = useState<PackSprites | null>(null);
@@ -32,6 +33,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(ALL_SPRITES_FILTER);
+  const { notice, saveSprite } = useSavePackSprite(packDir);
   const close = useMobileBackLayer(isMobileShell(), onClose);
 
   useEffect(() => {
@@ -96,6 +98,18 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
           <ArrowLeft size={15} />
           {t("packInstaller.spritesBack")}
         </button>
+        <div className="tm-pack-sprites-notice" role="status">
+          {notice ? (
+            <div className={`tm-pack-status tm-pack-status-${notice.tone}`}>
+              <div>
+                <p>{notice.message}</p>
+                {notice.tone === "error" && notice.reason ? (
+                  <p className="tm-pack-status-detail">{notice.reason}</p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </div>
         {sprites ? (
           <span className="tm-pack-sprites-count" role="status">
             {shown.length === tiles.length
@@ -146,6 +160,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
               packDir={packDir}
               tiles={shown}
               label={t("packInstaller.spritesGridAria", { name: packTitle })}
+              onSave={(tile) => void saveSprite(tile)}
             />
           )}
         </>

@@ -21,6 +21,18 @@ export const loadPackSpriteThumbs = async (
   return invoke<(string | null)[]>("pack_sprite_thumbs", { packDir, sprites });
 };
 
+/** Write one sprite as a PNG. Returns the path of the file, which can gain a `.png`. */
+export const savePackSprite = async (
+  packDir: string,
+  sprite: PackSpriteRef,
+  outputPath: string,
+): Promise<string> => {
+  if (!isTauriRuntime()) {
+    throw new Error("Saving a sprite requires the Tauri runtime.");
+  }
+  return invoke<string>("save_pack_sprite", { packDir, sprite, outputPath });
+};
+
 /** Free the sheets the backend keeps decoded for the browser. */
 export const closePackBrowser = async (): Promise<void> => {
   if (!isTauriRuntime()) {

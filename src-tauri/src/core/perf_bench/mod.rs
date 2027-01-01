@@ -148,7 +148,8 @@ impl Recorder {
         reset_peak_rss();
         let started = Instant::now();
         let out = work();
-        self.samples_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
+        self.samples_ms
+            .push(started.elapsed().as_secs_f64() * 1_000.0);
         let peak = status_kb("VmHWM:");
         if peak > self.peak_rss_kb {
             self.peak_rss_kb = peak;
@@ -1002,10 +1003,16 @@ fn context() -> Context {
     let fixtures = Fixtures::new(&root.join("fixtures"));
     for variable in ["TM_GAME_FILES_DIR", "TM_GEOMETRY_DASH_DIR"] {
         let value = PathBuf::from(std::env::var(variable).expect(variable));
-        assert!(value.starts_with(&root), "{variable} must be in TM_PERF_DIR");
+        assert!(
+            value.starts_with(&root),
+            "{variable} must be in TM_PERF_DIR"
+        );
     }
     let layout = build_game_files_layout(Some(fixtures.game_dir()));
-    assert!(layout.root.starts_with(&root), "app data stays in TM_PERF_DIR");
+    assert!(
+        layout.root.starts_with(&root),
+        "app data stays in TM_PERF_DIR"
+    );
     Context {
         fixtures,
         layout,

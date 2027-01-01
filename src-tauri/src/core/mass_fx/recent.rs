@@ -24,7 +24,9 @@ impl<K: PartialEq + Clone, V> Recent<K, V> {
 
     fn kept(&self) -> MutexGuard<'_, Vec<(K, Arc<V>)>> {
         // A table is whole before it is put in, so what a thread that panicked left is sound.
-        self.kept.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.kept
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The table of `key`: the one that is kept, or else what `build` makes of it.

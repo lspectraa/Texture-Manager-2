@@ -80,6 +80,7 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "Não foi possível ler os sprites deste pack.",
+    saveSpriteFailed: "Não foi possível salvar o sprite.",
     exportZipFailed: "Não foi possível exportar o pack.",
     duplicateFailed: "Não foi possível duplicar o pack.",
     restoreFailed: "Não foi possível restaurar a versão anterior.",

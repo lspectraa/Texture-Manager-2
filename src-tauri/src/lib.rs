@@ -10,12 +10,6 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
-use crate::core::mass_fx::custom_patterns::{self, CustomPattern};
-use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
-use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
-use crate::core::mass_fx::style::{
-    normalize_icon_fx_options, normalize_options as normalize_mass_fx_options, MassFxOptions,
-};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
     bootstrap_game_files, invalidate_geometry_dash_detection_cache, refresh_game_files_layout,
@@ -25,10 +19,6 @@ use crate::core::geode_buttons::{
     geode_buttons_target_index, geode_buttons_template_preview_data_url,
     resolve_geode_buttons_default_input_dir, resolve_geode_buttons_default_sheet,
     resolve_geode_buttons_plist, GeodeButtonsTargetGroup,
-};
-use crate::core::menu_recolor::{
-    discover_menu_sprites, ensure_menu_recolor_default_input, menu_recolor_thumbs, DiscoveredSprite,
-    MenuRecolorDefaultInput, MenuRecolorThumb,
 };
 use crate::core::glow_preview::{
     generate_icon_glow_data_url, glow_maker_preview_data_url, random_uhd_icon_preview_data_url,
@@ -49,6 +39,16 @@ use crate::core::icon_editor::{
     IconEditorFrameTextureUpdate, IconEditorFrameUpdate, IconEditorRenameResult,
     IconEditorSheetInfo,
 };
+use crate::core::mass_fx::custom_patterns::{self, CustomPattern};
+use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
+use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
+use crate::core::mass_fx::style::{
+    normalize_icon_fx_options, normalize_options as normalize_mass_fx_options, MassFxOptions,
+};
+use crate::core::menu_recolor::{
+    discover_menu_sprites, ensure_menu_recolor_default_input, menu_recolor_thumbs,
+    DiscoveredSprite, MenuRecolorDefaultInput, MenuRecolorThumb,
+};
 use crate::core::mobile_fs::{
     allocate_output_dir as allocate_output_dir_core,
     export_directory_as_zip as export_directory_as_zip_core,
@@ -57,8 +57,8 @@ use crate::core::mobile_fs::{
 use crate::core::operations::build_operation_plan;
 use crate::core::pack_backup::restore_previous_pack_version as restore_previous_pack_version_core;
 use crate::core::pack_browser::{
-    browse_pack_sprites as browse_pack_sprites_core,
-    close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
+    browse_pack_sprites as browse_pack_sprites_core, close_pack_browser as close_pack_browser_core,
+    pack_sprite_thumbs as pack_sprite_thumbs_core, save_pack_sprite as save_pack_sprite_core,
     PackSpriteRef, PackSprites,
 };
 use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
@@ -87,16 +87,16 @@ use crate::core::progress_throttle::{
     PROGRESS_EMIT_INTERVAL,
 };
 use crate::core::report::OperationReport;
-use crate::core::texture_loader_applied::{
-    read_texture_loader_applied as read_texture_loader_applied_core,
-    write_texture_loader_applied as write_texture_loader_applied_core,
-    ReadTextureLoaderAppliedResult, WriteTextureLoaderAppliedRequest,
-};
 use crate::core::settings::{
     add_custom_app_background as add_custom_app_background_core,
     app_background_png_data_url as app_background_png_data_url_core, apply_save_request,
     load_settings, remove_custom_app_background as remove_custom_app_background_core,
     save_settings, settings_view, AppSettings, AppSettingsView, SaveAppSettingsRequest,
+};
+use crate::core::texture_loader_applied::{
+    read_texture_loader_applied as read_texture_loader_applied_core,
+    write_texture_loader_applied as write_texture_loader_applied_core,
+    ReadTextureLoaderAppliedResult, WriteTextureLoaderAppliedRequest,
 };
 
 fn phase_defaults_from_settings() -> PhaseDefaults {
@@ -887,8 +887,10 @@ async fn browse_pack_sprites(
     pack_dir: String,
 ) -> Result<PackSprites, String> {
     let layout = game_files.snapshot();
-    run_blocking(move || browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string()))
-        .await
+    run_blocking(move || {
+        browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -900,6 +902,23 @@ async fn pack_sprite_thumbs(
     let layout = game_files.snapshot();
     run_blocking(move || {
         pack_sprite_thumbs_core(&pack_dir, &sprites, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+/// Returns the path of the PNG, which can differ from `output_path` by an added `.png`.
+#[tauri::command]
+async fn save_pack_sprite(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    sprite: PackSpriteRef,
+    output_path: String,
+) -> Result<String, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        save_pack_sprite_core(&pack_dir, &sprite, &output_path, &layout)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
     })
     .await
 }
@@ -970,10 +989,8 @@ async fn read_texture_loader_applied(
     game_files: tauri::State<'_, GameFilesState>,
 ) -> Result<ReadTextureLoaderAppliedResult, String> {
     let layout = game_files.snapshot();
-    run_blocking(move || {
-        read_texture_loader_applied_core(&layout).map_err(|err| err.to_string())
-    })
-    .await
+    run_blocking(move || read_texture_loader_applied_core(&layout).map_err(|err| err.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -1344,6 +1361,7 @@ pub fn run() {
             pack_png_data_url_from_dir,
             browse_pack_sprites,
             pack_sprite_thumbs,
+            save_pack_sprite,
             close_pack_browser,
             export_installed_pack_zip,
             duplicate_installed_pack,

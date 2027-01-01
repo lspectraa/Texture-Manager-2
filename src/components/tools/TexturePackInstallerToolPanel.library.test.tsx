@@ -18,7 +18,10 @@ import {
   type SaveAppSettingsRequest,
 } from "../../domain/settings";
 import { initAppI18n } from "../../i18n";
-import { TexturePackInstallerToolPanel } from "./TexturePackInstallerToolPanel";
+import {
+  TexturePackInstallerToolPanel,
+  type PackInstallerSidebarActions,
+} from "./TexturePackInstallerToolPanel";
 
 type InvokeArgs = Record<string, unknown>;
 
@@ -80,6 +83,12 @@ const demoPack: InstalledPack = {
   },
 };
 
+/** What the panel offers the metadata sidebar, which is not rendered here. */
+const sidebar: { actions: PackInstallerSidebarActions | null } = { actions: null };
+const keepSidebarActions = (actions: PackInstallerSidebarActions): void => {
+  sidebar.actions = actions;
+};
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -94,6 +103,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      onSidebarActionsChange={keepSidebarActions}
       packBackupSettings={settings}
       onAppSettingsUpdated={setSettings}
     />
@@ -270,6 +280,251 @@ describe("Browse sprites", () => {
     await selectPack();
     await click("Browse sprites");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("pack folder is a link");
+  });
+});
+
+describe("Save one sprite", () => {
+  const savedPath = "/home/user/sprites/GJ_playBtn_001-uhd.png";
+
+  function tile(name: string): HTMLElement {
+    const found = [...document.querySelectorAll<HTMLElement>(".tm-pack-sprite-tile")].find(
+      (node) => node.querySelector(".tm-pack-sprite-name")?.textContent === name,
+    );
+    if (!found) {
+      throw new Error(`missing sprite: ${name}`);
+    }
+    return found;
+  }
+
+  async function pressSave(name: string): Promise<void> {
+    await act(async () => {
+      tile(name).querySelector<HTMLButtonElement>(`button[aria-label="Save ${name} as PNG…"]`)!.click();
+    });
+    await flush();
+  }
+
+  async function openMenu(name: string): Promise<HTMLElement> {
+    await act(async () => {
+      tile(name).dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 }),
+      );
+    });
+    return document.querySelector<HTMLElement>('[role="menu"]')!;
+  }
+
+  function notice(): string {
+    return document.querySelector(".tm-pack-sprites-notice")?.textContent ?? "";
+  }
+
+  beforeEach(async () => {
+    backend.commands.browse_pack_sprites = (): PackSprites => ({
+      sheets: [
+        {
+          path: "GJ_GameSheet03-uhd.plist",
+          name: "GJ_GameSheet03-uhd",
+          folder: "",
+          spriteNames: ["GJ_playBtn_001.png"],
+        },
+      ],
+      images: ["extras/logo-hd.png"],
+      unreadable: [],
+    });
+    backend.commands.pack_sprite_thumbs = ({ sprites }) =>
+      (sprites as PackSpriteRef[]).map(() => "data:image/png;base64,");
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+  });
+
+  it("saves a frame of a sheet to the picked file and says so", async () => {
+    saveDialog.answer = savedPath;
+    await pressSave("GJ_playBtn_001.png");
+
+    expect(saveDialog.options).toEqual([
+      expect.objectContaining({
+        defaultPath: "GJ_playBtn_001-uhd.png",
+        filters: [{ name: "PNG image", extensions: ["png"] }],
+      }),
+    ]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      {
+        packDir: demoPack.path,
+        sprite: { sheet: "GJ_GameSheet03-uhd.plist", name: "GJ_playBtn_001.png" },
+        outputPath: savedPath,
+      },
+    ]);
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+
+  it("saves an image without a sheet from the right-click menu", async () => {
+    saveDialog.answer = "/home/user/sprites/logo-hd.png";
+    const menu = await openMenu("logo-hd.png");
+    const item = menu.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(document.activeElement).toBe(item);
+    await act(async () => item.click());
+    await flush();
+
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(saveDialog.options).toEqual([expect.objectContaining({ defaultPath: "logo-hd.png" })]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      expect.objectContaining({ sprite: { sheet: null, name: "extras/logo-hd.png" } }),
+    ]);
+  });
+
+  it("closes the menu on Escape and puts the focus back", async () => {
+    const button = tile("logo-hd.png").querySelector("button")!;
+    button.focus();
+    const menu = await openMenu("logo-hd.png");
+    await act(async () => {
+      menu
+        .querySelector("button")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(saveDialog.options).toEqual([]);
+  });
+
+  it("does nothing when the save dialog is canceled", async () => {
+    await pressSave("GJ_playBtn_001.png");
+    expect(saveDialog.options).toHaveLength(1);
+    expect(callsTo("save_pack_sprite")).toEqual([]);
+    expect(notice()).toBe("");
+  });
+
+  it("says why a sprite was not saved, and can save again", async () => {
+    saveDialog.answer = savedPath;
+    backend.commands.save_pack_sprite = () => {
+      throw "io error: No space left on device";
+    };
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Could not save the sprite.No space left on device");
+
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+});
+
+describe("Search the library", () => {
+  const pack = (folderName: string, name: string, author: string): InstalledPack => ({
+    id: `library:${folderName}`,
+    folderName,
+    path: `/gd/packs/${folderName}`,
+    metadata: { ...demoPack.metadata!, name, author, id: `tester.${folderName}` },
+  });
+  const aurora = pack("aurora", "Aurora", "Mira");
+  const auroraCopy = pack("aurora-copy", "Aurora copy", "Mira");
+  const zenith = pack("old-folder", "Zenith", "Tom");
+  let packs: InstalledPack[];
+
+  function shown(): (string | null)[] {
+    return [...document.querySelectorAll(".tm-pack-library-title")].map((node) => node.textContent);
+  }
+
+  function searchField(): HTMLInputElement {
+    return document.querySelector<HTMLInputElement>(".tm-pack-library-search input")!;
+  }
+
+  beforeEach(async () => {
+    packs = [aurora, auroraCopy, zenith];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.read_pack_metadata = () => null;
+    await renderLibrary();
+  });
+
+  it("filters while typing by name, author or folder, and clears", async () => {
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    await type(searchField(), "AURORA");
+    expect(shown()).toEqual(["Aurora", "Aurora copy"]);
+    await type(searchField(), "tom");
+    expect(shown()).toEqual(["Zenith"]);
+    await type(searchField(), "old-folder");
+    expect(shown()).toEqual(["Zenith"]);
+
+    await type(searchField(), "nebula");
+    expect(shown()).toEqual([]);
+    expect(document.querySelector(".tm-pack-library-empty")?.textContent).toBe(
+      "No packs match “nebula”.",
+    );
+
+    await click("Clear");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    expect(document.activeElement).toBe(searchField());
+    expect(buttons("Clear")).toHaveLength(0);
+  });
+
+  it("has no search field while the library is empty", async () => {
+    packs = [];
+    await click("Refresh");
+    expect(searchField()).toBeNull();
+    expect(document.body.textContent).toContain("No packs found");
+  });
+
+  it("acts on the pack that is shown, and never on one the search hides", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "copy");
+    expect(buttons("Export zip…")).toHaveLength(0);
+
+    await selectPack("Aurora copy");
+    saveDialog.answer = "/home/user/copy.zip";
+    backend.commands.export_installed_pack_zip = ({ zipPath }) => zipPath;
+    await click("Export zip…");
+    expect(callsTo("export_installed_pack_zip")).toEqual([
+      { packDir: auroraCopy.path, zipPath: "/home/user/copy.zip" },
+    ]);
+    expect(shown()).toEqual(["Aurora copy"]);
+  });
+
+  it("keeps the selection while the search hides it", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "aurora");
+    await type(searchField(), "");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Zenith");
+    expect(buttons("Export zip…")).toHaveLength(1);
+  });
+
+  it("keeps the search after browsing sprites", async () => {
+    backend.commands.browse_pack_sprites = () => ({ sheets: [], images: [], unreadable: [] });
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Browse sprites");
+    await click("Back to library");
+    expect(searchField().value).toBe("zen");
+    expect(shown()).toEqual(["Zenith"]);
+  });
+
+  it("shows a duplicate also when its name does not match", async () => {
+    const other = pack("nebula", "Nebula", "Mira");
+    backend.commands.duplicate_installed_pack = () => {
+      packs = [aurora, auroraCopy, other, zenith];
+      return other;
+    };
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Duplicate…");
+    await click("Duplicate");
+    expect(searchField().value).toBe("");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Nebula");
+  });
+
+  it("does not drop a pack from the list while its name is edited", async () => {
+    await type(searchField(), "zenith");
+    await selectPack("Zenith");
+    act(() => sidebar.actions?.updateLibraryPackMetadata({ ...zenith.metadata!, name: "Neb" }));
+    expect(shown()).toEqual(["Neb"]);
+
+    backend.commands.update_installed_pack_metadata = ({ metadata }) => ({
+      metadata,
+      packPngPath: null,
+    });
+    await act(async () => sidebar.actions?.saveLibraryMetadata());
+    await flush();
+    expect(searchField().value).toBe("");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Neb"]);
+    await type(searchField(), "neb");
+    expect(shown()).toEqual(["Neb"]);
   });
 });
 
