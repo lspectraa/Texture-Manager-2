@@ -1,0 +1,1117 @@
+/**
+ * @vitest-environment jsdom
+ */
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMenuMakerMock } from "../../dev/menuMakerMock";
+import type {
+  MenuMakerGenerateReport,
+  MenuMakerGenerateRequest,
+  MenuMakerProject,
+} from "../../domain/menuMaker";
+import { initAppI18n } from "../../i18n";
+import { MenuMakerToolPanel } from "./MenuMakerToolPanel";
+import { forgetMenuMakerFonts } from "./menuMaker/Inspector";
+import { MENU_MAKER_LAST_PROJECT_KEY } from "./menuMaker/studio";
+import { forgetMenuMakerThumbs } from "./menuMaker/thumbs";
+
+/**
+ * The screen runs here as it does in the desktop app: through the real command wrappers, with
+ * Tauri's `invoke` answered by the stand-in engine of `src/dev/menuMakerMock` (the app's own
+ * catalog, symbols and presets, a sample project, and the engine's rules for what a button
+ * gets). Every command and its arguments are kept in `engine.calls`.
+ */
+type Call = { command: string; args: Record<string, unknown> | undefined };
+
+const engine = vi.hoisted(() => ({
+  calls: [] as { command: string; args: Record<string, unknown> | undefined }[],
+  invoke: null as null | ((command: string, args?: Record<string, unknown>) => Promise<unknown>),
+  /** The run, when a test stands in for it. */
+  generate: null as null | ((request: unknown) => Promise<unknown>),
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
+  opened: [] as string[],
+  folder: "/home/you/Packs/Neon" as string | null,
+  /** What the file dialog for pictures answers. */
+  pictures: ["/home/you/Pictures/ring.svg"] as string[],
+}));
+
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: async (command: string, args?: Record<string, unknown>) => {
+    engine.calls.push({ command, args });
+    if (command === "menu_maker_generate") {
+      if (!engine.generate) {
+        throw new Error("no run was set up for this test");
+      }
+      return engine.generate(args?.request);
+    }
+    if (command.startsWith("menu_maker_") && engine.invoke) {
+      return engine.invoke(command, args);
+    }
+    return null;
+  },
+}));
+
+vi.mock("@tauri-apps/api/event", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/event")>()),
+  listen: async (event: string, handler: (event: { payload: unknown }) => void) => {
+    engine.listeners.set(event, handler);
+    return () => {
+      engine.listeners.delete(event);
+    };
+  },
+}));
+
+vi.mock("../../services/tauriPicker", async (original) => ({
+  ...(await original<typeof import("../../services/tauriPicker")>()),
+  pickUserFolder: vi.fn(async () => engine.folder),
+  pickUserSaveFile: vi.fn(async () => ({ path: "/home/you/Documents/neon-glow.json", needsCommit: false })),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/plugin-dialog")>()),
+  open: vi.fn(async () => engine.pictures),
+}));
+
+vi.mock("../../services/tauriSettings", async (original) => ({
+  ...(await original<typeof import("../../services/tauriSettings")>()),
+  openPathInOs: vi.fn(async (path: string) => {
+    engine.opened.push(path);
+  }),
+}));
+
+// The whole screen and the engine behind it: slower than a unit test on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+// ---- Reaching into the screen ------------------------------------------------------------------
+
+function one<T extends Element = HTMLElement>(selector: string, scope: ParentNode = document): T {
+  const node = scope.querySelector<T>(selector);
+  if (!node) {
+    throw new Error(`nothing matches ${selector}`);
+  }
+  return node;
+}
+
+const all = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document): T[] => [
+  ...scope.querySelectorAll<T>(selector),
+];
+
+const text = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** A button by what it says or by its accessible name. */
+function button(name: string | RegExp, scope: ParentNode = document): HTMLButtonElement {
+  const matches = (value: string | null): boolean =>
+    value !== null && (typeof name === "string" ? value.trim() === name : name.test(value.trim()));
+  const found = all<HTMLButtonElement>("button", scope).find(
+    (node) => matches(text(node)) || matches(node.getAttribute("aria-label")),
+  );
+  if (!found) {
+    throw new Error(`no button ${String(name)}`);
+  }
+  return found;
+}
+
+async function click(node: Element, init: MouseEventInit = {}): Promise<void> {
+  await act(async () => {
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  });
+}
+
+async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/** Waits, letting the engine answer and the screen draw, until `check` holds. */
+async function until(what: string, check: () => unknown, timeout = 6000): Promise<void> {
+  const end = Date.now() + timeout;
+  for (;;) {
+    let problem: unknown = null;
+    try {
+      if (check()) {
+        return;
+      }
+    } catch (error) {
+      problem = error;
+    }
+    if (Date.now() > end) {
+      throw new Error(`waited in vain for ${what}${problem ? ` (${String(problem)})` : ""}`);
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    });
+  }
+}
+
+const screen = (): HTMLElement => one('[data-testid="menu-maker"]');
+const scopeTitle = (): string => text(one('[data-testid="menu-maker-scope-title"]'));
+const scopeRow = (key: string): HTMLElement => one(`.tm-mm-tree [data-scope="${key}"]`);
+const tiles = (): string[] => all(".tm-mm-tile").map((node) => node.getAttribute("data-button") ?? "");
+const tile = (name: string): HTMLElement => one(`.tm-mm-tile[data-button="${name}"]`);
+const setting = (path: string): HTMLElement => one(`.tm-mm-inspector [data-setting="${path}"]`);
+const provenance = (path: string): string | null => setting(path).getAttribute("data-provenance");
+const fxRow = (slot: string): HTMLElement => one(`.tm-mm-inspector [data-fx-slot="${slot}"]`);
+const fxBox = (slot: string): HTMLInputElement => one<HTMLInputElement>('input[type="checkbox"]', fxRow(slot));
+const dialog = (name: string): HTMLElement => one(`[data-menu-maker-dialog="${name}"]`);
+const hasDialog = (name: string): boolean => document.querySelector(`[data-menu-maker-dialog="${name}"]`) !== null;
+
+async function openTab(name: "template" | "symbol" | "label" | "menuFx"): Promise<void> {
+  await click(one(`#tm-mm-inspector-tab-${name}`));
+}
+
+async function fxTarget(target: "template" | "symbol"): Promise<void> {
+  const option = all<HTMLElement>('.tm-mm-fx-top [role="radio"]').find((node) =>
+    text(node).toLowerCase().startsWith(target),
+  );
+  if (!option) {
+    throw new Error(`no Menu FX part ${target}`);
+  }
+  await click(option);
+  await until(`the ${target} stack`, () => one(".tm-mm-fx").getAttribute("data-fx-target") === target);
+}
+
+/** The row of the tree, then the button in the grid: the inspector edits that button. */
+async function pickButton(family: string, name: string): Promise<void> {
+  await click(scopeRow(`family:${family}`));
+  await until(`the buttons of ${family}`, () => tiles().includes(name));
+  await click(tile(name));
+  await until(`${name} in the inspector`, () => scopeTitle() === name.replace(/\.png$/, ""));
+}
+
+const callsOf = (command: string): Call[] => engine.calls.filter((call) => call.command === command);
+const lastCall = (command: string): Call => {
+  const asked = callsOf(command);
+  const found = asked[asked.length - 1];
+  if (!found) {
+    throw new Error(`${command} was never asked`);
+  }
+  return found;
+};
+
+/**
+ * The project as the engine last got it. A change goes to the engine a moment after it is made,
+ * and the grid says "updating…" until the engine has answered for it.
+ */
+async function projectSent(): Promise<MenuMakerProject> {
+  await until("the engine's answer", () => !text(one(".tm-mm-stage-count")).includes("updating"));
+  return lastCall("menu_maker_resolve").args?.project as MenuMakerProject;
+}
+
+async function render(lastProject: string | null = "sample-aqua"): Promise<void> {
+  if (lastProject) {
+    window.localStorage.setItem(MENU_MAKER_LAST_PROJECT_KEY, lastProject);
+  }
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<MenuMakerToolPanel geometryDashFound />);
+  });
+  await until("the screen", () => screen().getAttribute("data-status") === "ready");
+  if (lastProject) {
+    await until("the buttons", () => tiles().length > 0);
+  }
+}
+
+beforeEach(async () => {
+  await initAppI18n("en");
+  // The desktop app: the commands go through Tauri's `invoke`.
+  (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+  window.localStorage.clear();
+  const standIn = createMenuMakerMock();
+  engine.calls.length = 0;
+  engine.invoke = standIn.invoke;
+  engine.generate = null;
+  engine.listeners.clear();
+  engine.opened.length = 0;
+  engine.folder = "/home/you/Packs/Neon";
+});
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  root = null;
+  container?.remove();
+  container = null;
+  delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  forgetMenuMakerThumbs();
+  forgetMenuMakerFonts();
+});
+
+// ---- Projects ----------------------------------------------------------------------------------
+
+describe("Menu Maker: projects", () => {
+  it("starts on its own screen and opens the project picked in Projects", async () => {
+    await render(null);
+    expect(text(screen())).toContain("Make your own menu buttons");
+    expect(document.querySelector(".tm-mm-body")).toBeNull();
+
+    await click(button("Start a Project"));
+    const projects = dialog("projects");
+    await click(button("Open", one('[role="tablist"]', projects)));
+    await until("the saved projects", () => projects.querySelector('[data-project="sample-aqua"]'));
+    expect(all("[data-project]", projects).map((node) => node.getAttribute("data-project"))).toEqual([
+      "sample-aqua",
+      "sample-blank",
+    ]);
+    await click(button("Open", one('[data-project="sample-aqua"]', projects)));
+
+    await until("the project", () => tiles().length > 0);
+    expect(hasDialog("projects")).toBe(false);
+    expect(lastCall("menu_maker_load_project").args).toEqual({ kind: "project", id: "sample-aqua" });
+    expect(one<HTMLInputElement>(".tm-mm-name input").value).toBe("Aqua Menu");
+    // The next visit comes back to it.
+    expect(window.localStorage.getItem(MENU_MAKER_LAST_PROJECT_KEY)).toBe("sample-aqua");
+  });
+
+  it("makes a new project from a folder, with the sheets found in it", async () => {
+    await render(null);
+    await click(button("Start a Project"));
+    const projects = dialog("projects");
+    await type(one<HTMLInputElement>('input[placeholder="My menu"]', projects), "Neon Menu");
+    // The game's install is known here, so it is the source offered first.
+    await until("the game's sheets", () => /9 menu sheets found \(SD, HD, UHD\)/.test(text(projects)));
+
+    await click(one('input[type="radio"]', all("label.tm-chk--radio", projects)[2]));
+    await until("the pack's sheets", () => /9 menu sheets found \(HD, UHD\)/.test(text(projects)));
+    expect(lastCall("menu_maker_describe_source").args).toEqual({
+      source: { kind: "folder", path: "/home/you/Packs/Neon" },
+    });
+
+    await click(button("Create Project", projects));
+    await until("the new project", () => tiles().length > 0);
+    expect(lastCall("menu_maker_new_project").args).toEqual({ name: "Neon Menu" });
+    const made = await projectSent();
+    expect(made.name).toBe("Neon Menu");
+    expect(made.source).toEqual({ kind: "folder", path: "/home/you/Packs/Neon" });
+    // It is kept only when the user saves it.
+    expect(callsOf("menu_maker_save_project")).toHaveLength(0);
+    expect(button("Save").disabled).toBe(false);
+    await click(button("Save"));
+    await until("the save", () => callsOf("menu_maker_save_project").length === 1);
+    expect((lastCall("menu_maker_save_project").args as { kind: string }).kind).toBe("project");
+  });
+
+  it("saves the changes of a project, and deletes a project after asking", async () => {
+    await render();
+    const save = button("Save");
+    expect(save.disabled).toBe(true);
+
+    await type(one<HTMLInputElement>(".tm-mm-name input"), "Aqua Menu 2");
+    expect(save.disabled).toBe(false);
+    expect(document.querySelector(".tm-mm-dirty")).not.toBeNull();
+    await click(save);
+    await until("the save", () => callsOf("menu_maker_save_project").length > 0 && button("Save").disabled);
+    const saved = lastCall("menu_maker_save_project").args as { project: MenuMakerProject };
+    expect(saved.project.name).toBe("Aqua Menu 2");
+    expect(document.querySelector(".tm-mm-dirty")).toBeNull();
+
+    await click(button("Projects"));
+    const projects = dialog("projects");
+    await until("the saved projects", () => projects.querySelector('[data-project="sample-blank"]'));
+    const row = one('[data-project="sample-blank"]', projects);
+    await click(button("Delete “Untitled test”", row));
+    expect(callsOf("menu_maker_delete_project")).toHaveLength(0);
+    await click(button("Delete", row));
+    await until("the list without it", () => projects.querySelector('[data-project="sample-blank"]') === null);
+    expect(lastCall("menu_maker_delete_project").args).toEqual({ kind: "project", id: "sample-blank" });
+  });
+});
+
+describe("Menu Maker: presets", () => {
+  it("applies a preset to the open project, and deletes one after asking", async () => {
+    await render();
+    await click(button("Projects"));
+    const projects = dialog("projects");
+    await click(button("Presets", one('[role="tablist"]', projects)));
+    await until("the presets", () => projects.querySelector('[data-project="preset-aqua"]'));
+    const row = (): HTMLElement => one('[data-project="preset-aqua"]', projects);
+
+    await click(button("Apply", row()));
+    await until("the preset on the project", () => callsOf("menu_maker_apply_preset").length === 1);
+    const applied = lastCall("menu_maker_apply_preset").args as { project: MenuMakerProject; presetId: string };
+    expect(applied.presetId).toBe("preset-aqua");
+    expect(applied.project.id).toBe("sample-aqua");
+
+    await click(button("Projects"));
+    const again = dialog("projects");
+    await click(button("Presets", one('[role="tablist"]', again)));
+    await until("the presets", () => again.querySelector('[data-project="preset-aqua"]'));
+    const preset = one('[data-project="preset-aqua"]', again);
+    await click(button("Delete “Aqua with ink outlines”", preset));
+    await click(button("Delete", preset));
+    // The list is read again once the engine has deleted it.
+    await until("the list without it", () => again.querySelector('[data-project="preset-aqua"]') === null);
+    expect(lastCall("menu_maker_delete_project").args).toEqual({ kind: "preset", id: "preset-aqua" });
+  });
+});
+
+// ---- The tree and the grid ----------------------------------------------------------------------
+
+describe("Menu Maker: scopes", () => {
+  it("lists Global, the user's groups and the families, with what each scope sets", async () => {
+    await render();
+    const rows = all(".tm-mm-tree [data-scope]").map((node) => node.getAttribute("data-scope"));
+    expect(rows[0]).toBe("global");
+    expect(rows).toContain("group:group-1");
+    expect(rows.filter((key) => key?.startsWith("family:"))).toHaveLength(13);
+    // Kinds are under their family, shown when it is opened.
+    expect(rows.some((key) => key?.startsWith("kind:"))).toBe(false);
+
+    expect(text(one(".tm-mm-tree-name", scopeRow("global")))).toBe("All Buttons");
+    expect(text(scopeRow("global"))).toContain("732");
+    expect(text(one(".tm-mm-tree-name", scopeRow("group:group-1")))).toBe("Danger buttons");
+    expect(text(scopeRow("group:group-1"))).toMatch(/4\s*6$/);
+    expect(scopeTitle()).toBe("All Buttons");
+    expect(tiles()).toHaveLength(60);
+    expect(text(one(".tm-mm-stage-count"))).toContain("732 buttons");
+  });
+
+  it("shows the buttons of the row chosen in the tree and edits that scope", async () => {
+    await render();
+    await click(scopeRow("family:main"));
+    await until("the main menu's buttons", () => tiles().length === 22);
+    expect(scopeTitle()).toBe("Main Menu");
+    expect(text(one(".tm-mm-inspector-head"))).toContain("Reaches 22 buttons");
+    expect(scopeRow("family:main").getAttribute("aria-current")).toBe("true");
+
+    await click(button("Show the kinds of Round"));
+    await click(scopeRow("kind:round.symbol"));
+    await until("the circles", () => scopeTitle() === "Circle with a symbol");
+    expect(text(one(".tm-mm-stage-count"))).toContain("60 buttons");
+
+    await click(scopeRow("group:group-1"));
+    await until("the group", () => tiles().length === 6);
+    expect(scopeTitle()).toBe("Danger buttons");
+    expect(tiles()).toContain("GJ_deleteBtn_001.png");
+  });
+
+  it("finds buttons by name", async () => {
+    await render();
+    await type(one<HTMLInputElement>(".tm-mm-tree input"), "garage");
+    await until("the matches", () => all(".tm-mm-tree [data-button]").length > 0);
+    const found = all(".tm-mm-tree [data-button]").map((node) => node.getAttribute("data-button"));
+    expect(found).toContain("GJ_garageBtn_001.png");
+    await click(one('.tm-mm-tree [data-button="GJ_garageBtn_001.png"]'));
+    await until("the button in the inspector", () => scopeTitle() === "GJ_garageBtn_001");
+  });
+
+  it("edits one button, or several at once, picked in the grid", async () => {
+    await render();
+    await click(scopeRow("family:main"));
+    await until("the main menu's buttons", () => tiles().length === 22);
+
+    await click(tile("GJ_playBtn_001.png"));
+    expect(scopeTitle()).toBe("GJ_playBtn_001");
+    expect(tile("GJ_playBtn_001.png").getAttribute("aria-pressed")).toBe("true");
+    // The grid still lists the family.
+    expect(tiles()).toHaveLength(22);
+
+    await click(tile("GJ_garageBtn_001.png"), { ctrlKey: true });
+    await click(tile("GJ_creatorBtn_001.png"), { ctrlKey: true });
+    expect(scopeTitle()).toBe("3 buttons");
+    expect(text(one(".tm-mm-selbar"))).toContain("3 buttons selected");
+
+    // What the three do not share says so, and one edit reaches all of them.
+    await openTab("symbol");
+    expect(provenance("symbol.ref")).toBe("mixed");
+    await click(button("Symbol: No Symbol", setting("symbol.ref")));
+    expect(provenance("symbol.ref")).toBe("none");
+    const sent = (await projectSent());
+    for (const name of ["GJ_playBtn_001.png", "GJ_garageBtn_001.png", "GJ_creatorBtn_001.png"]) {
+      expect(sent.buttons[name]?.symbol?.ref).toEqual({ none: true });
+    }
+
+    await click(button("Clear Selection"));
+    expect(scopeTitle()).toBe("Main Menu");
+  });
+
+  it("makes a group of the selected buttons, which then has settings of its own", async () => {
+    await render();
+    await click(scopeRow("family:main"));
+    await until("the main menu's buttons", () => tiles().length === 22);
+    await click(tile("GJ_playBtn_001.png"));
+    await click(tile("GJ_garageBtn_001.png"), { ctrlKey: true });
+    await click(button("Group…"));
+
+    const group = dialog("group");
+    await type(one<HTMLInputElement>('input[placeholder="My group"]', group), "Big two");
+    await click(button("Create Group", group));
+    expect(hasDialog("group")).toBe(false);
+
+    const made = (await projectSent()).groups[0];
+    expect(made.name).toBe("Big two");
+    expect(made.members).toEqual(["GJ_playBtn_001.png", "GJ_garageBtn_001.png"]);
+    // A new group is the strongest: it is on top of the list.
+    const groups = all('.tm-mm-tree [data-scope^="group:"]').map((node) => text(one(".tm-mm-tree-name", node)));
+    expect(groups).toEqual(["Big two", "Danger buttons"]);
+    expect(scopeTitle()).toBe("Big two");
+    expect(tiles()).toEqual(["GJ_garageBtn_001.png", "GJ_playBtn_001.png"]);
+  });
+});
+
+// ---- Settings and where they come from -----------------------------------------------------------
+
+describe("Menu Maker: settings of a scope", () => {
+  it("says for each setting whether it is set here, inherited, or none, and resets it", async () => {
+    await render();
+    await pickButton("main", "GJ_playBtn_001.png");
+    await openTab("symbol");
+
+    // The sample project gives this button its own symbol; its set comes from nowhere.
+    expect(provenance("symbol.ref")).toBe("set");
+    expect(text(setting("symbol.ref"))).toContain("Set here");
+    expect(provenance("symbol.set")).toBe("inherit");
+    expect(text(setting("symbol.set"))).toContain("From Default");
+
+    await click(button("Symbol: Reset", setting("symbol.ref")));
+    expect(provenance("symbol.ref")).toBe("inherit");
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBeUndefined();
+    await until("the preset symbol", () => /Preset: play/.test(text(setting("symbol.ref"))));
+
+    await click(button("Symbol: No Symbol", setting("symbol.ref")));
+    expect(provenance("symbol.ref")).toBe("none");
+    expect(text(setting("symbol.ref"))).toContain("None, set here");
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toEqual({ none: true });
+
+    await click(button("Use Preset", setting("symbol.ref")));
+    expect(provenance("symbol.ref")).toBe("set");
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBe("preset");
+  });
+
+  it("names the scope an inherited setting comes from, and goes there", async () => {
+    await render();
+    await click(button("Show the kinds of Round"));
+    await click(scopeRow("kind:round.toggle"));
+    await until("the toggles", () => scopeTitle() === "Circle toggle");
+    await openTab("symbol");
+    // The kind sets the symbol set for its buttons.
+    expect(provenance("symbol.set")).toBe("set");
+
+    await click(one(".tm-mm-tile"));
+    await until("one toggle", () => /^Reaches 1 button/.test(text(one(".tm-mm-inspector-head p"))));
+    expect(provenance("symbol.set")).toBe("inherit");
+    const origin = button("From kind Circle toggle", setting("symbol.set"));
+    await click(origin);
+    expect(scopeTitle()).toBe("Circle toggle");
+  });
+
+  it("tells a parent scope how many buttons a stronger scope decides for, and selects them", async () => {
+    await render();
+    const circle = setting("template.shapes.circle");
+    expect(circle.getAttribute("data-provenance")).toBe("set");
+    const stronger = button("6 buttons get this from a stronger scope", circle);
+    await click(stronger);
+    // The danger group's circles and the button with a template of its own.
+    await until("the selection", () => scopeTitle() === "6 buttons");
+    expect(text(one(".tm-mm-selbar"))).toContain("6 buttons selected");
+  });
+
+  it("writes a change into the layer of the scope on screen, one state on request", async () => {
+    await render();
+    await click(button("Show the kinds of Round"));
+    await click(scopeRow("kind:round.symbol"));
+    await until("the circles", () => scopeTitle() === "Circle with a symbol");
+    await openTab("label");
+
+    const italic = (): HTMLInputElement => one<HTMLInputElement>('input[type="checkbox"]', setting("label.italic"));
+    expect(provenance("label.italic")).toBe("inherit");
+    await click(italic());
+    expect(provenance("label.italic")).toBe("set");
+    expect((await projectSent()).kinds["round.symbol"]?.label?.italic).toBe(true);
+    // The tree counts it.
+    expect(text(scopeRow("kind:round.symbol"))).toMatch(/^Circle with a symbol\s*1/);
+
+    // At the global scope, for the disabled buttons only.
+    await click(scopeRow("global"));
+    await until("every button", () => scopeTitle() === "All Buttons");
+    await openTab("label");
+    const states = all<HTMLElement>('.tm-mm-inspector-head [role="radio"]');
+    expect(states.map(text)).toEqual(["Any State", "Normal", "On", "Off", "Disabled", "Mod"]);
+    await click(states[4]);
+    expect(provenance("label.italic")).toBe("inherit");
+    await click(italic());
+    expect(provenance("label.italic")).toBe("set");
+    const sent = await projectSent();
+    expect(sent.global.states?.disabled?.label?.italic).toBe(true);
+    expect(sent.global.label?.italic).toBeUndefined();
+    // The kind's own setting is untouched.
+    expect(sent.kinds["round.symbol"]?.label?.italic).toBe(true);
+  });
+
+  it("sets a button's text as it is typed, and inherits again when the field is emptied", async () => {
+    await render();
+    await pickButton("main", "GJ_dailyBtn_001.png");
+    await openTab("label");
+    const field = (): HTMLTextAreaElement => one<HTMLTextAreaElement>("textarea", setting("label.text"));
+    // The catalog's own word for the button.
+    expect(field().value).toBe("Daily");
+    expect(provenance("label.text")).toBe("inherit");
+
+    await type(field(), "Today");
+    expect(provenance("label.text")).toBe("set");
+    expect((await projectSent()).buttons["GJ_dailyBtn_001.png"]?.label?.text).toBe("Today");
+
+    await type(field(), "");
+    expect(provenance("label.text")).toBe("inherit");
+    expect((await projectSent()).buttons["GJ_dailyBtn_001.png"]).toBeUndefined();
+    expect(field().value).toBe("Daily");
+  });
+
+  it("warns about a font that is not installed", async () => {
+    await render();
+    await pickButton("main", "GJ_dailyBtn_001.png");
+    await openTab("label");
+    await until("the fonts", () => /is not installed on this computer/.test(text(setting("label.font"))));
+    expect(text(setting("label.font"))).toContain("Pusab");
+
+    await click(button("Choose…", setting("label.font")));
+    const fonts = dialog("fonts");
+    await until("the font list", () => fonts.querySelector('[data-font="DejaVu Sans"]'));
+    await click(one('[data-font="DejaVu Sans"]', fonts));
+    expect(hasDialog("fonts")).toBe(false);
+    expect(provenance("label.font")).toBe("set");
+    expect((await projectSent()).buttons["GJ_dailyBtn_001.png"]?.label?.font).toBe("DejaVu Sans");
+  });
+
+  it("undoes and redoes a change, also with the keys", async () => {
+    await render();
+    await pickButton("main", "GJ_playBtn_001.png");
+    await openTab("symbol");
+    const undo = button("Undo");
+    const redo = button("Redo");
+    expect(undo.disabled).toBe(true);
+
+    await click(button("Symbol: Reset", setting("symbol.ref")));
+    expect(provenance("symbol.ref")).toBe("inherit");
+    expect(undo.disabled).toBe(false);
+
+    await click(undo);
+    expect(provenance("symbol.ref")).toBe("set");
+    expect(redo.disabled).toBe(false);
+    await click(redo);
+    expect(provenance("symbol.ref")).toBe("inherit");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    });
+    expect(provenance("symbol.ref")).toBe("set");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: true, bubbles: true }));
+    });
+    expect(provenance("symbol.ref")).toBe("inherit");
+  });
+});
+
+// ---- Menu FX -------------------------------------------------------------------------------------
+
+describe("Menu Maker: Menu FX", () => {
+  it("keeps one stack for the template and one for the symbol", async () => {
+    await render();
+    await openTab("menuFx");
+    expect(one(".tm-mm-fx").getAttribute("data-fx-target")).toBe("template");
+    expect(fxRow("dropShadow").getAttribute("data-provenance")).toBe("set");
+    expect(fxBox("dropShadow").checked).toBe(true);
+    expect(fxBox("stroke").checked).toBe(false);
+
+    await fxTarget("symbol");
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("set");
+    expect(fxBox("stroke").checked).toBe(true);
+    expect(fxBox("dropShadow").checked).toBe(false);
+    // The settings made at this scope are counted per part and on the tab.
+    expect(all('.tm-mm-fx-top [role="radio"]').map(text)).toEqual(["Template (1)", "Symbol (1)"]);
+    expect(text(one("#tm-mm-inspector-tab-menuFx"))).toBe("Menu FX (2)");
+  });
+
+  it("inherits, overrides and resets each effect on its own", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    await openTab("menuFx");
+    await fxTarget("symbol");
+
+    // Inherited from the global scope, and said so.
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("inherit");
+    expect(text(fxRow("stroke"))).toContain("All Buttons");
+    expect(fxBox("stroke").checked).toBe(true);
+
+    // Switched off here: this button has none, whatever the weaker scopes say.
+    await click(fxBox("stroke"));
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("none");
+    expect(fxBox("stroke").checked).toBe(false);
+    const own = async (): Promise<MenuMakerProject["buttons"][string] | undefined> =>
+      (await projectSent()).buttons["GJ_creatorBtn_001.png"];
+    expect((await own())?.menuFx?.symbol?.effects?.stroke).toEqual({ none: true });
+
+    // Another effect set here only; the stroke stays as it was left.
+    await click(fxBox("outerGlow"));
+    expect(fxRow("outerGlow").getAttribute("data-provenance")).toBe("set");
+    expect((await own())?.menuFx?.symbol?.effects?.outerGlow).toMatchObject({ type: "outerGlow", enabled: true });
+    expect((await own())?.menuFx?.symbol?.effects?.stroke).toEqual({ none: true });
+    // Its settings open under its row.
+    expect(one(".tm-mm-fx-open").previousElementSibling).toBe(fxRow("outerGlow"));
+
+    // Reset gives the stroke back to the weaker scope, and leaves the glow alone.
+    await click(button("Stroke: Reset", fxRow("stroke")));
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("inherit");
+    // What it inherits is the engine's to say.
+    await until("the inherited stroke", () => fxBox("stroke").checked);
+    expect(text(fxRow("stroke"))).toContain("All Buttons");
+    expect((await own())?.menuFx?.symbol?.effects).toEqual({
+      outerGlow: expect.objectContaining({ type: "outerGlow", enabled: true }),
+    });
+
+    // The template's stack was never touched.
+    expect((await own())?.menuFx?.template).toBeUndefined();
+    await fxTarget("template");
+    expect(fxRow("dropShadow").getAttribute("data-provenance")).toBe("inherit");
+    expect(fxRow("outerGlow").getAttribute("data-provenance")).toBeNull();
+  });
+
+  it("copies an inherited effect to the scope when it is changed there", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    await openTab("menuFx");
+    await fxTarget("symbol");
+    await click(one(".tm-fx-row-name", fxRow("stroke")));
+
+    const open = one(".tm-mm-fx-open");
+    const caption = all<HTMLLabelElement>("label.tm-sld-lab", open).find((node) => text(node) === "Size");
+    const size = caption ? document.getElementById(caption.htmlFor) : null;
+    expect(size).toBeInstanceOf(HTMLInputElement);
+    const before = Number((size as HTMLInputElement).value);
+    await type(size as HTMLInputElement, String(before + 3));
+    await act(async () => {
+      (size as HTMLInputElement).blur();
+    });
+
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("set");
+    const stroke = (await projectSent()).buttons["GJ_creatorBtn_001.png"]?.menuFx?.symbol?.effects?.stroke;
+    expect(stroke).toMatchObject({ type: "stroke", enabled: true, size: before + 3 });
+    // The global scope keeps its own.
+    expect((await projectSent()).global.menuFx?.symbol?.effects?.stroke).toMatchObject({ size: before });
+  });
+
+  it("applies a saved style to the stack on screen, and saves the stack as a style", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    await openTab("menuFx");
+    await click(button("Saved Styles…"));
+    const styles = dialog("styles");
+    await until("the saved styles", () => styles.querySelector('[data-style="style-neon"]'));
+    expect(all("[data-style]", styles)).toHaveLength(3);
+
+    await click(button("Apply to Template", one('[data-style="style-neon"]', styles)));
+    await until("the style on the button", () => !hasDialog("styles"));
+    const stack = (await projectSent()).buttons["GJ_creatorBtn_001.png"]?.menuFx?.template;
+    expect(stack?.effects?.stroke).toMatchObject({ type: "stroke", enabled: true });
+    expect(stack?.effects?.outerGlow).toMatchObject({ type: "outerGlow", enabled: true });
+    // What the button inherited and the style does not have is switched off here.
+    expect(stack?.effects?.dropShadow).toEqual({ none: true });
+    expect(fxRow("outerGlow").getAttribute("data-provenance")).toBe("set");
+    expect(fxRow("dropShadow").getAttribute("data-provenance")).toBe("none");
+
+    await click(button("Saved Styles…"));
+    const again = dialog("styles");
+    await until("the saved styles", () => again.querySelector("[data-style]"));
+    await type(one<HTMLInputElement>('input[placeholder="Style name"]', again), "Neon button");
+    await click(button("Save Style", again));
+    await until("the new style", () => all("[data-style]", again).length === 4);
+    const saved = lastCall("menu_maker_style_save").args as { name: string };
+    expect(saved.name).toBe("Neon button");
+  });
+
+  it("exports a saved style to a file, and deletes one after asking", async () => {
+    await render();
+    await openTab("menuFx");
+    await click(button("Saved Styles…"));
+    const styles = dialog("styles");
+    await until("the saved styles", () => styles.querySelector('[data-style="style-neon"]'));
+    const row = (): HTMLElement => one('[data-style="style-neon"]', styles);
+
+    await click(button("Export “Neon glow”", row()));
+    await until("the export", () => callsOf("menu_maker_style_export").length === 1);
+    expect(lastCall("menu_maker_style_export").args).toEqual({
+      id: "style-neon",
+      path: "/home/you/Documents/neon-glow.json",
+    });
+    // The screen says it went through.
+    await until("the word about it", () => /Style “Neon glow” was exported\./.test(text(one(".tm-mm-banner"))));
+
+    await click(button("Delete “Neon glow”", row()));
+    expect(callsOf("menu_maker_style_delete")).toHaveLength(0);
+    await click(button("Delete", row()));
+    await until("the list without it", () => styles.querySelector('[data-style="style-neon"]') === null);
+    expect(lastCall("menu_maker_style_delete").args).toEqual({ id: "style-neon" });
+    expect(all("[data-style]", styles)).toHaveLength(2);
+  });
+});
+
+// ---- Symbols ---------------------------------------------------------------------------------------
+
+describe("Menu Maker: the symbol picker", () => {
+  const openPicker = async (): Promise<HTMLElement> => {
+    await openTab("symbol");
+    await click(button("Choose…", setting("symbol.ref")));
+    const picker = dialog("symbols");
+    await until("the symbols", () => picker.querySelector("[data-symbol]"));
+    return picker;
+  };
+
+  it("lists the five bundled sets and the user's symbols, with the button's preset", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    const picker = await openPicker();
+
+    const sets = all("[data-set]", picker).map((node) => [node.getAttribute("data-set"), text(node)]);
+    expect(sets).toEqual([
+      ["all", "All Sets1485"],
+      ["phosphor", "Phosphor325"],
+      ["lucide", "Lucide300"],
+      ["tabler", "Tabler326"],
+      ["fontawesome", "Font Awesome Free300"],
+      ["game-icons", "game-icons.net234"],
+      ["mine", "My Symbols2"],
+    ]);
+    expect(text(one(".tm-mm-preset", picker))).toMatch(/Preset for this button/i);
+    expect(text(one(".tm-mm-preset", picker))).toContain("Create");
+  });
+
+  it("filters by set and by word, and gives the chosen symbol to the scope", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    const picker = await openPicker();
+
+    await click(one('[data-set="lucide"]', picker));
+    await until("lucide only", () =>
+      all("[data-symbol]", picker).every((node) => node.getAttribute("data-symbol")?.startsWith("lucide:")),
+    );
+    await type(one<HTMLInputElement>('input[placeholder="Search symbols"]', picker), "rocket");
+    await until("the match", () => all("[data-symbol]", picker).length === 1);
+    expect(all("[data-symbol]", picker)[0].getAttribute("data-symbol")).toBe("lucide:rocket");
+
+    const use = button("Use Symbol", picker);
+    expect(use.disabled).toBe(true);
+    await click(one('[data-symbol="lucide:rocket"]', picker));
+    expect(use.disabled).toBe(false);
+    // Who made it is shown before it is used.
+    expect(text(one(".tm-mm-symbol-facts", picker))).toMatch(/Lucide.*ISC/);
+    await click(use);
+
+    expect(hasDialog("symbols")).toBe(false);
+    expect(provenance("symbol.ref")).toBe("set");
+    expect((await projectSent()).buttons["GJ_creatorBtn_001.png"]?.symbol?.ref).toBe("lucide:rocket");
+    await until("the symbol's name", () => /rocket/.test(text(setting("symbol.ref"))));
+  });
+
+  it("goes back to the preset symbol, or to no symbol, from the picker", async () => {
+    await render();
+    await pickButton("main", "GJ_playBtn_001.png");
+    let picker = await openPicker();
+    await click(button("Use Preset", picker));
+    expect(hasDialog("symbols")).toBe(false);
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBe("preset");
+
+    picker = await openPicker();
+    await click(button("No Symbol", picker));
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toEqual({ none: true });
+    expect(provenance("symbol.ref")).toBe("none");
+  });
+
+  it("uses one of the user's own symbols", async () => {
+    await render();
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    const picker = await openPicker();
+    await click(one('[data-set="mine"]', picker));
+    await until("the user's symbols", () => picker.querySelector('[data-asset="sym-heart"]'));
+    // One click: a picture of the user's has nothing more to say about itself.
+    await click(one('[data-asset="sym-heart"]', picker));
+    expect(hasDialog("symbols")).toBe(false);
+    expect((await projectSent()).buttons["GJ_creatorBtn_001.png"]?.symbol?.ref).toBe("user:sym-heart");
+    await until("its name", () => /Pixel heart/.test(text(setting("symbol.ref"))));
+  });
+});
+
+// ---- Templates ---------------------------------------------------------------------------------------
+
+describe("Menu Maker: the library", () => {
+  it("chooses a template for a shape at the scope on screen", async () => {
+    await render();
+    await click(scopeRow("family:garage"));
+    await until("the garage", () => scopeTitle() === "Garage");
+    const row = all('.tm-mm-inspector [data-setting^="template.shapes."]')[0];
+    const path = row.getAttribute("data-setting") ?? "";
+    const shape = path.split(".")[2];
+    await click(button("Choose…", row));
+
+    const library = dialog("library");
+    await until("the templates", () => library.querySelector("[data-asset]"));
+    const offered = all("[data-asset]", library);
+    expect(offered.length).toBeGreaterThan(0);
+    const picked = offered[0].getAttribute("data-asset") ?? "";
+    await click(offered[0]);
+    await click(button("Use This", library));
+
+    expect(hasDialog("library")).toBe(false);
+    expect((await projectSent()).families.garage?.template?.shapes?.[shape as "circle"]).toBe(picked);
+    expect(setting(path).getAttribute("data-provenance")).toBe("set");
+  });
+
+  it("removes a picture from the library after asking", async () => {
+    await render();
+    await click(button("Library"));
+    const library = dialog("library");
+    await until("the templates", () => library.querySelector('[data-asset="tpl-slate-tab"]'));
+    const before = all("[data-asset]", library).length;
+    await click(one('[data-asset="tpl-slate-tab"]', library));
+
+    await click(button("Remove", library));
+    expect(text(library)).toContain("Buttons that use this picture will lose it.");
+    expect(callsOf("menu_maker_library_remove")).toHaveLength(0);
+    await click(button("Remove", library));
+    await until("the library without it", () => library.querySelector('[data-asset="tpl-slate-tab"]') === null);
+    expect(lastCall("menu_maker_library_remove").args).toEqual({ id: "tpl-slate-tab" });
+    expect(all("[data-asset]", library)).toHaveLength(before - 1);
+  });
+
+  it("asks who made a picture before it is added, and keeps the answer", async () => {
+    await render();
+    await click(button("Library"));
+    const library = dialog("library");
+    await until("the templates", () => library.querySelector("[data-asset]"));
+    const before = all("[data-asset]", library).length;
+
+    await click(button("Add Pictures…", library));
+    await until("the question", () => /Who made this\?/i.test(text(library)));
+    expect(text(library)).toContain("ring.svg");
+    // "I'm not sure" is allowed: it is a warning, not a stop.
+    const unsure = all<HTMLInputElement>('input[name="tm-mm-credit-origin"]', library).find((node) =>
+      /I'm not sure/.test(text(node.closest("label"))),
+    );
+    expect(unsure).toBeDefined();
+    await click(unsure as HTMLInputElement);
+    await click(button(/^Add 1 Picture$/, library));
+
+    await until("the new picture", () => all("[data-asset]", library).length === before + 1);
+    const sent = lastCall("menu_maker_library_import").args as {
+      path: string;
+      request: { kind: string; credit: { origin: string } };
+    };
+    expect(sent.path).toBe("/home/you/Pictures/ring.svg");
+    expect(sent.request.kind).toBe("template");
+    expect(sent.request.credit.origin).toBe("unknown");
+  });
+});
+
+// ---- A run ----------------------------------------------------------------------------------------------
+
+const REPORT: MenuMakerGenerateReport = {
+  outputDir: "/home/you/out/aqua-menu",
+  sheets: [
+    { sheet: "GJ_GameSheet03", quality: "hd", generated: 163, kept: 219 },
+    { sheet: "GJ_GameSheet03", quality: "uhd", generated: 163, kept: 219 },
+  ],
+  generated: 326,
+  kept: 438,
+  notes: [
+    { code: "unknownSource", level: "warning", sprite: "GJ_infoBtn_001.png", message: "", subject: "tpl-found-circle" },
+    { code: "trademark", level: "warning", sprite: "gj_ytIcon_001.png", message: "", subject: null },
+    { code: "fontNotInstalled", level: "warning", sprite: "GJ_dailyBtn_001.png", message: "", subject: "Pusab" },
+    { code: "fontNotInstalled", level: "warning", sprite: "GJ_eventBtn_001.png", message: "", subject: "Pusab" },
+    { code: "symbolSetFallback", level: "info", sprite: "GJ_mapPacksBtn_001.png", message: "", subject: "phosphor:folders" },
+  ],
+  creditsFile: "/home/you/out/aqua-menu/CREDITS.txt",
+  provenanceFile: "/home/you/out/aqua-menu/menu-maker-provenance.json",
+  elapsedMs: 4200,
+};
+
+describe("Menu Maker: generating the pack", () => {
+  /** A run the test finishes by hand. */
+  const heldRun = () => {
+    let finish: (report: MenuMakerGenerateReport) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const requests: MenuMakerGenerateRequest[] = [];
+    engine.generate = (request) => {
+      requests.push(request as MenuMakerGenerateRequest);
+      return new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      });
+    };
+    return {
+      requests,
+      finish: async (report: MenuMakerGenerateReport) => act(async () => finish(report)),
+      fail: async (error: unknown) => act(async () => fail(error)),
+      progress: async (sheetsDone: number, sheetsTotal: number, sheet: string) =>
+        act(async () => {
+          engine.listeners.get("menu-maker-progress")?.({ payload: { sheetsDone, sheetsTotal, sheet } });
+        }),
+    };
+  };
+
+  const openRun = async (): Promise<HTMLElement> => {
+    await click(button("Generate…"));
+    return dialog("generate");
+  };
+
+  it("runs with the chosen qualities and folder, shows the progress, then the result and its notes", async () => {
+    const run = heldRun();
+    await render();
+    const window_ = await openRun();
+    expect(text(one(".tm-mm-stats", window_))).toMatch(/235\s*buttons to generate/);
+
+    // Without SD, into a folder of the user's.
+    const qualities = all<HTMLInputElement>('input[type="checkbox"]', window_);
+    expect(qualities.map((node) => node.checked)).toEqual([true, true, true]);
+    await click(qualities[0]);
+    await click(all<HTMLInputElement>('input[name="tm-mm-output"]', window_)[1]);
+    await until("the chosen folder", () => text(window_).includes("/home/you/Packs/Neon"));
+
+    await click(button("Generate", window_));
+    await until("the run", () => run.requests.length === 1);
+    expect(run.requests[0].qualities).toEqual(["hd", "uhd"]);
+    expect(run.requests[0].outputDir).toBe("/home/you/Packs/Neon");
+    expect(run.requests[0].project.id).toBe("sample-aqua");
+
+    await run.progress(1, 4, "GJ_GameSheet03-hd");
+    const bar = one('[role="progressbar"]', window_);
+    expect(bar.getAttribute("aria-valuenow")).toBe("1");
+    expect(bar.getAttribute("aria-valuemax")).toBe("4");
+    expect(text(window_)).toContain("GJ_GameSheet03-hd");
+    // The window stays while the run is on.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(hasDialog("generate")).toBe(true);
+
+    await run.finish(REPORT);
+    await until("the result", () => /326\s*Generated/.test(text(window_)));
+    expect(text(window_)).toContain("/home/you/out/aqua-menu");
+    // The notes, one block for each kind, warnings first.
+    const notes = all("[data-note]", window_);
+    expect(notes.map((node) => node.getAttribute("data-note"))).toEqual([
+      "unknownSource",
+      "trademark",
+      "fontNotInstalled",
+      "symbolSetFallback",
+    ]);
+    expect(text(notes[0])).toContain("Picture of unknown source · 1 button");
+    expect(text(notes[2])).toContain("Font not installed · 2 buttons");
+    expect(text(notes[2])).toContain("Pusab");
+    expect(notes[3].className).toContain("is-info");
+    expect(engine.listeners.has("menu-maker-progress")).toBe(false);
+
+    await click(button("Open Folder", window_));
+    expect(engine.opened).toEqual(["/home/you/out/aqua-menu"]);
+    await click(button("Done", window_));
+    expect(hasDialog("generate")).toBe(false);
+  });
+
+  it("asks for every quality by leaving them out, and for a new folder by naming none", async () => {
+    const run = heldRun();
+    await render();
+    const window_ = await openRun();
+    await click(button("Generate", window_));
+    await until("the run", () => run.requests.length === 1);
+    expect(run.requests[0].qualities).toEqual([]);
+    expect(run.requests[0].outputDir).toBeUndefined();
+    await run.finish({ ...REPORT, notes: [] });
+    await until("the result", () => /Generated/.test(text(window_)));
+    expect(all("[data-note]", window_)).toHaveLength(0);
+  });
+
+  it("says in the user's words why a run failed, and can be started again", async () => {
+    const run = heldRun();
+    await render();
+    const window_ = await openRun();
+    await click(button("Generate", window_));
+    await until("the run", () => run.requests.length === 1);
+    // The engine's own sentence, which the screen says in the user's language.
+    await run.fail("the output folder already has files in it; choose an empty folder or a new one");
+
+    await until("the message", () => window_.querySelector('[role="alert"]'));
+    expect(text(one('[role="alert"]', window_))).toBe(
+      "The output folder already has files in it. Choose an empty folder or a new one.",
+    );
+    await click(button("Try Again", window_));
+    await until("the second run", () => run.requests.length === 2);
+  });
+
+  it("stops a run on Cancel", async () => {
+    const run = heldRun();
+    await render();
+    const window_ = await openRun();
+    await click(button("Generate", window_));
+    await until("the run", () => run.requests.length === 1);
+
+    await click(button("Cancel", window_));
+    expect(callsOf("menu_maker_cancel")).toHaveLength(1);
+    expect(button("Stopping…", window_).disabled).toBe(true);
+    await run.fail("operation cancelled");
+    await until("the message", () => window_.querySelector('[role="alert"]'));
+    expect(text(one('[role="alert"]', window_))).toBe("Cancelled. Nothing was written.");
+  });
+});
+
+// ---- Credits and the source ---------------------------------------------------------------------------
+
+describe("Menu Maker: credits and Geode", () => {
+  it("shows the credits a pack would carry, and the bundled symbol sets with their licenses", async () => {
+    await render();
+    await click(button("Credits"));
+    const credits = dialog("credits");
+    await until("the credits", () => /CREDITS/.test(text(one(".tm-mm-credits-text", credits))));
+    expect(callsOf("menu_maker_credits_preview")).toHaveLength(1);
+    expect(all("[data-note]", credits).map((node) => node.getAttribute("data-note"))).toContain("unknownSource");
+
+    await click(button("Symbol Sets", credits));
+    const sets = all("[data-set]", credits);
+    expect(sets.map((node) => node.getAttribute("data-set"))).toEqual([
+      "phosphor",
+      "lucide",
+      "tabler",
+      "fontawesome",
+      "game-icons",
+    ]);
+    // The works are named in full here, with their licenses.
+    expect(text(sets[0])).toContain("Phosphor Icons");
+    expect(text(sets[0])).toContain("MIT");
+    expect(text(sets[4])).toContain("CC-BY-3.0");
+
+    await click(button("Show License", sets[1]));
+    await until("the license", () => /ISC License/i.test(text(credits)));
+    expect(lastCall("menu_maker_symbol_license").args).toEqual({ set: "lucide" });
+  });
+
+  it("adds the sheets of Geode mods to the project as a source of its own", async () => {
+    await render();
+    expect(document.querySelector('.tm-mm-tree [data-scope="family:geode"]')).toBeNull();
+    await click(button(/^Game Menu/));
+    const source = dialog("source");
+    const include = one<HTMLInputElement>('[data-section="geode"] input[type="checkbox"]', source);
+    expect(include.checked).toBe(false);
+    await click(include);
+
+    await until("the mods", () => /geode\.loader/.test(text(source)));
+    expect((await projectSent()).geode).toEqual({ enabled: true });
+    expect(callsOf("menu_maker_discover_geode").length).toBeGreaterThan(0);
+    expect(text(source)).toContain("Geode Sprites");
+
+    await click(button("Done", source));
+    await until("the Geode family", () => document.querySelector('.tm-mm-tree [data-scope="family:geode"]'));
+    await click(scopeRow("family:geode"));
+    await until("the mods' buttons", () => scopeTitle() === "Geode Mods");
+    expect(tiles().length).toBeGreaterThan(0);
+  });
+});

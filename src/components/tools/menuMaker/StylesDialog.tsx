@@ -74,7 +74,7 @@ export function StylesDialog() {
 
   const saveCurrent = (): Promise<void> =>
     run(async () => {
-      if (studio.take(await saveMenuFxStyle(name.trim(), current)) !== null) {
+      if (studio.done(await saveMenuFxStyle(name.trim(), current))) {
         setName("");
         await reload();
       }
@@ -83,7 +83,7 @@ export function StylesDialog() {
   const importStyle = (): Promise<void> =>
     run(async () => {
       const path = await pickMenuMakerStyleFile(t("menuMaker.styles.importTitle"), t("menuMaker.styles.fileType"));
-      if (path && studio.take(await importMenuFxStyle(path)) !== null) {
+      if (path && studio.done(await importMenuFxStyle(path))) {
         await reload();
       }
     });
@@ -95,14 +95,14 @@ export function StylesDialog() {
         `${style.name}.json`,
         t("menuMaker.styles.fileType"),
       );
-      if (path && studio.take(await exportMenuFxStyle(style.id, path)) !== null) {
+      if (path && studio.done(await exportMenuFxStyle(style.id, path))) {
         studio.setNotice({ tone: "info", text: t("menuMaker.styles.exported", { name: style.name }) });
       }
     });
 
   const remove = (style: MenuFxSavedStyle): Promise<void> =>
     run(async () => {
-      if (studio.take(await deleteMenuFxStyle(style.id)) !== null) {
+      if (studio.done(await deleteMenuFxStyle(style.id))) {
         setConfirmDelete(null);
         await reload();
       }

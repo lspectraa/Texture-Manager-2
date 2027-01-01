@@ -444,7 +444,7 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
       return;
     }
     setBusy(true);
-    if (studio.take(await removeMenuMakerAsset(selected.id)) !== null) {
+    if (studio.done(await removeMenuMakerAsset(selected.id))) {
       forgetAssetPreviews();
       setSelectedId(null);
       await studio.reloadLibrary();

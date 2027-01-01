@@ -173,6 +173,7 @@ export function SymbolPickerDialog() {
                     <button
                       type="button"
                       className="tm-mm-symbol is-picture"
+                      data-asset={asset.id}
                       title={asset.name}
                       onClick={() => use(`user:${asset.id}`)}
                     >

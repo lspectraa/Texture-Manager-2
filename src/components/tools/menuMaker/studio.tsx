@@ -167,6 +167,11 @@ export type MenuMakerStudio = {
   setNotice: (notice: MenuMakerNotice | null) => void;
   /** Shows why the engine refused, and gives the value when it did not. */
   take: <T>(answer: MenuMakerAnswer<T>) => T | null;
+  /**
+   * Whether a command went through, showing why when it did not. For the commands that answer
+   * nothing (delete, remove, export): their answer's value is `null` on success too.
+   */
+  done: (answer: MenuMakerAnswer<unknown>) => boolean;
 };
 
 const MenuMakerContext = createContext<MenuMakerStudio | null>(null);
@@ -236,18 +241,22 @@ export function useMenuMakerStudio(): MenuMakerStudio {
   const [notice, setNotice] = useState<MenuMakerNotice | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const take = useCallback(
-    <T,>(answer: MenuMakerAnswer<T>): T | null => {
+  const done = useCallback(
+    (answer: MenuMakerAnswer<unknown>): boolean => {
       if (answer.ok) {
-        return answer.value;
+        return true;
       }
       setNotice({
         tone: "error",
         text: answer.unavailable ? t("tools:menuMaker.unavailable.title") : menuMakerErrorText(t, answer.error),
       });
-      return null;
+      return false;
     },
     [t],
+  );
+  const take = useCallback(
+    <T,>(answer: MenuMakerAnswer<T>): T | null => (done(answer) && answer.ok ? answer.value : null),
+    [done],
   );
 
   const [libraryEpoch, setLibraryEpoch] = useState(0);
@@ -524,7 +533,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
 
   const removeProject = useCallback<MenuMakerStudio["removeProject"]>(
     async (id) => {
-      if (take(await deleteMenuMakerProject("project", id)) === null) {
+      if (!done(await deleteMenuMakerProject("project", id))) {
         return false;
       }
       if (projectRef.current?.id === id) {
@@ -532,7 +541,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
       }
       return true;
     },
-    [take, closeProject],
+    [done, closeProject],
   );
 
   const setBrowseScope = useCallback((next: MenuMakerScope) => {
@@ -633,5 +642,6 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     notice,
     setNotice,
     take,
+    done,
   };
 }

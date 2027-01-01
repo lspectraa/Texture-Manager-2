@@ -319,6 +319,7 @@ export function ScopeTree() {
                 key={entry.button.name}
                 type="button"
                 className="tm-mm-tree-row is-nested"
+                data-button={entry.button.name}
                 onClick={() => {
                   studio.setBrowseScope({ type: "kind", id: entry.button.kind });
                   studio.setSelection([entry.button.name]);

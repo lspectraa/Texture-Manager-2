@@ -235,7 +235,7 @@ export function ProjectsDialog({ gameFound }: { gameFound: boolean }) {
         groups: project.groups,
         buttons: project.buttons,
       };
-      if (studio.take(await saveMenuMakerProject("preset", preset)) !== null) {
+      if (studio.done(await saveMenuMakerProject("preset", preset))) {
         setPresetName("");
         await reload();
       }
@@ -258,7 +258,7 @@ export function ProjectsDialog({ gameFound }: { gameFound: boolean }) {
 
   const removePreset = async (id: string): Promise<void> => {
     setBusy(true);
-    if (studio.take(await deleteMenuMakerProject("preset", id)) !== null) {
+    if (studio.done(await deleteMenuMakerProject("preset", id))) {
       setConfirmDelete(null);
       await reload();
     }
