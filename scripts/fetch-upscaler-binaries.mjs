@@ -94,14 +94,21 @@ async function download(url, dest) {
 function extractZip(zipPath, destDir) {
   mkdirSync(destDir, { recursive: true });
   if (process.platform === "win32") {
+    // Don't let Windows PowerShell 5.1 inherit PowerShell 7's module paths;
+    // the newer Archive module uses an extraction API that 5.1 lacks.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => key.toLowerCase() !== "psmodulepath",
+      ),
+    );
     execFileSync(
       "powershell",
       [
         "-NoProfile",
         "-Command",
-        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`,
+        `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -ErrorAction Stop -Force`,
       ],
-      { stdio: "inherit" },
+      { stdio: "inherit", env },
     );
   } else {
     execFileSync("unzip", ["-o", zipPath, "-d", destDir], { stdio: "inherit" });
