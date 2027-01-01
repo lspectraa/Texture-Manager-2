@@ -248,10 +248,8 @@ fn smooth_table(locations: &[f32], colors: &[Color]) -> Option<Vec<(f32, Color)>
             let h11 = t3 - t2;
             let mut point = [0.0f32; 4];
             for channel in 0..4 {
-                point[channel] = h00 * p0[channel]
-                    + h10 * t0[channel]
-                    + h01 * p1[channel]
-                    + h11 * t1[channel];
+                point[channel] =
+                    h00 * p0[channel] + h10 * t0[channel] + h01 * p1[channel] + h11 * t1[channel];
             }
             // Uneven stops can bend the position past its knots or back on itself.
             let position = point[0].clamp(p0[0], p1[0]).max(furthest);
@@ -271,7 +269,9 @@ fn lookup_smooth(table: &[(f32, Color)], z: f32) -> Color {
     if z >= last.0 {
         return last.1;
     }
-    let after = table.partition_point(|entry| entry.0 <= z).min(table.len() - 1);
+    let after = table
+        .partition_point(|entry| entry.0 <= z)
+        .min(table.len() - 1);
     let (x0, c0) = table[after - 1];
     let (x1, c1) = table[after];
     let span = x1 - x0;
@@ -363,7 +363,8 @@ impl GradientRamp {
                     } else {
                         // A stop's midpoint is the one between it and the stop before it.
                         let u = through_midpoint(u, color_stops[index + 1].midpoint);
-                        let (before, after) = (in_space[stop_before(index)], in_space[color_after(index)]);
+                        let (before, after) =
+                            (in_space[stop_before(index)], in_space[color_after(index)]);
                         let (a, b) = (in_space[index], in_space[index + 1]);
                         out_of_space(
                             space,
@@ -453,7 +454,8 @@ impl GradientLayout {
         dx *= half;
         dy *= half;
 
-        let centered = fill.style != GradientStyle::Linear && fill.style != GradientStyle::ShapeBurst;
+        let centered =
+            fill.style != GradientStyle::Linear && fill.style != GradientStyle::ShapeBurst;
         let middle = whole_pixel(x, y);
         let (mut start, mut end) = (whole_pixel(x - dx, y - dy), whole_pixel(x + dx, y + dy));
         if (scale - 1.0).abs() > 1e-6 {
@@ -561,10 +563,18 @@ mod tests {
 
     #[test]
     fn oklab_round_trips() {
-        for color in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.2, 0.7, 0.4], [0.9, 0.1, 0.5]] {
+        for color in [
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            [0.2, 0.7, 0.4],
+            [0.9, 0.1, 0.5],
+        ] {
             let back = oklab_to_srgb(srgb_to_oklab(color));
             for channel in 0..3 {
-                assert!((back[channel] - color[channel]).abs() < 2e-3, "{color:?} -> {back:?}");
+                assert!(
+                    (back[channel] - color[channel]).abs() < 2e-3,
+                    "{color:?} -> {back:?}"
+                );
             }
         }
     }

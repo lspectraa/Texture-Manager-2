@@ -80,7 +80,9 @@ fn build(kind: PatternKind) -> PatternTile {
 pub fn pattern_tile(kind: PatternKind) -> Option<&'static PatternTile> {
     static TILES: OnceLock<Vec<PatternTile>> = OnceLock::new();
     let tiles = TILES.get_or_init(|| PatternKind::ALL.iter().map(|&kind| build(kind)).collect());
-    let index = PatternKind::ALL.iter().position(|&candidate| candidate == kind)?;
+    let index = PatternKind::ALL
+        .iter()
+        .position(|&candidate| candidate == kind)?;
     Some(&tiles[index])
 }
 
@@ -162,7 +164,12 @@ fn straight_bytes(value: [f32; 4]) -> [u8; 4] {
     if alpha <= 0.0 {
         return [0; 4];
     }
-    [byte(value[0] / alpha), byte(value[1] / alpha), byte(value[2] / alpha), byte(alpha)]
+    [
+        byte(value[0] / alpha),
+        byte(value[1] / alpha),
+        byte(value[2] / alpha),
+        byte(alpha),
+    ]
 }
 
 struct PatternPixels {
@@ -215,8 +222,14 @@ impl PatternImage {
             return Arc::clone(full);
         }
         // Made under the lock: every sprite of a run asks for the same copy at the same time.
-        let mut smaller = self.0.smaller.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let known = smaller.iter().position(|tile| (tile.width, tile.height) == (width, height));
+        let mut smaller = self
+            .0
+            .smaller
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let known = smaller
+            .iter()
+            .position(|tile| (tile.width, tile.height) == (width, height));
         let at = known.unwrap_or_else(|| {
             smaller.truncate(SMALLER_COPIES_KEPT - 1);
             smaller.push(Arc::new(full.reduced(width, height)));
@@ -229,7 +242,11 @@ impl PatternImage {
 
 impl fmt::Debug for PatternImage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "PatternImage({}x{})", self.0.full.width, self.0.full.height)
+        write!(
+            f,
+            "PatternImage({}x{})",
+            self.0.full.width, self.0.full.height
+        )
     }
 }
 
@@ -276,7 +293,9 @@ impl ImageSampler {
     fn premultiplied(&self, px: f32, py: f32) -> [f32; 4] {
         let (x, y) = (px - self.layout.anchor.0, py - self.layout.anchor.1);
         if self.layout.exact {
-            return self.tile.texel(floor_exact(x) as i64, floor_exact(y) as i64);
+            return self
+                .tile
+                .texel(floor_exact(x) as i64, floor_exact(y) as i64);
         }
         // From the middle of the pixel, so that a tile drawn at half its size is its smaller copy
         // as it is. Texel centres sit on the half; the four around the point are mixed.
@@ -331,9 +350,10 @@ impl Pattern {
     /// the full size, so a pattern covers the same part of an icon at every quality.
     pub fn new(fill: &PatternFill, anchor: (f32, f32), pixel_scale: f32) -> Self {
         match (pattern_tile(fill.pattern), &fill.image) {
-            (Some(tile), _) => {
-                Pattern::Drawn(PatternSampler::new(tile, Tiling::new(fill, anchor, pixel_scale)))
-            }
+            (Some(tile), _) => Pattern::Drawn(PatternSampler::new(
+                tile,
+                Tiling::new(fill, anchor, pixel_scale),
+            )),
             (None, Some(image)) => {
                 Pattern::Image(ImageSampler::new(image, fill, anchor, pixel_scale))
             }
@@ -468,9 +488,15 @@ mod tests {
 
     fn assert_near(found: (Color, f32), expected: ([u8; 3], u8), about: &str) {
         let (color, alpha) = found;
-        assert!((alpha - f32::from(expected.1) / 255.0).abs() < 0.01, "{about}: {found:?}");
+        assert!(
+            (alpha - f32::from(expected.1) / 255.0).abs() < 0.01,
+            "{about}: {found:?}"
+        );
         for (value, wanted) in color.iter().zip(expected.0) {
-            assert!((value - f32::from(wanted) / 255.0).abs() < 0.01, "{about}: {found:?}");
+            assert!(
+                (value - f32::from(wanted) / 255.0).abs() < 0.01,
+                "{about}: {found:?}"
+            );
         }
     }
 
@@ -530,7 +556,11 @@ mod tests {
         let sampler = image_sampler(&small, (0.0, 0.0), 1.0);
         assert!(sampler.is_opaque());
         for x in 0..12 {
-            assert_near(sampler.at(x as f32, 3.0), ([128; 3], 255), &format!("column {x}"));
+            assert_near(
+                sampler.at(x as f32, 3.0),
+                ([128; 3], 255),
+                &format!("column {x}"),
+            );
         }
         // The quality of the sheet makes it small in the same way.
         small.scale = 100;
@@ -548,11 +578,20 @@ mod tests {
         for percent in 60..80 {
             pattern.tile_for(percent as f32 / 100.0);
         }
-        assert_eq!(pattern.0.smaller.lock().expect("copies").len(), SMALLER_COPIES_KEPT);
-        assert!(!Arc::ptr_eq(&half, &pattern.tile_for(0.5)), "the oldest made room");
+        assert_eq!(
+            pattern.0.smaller.lock().expect("copies").len(),
+            SMALLER_COPIES_KEPT
+        );
+        assert!(
+            !Arc::ptr_eq(&half, &pattern.tile_for(0.5)),
+            "the oldest made room"
+        );
         // At full size and above there is nothing to copy.
         for scale in [1.0, 0.999, 4.0] {
-            assert!(Arc::ptr_eq(&pattern.tile_for(scale), &pattern.0.full), "{scale}");
+            assert!(
+                Arc::ptr_eq(&pattern.tile_for(scale), &pattern.0.full),
+                "{scale}"
+            );
         }
         // However small it is drawn, there is a pixel to read.
         let dot = pattern.tile_for(0.001);
@@ -611,7 +650,9 @@ mod tests {
         let sampler = sampler_of(&turned, (0.0, 0.0), 1.0);
         // Horizontal lines turned by 90 degrees no longer change down a column.
         let column: Vec<f32> = (0..12).map(|y| sampler.at(20.5, y as f32 + 0.5)).collect();
-        assert!(column.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 1e-4));
+        assert!(column
+            .windows(2)
+            .all(|pair| (pair[0] - pair[1]).abs() < 1e-4));
         let row: Vec<f32> = (0..12).map(|x| sampler.at(x as f32 + 0.5, 20.5)).collect();
         assert!(row.windows(2).any(|pair| (pair[0] - pair[1]).abs() > 0.2));
     }

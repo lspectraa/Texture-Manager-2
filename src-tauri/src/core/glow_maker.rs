@@ -14,7 +14,9 @@ use crate::core::errors::AppError;
 use crate::core::game_files::{
     discover_sheet_pairs_with_game_plist_fallback_in, sheet_uses_external_plist, GameFilesLayout,
 };
-use crate::core::glow::{glow_primary_name_for, glow_maker_options_for_stem, render_icon_glow_from_primary};
+use crate::core::glow::{
+    glow_maker_options_for_stem, glow_primary_name_for, render_icon_glow_from_primary,
+};
 use crate::core::glow_composite::composite_icon_layers_for_glow;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;

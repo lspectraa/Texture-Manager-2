@@ -977,7 +977,9 @@ pub fn list_installed_packs(
 }
 
 /// `None` for folders that are not packs (reserved or unusable names).
-pub(crate) fn installed_pack_summary(child: &Path) -> Result<Option<InstalledPackSummary>, AppError> {
+pub(crate) fn installed_pack_summary(
+    child: &Path,
+) -> Result<Option<InstalledPackSummary>, AppError> {
     let Some(folder_name) = child
         .file_name()
         .and_then(|n| n.to_str())
@@ -1196,13 +1198,7 @@ where
                 low_port: options.low_port,
                 sheet_concurrency,
             };
-            port_installed_pack(
-                &dir,
-                layout,
-                &install_options,
-                before_overlay,
-                map_progress,
-            )?
+            port_installed_pack(&dir, layout, &install_options, before_overlay, map_progress)?
         }
         PackOperationKind::Splitter => {
             let output = options.output_dir.trim();
@@ -3018,12 +3014,16 @@ mod tests {
                         .to_string_lossy()
                         .replace('\\', "/");
                     if path.is_dir() {
-                        zip.add_directory(format!("{name}/"), zip::write::SimpleFileOptions::default())
-                            .expect("dir");
+                        zip.add_directory(
+                            format!("{name}/"),
+                            zip::write::SimpleFileOptions::default(),
+                        )
+                        .expect("dir");
                         stack.push(path);
                     } else {
                         zip.start_file(&name, options).expect("file");
-                        zip.write_all(&fs::read(&path).expect("bytes")).expect("write");
+                        zip.write_all(&fs::read(&path).expect("bytes"))
+                            .expect("write");
                     }
                 }
             }
@@ -3042,18 +3042,19 @@ mod tests {
         let dest = PathBuf::from(&unit.destination_path);
         assert!(source.join("sheet.png").is_file());
         let ids = vec![unit.id.clone()];
-        let result = install_pack_plan(
-            &plan,
-            &ids,
-            &layout,
-            &InstallPackOptions::default(),
-            |_| {},
-        )
-        .expect("install");
+        let result =
+            install_pack_plan(&plan, &ids, &layout, &InstallPackOptions::default(), |_| {})
+                .expect("install");
         assert_eq!(result.installed, 1, "{result:?}");
-        assert_eq!(fs::read(dest.join("sheet.png")).expect("sheet"), b"sheet-bytes");
+        assert_eq!(
+            fs::read(dest.join("sheet.png")).expect("sheet"),
+            b"sheet-bytes"
+        );
         assert_eq!(fs::read(dest.join("pack.png")).expect("png"), b"png-bytes");
-        assert!(!dest.join("nested.zip").exists(), "nested zip is not installed");
+        assert!(
+            !dest.join("nested.zip").exists(),
+            "nested zip is not installed"
+        );
         assert!(
             !source.exists(),
             "owned temp extract is renamed instead of copied"
@@ -3118,12 +3119,12 @@ mod tests {
             result.consumed_unit_ids.is_empty(),
             "hostile temp must not rename the source: {result:?}"
         );
-        assert!(
-            source.join("keep.zip").is_file(),
-            "source zip was deleted"
-        );
+        assert!(source.join("keep.zip").is_file(), "source zip was deleted");
         assert!(source.join("sheet.png").is_file(), "source sheet was moved");
-        assert_eq!(fs::read(dest.join("sheet.png")).expect("copied sheet"), b"sheet");
+        assert_eq!(
+            fs::read(dest.join("sheet.png")).expect("copied sheet"),
+            b"sheet"
+        );
         assert!(!dest.join("keep.zip").exists(), "nested zip was installed");
     }
 
@@ -3291,7 +3292,8 @@ mod tests {
                         stack.push(path);
                     } else {
                         zip.start_file(&name, options).expect("file");
-                        zip.write_all(&fs::read(&path).expect("bytes")).expect("write");
+                        zip.write_all(&fs::read(&path).expect("bytes"))
+                            .expect("write");
                     }
                 }
             }
@@ -3329,8 +3331,12 @@ mod tests {
             missing.issues[0].code.as_deref(),
             Some(PACK_INSTALL_RESELECT_ARCHIVE_CODE)
         );
-        assert!(missing.issues[0].message.contains(PACK_INSTALL_RESELECT_ARCHIVE));
-        assert!(!missing.issues[0].message.contains("source must be a directory"));
+        assert!(missing.issues[0]
+            .message
+            .contains(PACK_INSTALL_RESELECT_ARCHIVE));
+        assert!(!missing.issues[0]
+            .message
+            .contains("source must be a directory"));
         assert!(!dest.exists(), "a missing destination is not recreated");
 
         fs::create_dir_all(&dest).expect("empty dest");
@@ -3821,7 +3827,9 @@ mod tests {
         fs::create_dir_all(&dest).expect("dest");
         let zip_path = parent.join("many.zip");
         let bytes = |index: usize| -> Vec<u8> {
-            (0..index * 977).map(|i| ((i * 31 + index) % 251) as u8).collect()
+            (0..index * 977)
+                .map(|i| ((i * 31 + index) % 251) as u8)
+                .collect()
         };
         let name = |index: usize| format!("Pack/icons/level_{}/icon_{index}.png", index % 7);
         {
@@ -3859,8 +3867,14 @@ mod tests {
         let files = |names: &[&str]| -> Vec<(usize, PathBuf)> {
             names.iter().map(PathBuf::from).enumerate().collect()
         };
-        assert!(!has_colliding_paths(&files(&["a/x.png", "b/x.png", "a/x.plist"])));
-        assert!(has_colliding_paths(&files(&["a/x.png", "b/x.png", "A/X.PNG"])));
+        assert!(!has_colliding_paths(&files(&[
+            "a/x.png",
+            "b/x.png",
+            "a/x.plist"
+        ])));
+        assert!(has_colliding_paths(&files(&[
+            "a/x.png", "b/x.png", "A/X.PNG"
+        ])));
     }
 
     #[test]

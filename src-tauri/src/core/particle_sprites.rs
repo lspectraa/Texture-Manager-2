@@ -16,8 +16,8 @@ use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::glow_composite::{sprite_offset_for_frame, trimmed_sprite_anchor};
 use crate::core::image_io::rgba_png_data_url;
-use crate::core::safe_fs::is_safe_path_segment;
 use crate::core::png_region::decode_rgba8_rect;
+use crate::core::safe_fs::is_safe_path_segment;
 use crate::core::splitter::{atlas_frame_crop, extract_frame_image};
 
 /// PNG data URL + node-origin pixel inside the image (Icon Editor / TexturePacker).
@@ -173,10 +173,7 @@ mod tests {
         use plist::{Dictionary, Value};
         use std::fs;
 
-        let dir = std::env::temp_dir().join(format!(
-            "tm-particle-preview-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("tm-particle-preview-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let resources = dir.join("Resources");
         fs::create_dir_all(resources.join("icons")).expect("resources");
@@ -198,7 +195,10 @@ mod tests {
             let mut dict = Dictionary::new();
             dict.insert("textureRect".to_string(), Value::String(rect.to_string()));
             dict.insert("spriteSize".to_string(), Value::String(size.to_string()));
-            dict.insert("spriteOffset".to_string(), Value::String("{1,-0.5}".to_string()));
+            dict.insert(
+                "spriteOffset".to_string(),
+                Value::String("{1,-0.5}".to_string()),
+            );
             dict.insert("textureRotated".to_string(), Value::Boolean(rotated));
             Value::Dictionary(dict)
         };
@@ -250,14 +250,9 @@ mod tests {
                     .unwrap();
                 extract_frame_image(&full, frame_dict).expect("extract")
             };
-            let preview =
-                particle_editor_sheet_frame_data_url(&layout, "PreviewSheet", frame_name)
-                    .expect("preview");
-            let encoded = preview
-                .data_url
-                .split_once(',')
-                .expect("data url")
-                .1;
+            let preview = particle_editor_sheet_frame_data_url(&layout, "PreviewSheet", frame_name)
+                .expect("preview");
+            let encoded = preview.data_url.split_once(',').expect("data url").1;
             let bytes = BASE64_STANDARD.decode(encoded).expect("base64");
             let actual = image::load_from_memory(&bytes).expect("png").to_rgba8();
             assert_eq!(actual.as_raw(), expected.as_raw(), "{frame_name}");

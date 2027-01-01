@@ -185,11 +185,7 @@ pub fn icon_editor_save_plist(
     frame_texture_updates: &[IconEditorFrameTextureUpdate],
 ) -> Result<(), AppError> {
     if !plist_path.exists() {
-        icon_editor_create_sheet(
-            plist_path,
-            updates,
-            frame_texture_updates,
-        )?;
+        icon_editor_create_sheet(plist_path, updates, frame_texture_updates)?;
         return Ok(());
     }
     let mut plist_root = load_icon_editor_plist(plist_path)?;
@@ -381,12 +377,15 @@ pub fn icon_editor_create_sheet(
             else {
                 continue;
             };
-            let trim = trim_by_name.get(&update.name).cloned().unwrap_or(TrimInsets {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            });
+            let trim = trim_by_name
+                .get(&update.name)
+                .cloned()
+                .unwrap_or(TrimInsets {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                });
             let pre_merge_offset = IconEditorPoint {
                 x: update.sprite_offset.x - (trim.left as f32 / 2.0) + (trim.right as f32 / 2.0),
                 y: update.sprite_offset.y + (trim.top as f32 / 2.0) - (trim.bottom as f32 / 2.0),
@@ -997,7 +996,9 @@ pub fn icon_editor_copy_sheet(
     let new_stem = dest_plist_path
         .file_stem()
         .and_then(|value| value.to_str())
-        .ok_or(AppError::InvalidPath("destination plist file name is invalid"))?;
+        .ok_or(AppError::InvalidPath(
+            "destination plist file name is invalid",
+        ))?;
     if new_stem.trim().is_empty() {
         return Err(AppError::InvalidOperation("new sheet name cannot be empty"));
     }
@@ -2223,7 +2224,13 @@ mod tests {
     fn file_names(dir: &std::path::Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
             .expect("read dir")
-            .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         names.sort();
         names
@@ -2447,10 +2454,8 @@ mod tests {
 
     #[test]
     fn creates_sheet_from_texture_updates_without_existing_plist() {
-        let dir = std::env::temp_dir().join(format!(
-            "tm-icon-editor-create-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("tm-icon-editor-create-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("temp dir");
         let plist_path = dir.join("ship_23-uhd.plist");
@@ -2636,12 +2641,20 @@ mod tests {
         let mut atlas = RgbaImage::from_pixel(16, 16, Rgba([0, 0, 0, 0]));
         for y in 0..2 {
             for x in 0..4 {
-                atlas.put_pixel(x, y, Rgba([(40 + x * 40) as u8, (10 + y * 80) as u8, 200, 255]));
+                atlas.put_pixel(
+                    x,
+                    y,
+                    Rgba([(40 + x * 40) as u8, (10 + y * 80) as u8, 200, 255]),
+                );
             }
         }
         for y in 0..3 {
             for x in 0..2 {
-                atlas.put_pixel(x, 6 + y, Rgba([255, (20 + x * 40) as u8, (30 + y * 40) as u8, 255]));
+                atlas.put_pixel(
+                    x,
+                    6 + y,
+                    Rgba([255, (20 + x * 40) as u8, (30 + y * 40) as u8, 255]),
+                );
             }
         }
         atlas.save(&png_path).expect("atlas");
@@ -2692,16 +2705,22 @@ mod tests {
         super::icon_editor_rotate_frame(&new_plist, "spin.png", "clockwise").expect("rotate");
         rotate_frame_with_disk_roundtrip(&old_dir.join("icons.plist")).expect("old rotate");
 
-        let new_atlas = image::open(new_dir.join("icons.png")).expect("new png").to_rgba8();
-        let old_atlas = image::open(old_dir.join("icons.png")).expect("old png").to_rgba8();
+        let new_atlas = image::open(new_dir.join("icons.png"))
+            .expect("new png")
+            .to_rgba8();
+        let old_atlas = image::open(old_dir.join("icons.png"))
+            .expect("old png")
+            .to_rgba8();
         assert_eq!(new_atlas.as_raw(), old_atlas.as_raw());
         let new_text = fs::read_to_string(new_dir.join("icons.plist")).expect("new plist");
         let old_text = fs::read_to_string(old_dir.join("icons.plist")).expect("old plist");
         assert_eq!(new_text, old_text);
 
-        let after =
-            super::collect_sheet_sprites_for_remerge(&plist::Value::from_file(&new_plist).expect("plist"), &new_atlas)
-                .expect("sprites");
+        let after = super::collect_sheet_sprites_for_remerge(
+            &plist::Value::from_file(&new_plist).expect("plist"),
+            &new_atlas,
+        )
+        .expect("sprites");
         assert_eq!(
             after.get("spin.png").expect("spin after"),
             &image::imageops::rotate90(&spin)
@@ -2717,8 +2736,9 @@ mod tests {
             .as_dictionary()
             .ok_or_else(|| AppError::ParseError("plist root must be a dictionary".to_string()))?;
         let frames = super::frames_dictionary(root_dict)?;
-        let actual_frame_key = super::find_frame_key(frames, "spin.png")
-            .ok_or_else(|| AppError::ParseError("frame `spin.png` not found in plist".to_string()))?;
+        let actual_frame_key = super::find_frame_key(frames, "spin.png").ok_or_else(|| {
+            AppError::ParseError("frame `spin.png` not found in plist".to_string())
+        })?;
         let texture_rotated_snapshot = super::snapshot_texture_rotated_flags(frames);
         let atlas_path = super::resolve_atlas_path(plist_path, root_dict)?;
         let atlas_rgba = image::open(&atlas_path)
@@ -2763,15 +2783,13 @@ mod tests {
             if !texture_rotated {
                 continue;
             }
-            let Some(frame_dict) = frames.get(frame_key).and_then(plist::Value::as_dictionary) else {
+            let Some(frame_dict) = frames.get(frame_key).and_then(plist::Value::as_dictionary)
+            else {
                 continue;
             };
             super::reencode_texture_rotated_frame_in_atlas(&mut merged_atlas, frame_dict)?;
         }
-        super::save_rgba_png_fast(
-            &atlas_path,
-            &merged_atlas,
-        )?;
+        super::save_rgba_png_fast(&atlas_path, &merged_atlas)?;
         super::write_plist_atomically(plist_path, &plist_root)
     }
 }

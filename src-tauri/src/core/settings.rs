@@ -815,9 +815,15 @@ mod tests {
         assert_eq!(backs_up(&global_on), (true, true));
 
         // One is turned off against it, which leaves the choice of the other alone.
-        let port_off = save(&global_on, r#"{"packBackupModes":{"porterSplitter":"off"}}"#);
+        let port_off = save(
+            &global_on,
+            r#"{"packBackupModes":{"porterSplitter":"off"}}"#,
+        );
         assert_eq!(backs_up(&port_off), (true, false));
-        assert_eq!(port_off.pack_backup_modes.convert_to_new_version, PackBackupMode::On);
+        assert_eq!(
+            port_off.pack_backup_modes.convert_to_new_version,
+            PackBackupMode::On
+        );
 
         // Back to the setting: the tool follows it again, also when it changes later.
         let follows = save(

@@ -525,9 +525,14 @@ mod reserved_path_tests {
             "C:/proj/textures/icons/MassFX/player_01-uhd.plist",
             "C:/proj/textures/icons/massfx/player_01-uhd.png",
         ] {
-            assert!(path_is_under_reserved_output_subtree(root, Path::new(path)), "{path}");
+            assert!(
+                path_is_under_reserved_output_subtree(root, Path::new(path)),
+                "{path}"
+            );
         }
-        assert!(super::is_reserved_output_dir_name(std::ffi::OsStr::new("MassFX")));
+        assert!(super::is_reserved_output_dir_name(std::ffi::OsStr::new(
+            "MassFX"
+        )));
         assert!(!path_is_under_reserved_output_subtree(
             root,
             Path::new("C:/proj/textures/icons/MassFXish/player_01-uhd.plist")

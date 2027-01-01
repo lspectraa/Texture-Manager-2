@@ -1331,7 +1331,11 @@ mod tests {
             fringe > 90 && fringe < 255,
             "existing fringe must become more opaque AA, α={fringe}"
         );
-        assert_eq!(out.get_pixel(7, 6).0, [0, 0, 0, 255], "interior stays solid");
+        assert_eq!(
+            out.get_pixel(7, 6).0,
+            [0, 0, 0, 255],
+            "interior stays solid"
+        );
         assert_eq!(out.get_pixel(3, 5).0[3], 0, "must not add outward pixels");
         for y in 0..12 {
             for x in 0..16 {

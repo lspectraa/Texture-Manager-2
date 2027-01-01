@@ -16,8 +16,7 @@ use crate::core::discovery::{
 use crate::core::errors::AppError;
 use crate::core::safe_fs::{
     ensure_no_parent_dir_components, ensure_user_absolute_path, is_safe_path_segment,
-    path_from_slashes, png_file_to_data_url, remove_dir_all_under_root,
-    shorten_path_for_display,
+    path_from_slashes, png_file_to_data_url, remove_dir_all_under_root, shorten_path_for_display,
 };
 use crate::core::splitter::split_sheet_candidate;
 
@@ -28,15 +27,13 @@ const UNRESOLVED_GD_DIR_NAME: &str = "_unresolved_geometry_dash";
 
 /// Clear user-facing error when a tool needs Geometry Dash but it is missing.
 pub fn geometry_dash_required_error() -> AppError {
-    AppError::IoError(
-        if cfg!(target_os = "android") {
-            "Geode folder not found. Open Settings, grant all-files access if needed, then Re-detect Android/media/com.geode.launcher/game/geode."
+    AppError::IoError(if cfg!(target_os = "android") {
+        "Geode folder not found. Open Settings, grant all-files access if needed, then Re-detect Android/media/com.geode.launcher/game/geode."
                 .to_string()
-        } else {
-            "Geometry Dash is not configured. Open Settings and set or detect the install path."
-                .to_string()
-        },
-    )
+    } else {
+        "Geometry Dash is not configured. Open Settings and set or detect the install path."
+            .to_string()
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -525,11 +522,7 @@ pub fn android_geode_storage_readable(game_dir: &Path) -> bool {
     if !geode.is_dir() {
         return false;
     }
-    let candidates = [
-        geode.join("resources"),
-        geode.join("config"),
-        geode.clone(),
-    ];
+    let candidates = [geode.join("resources"), geode.join("config"), geode.clone()];
     for dir in candidates {
         if !dir.is_dir() {
             continue;
@@ -1004,15 +997,13 @@ pub fn resolve_geometry_dash_dir_with_override(
         }
     }
 
-    Err(AppError::IoError(
-        if cfg!(target_os = "android") {
-            "Geode folder not found. Install Geometry Dash via Geode Launcher, or set Android/media/com.geode.launcher/game/geode in Settings."
+    Err(AppError::IoError(if cfg!(target_os = "android") {
+        "Geode folder not found. Install Geometry Dash via Geode Launcher, or set Android/media/com.geode.launcher/game/geode in Settings."
                 .to_string()
-        } else {
-            "Geometry Dash installation not found. Set the path in Settings or TM_GEOMETRY_DASH_DIR."
-                .to_string()
-        },
-    ))
+    } else {
+        "Geometry Dash installation not found. Set the path in Settings or TM_GEOMETRY_DASH_DIR."
+            .to_string()
+    }))
 }
 
 pub fn resolve_geometry_dash_dir() -> Result<PathBuf, AppError> {
@@ -1082,8 +1073,7 @@ pub fn bootstrap_game_files() -> Result<GameFilesLayout, AppError> {
     } else {
         #[cfg(target_os = "android")]
         {
-            detect_android_geometry_dash_dir()
-                .unwrap_or_else(|| root.join(UNRESOLVED_GD_DIR_NAME))
+            detect_android_geometry_dash_dir().unwrap_or_else(|| root.join(UNRESOLVED_GD_DIR_NAME))
         }
         #[cfg(not(target_os = "android"))]
         {
@@ -1867,12 +1857,8 @@ mod tests {
             .join("Contents")
             .join("Resources");
         fs::create_dir_all(mac_resources.join("icons")).expect("mac icons");
-        fs::create_dir_all(
-            mac.join("Geometry Dash.app")
-                .join("Contents")
-                .join("MacOS"),
-        )
-        .expect("macos");
+        fs::create_dir_all(mac.join("Geometry Dash.app").join("Contents").join("MacOS"))
+            .expect("macos");
         fs::write(
             mac.join("Geometry Dash.app")
                 .join("Contents")
@@ -1892,9 +1878,7 @@ mod tests {
         );
         assert_eq!(
             resolve_geode_dir(&mac),
-            mac.join("Geometry Dash.app")
-                .join("Contents")
-                .join("geode"),
+            mac.join("Geometry Dash.app").join("Contents").join("geode"),
             "macOS geode resolves under Contents when .app exists"
         );
 
@@ -2014,7 +1998,9 @@ mod tests {
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .collect();
         assert!(
-            as_text.iter().any(|p| p.ends_with("/Steam") || p.ends_with("Steam")),
+            as_text
+                .iter()
+                .any(|p| p.ends_with("/Steam") || p.ends_with("Steam")),
             "expected a Steam root, got {as_text:?}"
         );
         assert!(
@@ -2023,7 +2009,9 @@ mod tests {
                 .any(|p| p.ends_with("/SteamLibrary") || p.ends_with("SteamLibrary")),
             "expected a SteamLibrary root, got {as_text:?}"
         );
-        assert!(as_text.iter().any(|p| p.contains("E:") && p.contains("SteamLibrary")));
+        assert!(as_text
+            .iter()
+            .any(|p| p.contains("E:") && p.contains("SteamLibrary")));
     }
 
     #[test]
@@ -2377,8 +2365,7 @@ mod tests {
         }
 
         let paired_pngs: HashSet<PathBuf> = pairs.iter().map(|p| p.png_path.clone()).collect();
-        let unpaired =
-            crate::core::discovery::discover_unpaired_png_keys(input_dir, &paired_pngs)?;
+        let unpaired = crate::core::discovery::discover_unpaired_png_keys(input_dir, &paired_pngs)?;
         for entry in unpaired {
             let lookup_dir = if vanilla_relative_prefix.as_os_str().is_empty() {
                 entry.relative_dir.clone()

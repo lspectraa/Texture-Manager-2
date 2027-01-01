@@ -14,12 +14,11 @@ use crate::core::contracts::{
 };
 use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
-use crate::core::glow_composite::icon_stem_from_frame_name;
-use crate::core::sprite_index::base_stem_from_stem;
 use crate::core::game_files::{
     find_current_sheet_for_input, normalize_legacy_version, sheet_pairs_with_game_plist_fallback,
     sheet_uses_external_plist, GameFilesLayout,
 };
+use crate::core::glow_composite::icon_stem_from_frame_name;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
 use crate::core::merger::merge_plist_from_memory;
 use crate::core::plist::{
@@ -31,6 +30,7 @@ use crate::core::report::{OperationProgress, OperationReport, ReportIssue, Repor
 use crate::core::sheet_jobs::run_sheet_jobs;
 use crate::core::sheet_output::save_sheet;
 use crate::core::splitter::{extract_frame_image, split_sheet_candidate_memory, SplitMemoryResult};
+use crate::core::sprite_index::base_stem_from_stem;
 use crate::core::work_windows::atlas_pixels;
 
 fn progress_total_as_u32(total: usize) -> u32 {
@@ -168,9 +168,7 @@ pub(crate) fn insert_missing_latest_frames(
     if added > 0 {
         issues.push(ReportIssue {
             level: ReportLevel::Info,
-            message: format!(
-                "copied {added} missing frame(s) from latest Geometry Dash Resources"
-            ),
+            message: format!("copied {added} missing frame(s) from latest Geometry Dash Resources"),
             file: Some(format!("{output_stem}.plist")),
         });
     }
@@ -483,7 +481,9 @@ fn pack_quality_suffix(pairs: &[SheetCandidate]) -> String {
     }
 }
 
-pub(crate) fn target_graphics_quality_suffix(target: crate::core::contracts::UpscalerTargetGraphics) -> &'static str {
+pub(crate) fn target_graphics_quality_suffix(
+    target: crate::core::contracts::UpscalerTargetGraphics,
+) -> &'static str {
     match target {
         crate::core::contracts::UpscalerTargetGraphics::Uhd => "-uhd",
         crate::core::contracts::UpscalerTargetGraphics::Hd => "-hd",
@@ -677,8 +677,7 @@ pub(crate) fn stem_looks_like_icon_id(stem: &str) -> bool {
         return true;
     }
     let probe = format!("{base}_001.png");
-    icon_sheet_id_from_frame_name(&probe).is_some()
-        || icon_stem_from_frame_name(&probe).is_some()
+    icon_sheet_id_from_frame_name(&probe).is_some() || icon_stem_from_frame_name(&probe).is_some()
 }
 
 fn countable_icon_sheet_frames(frame_names: &[String]) -> (usize, usize) {
@@ -783,8 +782,7 @@ pub(crate) fn is_icon_glow_sprite(
     frame_name: &str,
     sheet_is_icon: bool,
 ) -> bool {
-    is_glow_frame_name(frame_name)
-        && (is_icon_sprite(relative_dir, frame_name) || sheet_is_icon)
+    is_glow_frame_name(frame_name) && (is_icon_sprite(relative_dir, frame_name) || sheet_is_icon)
 }
 
 pub(crate) fn group_frame_names_by_icon_id(
@@ -1294,10 +1292,7 @@ where
             };
 
         let mut frame_entries = frame_values_for_names(&gs02_plist, icon_frame_names);
-        frame_entries.extend(frame_values_for_names(
-            glow_plist_for_values,
-            &glow_names,
-        ));
+        frame_entries.extend(frame_values_for_names(glow_plist_for_values, &glow_names));
         let mut icon_sprites: BTreeMap<String, RgbaImage> = BTreeMap::new();
         for name in icon_frame_names {
             if let Some(sprite) = gs02_sprites.get(name) {
@@ -1489,8 +1484,7 @@ where
         .collect();
     let mut relocated_gs04 = BTreeMap::new();
     if !gs04_names.is_empty() {
-        let extracted =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names)?;
+        let extracted = extract_named_frames(&gs02_image, &mut gs02_plist, &gs04_names)?;
         let frames = frames_dictionary_mut(&mut gs02_plist)?;
         for name in &gs04_names {
             let Some(frame_value) = frames.remove(name) else {
@@ -1526,8 +1520,7 @@ where
     }
 
     let excluded_names = excluded_legacy_frame_names(&gs02_plist)?;
-    let excluded_sprites =
-        extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names)?;
+    let excluded_sprites = extract_named_frames(&gs02_image, &mut gs02_plist, &excluded_names)?;
     let excluded_frames = collect_excluded_legacy_frames(&gs02_plist, &excluded_sprites)?;
 
     let standalone_names: Vec<String> = frame_names
@@ -1544,11 +1537,7 @@ where
         })
         .cloned()
         .collect();
-    let standalone_sprites = extract_named_frames(
-        &gs02_image,
-        &mut gs02_plist,
-        &standalone_names,
-    )?;
+    let standalone_sprites = extract_named_frames(&gs02_image, &mut gs02_plist, &standalone_names)?;
     for (frame_name, sprite) in &standalone_sprites {
         let exported_path = export_standalone_converted_png(converted_dir, frame_name, sprite)?;
         exported_standalones.insert(frame_name.clone());
@@ -1624,8 +1613,7 @@ where
         let (glow_sprites, glow_values) = if !glow_names_from_sheet.is_empty() {
             match (glow_image.as_ref(), glow_plist.as_mut()) {
                 (Some(image), Some(plist)) => {
-                    let sprites =
-                        extract_named_frames(image, plist, &glow_names_from_sheet)?;
+                    let sprites = extract_named_frames(image, plist, &glow_names_from_sheet)?;
                     let values = frame_values_for_names(plist, &glow_names_from_sheet);
                     (sprites, values)
                 }
@@ -1633,17 +1621,13 @@ where
             }
         } else {
             let names = glow_frame_names_for_icon(&gs02_plist, icon_id.as_str());
-            let sprites =
-                extract_named_frames(&gs02_image, &mut gs02_plist, &names)?;
+            let sprites = extract_named_frames(&gs02_image, &mut gs02_plist, &names)?;
             let values = frame_values_for_names(&gs02_plist, &names);
             (sprites, values)
         };
 
-        let mut icon_sprites = extract_named_frames(
-            &gs02_image,
-            &mut gs02_plist,
-            icon_frame_names,
-        )?;
+        let mut icon_sprites =
+            extract_named_frames(&gs02_image, &mut gs02_plist, icon_frame_names)?;
         let mut frame_entries = frame_values_for_names(&gs02_plist, icon_frame_names);
         for (frame_name, value) in glow_values {
             frame_entries.insert(frame_name, value);
@@ -1729,8 +1713,7 @@ where
             })
             .cloned()
             .collect();
-        let leftover_sprites =
-            extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names)?;
+        let leftover_sprites = extract_named_frames(&gs02_image, &mut gs02_plist, &leftover_names)?;
         let leftover_split = split_memory_from_parts(gs02_plist.clone(), leftover_sprites);
         sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
             &leftover_split,
@@ -1769,8 +1752,7 @@ where
                     !should_remove_from_legacy_glow_sheet(frame_name, &extracted_icon_ids)
                 })
                 .collect();
-            let leftover_sprites =
-                extract_named_frames(image, plist, &leftover_names)?;
+            let leftover_sprites = extract_named_frames(image, plist, &leftover_names)?;
             let leftover_split = split_memory_from_parts(plist.clone(), leftover_sprites);
             sheets_written = sheets_written.saturating_add(rewrite_sheet_without_frames(
                 &leftover_split,
@@ -2002,11 +1984,8 @@ where
             plists_total,
         );
         let latest_image = open_sheet_image(&latest_source_pair.png_path)?;
-        let mut extracted = extract_named_frames(
-            &latest_image,
-            &mut latest_plist_root,
-            &missing_frame_keys,
-        )?;
+        let mut extracted =
+            extract_named_frames(&latest_image, &mut latest_plist_root, &missing_frame_keys)?;
         drop(latest_image);
 
         for frame_name in &missing_frame_keys {
@@ -2342,15 +2321,14 @@ mod tests {
 
     use super::{
         frame_belongs_to_extracted_icon, group_frame_names_by_icon_id, group_icon_output_frames,
-        icon_sheet_id_from_frame_name, is_excluded_legacy_icon_id, is_fireboost_frame_name,
+        icon_sheet_id_from_frame_name, is_convert_from_2_0, is_excluded_legacy_icon_id,
+        is_fireboost_frame_name, is_gamesheet04_moved_frame, is_gamesheet04_stem,
         is_glow_frame_name, is_icon_sprite, is_known_legacy_icon_kind,
         is_legacy_combined_icon_sheet, is_legacy_icon_glow_sheet, is_legacy_icon_split_version,
         missing_frame_keys, pack_uses_legacy_combined_icons, plist_contains_legacy_icon_frames,
         save_merged_sheet, sheet_is_dedicated_icon_gamesheet, sheet_is_icon_gamesheet,
-        sheet_is_under_icons, sheet_may_hold_legacy_icons,
-        should_remove_from_legacy_gamesheet02, should_remove_from_legacy_glow_sheet,
-        take_gamesheet04_menu_buttons, is_convert_from_2_0, is_gamesheet04_moved_frame,
-        is_gamesheet04_stem,
+        sheet_is_under_icons, sheet_may_hold_legacy_icons, should_remove_from_legacy_gamesheet02,
+        should_remove_from_legacy_glow_sheet, take_gamesheet04_menu_buttons,
     };
 
     #[test]

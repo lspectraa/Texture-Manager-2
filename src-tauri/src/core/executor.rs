@@ -23,8 +23,8 @@ use crate::core::game_files::{
 };
 use crate::core::geode_buttons::run_geode_buttons;
 use crate::core::glow_maker::execute_glow_maker as run_glow_maker;
-use crate::core::mass_fx::batch::execute_mass_fx;
 use crate::core::image_alpha::clear_orthogonally_isolated_pixels;
+use crate::core::mass_fx::batch::execute_mass_fx;
 use crate::core::menu_recolor::run_menu_recolor_shared;
 use crate::core::merger::{direct_plist_files, merge_one_plist_file, merge_plist_from_memory};
 use crate::core::plist::{
@@ -187,14 +187,9 @@ where
             &on_progress,
             cancel,
         )?,
-        (OperationKind::MassFx, OperationOptions::MassFx(options)) => execute_mass_fx(
-            plan,
-            started_at,
-            options,
-            game_files,
-            &on_progress,
-            cancel,
-        )?,
+        (OperationKind::MassFx, OperationOptions::MassFx(options)) => {
+            execute_mass_fx(plan, started_at, options, game_files, &on_progress, cancel)?
+        }
         (OperationKind::Randomizer, OperationOptions::Randomizer(options)) => execute_randomizer(
             plan,
             input_dir,
