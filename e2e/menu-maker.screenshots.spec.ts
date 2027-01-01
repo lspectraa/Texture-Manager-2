@@ -22,6 +22,7 @@ import {
   scopeRow,
   setting,
   tile,
+  toolButton,
 } from "./menuMaker";
 
 const OUT = process.env.TM2_MENU_MAKER_SHOTS ?? "";
@@ -258,6 +259,87 @@ test.describe("Menu Maker screenshots", () => {
     await shot(page, "59-symbol-color-picker");
   });
 
+  /** Two buttons that differ in most of what the inspector shows. */
+  const pickTwoThatDiffer = async (page: Page): Promise<void> => {
+    await pickButton(page, "main", "GJ_playBtn_001.png");
+    await typeNumber(page, "template.saturation", -45);
+    await page.locator("#tm-mm-inspector-tab-label").click();
+    await setting(page, "label.stroke").locator('input[type="number"]').fill("25");
+    await setting(page, "label.italic").locator(".tm-chk-ui").click();
+    await tile(page, "GJ_garageBtn_001.png").click({ modifiers: ["Control"] });
+    await page.locator('[data-setting="label.stroke"][data-provenance="mixed"]').waitFor();
+  };
+  const scrollToSetting = async (page: Page, path: string): Promise<void> => {
+    await setting(page, path).evaluate((node) => node.scrollIntoView({ block: "start" }));
+  };
+
+  test("several buttons that differ, in every tab", async ({ page }) => {
+    await openMenuMaker(page);
+    await pickTwoThatDiffer(page);
+    await scrollToSetting(page, "label.italic");
+    await shot(page, "64-mixed-text-tab");
+    await inspectorTab(page, "Template").click();
+    await showTemplateColors(page);
+    await shot(page, "65-mixed-template-colors");
+
+    await inspectorTab(page, "Symbol").click();
+    await scrollToSetting(page, "symbol.ref");
+    await shot(page, "66-mixed-symbol-tab");
+    await scrollToSetting(page, "tint");
+    await setting(page, "tint").locator(".tm-cp-trigger").click();
+    await shot(page, "67-mixed-color-picker");
+
+    await inspectorTab(page, "Menu FX").click();
+    await shot(page, "68-mixed-menu-fx");
+    await fxRow(page, "stroke").locator(".tm-fx-row-name").click();
+    await shot(page, "69-mixed-menu-fx-effect-open");
+  });
+
+  test("the questions about unsaved changes", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("tmSimulateUpdate", "1"));
+    await openMenuMaker(page);
+    await bar(page).getByRole("textbox").fill("Aqua Menu 2");
+    await toolButton(page, "massFx").click();
+    // In the desktop app the same question comes up when the window is closed.
+    await page.locator(".tm-update-banner-install").click();
+    await dialog(page, "unsaved").waitFor();
+    await shot(page, "70-unsaved-question-over-another-tool");
+    await page.keyboard.press("Escape");
+    await page.locator(".tm-update-banner-later").click();
+
+    await toolButton(page, "menuMaker").click();
+    await scopeRow(page, "family:round").click();
+    await setting(page, "template.shapes.circle").getByRole("button", { name: /^Choose/ }).click();
+    const library = dialog(page, "library");
+    await library.locator('[data-asset="tpl-aqua-circle"]').click();
+    await library.getByRole("textbox", { name: "Name" }).fill("Aqua ring");
+    await library.locator('[data-asset="tpl-ember-circle"]').dblclick();
+    await shot(page, "71-library-question-after-a-double-click");
+    await library.getByRole("button", { name: "Cancel" }).click();
+    await toolButton(page, "massFx").press("Enter");
+    await dialog(page, "unsaved").waitFor();
+    await shot(page, "72-unsaved-question-over-the-library");
+  });
+
+  test("a button found by search, and a symbol without a template", async ({ page }) => {
+    await openMenuMaker(page);
+    await page.getByRole("button", { name: "Show the kinds of Editor" }).click();
+    await scopeRow(page, "kind:editor.object").click();
+    await page.getByRole("button", { name: "Next page" }).click();
+    await page.getByRole("button", { name: "Next page" }).click();
+    const last = (await page.locator(".tm-mm-tile").last().getAttribute("data-button")) ?? "";
+    await scopeRow(page, "global").click();
+    await page.locator(".tm-mm-tree input").fill(last.replace(/\.png$/, ""));
+    await page.locator(`.tm-mm-tree [data-button="${last}"]`).click();
+    await shot(page, "73-search-result-beyond-the-first-page");
+
+    await page.locator(".tm-mm-tree input").fill("");
+    await pickButton(page, "main", "GJ_creatorBtn_001.png");
+    await setting(page, "mode").locator(".tm-app-select-trigger").click();
+    await page.getByRole("option", { name: "Symbol or text only" }).click();
+    await shot(page, "74-symbol-only-without-template-colors");
+  });
+
   test.describe("at 1280 by 800", () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -341,6 +423,42 @@ test.describe("Menu Maker screenshots", () => {
     }
   });
 
+  test.describe("mixed values and the questions in other languages, on a 1280 x 800 window", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+
+    const languages = [
+      ["de", "Deutsch", 75],
+      ["ru", "Русский", 79],
+      ["ja", "日本語", 83],
+    ] as const;
+
+    for (const [code, name, first] of languages) {
+      test(`mixed values in ${code}`, async ({ page }) => {
+        const numbered = (offset: number, what: string): string => `${first + offset}-${code}-${what}-1280x800`;
+        await openMenuMaker(page, { language: name });
+        await pickTwoThatDiffer(page);
+        await scrollToSetting(page, "label.italic");
+        await shot(page, numbered(0, "mixed-text-tab"));
+        await page.locator("#tm-mm-inspector-tab-menuFx").click();
+        await fxRow(page, "stroke").locator(".tm-fx-row-name").click();
+        await shot(page, numbered(1, "mixed-menu-fx"));
+
+        await scopeRow(page, "family:round").click();
+        await page.locator("#tm-mm-inspector-tab-template").click();
+        await setting(page, "template.shapes.circle").locator(".tm-mm-pick .tm-btn").click();
+        const library = dialog(page, "library");
+        await library.locator('[data-asset="tpl-aqua-circle"]').click();
+        await library.locator(".tm-mm-asset-detail input").first().fill("Aqua ring");
+        await library.locator('[data-asset="tpl-ember-circle"]').dblclick();
+        await shot(page, numbered(2, "library-question"));
+        await page.keyboard.press("Escape");
+        await toolButton(page, "massFx").press("Enter");
+        await dialog(page, "unsaved").waitFor();
+        await shot(page, numbered(3, "unsaved-question"));
+      });
+    }
+  });
+
   test("the About page names the symbol sets", async ({ page }) => {
     await openApp(page);
     await page.locator(".tm-path-wordmark-copy").click();
@@ -356,5 +474,16 @@ test.describe("Menu Maker screenshots", () => {
     await pickButton(page, "main", "GJ_playBtn_001.png");
     await inspectorTab(page, "Symbol").click();
     await shot(page, "37-light-theme");
+
+    await tile(page, "GJ_garageBtn_001.png").click({ modifiers: ["Control"] });
+    await shot(page, "87-light-theme-mixed");
+
+    await bar(page).getByRole("button", { name: /^Library/ }).click();
+    const library = dialog(page, "library");
+    await library.locator('[data-asset="tpl-aqua-circle"]').click();
+    await library.getByRole("textbox", { name: "Name" }).fill("Aqua ring");
+    await toolButton(page, "massFx").press("Enter");
+    await dialog(page, "unsaved").waitFor();
+    await shot(page, "88-light-theme-unsaved-question");
   });
 });

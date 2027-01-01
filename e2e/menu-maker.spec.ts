@@ -11,6 +11,7 @@ import {
   scopeRow,
   setting,
   tile,
+  toolButton,
 } from "./menuMaker";
 
 /**
@@ -210,6 +211,155 @@ test.describe("Menu Maker", () => {
 
     await expect(run.getByText("Cancelled. Nothing was written.")).toBeVisible({ timeout: 15_000 });
     await expect(run.getByRole("button", { name: "Open Folder" })).toHaveCount(0);
+  });
+
+  test("another tool and back keeps the changes, and loading the page again asks", async ({ page }) => {
+    await openMenuMaker(page);
+    const name = bar(page).getByRole("textbox");
+    await name.fill("Aqua Menu 2");
+    await scopeRow(page, "family:main").click();
+    await tile(page, "GJ_playBtn_001.png").click();
+    await inspectorTab(page, "Symbol").click();
+    await setting(page, "symbol.ref").getByRole("button", { name: /Reset$/ }).click();
+
+    await toolButton(page, "massFx").click();
+    await expect(menuMaker(page)).toHaveCount(0);
+    await expect(dialog(page, "unsaved")).toHaveCount(0);
+    await toolButton(page, "menuMaker").click();
+    await expect(name).toHaveValue("Aqua Menu 2");
+    await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+
+    await scopeRow(page, "family:main").click();
+    await tile(page, "GJ_playBtn_001.png").click();
+    await inspectorTab(page, "Symbol").click();
+    await expect(setting(page, "symbol.ref")).toHaveAttribute("data-provenance", "inherit");
+    await bar(page).getByRole("button", { name: /^Undo/ }).click();
+    await expect(setting(page, "symbol.ref")).toHaveAttribute("data-provenance", "set");
+
+    // The browser's own question. "Stay" keeps the page.
+    const asked = page.waitForEvent("dialog");
+    await page.close({ runBeforeUnload: true });
+    const question = await asked;
+    expect(question.type()).toBe("beforeunload");
+    await question.dismiss();
+    await expect(name).toHaveValue("Aqua Menu 2");
+  });
+
+  test("an update that restarts the app asks about the open menu first", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("tmSimulateUpdate", "1"));
+    await openMenuMaker(page);
+    await bar(page).getByRole("textbox").fill("Aqua Menu 2");
+    await toolButton(page, "massFx").click();
+    const banner = page.locator(".tm-update-banner");
+    await banner.getByRole("button", { name: "Install" }).click();
+
+    const question = dialog(page, "unsaved");
+    await expect(question).toContainText("“Aqua Menu 2” has changes that are not saved.");
+    // A window can be closed while a tool runs: the question is not under the card of the run.
+    await page.evaluate(() => {
+      const run = document.createElement("div");
+      run.className = "tm-progress-overlay";
+      run.id = "a-run";
+      document.body.append(run);
+    });
+    await question.getByRole("button", { name: "Cancel" }).click({ timeout: 3000 });
+    await page.evaluate(() => document.getElementById("a-run")?.remove());
+    await expect(question).toHaveCount(0);
+    await expect(banner.locator(".tm-update-banner-progress")).toHaveCount(0);
+
+    await banner.getByRole("button", { name: "Install" }).click();
+    await question.getByRole("button", { name: "Save and Continue" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(banner.locator(".tm-update-banner-progress")).toBeVisible();
+    // It is saved: nothing is left to ask about.
+    await toolButton(page, "menuMaker").click();
+    await expect(bar(page).getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  });
+
+  test("the library asks about unsaved changes on a double-click, and when another tool is opened", async ({
+    page,
+  }) => {
+    await openMenuMaker(page);
+    await scopeRow(page, "family:round").click();
+    const circle = setting(page, "template.shapes.circle");
+    await circle.getByRole("button", { name: /^Choose/ }).click();
+    const library = dialog(page, "library");
+    await library.locator('[data-asset="tpl-aqua-circle"]').click();
+    const name = library.getByRole("textbox", { name: "Name" });
+    await name.fill("Aqua ring");
+
+    await library.locator('[data-asset="tpl-ember-circle"]').dblclick();
+    const question = library.locator('[data-unsaved="library"]');
+    await expect(question).toHaveText("“Aqua ring” has changes that are not saved.");
+    await library.getByRole("button", { name: "Cancel" }).click();
+    await expect(name).toHaveValue("Aqua ring");
+
+    // The keyboard reaches the dock behind the window.
+    await toolButton(page, "massFx").press("Enter");
+    const leave = dialog(page, "unsaved");
+    await expect(leave).toContainText("“Aqua ring” has changes that are not saved.");
+    await page.keyboard.press("Escape");
+    await expect(leave).toHaveCount(0);
+    await expect(name).toHaveValue("Aqua ring");
+
+    await library.locator('[data-asset="tpl-ember-circle"]').dblclick();
+    await library.getByRole("button", { name: "Discard Changes" }).click();
+    await expect(library).toHaveCount(0);
+    await expect(circle).toHaveAttribute("data-provenance", "set");
+    await expect(circle).toContainText("Ember circle");
+  });
+
+  test("several buttons that differ show no value as if it were the one", async ({ page }) => {
+    await openMenuMaker(page);
+    await scopeRow(page, "family:main").click();
+    await tile(page, "GJ_playBtn_001.png").click();
+    const saturation = setting(page, "template.saturation");
+    const field = saturation.locator('input[type="number"]');
+    await field.fill("-45");
+    await field.press("Enter");
+    await tile(page, "GJ_creatorBtn_001.png").click({ modifiers: ["Control"] });
+    await expect(saturation).toHaveAttribute("data-provenance", "mixed");
+    await expect(field).toHaveValue("");
+    await expect(field).toHaveAttribute("placeholder", "Mixed");
+
+    await inspectorTab(page, "Symbol").click();
+    await expect(setting(page, "tint").locator(".tm-cp-trigger-hex")).toHaveText("Mixed");
+
+    // A double-click on the slider gives all of them the default, as it does for one button.
+    await inspectorTab(page, "Template").click();
+    await saturation.locator('input[type="range"]').dblclick();
+    await expect(saturation).toHaveAttribute("data-provenance", "set");
+    await expect(field).toHaveValue("0");
+  });
+
+  test("a button found by search is shown on its page, with its before and after", async ({ page }) => {
+    await openMenuMaker(page);
+    await page.getByRole("button", { name: "Show the kinds of Editor" }).click();
+    await scopeRow(page, "kind:editor.object").click();
+    await page.getByRole("button", { name: "Next page" }).click();
+    await page.getByRole("button", { name: "Next page" }).click();
+    const last = await page.locator(".tm-mm-tile").last().getAttribute("data-button");
+    await scopeRow(page, "global").click();
+
+    await page.locator(".tm-mm-tree input").fill((last ?? "").replace(/\.png$/, ""));
+    await page.locator(`.tm-mm-tree [data-button="${last}"]`).click();
+    await expect(tile(page, last ?? "")).toBeInViewport();
+    await expect(tile(page, last ?? "")).toHaveAttribute("aria-pressed", "true");
+    const pictures = page.locator(".tm-mm-focus figure");
+    await expect(pictures.nth(0).locator("img")).toBeVisible();
+    await expect(pictures.nth(1).locator("img")).toBeVisible();
+
+    // A button that is drawn anew stays picked on another page, and so do its pictures.
+    await page.locator(".tm-mm-tree input").fill("");
+    await scopeRow(page, "family:round").click();
+    await page.getByRole("button", { name: "Next page" }).click();
+    const drawn = await page.locator(".tm-mm-tile:not(.is-kept)").first().getAttribute("data-button");
+    await tile(page, drawn ?? "").click();
+    await page.getByRole("button", { name: "Previous page" }).click();
+    await expect(tile(page, drawn ?? "")).toHaveCount(0);
+    await previewsDrawn(page);
+    await expect(pictures.nth(0).locator("img")).toBeVisible();
+    await expect(pictures.nth(1).locator("img")).toBeVisible();
   });
 
   test("the screen says symbols, never icons", async ({ page }) => {

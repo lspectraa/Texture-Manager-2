@@ -54,6 +54,8 @@ export async function openMenuMaker(
   }
 }
 
+/** A tool's button in the dock. */
+export const toolButton = (page: Page, id: string): Locator => page.locator(`[data-tool-id="${id}"]`);
 export const menuMaker = (page: Page): Locator => page.getByTestId("menu-maker");
 export const scopeRow = (page: Page, key: string): Locator => page.locator(`.tm-mm-tree [data-scope="${key}"]`);
 export const tile = (page: Page, name: string): Locator => page.locator(`.tm-mm-tile[data-button="${name}"]`);
