@@ -300,9 +300,10 @@ fn values_of(value: &serde_json::Value, key: &str) -> Vec<i64> {
                 _ => values_of(inner, key),
             })
             .collect(),
-        serde_json::Value::Array(entries) => {
-            entries.iter().flat_map(|inner| values_of(inner, key)).collect()
-        }
+        serde_json::Value::Array(entries) => entries
+            .iter()
+            .flat_map(|inner| values_of(inner, key))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -310,7 +311,10 @@ fn values_of(value: &serde_json::Value, key: &str) -> Vec<i64> {
 #[test]
 fn icon_fx_takes_no_pixel_value_above_its_limit_and_leaves_the_other_units_alone() {
     let values = |options: &MassFxOptions, key: &str| {
-        values_of(&serde_json::to_value(&options.style.effects).expect("json"), key)
+        values_of(
+            &serde_json::to_value(&options.style.effects).expect("json"),
+            key,
+        )
     };
     let icon_fx = normalize_icon_fx_options(wild_options()).expect("options");
     let limit = i64::from(ICON_FX_MAX_PX);
@@ -319,7 +323,10 @@ fn icon_fx_takes_no_pixel_value_above_its_limit_and_leaves_the_other_units_alone
     assert_eq!(values(&icon_fx, "distance"), [limit; 3]);
     // The offsets of a gradient are percent; those of a pattern are pixels.
     assert_eq!(values(&icon_fx, "offsetX"), [limit, 90, limit, 0, limit]);
-    assert_eq!(values(&icon_fx, "offsetY"), [-limit, -90, -limit, 0, -limit]);
+    assert_eq!(
+        values(&icon_fx, "offsetY"),
+        [-limit, -90, -limit, 0, -limit]
+    );
 
     // Mass FX keeps Photoshop's ranges, and what is not a pixel value is the same in both.
     let mass_fx = normalize_options(wild_options()).expect("options");
@@ -387,30 +394,56 @@ fn the_empty_edges_sent_with_a_sprite_are_the_ones_the_editor_would_find() {
         ("a corner", dot(7, 5, &[(0, 0)])),
         ("the other corner", dot(7, 5, &[(6, 4)])),
         ("a pixel inside", dot(7, 5, &[(3, 2)])),
-        ("two that share no row or column", dot(9, 8, &[(7, 1), (2, 6)])),
-        ("a column left of the top row's pixel", dot(9, 8, &[(5, 2), (1, 4), (8, 4)])),
+        (
+            "two that share no row or column",
+            dot(9, 8, &[(7, 1), (2, 6)]),
+        ),
+        (
+            "a column left of the top row's pixel",
+            dot(9, 8, &[(5, 2), (1, 4), (8, 4)]),
+        ),
         ("full", RgbaImage::from_pixel(4, 3, faint)),
     ];
     for (name, image) in &cases {
-        assert_eq!(IconFxEdges::of(image), edges_by_looking_at_every_pixel(image), "{name}");
+        assert_eq!(
+            IconFxEdges::of(image),
+            edges_by_looking_at_every_pixel(image),
+            "{name}"
+        );
     }
     assert_eq!(
         IconFxEdges::of(&cases[0].1),
-        IconFxEdges { left: 0, top: 0, right: 6, bottom: 4 },
+        IconFxEdges {
+            left: 0,
+            top: 0,
+            right: 6,
+            bottom: 4
+        },
         "a sprite with nothing on it keeps its first pixel"
     );
     assert_eq!(
         IconFxEdges::of(&cases[5].1),
-        IconFxEdges { left: 2, top: 1, right: 1, bottom: 1 }
+        IconFxEdges {
+            left: 2,
+            top: 1,
+            right: 1,
+            bottom: 1
+        }
     );
 
     // And a styled sprite says its own: a shadow that falls down leaves empty rows above it.
     let options = options_with(vec![shadow(12, 0)]);
-    let result = render_icon_fx(&[sprite("ship_02_001.png", &roomy_icon())], &options)
-        .expect("styled");
+    let result =
+        render_icon_fx(&[sprite("ship_02_001.png", &roomy_icon())], &options).expect("styled");
     let picture = &pictures(&result)["ship_02_001.png"];
-    assert_eq!(result.sprites[0].trim, edges_by_looking_at_every_pixel(picture));
-    assert_eq!(sent(&result)["sprites"][0]["trim"]["left"], result.sprites[0].trim.left);
+    assert_eq!(
+        result.sprites[0].trim,
+        edges_by_looking_at_every_pixel(picture)
+    );
+    assert_eq!(
+        sent(&result)["sprites"][0]["trim"]["left"],
+        result.sprites[0].trim.left
+    );
 }
 
 #[test]
@@ -420,8 +453,7 @@ fn an_icon_on_a_pixel_grid_is_drawn_as_pixel_art() {
         _ => Rgba([40, 40, 200, 255]),
     });
     let options = options_with(vec![stroke(3, [255, 255, 255])]);
-    let result =
-        render_icon_fx(&[sprite("player_01_001.png", &blocks)], &options).expect("styled");
+    let result = render_icon_fx(&[sprite("player_01_001.png", &blocks)], &options).expect("styled");
     assert_eq!((result.pixel_art, result.block), (true, 4));
 }
 
@@ -487,7 +519,10 @@ fn a_token_stands_for_the_sprites_until_the_engine_lets_go_of_them() {
     // With the sprites: what the question without a token gets, and a token.
     let first = draw_icon_fx(Some(&sprites), None, &thin, root).expect("drawn");
     let expected = render_icon_fx(&sprites, &thin).expect("drawn");
-    assert_eq!(sent(first.result.as_ref().expect("a result")), sent(&expected));
+    assert_eq!(
+        sent(first.result.as_ref().expect("a result")),
+        sent(&expected)
+    );
     assert_eq!(pictures(first.result.as_ref().expect("a result")).len(), 1);
 
     // With the token alone: the same sprites, whatever the style is now.
@@ -495,7 +530,10 @@ fn a_token_stands_for_the_sprites_until_the_engine_lets_go_of_them() {
         let answer = draw_icon_fx(None, Some(&first.token), options, root).expect("drawn");
         let expected = render_icon_fx(&sprites, options).expect("drawn");
         assert_eq!(answer.token, first.token);
-        assert_eq!(sent(&answer.result.expect("the engine holds the sprites")), sent(&expected));
+        assert_eq!(
+            sent(&answer.result.expect("the engine holds the sprites")),
+            sent(&expected)
+        );
     }
 
     // The same sprites sent again are the same token; other sprites are another.

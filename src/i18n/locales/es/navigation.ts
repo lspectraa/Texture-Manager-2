@@ -79,6 +79,11 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Recolor",
       description: "Recolor menu sprites with hue bands.",
     },
+    menuMaker: {
+      label: "Menu Maker",
+      shortLabel: "Menu Maker",
+      description: "Crea los botones del menú con tus plantillas y símbolos.",
+    },
     particleEditor: {
       label: "Editor de partículas",
       shortLabel: "Partículas",

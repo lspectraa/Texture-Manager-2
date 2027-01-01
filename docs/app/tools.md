@@ -7,6 +7,7 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `iconEditor` | `IconEditorToolPanel.tsx` | Dedicated (`tauriIconEditor`, glow via `tauriIconGlow`, Icon FX via `tauriIconFx`, its patterns via `tauriCustomPatterns`) | [[architecture]] |
 | `glowMaker` | `GlowMakerToolPanel.tsx` | Preview dedicated; **Run** → `glowMaker` | [[architecture]] |
 | `geodeButtons` | `GeodeButtonsToolPanel.tsx` | Displayed as **Geode Sprites**. Preview dedicated; **Run** → `geodeButtons` | [[architecture]] |
+| `menuMaker` | `MenuMakerToolPanel.tsx` | Desktop only. One screen: scopes on the left, the buttons in the middle, the settings of the chosen scope on the right. Dedicated (`tauriMenuMaker`); **Generate** → `menu_maker_generate` + `menu-maker-progress` | [[architecture]] section 11 |
 | `menuRecolor` | `MenuRecolorToolPanel.tsx` | On open, applies the cached default menu sheets and standalone PNGs the same way Geode Sprites applies its default game folder; grid + graphics/sheet filters; Color Mixer in the right rail; **Run** → `menuRecolor` | [[architecture]] |
 | `particleEditor` | `ParticleEditorToolPanel.tsx` | Dedicated (`tauriParticleEditor`) | [[architecture]] |
 | `splitter` | `SplitterToolPanel.tsx` | Batch `splitter` | [[architecture]] |

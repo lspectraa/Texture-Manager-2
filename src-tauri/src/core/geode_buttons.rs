@@ -9,6 +9,7 @@ use plist::{Dictionary, Value};
 use regex::Regex;
 use serde::Serialize;
 
+use crate::core::color::apply_hsv_delta;
 use crate::core::contracts::phase_defaults;
 use crate::core::errors::AppError;
 use crate::core::game_files::{
@@ -25,7 +26,6 @@ use crate::core::{
     contracts::GeodeButtonsOptions,
     discovery::{discover_sheet_pairs, SheetCandidate},
 };
-use crate::core::color::apply_hsv_delta;
 use image::imageops::resize;
 use image::{imageops::FilterType, ImageFormat, RgbaImage};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -56,7 +56,7 @@ pub struct GeodeButtonsTargetGroup {
     pub preview_png_data_url: Option<String>,
 }
 
-fn frame_base_type(frame_name: &str) -> Option<&'static str> {
+pub(crate) fn frame_base_type(frame_name: &str) -> Option<&'static str> {
     if frame_name.starts_with("geode.loader/baseTab_Normal_") {
         return Some("tabs");
     }

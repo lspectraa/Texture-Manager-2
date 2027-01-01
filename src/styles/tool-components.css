@@ -413,6 +413,21 @@
   pointer-events: none;
   z-index: 2;
 }
+/* Several things that differ: a word as the readout, and a hatched track without a thumb. */
+[data-shell] .tm-sld-hsv.is-mixed .tm-sld-val input {
+  color: var(--purple-ink);
+}
+[data-shell] .tm-sld-hsv.is-mixed .tm-meter-thumb {
+  display: none;
+}
+[data-shell] .tm-sld-hsv.is-mixed .tm-meter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(-45deg, rgba(7, 10, 23, 0.62) 0 4px, rgba(7, 10, 23, 0.28) 4px 9px);
+  pointer-events: none;
+}
 [data-shell] .tm-hsv-preview {
   display: flex;
   align-items: center;
@@ -648,6 +663,20 @@
   border: solid var(--ink);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
+}
+/* Neither on nor off: what it stands for differs. Radio buttons match :indeterminate as well. */
+[data-shell] .tm-chk > input[type="checkbox"]:indeterminate + .tm-chk-ui {
+  box-shadow: inset 0 0 0 1px var(--purple-ink);
+}
+[data-shell] .tm-chk > input[type="checkbox"]:indeterminate + .tm-chk-ui::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--purple-ink);
 }
 [data-shell] .tm-chk > input:focus-visible + .tm-chk-ui {
   outline: 2px solid var(--paper);

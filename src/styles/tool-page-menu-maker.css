@@ -1,0 +1,2085 @@
+/* =============================================================================
+   Menu Maker (tm2-026): one workspace page. A bar on top, then three panes: the
+   scopes (left), the buttons (middle) and the settings of the chosen scope
+   (right), and a status line. Dialogs are portaled to <body>, so every rule is
+   scoped by [data-shell] (on <html>), never by the page. Shared look (buttons,
+   fields, checkboxes, tabs, sliders) lives in tool-components.css, the layer
+   effect editor in tool-page-mass-fx.css.
+   ============================================================================= */
+
+[data-shell] .tm-mm {
+  --mm-set: var(--cyan-ink);
+  --mm-none: var(--amber-ink);
+  --mm-mixed: var(--purple-ink);
+  --mm-art-a: #1b2440;
+  --mm-art-b: #222d4d;
+  gap: 10px;
+  min-width: 0;
+  font-family: var(--f-ui);
+  color: var(--text);
+}
+[data-theme="light"][data-shell] .tm-mm,
+[data-theme="light"][data-shell] .tm-mm-dialog {
+  --mm-art-a: #aab5cd;
+  --mm-art-b: #b7c1d8;
+}
+[data-shell] .tm-mm-dialog {
+  --mm-set: var(--cyan-ink);
+  --mm-none: var(--amber-ink);
+  --mm-mixed: var(--purple-ink);
+  --mm-art-a: #1b2440;
+  --mm-art-b: #222d4d;
+}
+[data-shell] .tm-mm-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+[data-shell] .tm-mm h3,
+[data-shell] .tm-mm h4,
+[data-shell] .tm-mm p,
+[data-shell] .tm-mm-dialog h3,
+[data-shell] .tm-mm-dialog h4,
+[data-shell] .tm-mm-dialog p {
+  margin: 0;
+}
+[data-shell] .tm-mm ul,
+[data-shell] .tm-mm-dialog ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* `:where` keeps this reset weaker than a class that gives a fieldset its own padding. */
+[data-shell] :where(.tm-mm, .tm-mm-dialog) fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-shell] .tm-mm figure {
+  margin: 0;
+}
+
+/* ---------- Small pieces ------------------------------------------------------ */
+[data-shell] .tm-mm-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+[data-shell] .tm-mm .tm-btn--sm,
+[data-shell] .tm-mm-dialog .tm-btn--sm {
+  height: 32px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm .tm-mm-icon-btn,
+[data-shell] .tm-mm-dialog .tm-mm-icon-btn {
+  gap: 0;
+}
+[data-shell] .tm-mm-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sky-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-mm-link:hover {
+  text-decoration: underline;
+}
+[data-shell] .tm-mm-link:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+[data-shell] .tm-mm-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hint);
+}
+[data-shell] .tm-mm-hint.is-warning,
+[data-shell] :is(.tm-mm, .tm-mm-dialog) .tm-fld-hint.is-warning {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-mm-hint svg {
+  vertical-align: -2px;
+}
+[data-shell] .tm-mm-empty {
+  padding: var(--sp-5) var(--sp-4);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-fill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-shell] .tm-mm-tag {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 18px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--dim) 18%, transparent);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+[data-shell] .tm-mm-tag.is-button {
+  background: color-mix(in srgb, var(--amber-fill) 24%, transparent);
+  color: var(--amber-ink);
+}
+[data-shell] .tm-mm-tag.is-group {
+  background: color-mix(in srgb, var(--purple) 26%, transparent);
+  color: var(--purple-ink);
+}
+[data-shell] .tm-mm-tag.is-kind {
+  background: color-mix(in srgb, var(--sky-fill) 22%, transparent);
+  color: var(--sky-ink);
+}
+[data-shell] .tm-mm-tag.is-family {
+  background: color-mix(in srgb, var(--cyan-fill) 20%, transparent);
+  color: var(--cyan-ink);
+}
+[data-shell] .tm-mm-tag.is-default,
+[data-shell] .tm-mm-tag.is-builtIn,
+[data-shell] .tm-mm-tag.is-preset,
+[data-shell] .tm-mm-tag.is-catalog {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+  color: var(--dim);
+}
+[data-shell] .tm-mm-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--cyan-fill) 24%, transparent);
+  color: var(--cyan-ink);
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+[data-shell] .tm-mm-badge.is-dim {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+  color: var(--dim);
+}
+[data-shell] .tm-mm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--dim);
+}
+[data-shell] .tm-mm-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-mm-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+[data-shell] .tm-mm-search input::placeholder {
+  color: var(--dim);
+  opacity: 0.8;
+}
+[data-shell] .tm-mm-path {
+  display: block;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  user-select: text;
+}
+[data-shell] .tm-mm-subhead {
+  margin-top: var(--sp-2);
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+
+/* A picture well: the checker shows what is see-through. */
+[data-shell] .tm-mm-thumb,
+[data-shell] .tm-mm-tile-art,
+[data-shell] .tm-mm-focus-art,
+[data-shell] .tm-mm-manifest-art {
+  background-color: var(--mm-art-a);
+  background-image:
+    linear-gradient(45deg, var(--mm-art-b) 25%, transparent 25%, transparent 75%, var(--mm-art-b) 75%),
+    linear-gradient(45deg, var(--mm-art-b) 25%, transparent 25%, transparent 75%, var(--mm-art-b) 75%);
+  background-position:
+    0 0,
+    6px 6px;
+  background-size: 12px 12px;
+}
+[data-shell] .tm-mm-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: #f3f7ff;
+}
+[data-shell] .tm-mm-thumb img {
+  max-width: 86%;
+  max-height: 86%;
+  object-fit: contain;
+}
+/* A symbol has no colors of its own: it is shown in the text color, on a plain well. */
+[data-shell] .tm-mm-thumb.is-glyph {
+  background: var(--well);
+  color: var(--head);
+}
+[data-shell] .tm-mm-thumb.is-large {
+  width: 100%;
+  height: 220px;
+}
+[data-shell] .tm-mm-glyph {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  -webkit-mask: var(--mm-glyph) center / contain no-repeat;
+  mask: var(--mm-glyph) center / contain no-repeat;
+}
+[data-shell] .tm-mm-glyph.is-empty {
+  border-radius: 6px;
+  opacity: 0.12;
+  -webkit-mask: none;
+  mask: none;
+}
+[data-shell] .tm-mm-font-sample {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---------- Top bar ----------------------------------------------------------- */
+[data-shell] .tm-mm-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--sp-3);
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 16px;
+  background: var(--glass-2);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-mm-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-bar-sub {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-name {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+[data-shell] .tm-mm-name input {
+  width: clamp(120px, 17vw, 260px);
+  height: 32px;
+  padding: 0 24px 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--head);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+[data-shell] .tm-mm-name input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-mm-dirty {
+  position: absolute;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber-fill);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber-fill) 30%, transparent);
+}
+
+/* ---------- Banner ------------------------------------------------------------ */
+[data-shell] .tm-mm-banner {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 8px 10px 8px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sky-fill) 12%, var(--glass-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky-fill) 45%, transparent);
+  color: var(--head);
+  font-size: 13px;
+  line-height: 1.45;
+  /* Some errors have the path of a folder in them. */
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-mm-banner.is-error {
+  background: color-mix(in srgb, #ff5d73 14%, var(--glass-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff5d73 55%, transparent);
+}
+[data-shell] .tm-mm-banner.is-warning {
+  flex-direction: column;
+  align-items: stretch;
+  background: color-mix(in srgb, var(--amber-fill) 12%, var(--glass-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 50%, transparent);
+}
+[data-shell] .tm-mm-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- Start ------------------------------------------------------------- */
+[data-shell] .tm-mm-start {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  max-width: 560px;
+  margin: 0 auto;
+  padding: var(--sp-5);
+  text-align: center;
+}
+[data-shell] .tm-mm-start h3 {
+  font-family: var(--f-head);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--head);
+}
+[data-shell] .tm-mm-start p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-start ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: var(--sp-2) 0;
+  padding: 0 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-start-actions {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+/* ---------- The three panes ---------------------------------------------------- */
+[data-shell] .tm-mm-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(208px, 248px) minmax(0, 1fr) minmax(330px, 388px);
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+[data-shell] .tm-mm-tree,
+[data-shell] .tm-mm-stage,
+[data-shell] .tm-mm-inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-mm-tree-scroll,
+[data-shell] .tm-mm-grid-wrap,
+[data-shell] .tm-mm-inspector-body,
+[data-shell] .tm-mm-dialog-body,
+[data-shell] .tm-mm-assets,
+[data-shell] .tm-mm-asset-detail,
+[data-shell] .tm-mm-symbols-main,
+[data-shell] .tm-mm-symbols-side,
+[data-shell] .tm-mm-credits-text,
+[data-shell] .tm-mm-font-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+
+/* ---------- Scope tree --------------------------------------------------------- */
+[data-shell] .tm-mm-tree {
+  gap: 8px;
+  padding: 10px 8px 8px;
+}
+[data-shell] .tm-mm-tree-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+[data-shell] .tm-mm-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-mm-tree-row.is-nested {
+  padding-left: 30px;
+  font-weight: 500;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-tree-row:hover {
+  background: color-mix(in srgb, var(--head) 7%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-mm-tree-row.is-on {
+  background: color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--cyan-fill)) 55%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-mm-tree-row:focus-visible,
+[data-shell] .tm-mm-tree-toggle:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: -2px;
+}
+[data-shell] .tm-mm-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-mm-tree-count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  text-align: right;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  margin-top: 8px;
+  padding: 0 4px 0 8px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-mm-tree-head .tm-mm-icon-btn {
+  width: 26px;
+  height: 26px;
+}
+[data-shell] .tm-mm-tree-empty {
+  padding: 2px 8px 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-tree-tools {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 2px;
+}
+[data-shell] .tm-mm-tree-tools .tm-mm-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+[data-shell] .tm-mm-tree-fold {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+[data-shell] .tm-mm-tree-fold > .tm-mm-tree-row {
+  padding-left: 28px;
+}
+[data-shell] .tm-mm-tree-toggle {
+  position: absolute;
+  left: 3px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell] .tm-mm-tree-toggle:hover {
+  background: color-mix(in srgb, var(--head) 12%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-mm-tree-toggle svg {
+  transition: transform 0.15s var(--ease);
+}
+[data-shell] .tm-mm-tree-toggle.is-open svg {
+  transform: rotate(90deg);
+}
+
+/* ---------- Stage: the buttons -------------------------------------------------- */
+[data-shell] .tm-mm-stage-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px 8px;
+}
+[data-shell] .tm-mm-stage-title {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-stage-title h3 {
+  overflow: hidden;
+  font-family: var(--f-head);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-stage-count {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-seg {
+  flex: 0 0 auto;
+}
+[data-shell] .tm-mm .tm-mm-seg .tm-seg-b,
+[data-shell] .tm-mm-dialog .tm-mm-seg .tm-seg-b {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+[data-shell] .tm-mm-compare {
+  align-items: center;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-selbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 5px 6px 5px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--amber-fill) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 45%, transparent);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--head);
+}
+[data-shell] .tm-mm-selbar > span {
+  flex: 1;
+}
+[data-shell] .tm-mm-grid-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 12px 12px;
+}
+[data-shell] .tm-mm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+[data-shell] .tm-mm-grid.is-compare {
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+}
+[data-shell] .tm-mm-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-mm-tile:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-hover);
+}
+[data-shell] .tm-mm-tile.is-on {
+  background: color-mix(in srgb, var(--amber-fill) 14%, var(--well));
+  box-shadow: inset 0 0 0 2px var(--amber-fill);
+  color: var(--head);
+}
+[data-shell] .tm-mm-tile:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-mm-tile-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 72px;
+  border-radius: 8px;
+  color: #c9d6f2;
+}
+[data-shell] .tm-mm-tile-art img {
+  min-width: 0;
+  max-width: 88%;
+  max-height: 62px;
+  object-fit: contain;
+}
+[data-shell] .tm-mm-grid.is-compare .tm-mm-tile-art img {
+  max-width: 42%;
+}
+[data-shell] .tm-mm-tile-art i,
+[data-shell] .tm-mm-focus-art i {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #fff 8%, transparent);
+}
+[data-shell] .tm-mm-tile.is-kept .tm-mm-tile-art img {
+  opacity: 0.55;
+}
+[data-shell] .tm-mm-tile-name {
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-mm-tile-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 18px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-tile-note {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--sky-ink);
+}
+[data-shell] .tm-mm-tile-note.is-warning {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-mm-pager {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--hair-soft);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-pager .tm-mm-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+[data-shell] .tm-mm-focus {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--hair-soft);
+  background: color-mix(in srgb, var(--console) 60%, transparent);
+  color: var(--dim);
+}
+[data-shell] .tm-mm-focus figure {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+[data-shell] .tm-mm-focus figcaption {
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-mm-focus-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-focus-art img {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+}
+[data-shell] .tm-mm-focus-art.is-exact {
+  width: auto;
+  min-width: 72px;
+  padding: 0 8px;
+}
+[data-shell] .tm-mm-focus-art.is-exact img {
+  max-width: none;
+  max-height: none;
+  image-rendering: pixelated;
+}
+[data-shell] .tm-mm-focus-facts {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-focus-facts strong {
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sky-ink);
+}
+[data-shell] .tm-mm-note.is-warning {
+  color: var(--amber-ink);
+}
+
+/* ---------- Inspector ----------------------------------------------------------- */
+[data-shell] .tm-mm-inspector-head {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px 8px;
+}
+[data-shell] .tm-mm-kicker {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--cyan-ink);
+}
+[data-shell] .tm-mm-inspector-head h3 {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--f-head);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-inspector-head > p {
+  font-size: 12px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-inspector-head .tm-mm-seg {
+  max-width: 100%;
+  margin-top: 6px;
+  overflow-x: auto;
+}
+[data-shell] .tm-mm-tabs {
+  flex: 0 0 auto;
+  margin: 0 10px;
+}
+[data-shell] .tm-mm .tm-mm-tabs .tm-tab {
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-inspector-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 10px 14px;
+}
+
+/* The colors of a part: a title, what they do, then one setting each. The title keeps a
+   little air above it when the group is scrolled to the top of the inspector. */
+[data-shell] .tm-mm-colors {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 6px;
+  scroll-margin-top: 6px;
+}
+[data-shell] .tm-mm-colors > .tm-mm-subhead {
+  margin-top: 0;
+  padding: 0 3px;
+}
+[data-shell] .tm-mm-colors > .tm-mm-hint {
+  padding: 0 3px;
+}
+
+/* One setting: its control, then where the value comes from. */
+[data-shell] .tm-mm-set {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px 10px 8px 13px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-set::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 4px;
+  width: 3px;
+  border-radius: 3px;
+  background: transparent;
+}
+[data-shell] .tm-mm-set.is-set::before {
+  background: var(--mm-set);
+}
+[data-shell] .tm-mm-set.is-none::before {
+  background: var(--mm-none);
+}
+[data-shell] .tm-mm-set.is-mixed::before {
+  background: var(--mm-mixed);
+}
+[data-shell] .tm-mm-set-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+/* The colored sliders of a template: their fields look like those of the plain sliders. */
+[data-shell] .tm-mm-set .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+[data-shell] .tm-mm-set .tm-sld-hsv .tm-sld-val input {
+  width: 7ch;
+  padding: 1px 3px;
+  border-radius: 5px;
+}
+[data-shell] .tm-mm-set .tm-sld-hsv .tm-sld-val input:not(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+}
+/* By the keyboard: an outline, because the light theme keeps its own shadow on a colored track. */
+[data-shell] .tm-mm-set .tm-sld-hsv .tm-meter:has(input:focus-visible) {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+/* The brightness track goes to black: the white ring lies over the dark one, so the thumb is seen there. */
+[data-shell]:not([data-theme="light"]) .tm-mm-set .tm-sld-hsv .tm-meter-thumb {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.92), 0 0 0 3px rgba(7, 10, 23, 0.55);
+}
+[data-shell] .tm-mm-set-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 18px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-set-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+[data-shell] .tm-mm-set.is-set .tm-mm-set-dot {
+  background: var(--mm-set);
+  box-shadow: none;
+}
+[data-shell] .tm-mm-set.is-none .tm-mm-set-dot {
+  background: var(--mm-none);
+  box-shadow: none;
+}
+[data-shell] .tm-mm-set.is-mixed .tm-mm-set-dot {
+  background: var(--mm-mixed);
+  box-shadow: none;
+}
+[data-shell] .tm-mm-set-origin {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+}
+[data-shell] .tm-mm-set.is-set .tm-mm-set-origin {
+  color: var(--mm-set);
+}
+[data-shell] .tm-mm-set.is-none .tm-mm-set-origin {
+  color: var(--mm-none);
+}
+[data-shell] .tm-mm-set.is-mixed .tm-mm-set-origin {
+  color: var(--mm-mixed);
+}
+[data-shell] .tm-mm-set-origin .is-set {
+  color: var(--mm-set);
+}
+[data-shell] .tm-mm-set-origin .is-none {
+  color: var(--mm-none);
+}
+[data-shell] .tm-mm-set-origin .is-mixed {
+  color: var(--mm-mixed);
+}
+[data-shell] .tm-mm-set-over {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-mm-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-pick-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-pick-text strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-pick-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+[data-shell] .tm-mm-wide-btn {
+  width: 100%;
+}
+[data-shell] .tm-mm .tm-inp-well .tm-mm-textarea {
+  height: auto;
+  min-height: 52px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  resize: vertical;
+}
+/* The app's field controls, a little tighter in the narrow pane. */
+[data-shell] .tm-mm-inspector .tm-fld {
+  gap: 5px;
+}
+[data-shell] .tm-mm-inspector .tm-app-select-trigger {
+  min-height: 36px;
+}
+
+/* ---------- Menu FX -------------------------------------------------------------- */
+[data-shell] .tm-mm-fx {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-fx-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+[data-shell] .tm-mm-fx-list {
+  padding: 4px;
+  border-radius: 12px;
+}
+[data-shell] .tm-mm-fx-row {
+  min-height: 30px;
+  gap: 6px;
+}
+[data-shell] .tm-mm-fx-row .tm-fx-row-name {
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-fx-origin {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-fx-origin.is-set {
+  color: var(--mm-set);
+}
+[data-shell] .tm-mm-fx-origin.is-none {
+  color: var(--mm-none);
+}
+/* One short word: a long name of an effect gives way to it. */
+[data-shell] .tm-mm-fx-origin.is-mixed {
+  flex-shrink: 0;
+  color: var(--mm-mixed);
+}
+[data-shell] .tm-mm-fx-row .tm-mm-set-reset {
+  flex: 0 0 auto;
+}
+/* The settings of a row open under it, inside the list. */
+[data-shell] .tm-mm-fx-open {
+  margin: 2px 0 6px;
+  padding: 10px 10px 12px;
+  border-radius: 10px;
+  background: var(--well-inset, color-mix(in srgb, var(--head) 4%, transparent));
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  list-style: none;
+}
+[data-shell] .tm-mm-fx-editor {
+  gap: 10px;
+}
+[data-shell] .tm-mm-fx-editor .tm-fx-group-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell] .tm-mm-mixed-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-mixed-page > .tm-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+[data-shell] .tm-mm-fx-row .tm-fx-row-name[aria-expanded="true"] {
+  color: var(--head);
+}
+
+/* ---------- Status line ----------------------------------------------------------- */
+[data-shell] .tm-mm-status {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-status strong {
+  color: var(--head);
+  font-family: var(--f-mono);
+}
+[data-shell] .tm-mm-status-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+[data-shell] .tm-mm-status-end {
+  margin-left: auto;
+}
+
+/* ---------- Dialogs ---------------------------------------------------------------- */
+[data-shell] .tm-mm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 44px 24px 24px;
+  background: var(--picker-scrim, rgba(3, 5, 16, 0.56));
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+/* Over the card of a run (.tm-progress-overlay, 1000), under the title bar with the X (2000). */
+[data-shell] .tm-mm-backdrop.is-over-all {
+  z-index: 1300;
+}
+[data-shell] .tm-mm-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 620px);
+  max-height: min(100%, 780px);
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--picker-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--picker-rim),
+    0 24px 70px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font-family: var(--f-ui);
+}
+[data-shell] .tm-mm-dialog:focus {
+  outline: none;
+}
+[data-shell] .tm-mm-dialog--sm {
+  width: min(100%, 460px);
+}
+/* A question: its three answers fit beside each other in every language. */
+[data-shell] .tm-mm-dialog--ask {
+  width: min(100%, 560px);
+}
+[data-shell] .tm-mm-dialog--lg {
+  width: min(100%, 1060px);
+  height: min(100%, 720px);
+}
+[data-shell] .tm-mm-dialog-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 16px 16px 12px 20px;
+  border-bottom: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-mm-dialog-head h3 {
+  font-family: var(--f-head);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--head);
+}
+[data-shell] .tm-mm-dialog-head p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-dialog-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 20px 18px;
+}
+[data-shell] .tm-mm-dialog-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px 14px 20px;
+  border-top: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-mm-dialog-foot .tm-btn {
+  height: 36px;
+}
+[data-shell] .tm-mm-dialog-foot > .tm-mm-hint {
+  flex: 1 1 200px;
+}
+[data-shell] .tm-mm-unsaved {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-mm-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-mm-form > .tm-btn {
+  align-self: flex-start;
+}
+[data-shell] .tm-mm-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+  min-width: 0;
+}
+[data-shell] .tm-mm-dialog legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-mm-dialog legend em {
+  font-style: normal;
+  letter-spacing: 0.06em;
+  opacity: 0.7;
+}
+[data-shell] .tm-mm-checks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+[data-shell] .tm-mm-checks .tm-chk.is-disabled {
+  cursor: default;
+}
+[data-shell] .tm-mm-checks > .tm-fld,
+[data-shell] .tm-mm-checks > .tm-mm-table {
+  align-self: stretch;
+}
+[data-shell] .tm-mm-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+[data-shell] .tm-mm-stats > div {
+  flex: 1 1 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-stats strong {
+  font-family: var(--f-head);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--head);
+}
+[data-shell] .tm-mm-stats span {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-progress {
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--pill);
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-progress i {
+  display: block;
+  height: 100%;
+  border-radius: var(--pill);
+  background: var(--cyan-fill);
+  transition: width 0.2s ease;
+}
+/* A list the dialog opens on request. */
+[data-shell] .tm-mm-details {
+  align-self: stretch;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-details > summary {
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+[data-shell] .tm-mm-details > summary:hover,
+[data-shell] .tm-mm-details[open] > summary {
+  color: var(--head);
+}
+[data-shell] .tm-mm-details > summary:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+[data-shell] .tm-mm-details > .tm-mm-table {
+  margin: 0 4px 6px;
+  width: calc(100% - 8px);
+}
+[data-shell] .tm-mm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-table th {
+  padding: 4px 8px;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-mm-table td {
+  padding: 5px 8px;
+  border-top: 1px solid var(--hair-soft);
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-table td:first-child {
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--head);
+}
+
+/* Notes of a run. */
+[data-shell] .tm-mm-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-shell] .tm-mm-note-group {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sky-fill) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky-fill) 35%, transparent);
+}
+[data-shell] .tm-mm-note-group.is-warning {
+  background: color-mix(in srgb, var(--amber-fill) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 45%, transparent);
+}
+[data-shell] .tm-mm-note-icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--sky-ink);
+}
+[data-shell] .tm-mm-note-group.is-warning .tm-mm-note-icon {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-mm-note-group > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-note-group strong {
+  font-size: 13px;
+  color: var(--head);
+}
+[data-shell] .tm-mm-note-group p {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-note-group .tm-mm-note-subjects,
+[data-shell] .tm-mm-note-group .tm-mm-note-buttons {
+  overflow-wrap: anywhere;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-note-group .tm-mm-note-subjects {
+  color: var(--muted);
+}
+
+/* Symbol picker. */
+[data-shell] .tm-mm-symbols {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-height: 0;
+}
+[data-shell] .tm-mm-symbols-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+[data-shell] .tm-mm-symbols-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+[data-shell] .tm-mm-symbols-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+[data-shell] .tm-mm-symbols-tools .tm-mm-search {
+  flex: 1 1 200px;
+}
+[data-shell] .tm-mm-symbols-tools .tm-mm-pager {
+  padding: 0;
+  border: 0;
+}
+[data-shell] .tm-mm-symbols-tools > .tm-fld-hint:first-child {
+  flex: 1 1 200px;
+}
+[data-shell] .tm-mm-preset {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 6px;
+}
+[data-shell] .tm-mm-symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--head);
+  cursor: pointer;
+}
+[data-shell] .tm-mm-symbol:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+}
+[data-shell] .tm-mm-symbol.is-on {
+  background: color-mix(in srgb, var(--cyan-fill) 20%, var(--well));
+  box-shadow: inset 0 0 0 2px var(--cyan-fill);
+}
+[data-shell] .tm-mm-symbol:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-mm-symbol .tm-mm-glyph {
+  width: 26px;
+  height: 26px;
+}
+[data-shell] .tm-mm-symbol.is-picture .tm-mm-thumb {
+  width: 100%;
+  height: 100%;
+}
+[data-shell] .tm-mm-symbol-facts {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-symbol-facts strong {
+  font-size: 13.5px;
+  color: var(--head);
+}
+
+/* Library. */
+[data-shell] .tm-mm-library {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+[data-shell] .tm-mm-library-top {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+[data-shell] .tm-mm-library-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-height: 0;
+}
+[data-shell] .tm-mm-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px;
+}
+[data-shell] .tm-mm-assets > .tm-mm-empty {
+  grid-column: 1 / -1;
+}
+[data-shell] .tm-mm-asset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 6px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+[data-shell] .tm-mm-asset:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-hover);
+}
+[data-shell] .tm-mm-asset.is-on {
+  background: color-mix(in srgb, var(--cyan-fill) 16%, var(--well));
+  box-shadow: inset 0 0 0 2px var(--cyan-fill);
+  color: var(--head);
+}
+[data-shell] .tm-mm-asset:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-mm-asset .tm-mm-thumb {
+  width: 64px;
+  height: 64px;
+}
+[data-shell] .tm-mm-asset-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-mm-asset-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-asset-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+[data-shell] .tm-mm-import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-width: 640px;
+}
+[data-shell] .tm-mm-import h4 {
+  font-family: var(--f-head);
+  font-size: 15px;
+  color: var(--head);
+}
+[data-shell] .tm-mm-import-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell] .tm-mm-import-files li,
+[data-shell] .tm-mm-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+[data-shell] .tm-mm-failures {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #ff5d73 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff5d73 50%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--head);
+}
+[data-shell] .tm-mm-credit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+/* Floated, the legend is a row inside the padding instead of a label on the rim. */
+[data-shell] .tm-mm-credit > legend {
+  float: left;
+  margin: 0;
+}
+[data-shell] .tm-mm-credit-origins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 14px;
+}
+[data-shell] .tm-mm-manifest {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+[data-shell] .tm-mm-manifest-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-manifest-art {
+  position: relative;
+  width: 100%;
+  max-height: 260px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-manifest-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-shell] .tm-mm-face-box,
+[data-shell] .tm-mm-slot-box {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+[data-shell] .tm-mm-face-box {
+  border: 1px dashed rgba(255, 255, 255, 0.8);
+}
+[data-shell] .tm-mm-slot-box {
+  display: flex;
+  align-items: flex-start;
+  border: 1.5px solid var(--sky-fill);
+  background: color-mix(in srgb, var(--sky-fill) 14%, transparent);
+}
+[data-shell] .tm-mm-slot-box.is-label {
+  border-color: var(--amber-fill);
+  background: color-mix(in srgb, var(--amber-fill) 14%, transparent);
+}
+[data-shell] .tm-mm-slot-box span {
+  padding: 1px 3px;
+  overflow: hidden;
+  background: var(--sky-fill);
+  color: #06101f;
+  font-family: var(--f-mono);
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+[data-shell] .tm-mm-slot-box.is-label span {
+  background: var(--amber-fill);
+}
+[data-shell] .tm-mm-manifest-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+[data-shell] .tm-mm-pct-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell] .tm-mm-pct-row > legend {
+  grid-column: 1 / -1;
+}
+[data-shell] .tm-mm-pct {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-pct input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--text);
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+}
+[data-shell] .tm-mm-pct input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--acc-fill, var(--accent));
+}
+
+/* Fonts. */
+[data-shell] .tm-mm-fonts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+[data-shell] .tm-mm-font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+[data-shell] .tm-mm-font {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-mm-font:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: var(--head);
+}
+[data-shell] .tm-mm-font:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-mm-font-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-shell] .tm-mm-font .tm-mm-font-sample {
+  grid-column: 1;
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-font .tm-fld-hint {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+/* Saved styles, projects and presets: a list of rows with actions. */
+[data-shell] .tm-mm-styles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+[data-shell] .tm-mm-styles-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+[data-shell] .tm-mm-styles-save > .tm-fld,
+[data-shell] .tm-mm-styles-save > label {
+  flex: 1 1 220px;
+}
+[data-shell] .tm-mm-styles-save > .tm-btn {
+  height: 42px;
+  margin-bottom: 2px;
+}
+[data-shell] .tm-mm-styles-save > .tm-mm-hint {
+  flex: 1 0 100%;
+  margin: 0;
+}
+[data-shell] .tm-mm-style-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+[data-shell] .tm-mm-style {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-style-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-style-text strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-mm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-shell] .tm-mm-chips button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell] .tm-mm-chips button:hover {
+  background: color-mix(in srgb, var(--head) 14%, transparent);
+  color: var(--head);
+}
+
+/* Credits. */
+[data-shell] .tm-mm-credits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+[data-shell] .tm-mm-credits-text {
+  max-height: 300px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  user-select: text;
+}
+[data-shell] .tm-mm-sets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 10px;
+}
+[data-shell] .tm-mm-sets > li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-mm-sets > li > .tm-mm-credits-text {
+  align-self: stretch;
+  max-height: 220px;
+}
+[data-shell] .tm-mm-set-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  align-self: stretch;
+}
+[data-shell] .tm-mm-set-head strong {
+  font-size: 14.5px;
+  color: var(--head);
+}
+[data-shell] .tm-mm-set-head strong span {
+  font-weight: 500;
+  color: var(--dim);
+}
+[data-shell] .tm-mm-sets dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+[data-shell] .tm-mm-sets dt {
+  color: var(--dim);
+}
+[data-shell] .tm-mm-sets dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  user-select: text;
+}
+
+/* ---------- Narrow desktop windows (1280 wide and below) --------------------------- */
+@media (max-width: 1360px) {
+  [data-shell] .tm-mm-body {
+    grid-template-columns: 206px minmax(0, 1fr) 336px;
+    gap: 8px;
+  }
+  [data-shell] .tm-mm-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+  [data-shell] .tm-mm-bar .tm-btn--sm {
+    padding: 0 10px;
+  }
+  [data-shell] .tm-mm-focus-art {
+    width: 88px;
+    height: 72px;
+  }
+  [data-shell] .tm-mm-status-end {
+    display: none;
+  }
+}
+@media (max-height: 820px) {
+  [data-shell] .tm-mm-tile-art {
+    height: 60px;
+  }
+  [data-shell] .tm-mm-tile-art img {
+    max-height: 52px;
+  }
+  [data-shell] .tm-mm-focus-art {
+    height: 64px;
+  }
+}

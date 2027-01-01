@@ -73,7 +73,11 @@ pub fn back_up_pack(
     Ok(())
 }
 
-fn save(pack: &Path, operation: PackOperationKind, layout: &GameFilesLayout) -> Result<(), AppError> {
+fn save(
+    pack: &Path,
+    operation: PackOperationKind,
+    layout: &GameFilesLayout,
+) -> Result<(), AppError> {
     let folder = backups_dir(pack, layout)?;
     StagedFolder::remove_leftovers(&folder);
     let staged = StagedFolder::new_in(&folder)?;
@@ -85,7 +89,9 @@ fn save(pack: &Path, operation: PackOperationKind, layout: &GameFilesLayout) -> 
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64);
     // The newest backup must also sort first when the clock was set back.
-    let newest = backups(pack, layout).first().map_or(0, |b| b.saved.created_ms);
+    let newest = backups(pack, layout)
+        .first()
+        .map_or(0, |b| b.saved.created_ms);
     let created_ms = created_ms.max(newest + 1);
     let manifest = Manifest {
         version: MANIFEST_VERSION,
@@ -381,7 +387,10 @@ mod tests {
         }
         version(99).expect("file");
         let folder = backups_dir(&pack, &library.layout).expect("folder");
-        assert_eq!(fs::read_dir(&folder).expect("read_dir").count(), BACKUPS_KEPT);
+        assert_eq!(
+            fs::read_dir(&folder).expect("read_dir").count(),
+            BACKUPS_KEPT
+        );
 
         for number in (3..=BACKUPS_KEPT + 2).rev() {
             restore(&library, &pack).expect("restore");
@@ -454,7 +463,9 @@ mod tests {
         delete_installed_pack(&pack.to_string_lossy(), &library.layout).expect("delete");
         library.add_pack("Demo", "tester.new");
         assert_eq!(previous_pack_version(&pack, &library.layout), None);
-        assert!(!backups_dir(&pack, &library.layout).expect("folder").exists());
+        assert!(!backups_dir(&pack, &library.layout)
+            .expect("folder")
+            .exists());
         assert!(previous_pack_version(&other, &library.layout).is_some());
     }
 

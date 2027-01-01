@@ -22,6 +22,7 @@ import "./styles/color-picker.css";
 import "./styles/tool-page-batch.css";
 import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";
+import "./styles/tool-page-menu-maker.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
@@ -63,6 +64,7 @@ import {
   GlowMakerToolPanel,
   IconEditorToolPanel,
   MassFxToolPanel,
+  MenuMakerToolPanel,
   MenuRecolorToolPanel,
   PackInstallerMetadataSidebar,
   ParticleEditorToolPanel,
@@ -75,6 +77,8 @@ import {
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
 import { useMassFxHistory } from "./hooks/useMassFxHistory";
+import { useMenuMakerLeaveGuard } from "./hooks/useMenuMakerLeaveGuard";
+import { useMenuMakerSession } from "./hooks/useMenuMakerSession";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
 import { MobileHome } from "./components/mobile/MobileHome";
 import { MobileSheet } from "./components/mobile/MobileSheet";
@@ -98,6 +102,7 @@ import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
 import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
+import { MenuMakerLeavePrompt } from "./components/tools/menuMaker/UnsavedChanges";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
 import {
   allAppBackgroundOptions,
@@ -326,6 +331,8 @@ function App({ initialSettings }: AppProps) {
   const [massFxInputDir, setMassFxInputDir] = useState("");
   const [massFxOutputDir, setMassFxOutputDir] = useState("");
   const [massFxHistory, dispatchMassFx] = useMassFxHistory();
+  const menuMakerSession = useMenuMakerSession();
+  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession);
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -1028,13 +1035,7 @@ function App({ initialSettings }: AppProps) {
     }
   }, [report, t]);
 
-  const navigateTool = (tool: PrimaryTool): void => {
-    if (tool !== "home" && tool !== "settings" && tool !== "about") {
-      // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
-      if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
-        return;
-      }
-    }
+  const openTool = (tool: PrimaryTool): void => {
     // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
     // owner decision (2026-11-28), and Android never animates page switches.
     if (tool === "home" && !mobileShell) {
@@ -1043,6 +1044,26 @@ function App({ initialSettings }: AppProps) {
       setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
     }
     mobileNav.navigate(tool);
+  };
+
+  const navigateTool = (tool: PrimaryTool): void => {
+    if (tool !== "home" && tool !== "settings" && tool !== "about") {
+      // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
+      if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
+        return;
+      }
+    }
+    if (menuMakerSession.draft) {
+      // The open menu is kept while other tools are open. A picture of its library that is being
+      // edited is not, and the keyboard reaches the dock under the library's window.
+      void menuMakerGuard.confirmLeave({ keepsMenu: true }).then((goOn) => {
+        if (goOn) {
+          openTool(tool);
+        }
+      });
+      return;
+    }
+    openTool(tool);
   };
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
@@ -1074,9 +1095,11 @@ function App({ initialSettings }: AppProps) {
   const isSettings = selectedTool === "settings";
   const isAbout = selectedTool === "about";
   const isGeodeButtons = selectedTool === "geodeButtons";
+  // Menu Maker is a workspace of its own: no batch run, no report rail (ADR-003).
+  const isMenuMaker = selectedTool === "menuMaker";
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
-    !isIconEditor && !isParticleEditor && !isHome && !isSettings && !isAbout;
+    !isIconEditor && !isParticleEditor && !isMenuMaker && !isHome && !isSettings && !isAbout;
   // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
   const showRunAction = isToolPanel && !isPackInstaller;
   const showOperationAndReport =
@@ -1084,6 +1107,7 @@ function App({ initialSettings }: AppProps) {
     !isParticleEditor &&
     !isHome &&
     !isGeodeButtons &&
+    !isMenuMaker &&
     !isSettings &&
     !isAbout &&
     !isPackInstaller;
@@ -1502,6 +1526,13 @@ function App({ initialSettings }: AppProps) {
             geometryDashFound={appSettings.geometryDashFound}
           />
         );
+      case "menuMaker":
+        return (
+          <MenuMakerToolPanel
+            session={menuMakerSession}
+            geometryDashFound={appSettings.geometryDashFound}
+          />
+        );
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1578,6 +1609,7 @@ function App({ initialSettings }: AppProps) {
       <AppUpdateBanner
         update={availableUpdate}
         operationRunning={isRunning}
+        confirmInstall={menuMakerGuard.confirmLeave}
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
     ) : null;
@@ -1882,7 +1914,7 @@ function App({ initialSettings }: AppProps) {
   const chromePage: ChromePageId | null = isHome ? null : (selectedTool as ChromePageId);
   const chromeAccent = chromePage ? toolChromeMeta(chromePage).accent : "sky";
   const pcWorkspace =
-    isIconEditor || isParticleEditor || isGeodeButtons || selectedTool === "menuRecolor";
+    isIconEditor || isParticleEditor || isGeodeButtons || isMenuMaker || selectedTool === "menuRecolor";
   // Plain value (computed after the early returns, so no hook here).
   const lastRunSummary =
     report && reportTool === selectedTool
@@ -2105,6 +2137,7 @@ function App({ initialSettings }: AppProps) {
         open={isCopyrightOpen}
         onClose={() => setIsCopyrightOpen(false)}
       />
+      <MenuMakerLeavePrompt guard={menuMakerGuard} />
     </main>
     </ToolRailSlotContext.Provider>
     </ToolLastRunContext.Provider>

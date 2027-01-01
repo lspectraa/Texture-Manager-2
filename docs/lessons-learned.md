@@ -2,6 +2,13 @@
 
 Newest entry at the top. Written after a session via [[compounding-knowledge]].
 
+### 2026-12-31 — zbus 5.19.3 clears a new advisory; keep the lockfile change to the crate that moves
+
+- Context: `npm run check:deps` on the Menu Maker branch, which changed no dependency. It had passed that morning.
+- Mistake or surprise: [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752.html) (a deadlock in `zbus` 5.19.2, medium) was published that day, so the check failed on a crate the base already locked. `cargo update -p zbus --precise 5.19.3` fixed it, but it also moved edges nobody asked for: the `windows-sys` edge of `errno`, `gio-sys`, `quinn-udp`, `rustix`, `rustls-platform-verifier`, `tempfile` and `winapi-util` went from 0.61.2 (one from 0.101.0) to 0.52.0, and the `getrandom` edge of `tempfile` from 0.4.4 to 0.3.4. Those are Windows builds this Linux box cannot test.
+- What to do next time: the fix is a compatible bump, so bump and do not add an ignore. After a `--precise` update, read the whole `Cargo.lock` diff. Keep only the `version` and `checksum` lines of the crates that were meant to move (here `zbus` and `zbus_macros`), then prove the file with `cargo metadata --locked` and `npm run check:deps`.
+- Files involved: `src-tauri/Cargo.lock`
+
 ### 2026-12-28 — Parallel writers must create the folder themselves
 
 - Context: writing many sprites or files into a tree from several threads

@@ -57,7 +57,14 @@ pub(super) const GEODE_FAMILIES: &[&str] = &[
     "baseCircle_Big",
 ];
 const GEODE_COLORS: &[&str] = &[
-    "Green", "Cyan", "Pink", "DarkAqua", "DarkPurple", "Gray", "Red", "Blue",
+    "Green",
+    "Cyan",
+    "Pink",
+    "DarkAqua",
+    "DarkPurple",
+    "Gray",
+    "Red",
+    "Blue",
 ];
 
 pub(super) struct Fixtures {
@@ -139,15 +146,14 @@ impl Fixtures {
         let resources = self.resources();
         fs::create_dir_all(&resources).expect("resources");
         fs::write(self.game_dir().join("GeometryDash.exe"), b"fixture").expect("exe marker");
-        RESOURCE_SHEETS
-            .par_iter()
-            .enumerate()
-            .for_each(|(index, &(base, count, min, max, width))| {
+        RESOURCE_SHEETS.par_iter().enumerate().for_each(
+            |(index, &(base, count, min, max, width))| {
                 let frames = random_frames(index as u64 + 1, count, min, max, |n| {
                     sheet_frame_name(base, n)
                 });
                 write_tiers(&resources, base, &frames, width, index as u64 + 1);
-            });
+            },
+        );
 
         let geode = self.geode_loader();
         fs::create_dir_all(&geode).expect("geode.loader");
@@ -174,7 +180,13 @@ impl Fixtures {
                 );
             }
         }
-        for base in ["GJ_button_01", "GJ_square01", "GJ_gradientBG", "bigFont", "goldFont"] {
+        for base in [
+            "GJ_button_01",
+            "GJ_square01",
+            "GJ_gradientBG",
+            "bigFont",
+            "goldFont",
+        ] {
             for (suffix, edge) in [("-uhd", 256_u32), ("-hd", 128), ("", 64)] {
                 write_png(
                     &resources.join(format!("{base}{suffix}.png")),
@@ -223,7 +235,13 @@ impl Fixtures {
                 .filter(|(n, _)| n % 10 != 9)
                 .map(|(_, frame)| frame)
                 .collect();
-                write_sheet(&pack, &format!("{base}-uhd"), &frames, width, 500 + index as u64);
+                write_sheet(
+                    &pack,
+                    &format!("{base}-uhd"),
+                    &frames,
+                    width,
+                    500 + index as u64,
+                );
             });
         (0..PACK_ICON_COUNT).into_par_iter().for_each(|index| {
             let (stem, frames) = icon_sheet(index);
@@ -285,7 +303,10 @@ impl Fixtures {
             zip.write_all(&fs::read(&file).expect("read entry"))
                 .expect("zip bytes");
         }
-        zip.finish().expect("zip finish").flush().expect("zip flush");
+        zip.finish()
+            .expect("zip finish")
+            .flush()
+            .expect("zip flush");
     }
 }
 
@@ -354,7 +375,10 @@ fn random_frames(
             // Multiples of four keep the -hd and low tiers at whole pixels.
             width: rng.range(min / 4, max / 4) * 4,
             height: rng.range(min / 4, max / 4) * 4,
-            offset: (rng.range(0, 4) as i32 * 2 - 4, rng.range(0, 4) as i32 * 2 - 4),
+            offset: (
+                rng.range(0, 4) as i32 * 2 - 4,
+                rng.range(0, 4) as i32 * 2 - 4,
+            ),
             rotated: index % 7 == 3,
         })
         .collect()
@@ -569,7 +593,11 @@ fn write_pack_files(dir: &Path, pack: usize, file_count: usize, sources: &[PathB
         ),
     )
     .expect("pack.json");
-    let cover = if pack % 2 == 0 { "pack.png" } else { "cover.png" };
+    let cover = if pack % 2 == 0 {
+        "pack.png"
+    } else {
+        "cover.png"
+    };
     write_png(&dir.join(cover), &paint_sprite(128, 128, 600 + pack as u64));
     let mut rng = Rng::new(40_000 + pack as u64);
     for index in 0..file_count - 2 {
@@ -579,8 +607,11 @@ fn write_pack_files(dir: &Path, pack: usize, file_count: usize, sources: &[PathB
         } else {
             let source = &sources[(pack * 37 + index) % sources.len()];
             let name = source.file_name().expect("source name");
-            fs::copy(source, icons.join(format!("{index:04}_{}", name.to_string_lossy())))
-                .expect("copy icon");
+            fs::copy(
+                source,
+                icons.join(format!("{index:04}_{}", name.to_string_lossy())),
+            )
+            .expect("copy icon");
         }
     }
 }

@@ -14,7 +14,10 @@ use crate::core::dir_entry;
 use crate::core::discovery::{has_extension, FirstMatchNameIndex};
 use crate::core::errors::AppError;
 use crate::core::image_alpha::{clear_orthogonally_isolated_pixels_in_place, occupied_bounds};
-use crate::core::plist::{denormalize_plist_if_format2, normalize_plist_frames_to_format3};
+use crate::core::plist::{
+    denormalize_plist_if_format2, frame_canvas_size, normalize_plist_frames_to_format3,
+    set_frame_canvas_size,
+};
 use crate::core::report::{ReportIssue, ReportLevel};
 use crate::core::safe_fs::{is_safe_path_segment, path_from_slashes};
 use crate::core::sheet_output::save_sheet;
@@ -32,6 +35,8 @@ struct SpritePlacement {
     height: u32,
     x: u32,
     y: u32,
+    /// Drawn into the atlas pixel for pixel. See [`merge_plist_from_memory_keeping`].
+    exact: bool,
 }
 
 pub(crate) fn direct_plist_files(source_dir: &Path) -> Result<Vec<PathBuf>, AppError> {
@@ -128,7 +133,7 @@ where
         .par_iter()
         .map(|(_, sprite_path)| {
             let sprite = image::open(sprite_path)?;
-            Ok(prepare_for_packing(sprite.into_rgba8()))
+            Ok(prepare_for_packing(sprite.into_rgba8(), false))
         })
         .collect();
 
@@ -143,7 +148,7 @@ where
         else {
             continue;
         };
-        placements.push(placement_for_frame(frame_name, frame_dict, trim));
+        placements.push(placement_for_frame(frame_name, frame_dict, trim, false));
         on_sprite_loaded(gamesheet_label.clone());
     }
 
@@ -184,6 +189,32 @@ pub fn merge_plist_from_memory<F>(
     sprites: &mut BTreeMap<String, RgbaImage>,
     gamesheet_label: &str,
     options: &MergerOptions,
+    on_sprite_loaded: &mut F,
+) -> Result<(RgbaImage, u32, u32, usize, Vec<ReportIssue>), AppError>
+where
+    F: FnMut(String) + Send,
+{
+    merge_plist_from_memory_keeping(
+        plist_root,
+        sprites,
+        gamesheet_label,
+        options,
+        &|_| false,
+        on_sprite_loaded,
+    )
+}
+
+/// [`merge_plist_from_memory`] for a caller that changed only some sprites of a sheet (Menu
+/// Maker). A sprite `untouched` names is art the caller did not make: it keeps its loose pixels,
+/// and its pixels go into the atlas as they are, not through the blend the other sprites take,
+/// which can move the color of a half-transparent pixel by one. Only its fully transparent border
+/// is trimmed, as for every sprite.
+pub fn merge_plist_from_memory_keeping<F>(
+    plist_root: &mut Value,
+    sprites: &mut BTreeMap<String, RgbaImage>,
+    gamesheet_label: &str,
+    options: &MergerOptions,
+    untouched: &(dyn Fn(&str) -> bool + Sync),
     on_sprite_loaded: &mut F,
 ) -> Result<(RgbaImage, u32, u32, usize, Vec<ReportIssue>), AppError>
 where
@@ -230,18 +261,22 @@ where
     }
 
     // The pixel work runs in parallel; plist edits and progress stay in sorted frame order.
-    let prepared: Vec<(String, TrimResult)> = found
+    let prepared: Vec<(String, TrimResult, bool)> = found
         .into_par_iter()
-        .map(|(frame_name, sprite)| (frame_name, prepare_for_packing(sprite)))
+        .map(|(frame_name, sprite)| {
+            let exact = untouched(&frame_name);
+            let trim = prepare_for_packing(sprite, exact);
+            (frame_name, trim, exact)
+        })
         .collect();
-    for (frame_name, trim) in prepared {
+    for (frame_name, trim, exact) in prepared {
         let Some(frame_dict) = frames
             .get_mut(&frame_name)
             .and_then(Value::as_dictionary_mut)
         else {
             continue;
         };
-        placements.push(placement_for_frame(frame_name, frame_dict, trim));
+        placements.push(placement_for_frame(frame_name, frame_dict, trim, exact));
         on_sprite_loaded(gamesheet_label.to_string());
     }
 
@@ -282,25 +317,39 @@ where
     ))
 }
 
-/// Clears isolated pixels and trims the transparent border.
-fn prepare_for_packing(mut sprite: RgbaImage) -> TrimResult {
-    clear_orthogonally_isolated_pixels_in_place(&mut sprite);
+/// Trims the transparent border, after clearing isolated pixels unless the sprite is kept `exact`.
+fn prepare_for_packing(mut sprite: RgbaImage, exact: bool) -> TrimResult {
+    if !exact {
+        clear_orthogonally_isolated_pixels_in_place(&mut sprite);
+    }
     trim_transparent_edges(Cow::Owned(sprite))
 }
 
 /// Writes a prepared sprite's geometry into its frame and queues it for packing.
+///
+/// The frame keeps its canvas (`spriteSourceSize`). The trim only changes `spriteSize` and moves
+/// `spriteOffset`, which is measured from the middle of the canvas, so the drawing stays where it
+/// was on a canvas of the same size. In the game that canvas is the size of a menu button: a
+/// repack that set it to the trimmed size, as this did before, made buttons smaller. A sprite may
+/// be larger than its canvas (an effect that reaches past it); the game draws it in place.
+///
+/// A frame without a usable canvas gets the trimmed size, the smallest canvas that holds it.
 fn placement_for_frame(
     name: String,
     frame_dict: &mut Dictionary,
     trim: TrimResult,
+    exact: bool,
 ) -> SpritePlacement {
     let image = apply_trim_to_frame_dict(frame_dict, trim);
     let width = image.width().max(1);
     let height = image.height().max(1);
-    let size = format!("{{{width},{height}}}");
     frame_dict.insert("textureRotated".to_string(), Value::Boolean(false));
-    frame_dict.insert("spriteSize".to_string(), Value::String(size.clone()));
-    frame_dict.insert("spriteSourceSize".to_string(), Value::String(size));
+    frame_dict.insert(
+        "spriteSize".to_string(),
+        Value::String(format!("{{{width},{height}}}")),
+    );
+    let canvas = frame_canvas_size(frame_dict).unwrap_or((width, height));
+    set_frame_canvas_size(frame_dict, canvas);
     SpritePlacement {
         name,
         image,
@@ -308,6 +357,7 @@ fn placement_for_frame(
         height,
         x: 0,
         y: 0,
+        exact,
     }
 }
 
@@ -376,6 +426,10 @@ fn draw_atlas(placements: &[SpritePlacement], width: u32, height: u32) -> RgbaIm
         for (row, source) in placement.image.as_raw().chunks_exact(row_bytes).enumerate() {
             let start = first + row * stride;
             let line = &mut target[start..start + row_bytes];
+            if placement.exact {
+                line.copy_from_slice(source);
+                continue;
+            }
             for (to, from) in line.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
                 match from[3] {
                     0 => {}
@@ -933,6 +987,7 @@ mod tests {
                 height,
                 x: 0,
                 y: 0,
+                exact: false,
             })
             .collect()
     }
@@ -1432,10 +1487,10 @@ mod tests {
                 "spriteSize".to_string(),
                 Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
             );
-            frame_dict.insert(
-                "spriteSourceSize".to_string(),
-                Value::String(format!("{{{},{} }}", width, height).replace(" ", "")),
-            );
+            // The canvas is kept, as in `placement_for_frame`. Before tm2-026 this wrote the
+            // trimmed size here.
+            let canvas = frame_canvas_size(frame_dict).unwrap_or((width, height));
+            set_frame_canvas_size(frame_dict, canvas);
 
             placements.push(SpritePlacement {
                 name: frame_name,
@@ -1444,6 +1499,7 @@ mod tests {
                 height,
                 x: 0,
                 y: 0,
+                exact: false,
             });
             on_sprite_loaded(gamesheet_label.clone());
         }

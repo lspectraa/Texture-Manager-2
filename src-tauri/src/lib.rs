@@ -1,6 +1,7 @@
 mod android_apk_update;
 mod android_storage;
 mod core;
+mod menu_maker_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -10,12 +11,6 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
-use crate::core::mass_fx::custom_patterns::{self, CustomPattern};
-use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
-use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
-use crate::core::mass_fx::style::{
-    normalize_icon_fx_options, normalize_options as normalize_mass_fx_options, MassFxOptions,
-};
 use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
     bootstrap_game_files, invalidate_geometry_dash_detection_cache, refresh_game_files_layout,
@@ -25,10 +20,6 @@ use crate::core::geode_buttons::{
     geode_buttons_target_index, geode_buttons_template_preview_data_url,
     resolve_geode_buttons_default_input_dir, resolve_geode_buttons_default_sheet,
     resolve_geode_buttons_plist, GeodeButtonsTargetGroup,
-};
-use crate::core::menu_recolor::{
-    discover_menu_sprites, ensure_menu_recolor_default_input, menu_recolor_thumbs, DiscoveredSprite,
-    MenuRecolorDefaultInput, MenuRecolorThumb,
 };
 use crate::core::glow_preview::{
     generate_icon_glow_data_url, glow_maker_preview_data_url, random_uhd_icon_preview_data_url,
@@ -49,6 +40,16 @@ use crate::core::icon_editor::{
     IconEditorFrameTextureUpdate, IconEditorFrameUpdate, IconEditorRenameResult,
     IconEditorSheetInfo,
 };
+use crate::core::mass_fx::custom_patterns::{self, CustomPattern};
+use crate::core::mass_fx::icon::{draw_icon_fx, IconFxAnswer, IconFxSprite};
+use crate::core::mass_fx::preview::{mass_fx_preview_of, MassFxPreview};
+use crate::core::mass_fx::style::{
+    normalize_icon_fx_options, normalize_options as normalize_mass_fx_options, MassFxOptions,
+};
+use crate::core::menu_recolor::{
+    discover_menu_sprites, ensure_menu_recolor_default_input, menu_recolor_thumbs,
+    DiscoveredSprite, MenuRecolorDefaultInput, MenuRecolorThumb,
+};
 use crate::core::mobile_fs::{
     allocate_output_dir as allocate_output_dir_core,
     export_directory_as_zip as export_directory_as_zip_core,
@@ -57,9 +58,8 @@ use crate::core::mobile_fs::{
 use crate::core::operations::build_operation_plan;
 use crate::core::pack_backup::restore_previous_pack_version as restore_previous_pack_version_core;
 use crate::core::pack_browser::{
-    browse_pack_sprites as browse_pack_sprites_core,
-    close_pack_browser as close_pack_browser_core, pack_sprite_thumbs as pack_sprite_thumbs_core,
-    PackSpriteRef, PackSprites,
+    browse_pack_sprites as browse_pack_sprites_core, close_pack_browser as close_pack_browser_core,
+    pack_sprite_thumbs as pack_sprite_thumbs_core, PackSpriteRef, PackSprites,
 };
 use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
 use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
@@ -87,16 +87,16 @@ use crate::core::progress_throttle::{
     PROGRESS_EMIT_INTERVAL,
 };
 use crate::core::report::OperationReport;
-use crate::core::texture_loader_applied::{
-    read_texture_loader_applied as read_texture_loader_applied_core,
-    write_texture_loader_applied as write_texture_loader_applied_core,
-    ReadTextureLoaderAppliedResult, WriteTextureLoaderAppliedRequest,
-};
 use crate::core::settings::{
     add_custom_app_background as add_custom_app_background_core,
     app_background_png_data_url as app_background_png_data_url_core, apply_save_request,
     load_settings, remove_custom_app_background as remove_custom_app_background_core,
     save_settings, settings_view, AppSettings, AppSettingsView, SaveAppSettingsRequest,
+};
+use crate::core::texture_loader_applied::{
+    read_texture_loader_applied as read_texture_loader_applied_core,
+    write_texture_loader_applied as write_texture_loader_applied_core,
+    ReadTextureLoaderAppliedResult, WriteTextureLoaderAppliedRequest,
 };
 
 fn phase_defaults_from_settings() -> PhaseDefaults {
@@ -130,7 +130,7 @@ fn save_settings_and_refresh(
 }
 
 /// Run blocking filesystem / image work off the async runtime so the webview stays responsive.
-async fn run_blocking<T, F>(work: F) -> Result<T, String>
+pub(crate) async fn run_blocking<T, F>(work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
@@ -887,8 +887,10 @@ async fn browse_pack_sprites(
     pack_dir: String,
 ) -> Result<PackSprites, String> {
     let layout = game_files.snapshot();
-    run_blocking(move || browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string()))
-        .await
+    run_blocking(move || {
+        browse_pack_sprites_core(&pack_dir, &layout).map_err(|err| err.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -970,10 +972,8 @@ async fn read_texture_loader_applied(
     game_files: tauri::State<'_, GameFilesState>,
 ) -> Result<ReadTextureLoaderAppliedResult, String> {
     let layout = game_files.snapshot();
-    run_blocking(move || {
-        read_texture_loader_applied_core(&layout).map_err(|err| err.to_string())
-    })
-    .await
+    run_blocking(move || read_texture_loader_applied_core(&layout).map_err(|err| err.to_string()))
+        .await
 }
 
 #[tauri::command]
@@ -1287,6 +1287,13 @@ pub fn run() {
             .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
+    // Menu Maker's engine is desktop only; its commands answer so on a phone.
+    // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
+    #[cfg(desktop)]
+    {
+        builder = builder.manage(crate::core::menu_maker::api::MenuMakerSession::default());
+    }
+
     builder
         .plugin(crate::android_storage::init())
         .plugin(crate::android_apk_update::init())
@@ -1389,7 +1396,41 @@ pub fn run() {
             icon_editor_save_png_data_url,
             particle_editor_open,
             particle_editor_save,
-            particle_editor_load_texture
+            particle_editor_load_texture,
+            menu_maker_commands::menu_maker_catalog,
+            menu_maker_commands::menu_maker_geode_kinds,
+            menu_maker_commands::menu_maker_symbol_library,
+            menu_maker_commands::menu_maker_preset_data,
+            menu_maker_commands::menu_maker_preset_symbols,
+            menu_maker_commands::menu_maker_symbol_svgs,
+            menu_maker_commands::menu_maker_symbol_license,
+            menu_maker_commands::menu_maker_fonts,
+            menu_maker_commands::menu_maker_new_project,
+            menu_maker_commands::menu_maker_list_projects,
+            menu_maker_commands::menu_maker_load_project,
+            menu_maker_commands::menu_maker_save_project,
+            menu_maker_commands::menu_maker_delete_project,
+            menu_maker_commands::menu_maker_apply_preset,
+            menu_maker_commands::menu_maker_reset_symbols,
+            menu_maker_commands::menu_maker_resolve,
+            menu_maker_commands::menu_maker_preview,
+            menu_maker_commands::menu_maker_original_sprites,
+            menu_maker_commands::menu_maker_library_list,
+            menu_maker_commands::menu_maker_library_import,
+            menu_maker_commands::menu_maker_library_update,
+            menu_maker_commands::menu_maker_library_remove,
+            menu_maker_commands::menu_maker_library_preview,
+            menu_maker_commands::menu_maker_styles_list,
+            menu_maker_commands::menu_maker_style_save,
+            menu_maker_commands::menu_maker_style_delete,
+            menu_maker_commands::menu_maker_style_export,
+            menu_maker_commands::menu_maker_style_import,
+            menu_maker_commands::menu_maker_style_to_stack,
+            menu_maker_commands::menu_maker_describe_source,
+            menu_maker_commands::menu_maker_discover_geode,
+            menu_maker_commands::menu_maker_credits_preview,
+            menu_maker_commands::menu_maker_generate,
+            menu_maker_commands::menu_maker_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

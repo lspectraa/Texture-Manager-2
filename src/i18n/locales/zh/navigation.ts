@@ -77,6 +77,11 @@ const navigation = {
       shortLabel: "Recolor",
       description: "Recolor menu sprites with hue bands.",
     },
+    menuMaker: {
+      label: "Menu Maker",
+      shortLabel: "Menu Maker",
+      description: "用你的模板和符号制作菜单按钮。",
+    },
     particleEditor: {
       label: "粒子编辑器",
       shortLabel: "粒子",

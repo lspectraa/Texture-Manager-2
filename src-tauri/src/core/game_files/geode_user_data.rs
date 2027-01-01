@@ -135,8 +135,10 @@ mod tests {
             .map(|c| c.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join(std::path::MAIN_SEPARATOR_STR);
-        assert!(suffix.ends_with("geode/mods/geode.texture-loader/saved.json")
-            || suffix.ends_with("geode\\mods\\geode.texture-loader\\saved.json"));
+        assert!(
+            suffix.ends_with("geode/mods/geode.texture-loader/saved.json")
+                || suffix.ends_with("geode\\mods\\geode.texture-loader\\saved.json")
+        );
     }
 
     #[cfg(target_os = "android")]

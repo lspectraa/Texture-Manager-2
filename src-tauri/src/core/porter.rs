@@ -10,6 +10,7 @@ use regex::Regex;
 
 use crate::core::contracts::{MergerOptions, PorterOptions};
 use crate::core::errors::AppError;
+use crate::core::plist::{frame_canvas_size, scale_canvas_side, set_frame_canvas_size, CANVAS_KEY};
 use crate::core::safe_fs::join_under_parent;
 
 /// Root-level sheet bundles write directly under `output_root`; nested sheets keep only the
@@ -345,9 +346,26 @@ pub fn scale_plist_geometry(plist_root: &mut Value, scale: f32) -> Result<(), Ap
 }
 
 fn scale_frame_dictionary(frame_dict: &mut Dictionary, scale: f32) -> Result<(), AppError> {
-    for key in ["textureRect", "spriteSize", "spriteSourceSize"] {
+    for key in ["textureRect", "spriteSize"] {
         if let Some(Value::String(s)) = frame_dict.get_mut(key) {
             *s = scale_rect_or_pair_string(s, scale, key == "textureRect")?;
+        }
+    }
+    // The canvas outlives the repack (the merger keeps it), so it is rounded the way the game's
+    // own sheets are: an HD canvas is half the UHD one, half up. Rounding down made a ported
+    // button one pixel smaller than the game's.
+    match frame_canvas_size(frame_dict) {
+        Some((width, height)) => set_frame_canvas_size(
+            frame_dict,
+            (
+                scale_canvas_side(width, f64::from(scale)),
+                scale_canvas_side(height, f64::from(scale)),
+            ),
+        ),
+        None => {
+            if let Some(Value::String(s)) = frame_dict.get_mut(CANVAS_KEY) {
+                *s = scale_rect_or_pair_string(s, scale, false)?;
+            }
         }
     }
     if let Some(Value::String(s)) = frame_dict.get_mut("spriteOffset") {

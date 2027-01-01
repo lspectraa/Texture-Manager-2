@@ -34,3 +34,30 @@ export function tauriWindowControls(): TitleBarWindowControls | null {
     onFocusChanged: (handler) => appWindow.onFocusChanged(({ payload }) => handler(payload)),
   };
 }
+
+/**
+ * Holding the window open when the user closes it, and closing it for good. Needs
+ * `core:window:allow-destroy` in `src-tauri/capabilities/desktop.json`.
+ */
+export type WindowClose = {
+  /** While `handler` listens, a close (the X, Alt+F4, the taskbar) does nothing else. */
+  onCloseRequested: (handler: () => void) => Promise<UnlistenFn>;
+  /** Closes the window without asking `onCloseRequested` again. */
+  destroy: () => Promise<void>;
+};
+
+/** The current Tauri window, or null outside Tauri. */
+export function tauriWindowClose(): WindowClose | null {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const appWindow = getCurrentWindow();
+  return {
+    onCloseRequested: (handler) =>
+      appWindow.onCloseRequested((event) => {
+        event.preventDefault();
+        handler();
+      }),
+    destroy: () => appWindow.destroy(),
+  };
+}

@@ -15,6 +15,8 @@ import { isAndroidPlatform, isSimulateUpdateEnabled } from "../utils/platform";
 type AppUpdateBannerProps = {
   update: AvailableAppUpdate;
   operationRunning: boolean;
+  /** Asks about unsaved work before the update restarts the app. `false`: not now. */
+  confirmInstall?: () => Promise<boolean>;
   onDismiss: () => void;
 };
 
@@ -43,6 +45,7 @@ function shouldShowReleaseNotes(notes: string | null): boolean {
 export function AppUpdateBanner({
   update,
   operationRunning,
+  confirmInstall,
   onDismiss,
 }: AppUpdateBannerProps) {
   const { t } = useTranslation("settings");
@@ -54,6 +57,9 @@ export function AppUpdateBanner({
 
   const handleInstall = async (): Promise<void> => {
     if (operationRunning || busy) {
+      return;
+    }
+    if (confirmInstall && !(await confirmInstall())) {
       return;
     }
     setBusy(true);

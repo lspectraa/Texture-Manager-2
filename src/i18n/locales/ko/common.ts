@@ -86,6 +86,11 @@ const common = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause. Copyright (C) 2017 Tencent.",
     thirdPartyLink: "서드파티 고지 보기",
     thirdPartyHint: "GitHub에서 NOTICE를 엽니다",
+    symbolSetsHeading: "Menu Maker 심볼 세트",
+    symbolSetsSummary:
+      "Menu Maker에는 버튼용 심볼 세트가 함께 들어 있습니다. 각 세트는 자체 라이선스를 유지합니다. Menu Maker로 만든 팩에는 크레딧이 들어가며, Menu Maker의 크레딧에서 라이선스 전문을 볼 수 있습니다.",
+    symbolSetsItem: "{{name}} — {{license}}, 제작: {{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}, 제작: {{author}} (출처 표기 필수)",
     linksHeading: "링크",
     linksSubtitle: "소스, 영상, 커뮤니티",
     version: "버전",

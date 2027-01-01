@@ -27,6 +27,12 @@ Speed before and after a change: [[performance-benchmarks]].
 
 Rust unit tests: `cargo test --locked` from `src-tauri/` (many `#[cfg(test)]` modules). Not wired into npm or CI. `cargo audit` must be installed (`cargo install cargo-audit --locked`) before `npm run check:deps`. Refresh the advisory DB with `cargo audit update-db` (cargo-audit 0.23 has no `fetch` subcommand; a plain `cargo audit` also fetches).
 
+Menu Maker's tests that read the game's sheets, a pack with Geode's sheets, or write sample pictures run only with their environment variable (table in [[architecture]] section 11). Example: `TM2_VANILLA_RESOURCES_DIR=/path/to/Resources cargo test --locked --lib menu_maker`.
+
+Menu Maker in a browser: `npm run dev`, then open `/?menuMakerMock=1`. A stand-in engine answers the screen (development builds only, [[architecture]] section 11). `npm run test:e2e` runs the Playwright specs in `e2e/` against it (`menu-maker.spec.ts`); Playwright starts the dev server itself. `TM2_E2E_PORT=<port>` moves it off 1420 when that port is taken. Vite runs one dev server per checkout, so stop yours first when `CI` is set. `TM2_MENU_MAKER_SHOTS=<folder> npx playwright test e2e/menu-maker.screenshots.spec.ts` writes pictures of the screen into that folder. `e2e/` is ignored by git apart from these three files.
+
+`node scripts/menu-maker/vendor-icons.mjs [--cache <folder>]` downloads the five symbol sets at the versions and archive hashes pinned in `src-tauri/resources/menu-maker/icons/sources.json` and rewrites that folder. A run with nothing changed leaves the folder as it is.
+
 ## Concurrent execution
 
 Independent commands may run in the same turn as each other and as reads, searches, edits, or sub-agents, as long as they do not write the same file or share a mutating cwd. Examples: `npm test` with `cargo test` in `src-tauri/`; `npm run check:env` with `npm run build`. Full rule: [[parallel-operations]].

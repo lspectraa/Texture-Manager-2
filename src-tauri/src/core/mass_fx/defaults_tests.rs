@@ -67,7 +67,10 @@ fn the_apps_defaults_file_is_what_the_engine_writes() {
         std::fs::write(&path, text).expect("write defaults");
     }
     let text = std::fs::read_to_string(&path).unwrap_or_else(|err| {
-        panic!("{}: {err}. Run the test with {WRITE_ENV}=1 to write it.", path.display())
+        panic!(
+            "{}: {err}. Run the test with {WRITE_ENV}=1 to write it.",
+            path.display()
+        )
     });
     let found: Value = serde_json::from_str(&text).expect("defaults json");
     assert!(

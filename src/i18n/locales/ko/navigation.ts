@@ -77,6 +77,11 @@ const navigation = {
       shortLabel: "Recolor",
       description: "Recolor menu sprites with hue bands.",
     },
+    menuMaker: {
+      label: "Menu Maker",
+      shortLabel: "Menu Maker",
+      description: "템플릿과 심볼로 메뉴 버튼을 만듭니다.",
+    },
     particleEditor: {
       label: "파티클 편집기",
       shortLabel: "파티클",

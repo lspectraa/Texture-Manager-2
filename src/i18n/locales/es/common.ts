@@ -88,6 +88,11 @@ const common: AppLocaleResources["common"] = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause. Copyright (C) 2017 Tencent.",
     thirdPartyLink: "Ver avisos de terceros",
     thirdPartyHint: "Abre NOTICE en GitHub",
+    symbolSetsHeading: "Conjuntos de símbolos de Menu Maker",
+    symbolSetsSummary:
+      "Menu Maker incluye estos conjuntos de símbolos para botones. Cada uno conserva su propia licencia. Los packs hechos con Menu Maker llevan los créditos, y Créditos en Menu Maker muestra los textos completos de las licencias.",
+    symbolSetsItem: "{{name}} — {{license}}, de {{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}, de {{author}} (mención obligatoria)",
     linksHeading: "Enlaces",
     linksSubtitle: "Código, vídeos y comunidad",
     version: "Versión",

@@ -11,7 +11,16 @@ type FxPage = {
   effectName: string;
   /** Ends the undo step that is open: the change was made in one go, or the drag is over. */
   settle: () => void;
+  /**
+   * The word for "these differ", where one page stands for several layers (Menu Maker). The global
+   * light can then have a part that is not a number: the one the layers do not share.
+   */
+  mixed?: string;
 };
+
+/** What a slider of the global light shows instead of a number, for a part that is not one. */
+export const lightMixed = (part: number, page: { mixed?: string }): string | undefined =>
+  Number.isNaN(part) ? page.mixed : undefined;
 
 export const FxPageContext = createContext<FxPage>({ effectName: "", settle: () => undefined });
 

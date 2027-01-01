@@ -239,4 +239,12 @@ The AI upscaler bundles third-party inference binaries and model weights. Those 
 - **Real-ESRGAN ncnn Vulkan** (Xintao Wang / nihui) — MIT
 - **ncnn** (Tencent) — BSD-3-Clause
 
+The Menu Maker engine bundles five third-party icon sets as its symbols. They keep their own licenses too. Each set's license file ships unchanged in `src-tauri/resources/menu-maker/icons/<set>/`, and every pack Menu Maker generates gets a `CREDITS.txt` with the credits and license texts of the sets it used:
+
+- **Phosphor Icons** (Fill) — MIT
+- **Lucide** — ISC
+- **Tabler Icons** — MIT
+- **Font Awesome Free** (Solid) — CC BY 4.0
+- **game-icons.net** — CC BY 3.0, each symbol credited to its author
+
 © Spectra 2026

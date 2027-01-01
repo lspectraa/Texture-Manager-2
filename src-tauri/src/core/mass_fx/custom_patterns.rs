@@ -78,11 +78,16 @@ static LIBRARY: Mutex<()> = Mutex::new(());
 
 fn library() -> MutexGuard<'static, ()> {
     // It guards files, which are whole after every step.
-    LIBRARY.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    LIBRARY
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn is_pattern_id(id: &str) -> bool {
-    id.len() == ID_LENGTH && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    id.len() == ID_LENGTH
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn file_name(id: &str) -> String {
@@ -101,7 +106,10 @@ fn id_of(image: &RgbaImage) -> String {
     hasher.update(image.height().to_le_bytes());
     hasher.update(image.as_raw());
     let digest = hasher.finalize();
-    digest[..ID_LENGTH / 2].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest[..ID_LENGTH / 2]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The file of a pattern, when the app has one. Only a plain file inside `root` counts: a link in
@@ -165,7 +173,10 @@ fn write_whole(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), AppError> {
     let partial = dir.join(format!("{name}.partial"));
     // Left by an app that was closed while it wrote. `create_new` follows no link either.
     let _ = fs::remove_file(&partial);
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&partial)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&partial)?;
     let written = file.write_all(bytes).and_then(|()| {
         drop(file);
         fs::rename(&partial, dir.join(name))
@@ -215,7 +226,11 @@ fn described(id: &str, name: String, image: &RgbaImage) -> Result<CustomPattern,
 /// A name from the file the user picked.
 fn name_from(source: &Path) -> String {
     let stem = source.file_stem().unwrap_or_default().to_string_lossy();
-    let plain: String = stem.chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect();
+    let plain: String = stem
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NAME_CHARS)
+        .collect();
     plain.trim().to_string()
 }
 
@@ -227,8 +242,10 @@ pub fn list(root: &Path) -> Vec<CustomPattern> {
         let _library = library();
         (stored_ids(root), read_names(root))
     };
-    let mut known: Vec<NamedPattern> =
-        names.into_iter().filter(|entry| ids.contains(&entry.id)).collect();
+    let mut known: Vec<NamedPattern> = names
+        .into_iter()
+        .filter(|entry| ids.contains(&entry.id))
+        .collect();
     for id in ids {
         if !known.iter().any(|entry| entry.id == id) {
             known.push(NamedPattern {
@@ -314,7 +331,9 @@ static KEPT_IMAGES: Mutex<Vec<(ReadFrom, PatternImage)>> = Mutex::new(Vec::new()
 
 fn kept_images() -> MutexGuard<'static, Vec<(ReadFrom, PatternImage)>> {
     // An entry is whole before it is put in.
-    KEPT_IMAGES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    KEPT_IMAGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The image of a pattern. `None` when the user removed it, or when it cannot be read.

@@ -25,6 +25,9 @@ We chose option 2. Batch tools go through `tauriOperations` / `executor`. Intera
 - `src/App.tsx` (`executeSelectedOperation`) — `ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/App.tsx` (`showOperationAndReport`) — `ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src-tauri/src/lib.rs` (`invoke_handler`) — `ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src-tauri/src/menu_maker_commands.rs` (module) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src/services/tauriMenuMaker.ts` (module) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src/components/tools/MenuMakerToolPanel.tsx` (`MenuMakerToolPanel`) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 
 ## Consequences
 

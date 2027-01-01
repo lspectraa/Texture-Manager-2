@@ -175,7 +175,9 @@ impl BoxPass {
         let n = out.len();
         // Where the whole window lies inside the line, nothing is clamped.
         let whole_first = self.left.min(n);
-        let whole_end = (n + self.left + 1).saturating_sub(self.width).clamp(whole_first, n);
+        let whole_end = (n + self.left + 1)
+            .saturating_sub(self.width)
+            .clamp(whole_first, n);
         for (index, slot) in out.iter_mut().enumerate().take(whole_first) {
             let (lo, hi, outside) = self.window(index, n);
             *slot = self.mean(prefix[hi], prefix[lo], outside);
@@ -247,7 +249,10 @@ fn box_rows_twice(
     edge: f32,
 ) -> Option<(usize, usize, usize, usize)> {
     let (w, h) = (source.width, source.height);
-    let passes = [BoxPass::new(width, first, edge), BoxPass::new(width, second, edge)];
+    let passes = [
+        BoxPass::new(width, first, edge),
+        BoxPass::new(width, second, edge),
+    ];
     // With nothing but zero outside the plane, a row of zeros stays one and is left out.
     let blank_edge = edge.to_bits() == 0;
     let rows: Vec<usize> = (0..h)
@@ -261,7 +266,11 @@ fn box_rows_twice(
             *line = &source.data[y * w..(y + 1) * w];
         }
         running_sums(&lines[..group.len()], w, &mut prefix);
-        for (sums, line) in prefix.chunks_exact(w + 1).zip(between.chunks_exact_mut(w)).take(group.len()) {
+        for (sums, line) in prefix
+            .chunks_exact(w + 1)
+            .zip(between.chunks_exact_mut(w))
+            .take(group.len())
+        {
             passes[0].line(sums, line);
         }
         let mut lines: [&[f32]; LINES_AT_ONCE] = [&[]; LINES_AT_ONCE];
@@ -286,12 +295,20 @@ fn box_rows_twice(
     for &y in &rows {
         let row = &source.data[y * w..(y + 1) * w];
         if let Some(start) = row.iter().position(|value| value.to_bits() != 0) {
-            let end = row.iter().rposition(|value| value.to_bits() != 0).unwrap_or(start);
+            let end = row
+                .iter()
+                .rposition(|value| value.to_bits() != 0)
+                .unwrap_or(start);
             left = left.min(start);
             right = right.max(end + 1);
         }
     }
-    Some((left.saturating_sub(reach), top, (right + reach).min(w), bottom + 1))
+    Some((
+        left.saturating_sub(reach),
+        top,
+        (right + reach).min(w),
+        bottom + 1,
+    ))
 }
 
 /// One box pass down the columns `x0..x1` of `data`, in place. Rows outside `y0..y1` are all
@@ -745,7 +762,10 @@ mod tests {
 
     impl Dice {
         fn roll(&mut self) -> f32 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             ((self.0 >> 40) as f32) / (1u64 << 24) as f32
         }
 
@@ -758,8 +778,18 @@ mod tests {
     /// a blob that touches the rim, and nothing at all.
     fn test_planes(dice: &mut Dice) -> Vec<Plane> {
         const SIZES: [(usize, usize); 12] = [
-            (1, 1), (1, 6), (6, 1), (2, 2), (3, 7), (4, 4), (5, 9), (9, 5), (17, 13), (40, 23),
-            (33, 64), (70, 41),
+            (1, 1),
+            (1, 6),
+            (6, 1),
+            (2, 2),
+            (3, 7),
+            (4, 4),
+            (5, 9),
+            (9, 5),
+            (17, 13),
+            (40, 23),
+            (33, 64),
+            (70, 41),
         ];
         let mut planes = Vec::new();
         for &(w, h) in &SIZES {
@@ -807,7 +837,11 @@ mod tests {
             values.push(dice.roll() * 255.0);
         }
         for value in values {
-            assert_eq!(round_half_up(value).to_bits(), value.round().to_bits(), "{value:e}");
+            assert_eq!(
+                round_half_up(value).to_bits(),
+                value.round().to_bits(),
+                "{value:e}"
+            );
         }
     }
 
@@ -816,7 +850,16 @@ mod tests {
         let mut dice = Dice(17);
         let mut values = vec![0.0f32, -0.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
         // Around the size from which an `f32` has no fraction, and far past it.
-        values.extend([8_388_607.5, -8_388_607.5, 8_388_608.0, -8_388_609.0, 3e9, -3e9, 1e-30, -1e-30]);
+        values.extend([
+            8_388_607.5,
+            -8_388_607.5,
+            8_388_608.0,
+            -8_388_609.0,
+            3e9,
+            -3e9,
+            1e-30,
+            -1e-30,
+        ]);
         for whole in -300..=300i32 {
             let exact = whole as f32;
             let beside = [exact.to_bits().wrapping_sub(1), exact.to_bits() + 1].map(f32::from_bits);
@@ -826,7 +869,11 @@ mod tests {
             values.push((dice.roll() - 0.5) * 20_000.0);
         }
         for value in values {
-            assert_eq!(floor_exact(value).to_bits(), value.floor().to_bits(), "{value:e}");
+            assert_eq!(
+                floor_exact(value).to_bits(),
+                value.floor().to_bits(),
+                "{value:e}"
+            );
         }
     }
 
@@ -865,7 +912,11 @@ mod tests {
         plane.data[80 * 120 + 5] = -0.0;
         for width in [2usize, 3, 7, 12, 29, 60, 200] {
             let fast = tent_blur(&plane, width, 0.0);
-            assert_eq!(bits(&fast), bits(&plain::tent_blur(&plane, width, 0.0)), "width {width}");
+            assert_eq!(
+                bits(&fast),
+                bits(&plain::tent_blur(&plane, width, 0.0)),
+                "width {width}"
+            );
         }
     }
 
@@ -906,7 +957,13 @@ mod tests {
                 let mut slow = seeds.clone();
                 chamfer(&mut seeds);
                 plain::chamfer(&mut slow);
-                assert_eq!(bits(&seeds), bits(&slow), "{} x {}", plane.width, plane.height);
+                assert_eq!(
+                    bits(&seeds),
+                    bits(&slow),
+                    "{} x {}",
+                    plane.width,
+                    plane.height
+                );
             }
             // A few seeds of any value, scattered.
             let mut seeds = Plane::filled(plane.width, plane.height, FAR);

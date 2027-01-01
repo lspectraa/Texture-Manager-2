@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod canvas_tests;
 pub mod color;
 pub mod contracts;
 pub mod convert_to_new_version;
@@ -21,6 +23,9 @@ mod image_decode_tests;
 pub mod image_finish;
 pub mod image_io;
 pub mod mass_fx;
+// ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
+#[cfg(desktop)]
+pub mod menu_maker;
 pub mod menu_recolor;
 pub mod merger;
 pub mod mobile_fs;
@@ -40,9 +45,9 @@ pub mod particle_sprites;
 mod perf_bench;
 pub mod pipeline;
 pub mod plist;
+pub mod plist_assets;
 pub mod png_fast;
 pub mod png_region;
-pub mod plist_assets;
 pub mod porter;
 pub mod progress_throttle;
 pub mod randomizer;
@@ -53,8 +58,8 @@ pub mod shared_file;
 pub mod sheet_jobs;
 pub mod sheet_output;
 pub mod splitter;
-pub mod texture_loader_applied;
 pub mod sprite_index;
+pub mod texture_loader_applied;
 pub mod tree_copy;
 pub mod upscaler;
 pub mod upscaler_sidecar;

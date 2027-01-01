@@ -68,12 +68,17 @@ impl IconFxEdges {
                 bottom: height.saturating_sub(1),
             };
         };
-        let last = (first..height).rev().find(|&y| row_shows(y)).unwrap_or(first);
-        let column_shows = |x: u32| {
-            (first..=last).any(|y| pixels[y as usize * stride + x as usize * 4 + 3] != 0)
-        };
+        let last = (first..height)
+            .rev()
+            .find(|&y| row_shows(y))
+            .unwrap_or(first);
+        let column_shows =
+            |x: u32| (first..=last).any(|y| pixels[y as usize * stride + x as usize * 4 + 3] != 0);
         let left = (0..width).find(|&x| column_shows(x)).unwrap_or(0);
-        let right = (left..width).rev().find(|&x| column_shows(x)).unwrap_or(left);
+        let right = (left..width)
+            .rev()
+            .find(|&x| column_shows(x))
+            .unwrap_or(left);
         Self {
             left,
             top: first,
@@ -126,7 +131,9 @@ static KEPT_ICONS: Mutex<Vec<(String, Arc<KeptSheet>)>> = Mutex::new(Vec::new())
 
 fn kept_icons() -> std::sync::MutexGuard<'static, Vec<(String, Arc<KeptSheet>)>> {
     // An entry is whole before it is put in, so what a thread that panicked left is sound.
-    KEPT_ICONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    KEPT_ICONS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The token of `sprites`: the same for the same names and pictures, whoever sends them.
@@ -139,7 +146,10 @@ fn token_of(sprites: &[IconFxSprite]) -> String {
         }
     }
     let digest = hasher.finalize();
-    digest[..16].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest[..16]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The sprites as pictures, under the names of their frames.
@@ -150,8 +160,9 @@ fn decoded(sprites: &[IconFxSprite]) -> Result<KeptSheet, AppError> {
         .par_iter()
         .map(|sprite| {
             let png = decode_png_data_url(&sprite.png_data_url)?;
-            let image = image::load_from_memory(&png)
-                .map_err(|err| AppError::ParseError(format!("failed to decode png image: {err}")))?;
+            let image = image::load_from_memory(&png).map_err(|err| {
+                AppError::ParseError(format!("failed to decode png image: {err}"))
+            })?;
             Ok((sprite.name.clone(), image.into_rgba8()))
         })
         .collect::<Result<Vec<_>, AppError>>()?;

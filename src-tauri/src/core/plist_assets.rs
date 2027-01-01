@@ -203,9 +203,7 @@ pub fn resolve_image_beside_plist_in(
         return Some(found);
     }
 
-    let root_dict = plist_root
-        .cloned()
-        .or_else(|| load_plist_root(plist_path));
+    let root_dict = plist_root.cloned().or_else(|| load_plist_root(plist_path));
 
     let mut candidates: Vec<String> = Vec::new();
     for stem in plist_stem_candidates(plist_path) {
@@ -244,10 +242,7 @@ pub fn resolve_image_beside_plist_in(
 }
 
 /// User-facing report when [`resolve_image_beside_plist`] returns `None`.
-pub fn diagnose_missing_atlas_image(
-    plist_path: &Path,
-    plist_root: Option<&Dictionary>,
-) -> String {
+pub fn diagnose_missing_atlas_image(plist_path: &Path, plist_root: Option<&Dictionary>) -> String {
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!("Plist: {}", shorten_path_for_display(plist_path)));
 
@@ -295,7 +290,12 @@ pub fn diagnose_missing_atlas_image(
                 ));
             } else {
                 let image_count = names.iter().filter(|name| is_image_filename(name)).count();
-                let preview = names.iter().take(16).cloned().collect::<Vec<_>>().join(", ");
+                let preview = names
+                    .iter()
+                    .take(16)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let suffix = if names.len() > 16 {
                     format!(" (+{} more)", names.len() - 16)
                 } else {
@@ -338,9 +338,7 @@ pub fn diagnose_missing_atlas_image(
         stem_png_tried.join(", ")
     ));
 
-    let root_dict = plist_root
-        .cloned()
-        .or_else(|| load_plist_root(plist_path));
+    let root_dict = plist_root.cloned().or_else(|| load_plist_root(plist_path));
     if let Some(dict) = root_dict.as_ref() {
         let metadata_names = texture_names_from_plist_root(dict);
         if metadata_names.is_empty() {
@@ -497,10 +495,7 @@ fn find_single_image_fallback(
 }
 
 /// Gamesheet PNG beside a plist (same resolution rules, PNG-first stem).
-pub fn resolve_png_beside_plist(
-    plist_path: &Path,
-    plist_root: Option<&Dictionary>,
-) -> PathBuf {
+pub fn resolve_png_beside_plist(plist_path: &Path, plist_root: Option<&Dictionary>) -> PathBuf {
     if let Some(path) = resolve_image_beside_plist(plist_path, plist_root) {
         return path;
     }
@@ -763,10 +758,8 @@ mod tests {
 
     #[test]
     fn diagnose_lists_folder_files_and_stem_png_tried() {
-        let dir = std::env::temp_dir().join(format!(
-            "tm-plist-assets-diagnose-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("tm-plist-assets-diagnose-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("temp dir");
         let plist_path = dir.join("icons-hd.plist");

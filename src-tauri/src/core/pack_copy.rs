@@ -148,6 +148,9 @@ mod tests {
         let staged = StagedFolder::beside_packs(&library.layout).expect("staged");
         fs::write(staged.path().join("a.txt"), "a").expect("file");
         staged.move_to(&packs.join("New")).expect("move");
-        assert_eq!(fs::read(packs.join("New").join("a.txt")).expect("read"), b"a");
+        assert_eq!(
+            fs::read(packs.join("New").join("a.txt")).expect("read"),
+            b"a"
+        );
     }
 }

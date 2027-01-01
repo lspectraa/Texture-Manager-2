@@ -66,7 +66,9 @@ impl DrawingMemory {
     }
 
     fn queue(&self) -> MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Waits until `bytes` are free. They are given back when the result is dropped. More than the
@@ -77,7 +79,10 @@ impl DrawingMemory {
         let ticket = queue.next_ticket;
         queue.next_ticket += 1;
         while queue.now_serving != ticket || queue.used + bytes > self.budget {
-            queue = self.changed.wait(queue).unwrap_or_else(|poisoned| poisoned.into_inner());
+            queue = self
+                .changed
+                .wait(queue)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
         }
         queue.now_serving += 1;
         queue.used += bytes;
@@ -187,6 +192,9 @@ mod tests {
     fn the_estimate_of_a_sheet_counts_what_every_frame_grows_by() {
         assert_eq!(estimated_styled_pixels(0, 0, 50, 50), 0);
         assert_eq!(estimated_styled_pixels(4, 4 * 100 * 100, 0, 0), 40_000);
-        assert_eq!(estimated_styled_pixels(3, 3 * 100 * 100, 20, 300), 3 * 120 * 400);
+        assert_eq!(
+            estimated_styled_pixels(3, 3 * 100 * 100, 20, 300),
+            3 * 120 * 400
+        );
     }
 }

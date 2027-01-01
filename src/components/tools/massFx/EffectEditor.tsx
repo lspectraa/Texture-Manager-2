@@ -22,7 +22,7 @@ import {
   FxPatternFill,
   FxSlider,
 } from "./FxControls";
-import { useFxTool } from "./fxTool";
+import { lightMixed, useFxPage, useFxTool } from "./fxTool";
 
 /**
  * Changes a row. `key` names what is being changed, so that dragging one slider is one undo
@@ -55,6 +55,7 @@ function LightAngle({
   onGlobalLight,
 }: LightProps) {
   const { t } = useTranslation("tools");
+  const page = useFxPage();
   return (
     <>
       <FxSlider
@@ -64,6 +65,7 @@ function LightAngle({
         max={180}
         unit="degrees"
         defaultValue={useGlobalLight ? MASS_FX_STYLE_DEFAULTS.globalLight.angle : defaultAngle}
+        mixed={useGlobalLight ? lightMixed(globalLight.angle, page) : undefined}
         onChange={(next) =>
           useGlobalLight ? onGlobalLight({ ...globalLight, angle: next }) : onAngle(next)
         }
@@ -352,6 +354,7 @@ function BevelEditor({
   const defaults = MASS_FX_EFFECT_DEFAULTS[effect.type];
   const limits = FX_LIMITS[useFxTool()];
   const altitude = effect.useGlobalLight ? globalLight.altitude : effect.altitude;
+  const page = useFxPage();
   return (
     <>
       <FxGroup title={t("massFx.groups.structure")}>
@@ -438,6 +441,7 @@ function BevelEditor({
           defaultValue={
             effect.useGlobalLight ? MASS_FX_STYLE_DEFAULTS.globalLight.altitude : defaults.altitude
           }
+          mixed={effect.useGlobalLight ? lightMixed(globalLight.altitude, page) : undefined}
           onChange={(next) =>
             effect.useGlobalLight
               ? onGlobalLight({ ...globalLight, altitude: next })
@@ -864,6 +868,7 @@ export function BlendingEditor({
   onGlobalLight,
 }: BlendingEditorProps) {
   const { t } = useTranslation("tools");
+  const page = useFxPage();
   const setChannel = (channel: "r" | "g" | "b", on: boolean): void =>
     onChange({ channels: { ...blending.channels, [channel]: on } }, `channel-${channel}`);
   return (
@@ -930,6 +935,7 @@ export function BlendingEditor({
           max={180}
           unit="degrees"
           defaultValue={MASS_FX_STYLE_DEFAULTS.globalLight.angle}
+          mixed={lightMixed(globalLight.angle, page)}
           onChange={(angle) => onGlobalLight({ ...globalLight, angle })}
         />
         <FxSlider
@@ -939,6 +945,7 @@ export function BlendingEditor({
           max={90}
           unit="degrees"
           defaultValue={MASS_FX_STYLE_DEFAULTS.globalLight.altitude}
+          mixed={lightMixed(globalLight.altitude, page)}
           onChange={(altitude) => onGlobalLight({ ...globalLight, altitude })}
         />
       </FxGroup>

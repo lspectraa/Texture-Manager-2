@@ -1,6 +1,7 @@
 import type { AppLocaleResources } from "../../types";
 
 import massFx from "./toolsMassFx";
+import menuMaker from "./toolsMenuMaker";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
@@ -744,6 +745,7 @@ const tools: AppLocaleResources["tools"] = {
     noSelection: "Select a sprite to edit its override.",
   },
   massFx,
+  menuMaker,
 };
 
 export default tools;
