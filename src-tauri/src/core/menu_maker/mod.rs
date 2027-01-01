@@ -31,6 +31,7 @@ pub mod settings;
 pub mod source;
 pub mod styles;
 pub mod svg;
+mod svg_limits;
 pub mod symbols;
 pub mod template;
 pub mod text;

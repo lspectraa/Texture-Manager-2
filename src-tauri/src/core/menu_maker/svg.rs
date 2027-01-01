@@ -5,12 +5,11 @@
 //! link is refused, to a file as well as to a picture inside the SVG, and the crate is built
 //! without its picture decoders.
 
-use std::collections::HashMap;
-
 use image::RgbaImage;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{self, roxmltree};
 
+use super::svg_limits::is_within;
 use crate::core::errors::AppError;
 
 /// What an SVG may be at most.
@@ -19,7 +18,7 @@ pub struct SvgLimits {
     pub max_bytes: usize,
     /// Elements, counting what every `<use>` copies.
     pub max_elements: u32,
-    /// How deep elements may be nested.
+    /// How deep elements may be in each other, counting the `<use>` and the links between them.
     pub max_depth: u32,
 }
 
@@ -94,7 +93,10 @@ impl SvgImage {
                 _ => refuse(NOT_SVG_MESSAGE),
             },
         )?;
-        check_complexity(&document, limits)?;
+        // `usvg` follows the same links, so this comes before it.
+        if !is_within(&document, limits) {
+            return Err(refuse(TOO_COMPLEX_MESSAGE));
+        }
 
         let options = usvg::Options {
             resources_dir: None,
@@ -112,8 +114,14 @@ impl SvgImage {
         if let Some(fonts) = fonts {
             resolvers.font = fonts;
         }
-        let tree = usvg::Tree::from_xmltree(&document, &options, &resolvers)
-            .map_err(|_| refuse(NOT_SVG_MESSAGE))?;
+        let tree =
+            usvg::Tree::from_xmltree(&document, &options, &resolvers).map_err(|err| match err {
+                usvg::Error::ElementsLimitReached
+                | usvg::Error::ParsingFailed(roxmltree::Error::NodesLimitReached) => {
+                    refuse(TOO_COMPLEX_MESSAGE)
+                }
+                _ => refuse(NOT_SVG_MESSAGE),
+            })?;
         Ok(Self { tree })
     }
 
@@ -243,77 +251,6 @@ fn pixmap_to_rgba(pixmap: &Pixmap) -> RgbaImage {
         to.0 = [color.red(), color.green(), color.blue(), color.alpha()];
     }
     image
-}
-
-/// Refuses a document that is nested too deeply or that draws too many elements once every
-/// `<use>` is replaced by what it points to. Ten lines of `<use>` that each copy the one before
-/// twice stand for a thousand elements; thirty stand for a billion.
-fn check_complexity(document: &roxmltree::Document, limits: SvgLimits) -> Result<(), AppError> {
-    let mut by_id: HashMap<&str, roxmltree::Node> = HashMap::new();
-    for node in document.descendants().filter(roxmltree::Node::is_element) {
-        if node.ancestors().count() as u32 > limits.max_depth {
-            return Err(refuse(TOO_COMPLEX_MESSAGE));
-        }
-        if let Some(id) = node.attribute("id") {
-            by_id.entry(id).or_insert(node);
-        }
-    }
-    let mut known: HashMap<roxmltree::NodeId, u64> = HashMap::new();
-    let mut open: Vec<roxmltree::NodeId> = Vec::new();
-    let total = expanded_elements(
-        document.root_element(),
-        &by_id,
-        &mut known,
-        &mut open,
-        u64::from(limits.max_elements),
-    );
-    match total {
-        Some(count) if count <= u64::from(limits.max_elements) => Ok(()),
-        _ => Err(refuse(TOO_COMPLEX_MESSAGE)),
-    }
-}
-
-/// How many elements `node` stands for. `None` once that is over `limit`, or when a `<use>`
-/// leads back to itself.
-fn expanded_elements<'a>(
-    node: roxmltree::Node<'a, 'a>,
-    by_id: &HashMap<&'a str, roxmltree::Node<'a, 'a>>,
-    known: &mut HashMap<roxmltree::NodeId, u64>,
-    open: &mut Vec<roxmltree::NodeId>,
-    limit: u64,
-) -> Option<u64> {
-    if let Some(&count) = known.get(&node.id()) {
-        return Some(count);
-    }
-    if open.contains(&node.id()) {
-        return None;
-    }
-    open.push(node.id());
-    let mut count = 1u64;
-    for child in node.children().filter(roxmltree::Node::is_element) {
-        count = count.checked_add(expanded_elements(child, by_id, known, open, limit)?)?;
-        if count > limit {
-            return None;
-        }
-    }
-    if node.tag_name().name() == "use" {
-        let link = node
-            .attributes()
-            .find(|attribute| attribute.name() == "href")
-            .map(|attribute| attribute.value());
-        if let Some(target) = link
-            .and_then(|link| link.strip_prefix('#'))
-            .and_then(|id| by_id.get(id))
-        {
-            count = count.checked_add(expanded_elements(*target, by_id, known, open, limit)?)?;
-            if count > limit {
-                return None;
-            }
-        }
-    }
-    open.pop();
-    known.insert(node.id(), count);
-    Some(count)
 }
 
 #[cfg(test)]
