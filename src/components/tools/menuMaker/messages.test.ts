@@ -108,6 +108,7 @@ describe("Menu Maker texts", () => {
         `mode.hints.${mode}`,
       ]),
       ...["notInV1", "keepOriginal", "noTemplate", "noArt", "nothingToDraw"].map((reason) => `keep.${reason}`),
+      ...["hue", "saturation", "brightness"].map((slider) => `template.${slider}`),
       ...["none", "horizontal", "vertical", "both"].map((flip) => `symbol.flips.${flip}`),
       ...[100, 200, 300, 400, 500, 600, 700, 800, 900].map((weight) => `label.weights.${weight}`),
       ...["strong", "fair", "weak"].map((match) => `symbols.match.${match}`),

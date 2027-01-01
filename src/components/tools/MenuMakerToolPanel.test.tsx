@@ -189,6 +189,40 @@ async function pickButton(family: string, name: string): Promise<void> {
   await until(`${name} in the inspector`, () => scopeTitle() === name.replace(/\.png$/, ""));
 }
 
+/** The number field of the slider in a setting's row. */
+function sliderField(path: string): HTMLInputElement {
+  const caption = one<HTMLLabelElement>("label.tm-sld-lab", setting(path));
+  const field = document.getElementById(caption.htmlFor);
+  if (!(field instanceof HTMLInputElement)) {
+    throw new Error(`${path} has no number field`);
+  }
+  return field;
+}
+
+/** Types a number into the slider of a setting, as the user does in the field beside it. */
+async function slide(path: string, value: number): Promise<void> {
+  const field = sliderField(path);
+  await type(field, String(value));
+  await act(async () => {
+    field.blur();
+  });
+}
+
+const swatchHex = (path: string): string => text(one(".tm-cp-trigger-hex", setting(path)));
+
+/** Opens the color picker of a setting, types a hex into its field and closes it again. */
+async function pickColor(path: string, hex: string): Promise<void> {
+  await click(one(".tm-cp-trigger", setting(path)));
+  await until("the color picker", () => document.querySelector(".tm-cp-hex-input"));
+  const field = one<HTMLInputElement>(".tm-cp-hex-input");
+  await type(field, hex);
+  await act(async () => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  await click(one(".tm-cp-trigger", setting(path)));
+  await until("the picker to close", () => document.querySelector(".tm-cp-hex-input") === null);
+}
+
 const callsOf = (command: string): Call[] => engine.calls.filter((call) => call.command === command);
 const lastCall = (command: string): Call => {
   const asked = callsOf(command);
@@ -617,6 +651,194 @@ describe("Menu Maker: settings of a scope", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: true, bubbles: true }));
     });
     expect(provenance("symbol.ref")).toBe("inherit");
+  });
+});
+
+// ---- Colors --------------------------------------------------------------------------------------
+
+const TEMPLATE_COLORS = ["template.tint", "template.hue", "template.saturation", "template.brightness"] as const;
+
+describe("Menu Maker: colors", () => {
+  it("tints the template by a hex and changes its hue, saturation and brightness, each a setting", async () => {
+    await render();
+    // All Buttons, on the Template tab. Nothing is said about the template's colors yet.
+    expect(text(one('[data-colors="template"] h4'))).toBe("Template colors");
+    for (const path of TEMPLATE_COLORS) {
+      expect(provenance(path)).toBe("inherit");
+      expect(text(setting(path))).toContain("From Default");
+    }
+    expect(swatchHex("template.tint")).toBe("#FFFFFF");
+    expect(sliderField("template.hue").value).toBe("0");
+
+    await pickColor("template.tint", "#3a7bff");
+    expect(provenance("template.tint")).toBe("set");
+    expect(swatchHex("template.tint")).toBe("#3A7BFF");
+    // The other three are still not said.
+    expect(provenance("template.hue")).toBe("inherit");
+
+    await slide("template.hue", -40);
+    await slide("template.saturation", 25);
+    await slide("template.brightness", -10);
+    for (const path of TEMPLATE_COLORS) {
+      expect(provenance(path)).toBe("set");
+      expect(text(setting(path))).toContain("Set here");
+    }
+    const sent = await projectSent();
+    expect(sent.global.template).toMatchObject({ tint: "#3a7bff", hue: -40, saturation: 0.25, brightness: -0.1 });
+    // The templates themselves are the ones the project had.
+    expect(sent.global.template?.shapes?.circle).toBe("tpl-aqua-circle");
+
+    // The pictures in the grid are asked for with the new colors.
+    await until("the previews", () => {
+      const asked = lastCall("menu_maker_preview").args?.project as MenuMakerProject;
+      return asked.global.template?.brightness === -0.1;
+    });
+
+    // One of them goes back to what weaker scopes give: nothing.
+    await click(button("Hue: Reset", setting("template.hue")));
+    expect(provenance("template.hue")).toBe("inherit");
+    const after = await projectSent();
+    await until("no hue", () => sliderField("template.hue").value === "0");
+    expect(text(setting("template.hue"))).toContain("From Default");
+    expect(after.global.template?.hue).toBeUndefined();
+    expect(after.global.template).toMatchObject({ tint: "#3a7bff", saturation: 0.25, brightness: -0.1 });
+  });
+
+  it("inherits a template color from a weaker scope, overrides it at a button and resets it", async () => {
+    await render();
+    await pickColor("template.tint", "#ff8000");
+    await slide("template.hue", 30);
+    await projectSent();
+
+    await pickButton("main", "GJ_playBtn_001.png");
+    // The button takes both from the whole menu, and says so.
+    await until("the menu's hue", () => sliderField("template.hue").value === "30");
+    expect(provenance("template.hue")).toBe("inherit");
+    expect(text(setting("template.hue"))).toContain("From All Buttons");
+    expect(provenance("template.tint")).toBe("inherit");
+    expect(swatchHex("template.tint")).toBe("#FF8000");
+    expect(text(setting("template.tint"))).toContain("From All Buttons");
+
+    // Its own hue, and no tint at all.
+    await slide("template.hue", -90);
+    expect(provenance("template.hue")).toBe("set");
+    await click(button("Tint: No Tint", setting("template.tint")));
+    expect(provenance("template.tint")).toBe("none");
+    expect(text(setting("template.tint"))).toContain("None, set here");
+    let sent = await projectSent();
+    expect(sent.buttons["GJ_playBtn_001.png"]?.template).toEqual({ hue: -90, tint: { none: true } });
+    expect(sent.global.template).toMatchObject({ tint: "#ff8000", hue: 30 });
+
+    // The whole menu now says how many buttons decide for themselves.
+    await click(button("Back to Main Menu"));
+    await click(scopeRow("global"));
+    await until("every button", () => scopeTitle() === "All Buttons");
+    await until("the stronger scope", () => /1 button gets this from a stronger scope/.test(text(setting("template.hue"))));
+
+    // Reset at the button: the menu's values are back.
+    await pickButton("main", "GJ_playBtn_001.png");
+    await click(button("Hue: Reset", setting("template.hue")));
+    await click(button("Tint: Reset", setting("template.tint")));
+    expect(provenance("template.hue")).toBe("inherit");
+    expect(provenance("template.tint")).toBe("inherit");
+    sent = await projectSent();
+    expect(sent.buttons["GJ_playBtn_001.png"]?.template).toBeUndefined();
+    await until("the menu's hue again", () => sliderField("template.hue").value === "30");
+    expect(swatchHex("template.tint")).toBe("#FF8000");
+  });
+
+  it("says mixed for several buttons with different template colors, and one change reaches them all", async () => {
+    await render();
+    await pickButton("main", "GJ_playBtn_001.png");
+    await slide("template.brightness", 20);
+    await projectSent();
+
+    await click(tile("GJ_garageBtn_001.png"), { ctrlKey: true });
+    expect(scopeTitle()).toBe("2 buttons");
+    await until("the two answers", () => provenance("template.brightness") === "mixed");
+    expect(text(setting("template.brightness"))).toContain("Set here for some buttons");
+    // Neither says anything about the saturation: that is not mixed.
+    expect(provenance("template.saturation")).toBe("inherit");
+
+    await slide("template.brightness", -35);
+    expect(provenance("template.brightness")).toBe("set");
+    const sent = await projectSent();
+    expect(sent.buttons["GJ_playBtn_001.png"]?.template?.brightness).toBe(-0.35);
+    expect(sent.buttons["GJ_garageBtn_001.png"]?.template?.brightness).toBe(-0.35);
+
+    await click(button("Brightness: Reset", setting("template.brightness")));
+    const reset = await projectSent();
+    expect(reset.buttons["GJ_playBtn_001.png"]?.template).toBeUndefined();
+    expect(reset.buttons["GJ_garageBtn_001.png"]?.template).toBeUndefined();
+  });
+
+  it("changes the colors of the buttons in one state only, on request", async () => {
+    await render();
+    const states = all<HTMLElement>('.tm-mm-inspector-head [role="radio"]');
+    await click(states[4]);
+    await slide("template.saturation", -100);
+    expect(provenance("template.saturation")).toBe("set");
+    const sent = await projectSent();
+    expect(sent.global.states?.disabled?.template).toEqual({ saturation: -1 });
+    expect(sent.global.template?.saturation).toBeUndefined();
+
+    // For every state nothing is set here, and the buttons no longer all get the same.
+    await click(all<HTMLElement>('.tm-mm-inspector-head [role="radio"]')[0]);
+    expect(provenance("template.saturation")).toBe("mixed");
+    expect(text(setting("template.saturation"))).toContain("Mixed");
+    // Back in the state that has it, it can be reset.
+    await click(all<HTMLElement>('.tm-mm-inspector-head [role="radio"]')[4]);
+    await click(button("Saturation: Reset", setting("template.saturation")));
+    // What the project already said for that state is all that is left of it.
+    expect((await projectSent()).global.states?.disabled).toEqual({ tint: "#7d8797" });
+  });
+
+  it("colors the symbol by a hex at the scope on screen, or leaves it its own colors", async () => {
+    await render();
+    await click(button("Show the kinds of Round"));
+    await click(scopeRow("kind:round.symbol"));
+    await until("the circles", () => scopeTitle() === "Circle with a symbol");
+    await openTab("symbol");
+    // The whole menu gives white.
+    expect(provenance("tint")).toBe("inherit");
+    expect(swatchHex("tint")).toBe("#FFFFFF");
+    expect(text(setting("tint"))).toContain("From All Buttons");
+
+    await pickColor("tint", "#00e5ff");
+    expect(provenance("tint")).toBe("set");
+    expect(swatchHex("tint")).toBe("#00E5FF");
+    expect((await projectSent()).kinds["round.symbol"]?.tint).toBe("#00e5ff");
+
+    await click(button("Symbol color: Own Colors", setting("tint")));
+    expect(provenance("tint")).toBe("none");
+    expect((await projectSent()).kinds["round.symbol"]?.tint).toEqual({ none: true });
+
+    await click(button("Symbol color: Reset", setting("tint")));
+    expect(provenance("tint")).toBe("inherit");
+    expect((await projectSent()).kinds["round.symbol"]).toBeUndefined();
+  });
+
+  it("undoes and redoes a color, a whole drag of the picker as one step", async () => {
+    await render();
+    const undo = button("Undo");
+    const redo = button("Redo");
+    await slide("template.hue", 60);
+    await pickColor("template.tint", "#ff0066");
+    expect(provenance("template.tint")).toBe("set");
+
+    await click(undo);
+    expect(provenance("template.tint")).toBe("inherit");
+    expect(provenance("template.hue")).toBe("set");
+    await click(undo);
+    expect(provenance("template.hue")).toBe("inherit");
+    expect(undo.disabled).toBe(true);
+    expect((await projectSent()).global.template?.hue).toBeUndefined();
+
+    await click(redo);
+    await click(redo);
+    expect(redo.disabled).toBe(true);
+    expect(swatchHex("template.tint")).toBe("#FF0066");
+    expect((await projectSent()).global.template).toMatchObject({ hue: 60, tint: "#ff0066" });
   });
 });
 

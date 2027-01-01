@@ -349,6 +349,15 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     variantHint: "Qué arte de estado de la plantilla se usa.",
     variantOwn: "El estado propio del botón",
     scale: "Tamaño de la plantilla",
+    colors: "Colores de la plantilla",
+    colorsHint:
+      "El tinte se multiplica sobre la plantilla, como tiñe el juego un sprite: lo blanco toma el color exacto. Después, el tono, la saturación y el brillo cambian los colores que tiene la plantilla.",
+    colorsArt: "Tu propio arte también toma estos colores.",
+    tint: "Tinte",
+    tintNone: "Sin tinte",
+    hue: "Tono",
+    saturation: "Saturación",
+    brightness: "Brillo",
   },
   art: {
     label: "Arte",

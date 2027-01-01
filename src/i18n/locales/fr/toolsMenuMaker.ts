@@ -349,6 +349,15 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     variantHint: "Quel dessin d’état du modèle utiliser.",
     variantOwn: "L’état propre au bouton",
     scale: "Taille du modèle",
+    colors: "Couleurs du modèle",
+    colorsHint:
+      "La coloration est multipliée sur le modèle, comme le jeu colore un sprite : le blanc prend exactement la couleur. La teinte, la saturation et la luminosité changent ensuite les couleurs du modèle.",
+    colorsArt: "Votre propre illustration prend aussi ces couleurs.",
+    tint: "Coloration",
+    tintNone: "Pas de coloration",
+    hue: "Teinte",
+    saturation: "Saturation",
+    brightness: "Luminosité",
   },
   art: {
     label: "Illustration",

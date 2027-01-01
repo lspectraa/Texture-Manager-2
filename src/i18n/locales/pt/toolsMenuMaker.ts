@@ -349,6 +349,15 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     variantHint: "Qual arte de estado do modelo usar.",
     variantOwn: "O estado próprio do botão",
     scale: "Tamanho do modelo",
+    colors: "Cores do modelo",
+    colorsHint:
+      "A coloração é multiplicada sobre o modelo, como o jogo tinge um sprite: o branco fica exatamente com a cor. Depois, a matiz, a saturação e o brilho mudam as cores que o modelo tem.",
+    colorsArt: "A sua própria arte também recebe estas cores.",
+    tint: "Coloração",
+    tintNone: "Sem coloração",
+    hue: "Matiz",
+    saturation: "Saturação",
+    brightness: "Brilho",
   },
   art: {
     label: "Arte",

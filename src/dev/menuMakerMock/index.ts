@@ -63,6 +63,7 @@ import {
   SCHEMES,
   drawButton,
   fxOf,
+  templateColorOf,
   pictureSvg,
   svgUrl,
   symbolMarkup,
@@ -501,6 +502,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       quality,
       template: hasShape ? (tw, th) => templateMarkup(info.shape, info.brand ? SCHEMES.slate : scheme, tw, th) : null,
       templateScale: 1,
+      templateColor: null,
       symbol: showsSymbol ? (x, y, side) => symbolMarkup(svg, set?.background ?? "none", x, y, side, hasShape ? symbolColor : "#dfe8f7") : null,
       symbolScale: 1,
       symbolPadding: hasShape ? 0.06 : 0,
@@ -620,6 +622,12 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       }
       const text = mode === "compose" || mode === "symbolOnly" ? (resolved.labelText.value ?? "") : "";
       const font = resolved.labelFont.value;
+      const templateColor = templateColorOf({
+        tint: resolved.templateTint.value,
+        hue: resolved.templateHue.value ?? 0,
+        saturation: resolved.templateSaturation.value ?? 0,
+        brightness: resolved.templateBrightness.value ?? 0,
+      });
       const drawing = drawButton({
         width: w,
         height: h,
@@ -628,6 +636,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
         quality: request.quality,
         template: base ? (tw, th) => assetMarkup(base, tw, th, variant) : null,
         templateScale: resolved.templateScale.value ?? 1,
+        templateColor,
         symbol,
         symbolScale: resolved.symbolScale.value ?? 1,
         symbolPadding: resolved.symbolPadding.value ?? 0,
@@ -666,6 +675,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
           art: art?.record.id ?? null,
           font: text.trim() ? (font ?? FONTS.defaultFamily) : null,
           label: text.trim() || null,
+          templateRecolored: base !== undefined && templateColor !== null,
           menuFxTemplate: fxOf(resolved.menuFxTemplate).effects.length > 0,
           menuFxSymbol: fxOf(resolved.menuFxSymbol).effects.length > 0,
         },

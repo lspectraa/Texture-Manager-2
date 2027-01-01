@@ -370,6 +370,57 @@ function labelMarkup(label: LabelStyle, slot: MenuMakerSlot, w: number, h: numbe
   );
 }
 
+/** The colors of a template as the engine changes them: a tint, then hue, saturation, brightness. */
+export type TemplateColor = {
+  /** `#rrggbb`, or `null` for no tint. */
+  tint: string | null;
+  /** Degrees. */
+  hue: number;
+  /** -1 to 1. */
+  saturation: number;
+  /** -1 to 1. */
+  brightness: number;
+};
+
+/** `color` when it changes anything, else `null`. */
+export function templateColorOf(color: TemplateColor): TemplateColor | null {
+  const tinted = color.tint !== null && color.tint.toLowerCase() !== "#ffffff";
+  return tinted || color.hue !== 0 || color.saturation !== 0 || color.brightness !== 0 ? color : null;
+}
+
+/**
+ * The template in its changed colors, as an SVG filter. The tint and the brightness are what the
+ * engine does; the turn of the hue and the saturation are the browser's own, which is close.
+ */
+function withTemplateColor(markup: string, color: TemplateColor | null): string {
+  if (!color || markup === "") {
+    return markup;
+  }
+  let parts = "";
+  if (color.tint !== null) {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(color.tint!.slice(at, at + 2), 16) / 255);
+    parts += `<feColorMatrix type="matrix" values="${n(r)} 0 0 0 0  0 ${n(g)} 0 0 0  0 0 ${n(b)} 0 0  0 0 0 1 0"/>`;
+  }
+  if (color.hue !== 0) {
+    parts += `<feColorMatrix type="hueRotate" values="${n(color.hue)}"/>`;
+  }
+  if (color.saturation !== 0) {
+    parts += `<feColorMatrix type="saturate" values="${n(1 + color.saturation)}"/>`;
+  }
+  if (color.brightness !== 0) {
+    // Toward white keeps the slope below one and lifts every channel; toward black only scales.
+    const slope = 1 - Math.abs(color.brightness);
+    const lift = Math.max(color.brightness, 0);
+    const channel = `type="linear" slope="${n(slope)}" intercept="${n(lift)}"`;
+    parts += `<feComponentTransfer><feFuncR ${channel}/><feFuncG ${channel}/><feFuncB ${channel}/></feComponentTransfer>`;
+  }
+  const id = nextId("color");
+  return (
+    `<defs><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${parts}</filter></defs>` +
+    `<g filter="url(#${id})">${markup}</g>`
+  );
+}
+
 export type ButtonDrawing = {
   width: number;
   height: number;
@@ -379,6 +430,8 @@ export type ButtonDrawing = {
   /** The template as markup for the button's box, or `null` for none. */
   template: ((w: number, h: number) => string) | null;
   templateScale: number;
+  /** What is done to the template's colors, or `null` for nothing. */
+  templateColor: TemplateColor | null;
   /** The symbol in a square at `x`, `y` of `side`, or `null` for none. */
   symbol: ((x: number, y: number, side: number) => string) | null;
   symbolScale: number;
@@ -415,6 +468,7 @@ export function drawButton(drawing: ButtonDrawing): { svg: string; width: number
       scale === 1
         ? inner
         : `<g transform="translate(${n((w * (1 - scale)) / 2)} ${n((h * (1 - scale)) / 2)}) scale(${n(scale)})">${inner}</g>`;
+    template = withTemplateColor(template, drawing.templateColor);
   }
 
   let top = "";

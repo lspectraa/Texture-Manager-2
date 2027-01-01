@@ -347,6 +347,15 @@ const menuMaker = {
     variantHint: "Which state's art of the template to use.",
     variantOwn: "The button's own state",
     scale: "Template size",
+    colors: "Template colors",
+    colorsHint:
+      "The tint is multiplied into the template, the way the game tints a sprite: white takes the color exactly. Hue, saturation and brightness then change the colors the template has.",
+    colorsArt: "Your own artwork takes these colors too.",
+    tint: "Tint",
+    tintNone: "No Tint",
+    hue: "Hue",
+    saturation: "Saturation",
+    brightness: "Brightness",
   },
   art: {
     label: "Artwork",

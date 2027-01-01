@@ -72,6 +72,10 @@ function button(
     template: got<string>(null),
     templateVariant: got<MenuMakerButtonState>(null),
     templateScale: got(1),
+    templateTint: got<string>(null),
+    templateHue: got<number>(null),
+    templateSaturation: got<number>(null),
+    templateBrightness: got<number>(null),
     symbolSet: got("phosphor"),
     symbol: got("preset", { layer: "preset", level: "sprite" }),
     symbolScale: got(1),
@@ -450,6 +454,27 @@ describe("Menu Maker provenance", () => {
       symbolScale: got(1.2, { layer: "kind", id: "round.symbol" }),
     });
     expect(menuMakerStrongestSource(changed, menu)).toEqual({ layer: "group", id: "low", name: "Low" });
+  });
+
+  it("treats the colors of a template as settings: written, counted and looked at for their source", () => {
+    let layer = writeMenuMakerSetting({}, ["template", "tint"], "#3a7bff");
+    layer = writeMenuMakerSetting(layer, ["template", "hue"], -40);
+    layer = writeMenuMakerSetting(layer, ["template", "brightness"], MENU_MAKER_NONE);
+    expect(layer).toEqual({ template: { tint: "#3a7bff", hue: -40, brightness: MENU_MAKER_NONE } });
+    expect(countMenuMakerSettings(layer)).toBe(3);
+    expect(readMenuMakerSetting(layer, ["template", "saturation"])).toBeUndefined();
+    // Reset one by one, the layer says nothing again.
+    layer = writeMenuMakerSetting(layer, ["template", "tint"], undefined);
+    layer = writeMenuMakerSetting(layer, ["template", "hue"], undefined);
+    expect(writeMenuMakerSetting(layer, ["template", "brightness"], undefined)).toEqual({});
+
+    // A button whose only setting from the user is a color of its template counts as changed.
+    const menu = project({ groups });
+    for (const field of ["templateTint", "templateHue", "templateSaturation", "templateBrightness"] as const) {
+      const value = field === "templateTint" ? got("#ff8000", { layer: "button" }) : got(0.2, { layer: "button" });
+      const recolored = button("c.png", "round.symbol", "round", { [field]: value });
+      expect(menuMakerStrongestSource(recolored, menu), field).toEqual({ layer: "button" });
+    }
   });
 });
 

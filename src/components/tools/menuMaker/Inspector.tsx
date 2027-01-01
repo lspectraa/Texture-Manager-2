@@ -53,9 +53,41 @@ const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 const DEFAULTS = {
   symbolSet: "phosphor",
   tint: "#ffffff",
+  /** White multiplies by one: a template that no scope tints. */
+  templateTint: "#ffffff",
   labelColor: "#ffffff",
   labelWeight: 700,
 } as const;
+/**
+ * The sliders of a template's colors, in the order the engine applies them after the tint
+ * (`raster.rs`). `factor` is what the slider shows for 1 of the engine's unit.
+ */
+const TEMPLATE_COLOR_SLIDERS: readonly {
+  key: "hue" | "saturation" | "brightness";
+  min: number;
+  max: number;
+  unit: "degrees" | "percent";
+  factor: number;
+  read: (button: MenuMakerResolvedButton) => MenuMakerResolved<number>;
+}[] = [
+  { key: "hue", min: -180, max: 180, unit: "degrees", factor: 1, read: (button) => button.templateHue },
+  {
+    key: "saturation",
+    min: -100,
+    max: 100,
+    unit: "percent",
+    factor: 100,
+    read: (button) => button.templateSaturation,
+  },
+  {
+    key: "brightness",
+    min: -100,
+    max: 100,
+    unit: "percent",
+    factor: 100,
+    read: (button) => button.templateBrightness,
+  },
+];
 /** What "Add outline" and "Add shadow" start with, in fractions of the letter height. */
 const NEW_STROKE: MenuMakerLabelStroke = { color: "#000000", width: 0.08 };
 const NEW_SHADOW: MenuMakerLabelShadow = { color: "#000000", opacity: 0.5, offset: [0, 0.06], blur: 0.05 };
@@ -340,6 +372,36 @@ function TemplateTab() {
             </button>
           </Pick>
         </SettingRow>
+      ) : null}
+      {shapes.length > 0 || wantsArt ? (
+        <section className="tm-mm-colors" data-colors="template" aria-label={t("menuMaker.template.colors")}>
+          <h4 className="tm-mm-subhead">{t("menuMaker.template.colors")}</h4>
+          <p className="tm-mm-hint">
+            {t("menuMaker.template.colorsHint")}
+            {wantsArt ? ` ${t("menuMaker.template.colorsArt")}` : ""}
+          </p>
+          <ColorSetting
+            label={t("menuMaker.template.tint")}
+            path={["template", "tint"]}
+            provenance={provenance<string>(["template", "tint"], (button) => button.templateTint)}
+            fallback={DEFAULTS.templateTint}
+            allowNone
+            noneLabel={t("menuMaker.template.tintNone")}
+          />
+          {TEMPLATE_COLOR_SLIDERS.map((slider) => (
+            <NumberSetting
+              key={slider.key}
+              label={t(`menuMaker.template.${slider.key}`)}
+              path={["template", slider.key]}
+              provenance={provenance<number>(["template", slider.key], slider.read)}
+              min={slider.min}
+              max={slider.max}
+              unit={slider.unit}
+              factor={slider.factor}
+              fallback={0}
+            />
+          ))}
+        </section>
       ) : null}
       {editState ? <p className="tm-mm-hint">{t("menuMaker.inspector.stateNote")}</p> : null}
     </>

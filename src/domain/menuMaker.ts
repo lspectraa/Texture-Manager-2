@@ -244,6 +244,14 @@ export interface MenuMakerTemplateSettings {
   /** The state whose template art is used, instead of the button's own. */
   variant?: MenuMakerSetting<MenuMakerButtonState>;
   scale?: MenuMakerSetting<number>;
+  /** Multiplied into the template's colors, as the game tints a sprite. None: no tint. */
+  tint?: MenuMakerSetting<MenuMakerColor>;
+  /** Degrees the template's colors are turned around the color wheel, -180 to 180. */
+  hue?: MenuMakerSetting<number>;
+  /** -1 (gray) to 1. */
+  saturation?: MenuMakerSetting<number>;
+  /** -1 (black) to 1 (white). */
+  brightness?: MenuMakerSetting<number>;
 }
 
 export interface MenuMakerSymbolSettings {
@@ -489,6 +497,12 @@ export interface MenuMakerResolvedButton {
   template: MenuMakerResolved<string>;
   templateVariant: MenuMakerResolved<MenuMakerButtonState>;
   templateScale: MenuMakerResolved<number>;
+  /** No value: the template is not tinted. */
+  templateTint: MenuMakerResolved<MenuMakerColor>;
+  /** No value for these three: the template's colors are not changed. */
+  templateHue: MenuMakerResolved<number>;
+  templateSaturation: MenuMakerResolved<number>;
+  templateBrightness: MenuMakerResolved<number>;
   symbolSet: MenuMakerResolved<string>;
   symbol: MenuMakerResolved<MenuMakerSymbolRef>;
   symbolScale: MenuMakerResolved<number>;
@@ -626,6 +640,8 @@ export interface MenuMakerUsed {
   art: string | null;
   font: string | null;
   label: string | null;
+  /** The colors of the template, or of the custom art, were changed. */
+  templateRecolored: boolean;
   menuFxTemplate: boolean;
   menuFxSymbol: boolean;
 }

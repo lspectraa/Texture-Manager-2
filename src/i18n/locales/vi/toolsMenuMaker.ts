@@ -349,6 +349,15 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     variantHint: "Dùng hình trạng thái nào của mẫu.",
     variantOwn: "Trạng thái riêng của nút",
     scale: "Kích thước mẫu",
+    colors: "Màu của mẫu",
+    colorsHint:
+      "Màu nhuộm được nhân vào mẫu, giống cách trò chơi nhuộm một sprite: phần trắng nhận đúng màu đó. Sau đó, sắc độ, độ bão hòa và độ sáng thay đổi các màu mẫu đang có.",
+    colorsArt: "Hình vẽ của bạn cũng nhận các màu này.",
+    tint: "Màu nhuộm",
+    tintNone: "Không nhuộm",
+    hue: "Sắc độ",
+    saturation: "Độ bão hòa",
+    brightness: "Độ sáng",
   },
   art: {
     label: "Hình vẽ",

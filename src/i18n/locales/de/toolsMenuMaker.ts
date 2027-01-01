@@ -349,6 +349,15 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     variantHint: "Welche Zustandsgrafik der Vorlage verwendet wird.",
     variantOwn: "Der eigene Zustand des Buttons",
     scale: "Größe der Vorlage",
+    colors: "Farben der Vorlage",
+    colorsHint:
+      "Die Tönung wird auf die Vorlage multipliziert, so wie das Spiel ein Sprite tönt: Weiß nimmt die Farbe genau an. Farbton, Sättigung und Helligkeit ändern danach die Farben, die die Vorlage hat.",
+    colorsArt: "Deine eigene Grafik nimmt diese Farben auch an.",
+    tint: "Tönung",
+    tintNone: "Keine Tönung",
+    hue: "Farbton",
+    saturation: "Sättigung",
+    brightness: "Helligkeit",
   },
   art: {
     label: "Grafik",

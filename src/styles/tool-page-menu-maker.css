@@ -914,6 +914,26 @@
   padding: 10px 10px 14px;
 }
 
+/* The colors of a part: a title, what they do, then one setting each. The title keeps a
+   little air above it when the group is scrolled to the top of the inspector. */
+[data-shell] .tm-mm-colors {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 6px;
+  scroll-margin-top: 6px;
+}
+[data-shell] .tm-mm-colors > .tm-mm-subhead {
+  margin-top: 0;
+  padding: 0 3px;
+}
+[data-shell] .tm-mm-colors > .tm-mm-hint {
+  padding: 0 3px;
+}
+
 /* One setting: its control, then where the value comes from. */
 [data-shell] .tm-mm-set {
   position: relative;
