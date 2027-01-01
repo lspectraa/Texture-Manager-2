@@ -1,0 +1,221 @@
+/**
+ * Pictures of the Menu Maker screen, for reviews and release notes. Not a test of anything:
+ * it runs only when TM2_MENU_MAKER_SHOTS names the folder to write into.
+ *
+ *   TM2_MENU_MAKER_SHOTS=/some/folder npx playwright test e2e/menu-maker.screenshots.spec.ts
+ *
+ * Everything on the pictures comes from the stand-in engine (see `menuMaker.ts`): templates and
+ * "original" buttons are drawn in code, and no art of the game is read or shown.
+ */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { test, type Page } from "@playwright/test";
+import {
+  bar,
+  dialog,
+  fxRow,
+  inspector,
+  inspectorTab,
+  openMenuMaker,
+  previewsDrawn,
+  scopeRow,
+  setting,
+  tile,
+} from "./menuMaker";
+
+const OUT = process.env.TM2_MENU_MAKER_SHOTS ?? "";
+
+test.describe("Menu Maker screenshots", () => {
+  test.skip(OUT === "", "set TM2_MENU_MAKER_SHOTS to a folder to take the pictures");
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  test.setTimeout(120_000);
+
+  test.beforeAll(() => {
+    mkdirSync(OUT, { recursive: true });
+  });
+
+  /** The pointer off the buttons, the pictures drawn, then the picture. */
+  const shot = async (page: Page, name: string): Promise<void> => {
+    const size = page.viewportSize() ?? { width: 1440, height: 900 };
+    await page.mouse.move(Math.round(size.width / 2), size.height - 122);
+    const dialogs = await page.locator("[data-menu-maker-dialog]").count();
+    if (dialogs === 0 && (await page.locator(".tm-mm-tile").count()) > 0) {
+      await previewsDrawn(page);
+    }
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(OUT, `${name}.png`) });
+  };
+
+  const pickButton = async (page: Page, family: string, name: string): Promise<void> => {
+    await scopeRow(page, `family:${family}`).click();
+    await tile(page, name).click();
+  };
+
+  test("the main screen and its scopes", async ({ page }) => {
+    await openMenuMaker(page);
+    await shot(page, "01-main-global-1440x900");
+
+    await page.getByRole("button", { name: "Show the kinds of Round" }).click();
+    await scopeRow(page, "family:round").click();
+    await shot(page, "02-family-scope");
+    await scopeRow(page, "kind:round.symbol").click();
+    await shot(page, "03-kind-scope");
+    await scopeRow(page, "group:group-1").click();
+    await shot(page, "04-group-scope");
+  });
+
+  test("one button with its own settings", async ({ page }) => {
+    await openMenuMaker(page);
+    await pickButton(page, "main", "GJ_playBtn_001.png");
+    await inspectorTab(page, "Symbol").click();
+    await shot(page, "05-button-overrides-symbol-tab");
+    await inspectorTab(page, "Template").click();
+    await shot(page, "06-button-provenance-template-tab");
+
+    // Several buttons at once: what differs between them says "mixed".
+    await tile(page, "GJ_garageBtn_001.png").click({ modifiers: ["Control"] });
+    await tile(page, "GJ_creatorBtn_001.png").click({ modifiers: ["Control"] });
+    await inspectorTab(page, "Symbol").click();
+    await shot(page, "07-several-buttons-mixed");
+  });
+
+  test("Menu FX for the template and for the symbol", async ({ page }) => {
+    await openMenuMaker(page);
+    await pickButton(page, "main", "GJ_playBtn_001.png");
+    await inspectorTab(page, "Menu FX").click();
+    await shot(page, "08-menu-fx-template-stack");
+    await fxRow(page, "stroke").locator(".tm-fx-row-name").click();
+    await shot(page, "09-menu-fx-template-effect-open");
+
+    await inspector(page).getByRole("radio", { name: /^Symbol/ }).click();
+    await shot(page, "10-menu-fx-symbol-stack");
+    await fxRow(page, "dropShadow").locator(".tm-fx-row-name").click();
+    await shot(page, "11-menu-fx-symbol-effect-open");
+
+    await inspector(page).getByRole("button", { name: /Saved Styles/ }).click();
+    await dialog(page, "styles").waitFor();
+    await shot(page, "12-saved-styles-library");
+  });
+
+  test("the symbol picker", async ({ page }) => {
+    await openMenuMaker(page);
+    await pickButton(page, "main", "GJ_playBtn_001.png");
+    await inspectorTab(page, "Symbol").click();
+    await setting(page, "symbol.ref").getByRole("button", { name: /^Choose/ }).click();
+    const picker = dialog(page, "symbols");
+    await picker.locator("[data-symbol]").first().waitFor();
+    await shot(page, "13-symbol-picker");
+
+    await picker.locator('[data-set="tabler"]').click();
+    await picker.getByPlaceholder("Search symbols").fill("star");
+    await picker.locator("[data-symbol]").first().click();
+    await shot(page, "14-symbol-picker-search-in-one-set");
+
+    await picker.locator('[data-set="mine"]').click();
+    await shot(page, "15-symbol-picker-my-symbols");
+  });
+
+  test("the template library", async ({ page }) => {
+    await openMenuMaker(page);
+    await bar(page).getByRole("button", { name: /^Library/ }).click();
+    const library = dialog(page, "library");
+    await library.locator("[data-asset]").first().waitFor();
+    await shot(page, "16-template-library");
+    await library.locator('[data-asset="tpl-aqua-circle"]').click();
+    await shot(page, "17-template-library-edit-template");
+    await library.locator('[data-asset="tpl-found-circle"]').click();
+    await library.locator(".tm-mm-credit").scrollIntoViewIfNeeded();
+    await shot(page, "18-template-library-who-made-it");
+
+    await library.getByRole("button", { name: /^Add Pictures/ }).click();
+    await shot(page, "19-template-library-import");
+  });
+
+  test("text on a button and the fonts", async ({ page }) => {
+    await openMenuMaker(page);
+    await pickButton(page, "main", "GJ_dailyBtn_001.png");
+    await inspectorTab(page, "Text").click();
+    await shot(page, "20-text-label-controls");
+    await inspector(page).locator(".tm-mm-inspector-body").evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await shot(page, "21-text-label-outline-and-shadow");
+    await setting(page, "label.font").getByRole("button", { name: /^Choose/ }).click();
+    await dialog(page, "fonts").waitFor();
+    await shot(page, "22-font-picker");
+  });
+
+  test("Geode mods as a source", async ({ page }) => {
+    await openMenuMaker(page);
+    await bar(page).getByRole("button", { name: /Game Menu/ }).click();
+    const source = dialog(page, "source");
+    await source.locator('[data-section="geode"] input[type="checkbox"]').check({ force: true });
+    await source.getByText("geode.loader").waitFor();
+    await shot(page, "23-geode-source-mode");
+    await source.getByRole("button", { name: "Done" }).click();
+    await scopeRow(page, "family:geode").click();
+    await shot(page, "24-geode-buttons");
+  });
+
+  test("a run, its result and the credits", async ({ page }) => {
+    await openMenuMaker(page);
+    await bar(page).getByRole("button", { name: /^Credits/ }).click();
+    const credits = dialog(page, "credits");
+    await credits.getByText("CREDITS.txt").first().waitFor();
+    await shot(page, "25-credits-this-pack");
+    await credits.getByRole("tab", { name: "Symbol Sets" }).click();
+    await shot(page, "26-credits-symbol-sets");
+    await page.keyboard.press("Escape");
+
+    await bar(page).getByRole("button", { name: /^Generate/ }).click();
+    const run = dialog(page, "generate");
+    await shot(page, "27-generate-options");
+    await run.getByRole("button", { name: "Generate", exact: true }).click();
+    await run.getByRole("progressbar").waitFor();
+    await page.waitForTimeout(700);
+    await shot(page, "28-generate-progress");
+    await run.getByRole("button", { name: "Open Folder" }).waitFor({ timeout: 60_000 });
+    await shot(page, "29-generate-result-with-warnings");
+  });
+
+  test("projects and the start screen", async ({ page }) => {
+    await openMenuMaker(page, { project: null });
+    await shot(page, "30-start-screen");
+    await page.getByTestId("menu-maker").getByRole("button", { name: "Start a Project" }).click();
+    const projects = dialog(page, "projects");
+    await projects.getByPlaceholder("My menu").fill("Neon Menu");
+    // The stand-in's folder dialog answers with a pack folder.
+    await projects.getByRole("button", { name: /^Choose Folder/ }).click();
+    await projects.getByText(/menu sheets found/).waitFor();
+    await shot(page, "31-new-project");
+    await projects.getByRole("tab", { name: "Open" }).click();
+    await projects.locator("[data-project]").first().waitFor();
+    await shot(page, "32-open-project");
+    await projects.getByRole("tab", { name: "Presets" }).click();
+    await shot(page, "33-presets");
+  });
+
+  test.describe("at 1280 by 800", () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("the main screen and one button", async ({ page }) => {
+      await openMenuMaker(page);
+      await shot(page, "34-main-global-1280x800");
+      await pickButton(page, "main", "GJ_playBtn_001.png");
+      await inspectorTab(page, "Menu FX").click();
+      await fxRow(page, "stroke").locator(".tm-fx-row-name").click();
+      await shot(page, "35-button-menu-fx-1280x800");
+      await bar(page).getByRole("button", { name: /^Library/ }).click();
+      await dialog(page, "library").locator('[data-asset="tpl-aqua-circle"]').click();
+      await shot(page, "36-template-library-1280x800");
+    });
+  });
+
+  test("the light theme", async ({ page }) => {
+    await openMenuMaker(page);
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await pickButton(page, "main", "GJ_playBtn_001.png");
+    await inspectorTab(page, "Symbol").click();
+    await shot(page, "37-light-theme");
+  });
+});

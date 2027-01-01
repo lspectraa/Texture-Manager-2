@@ -38,6 +38,10 @@ node_modules/*
 /blob-report/
 /playwright/.cache/
 e2e/*
+# Menu Maker's specs are kept; anything else in e2e/ stays local.
+!e2e/menuMaker.ts
+!e2e/menu-maker.spec.ts
+!e2e/menu-maker.screenshots.spec.ts
 
 # Tauri updater private keys must never be committed
 *.key

@@ -1,6 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 1420;
+// 1420 is the port `npm run dev` and the desktop app use. On a machine where another checkout
+// already serves it, TM2_E2E_PORT starts this checkout's own dev server on another port.
+const DEFAULT_PORT = 1420;
+const PORT = Number(process.env.TM2_E2E_PORT) || DEFAULT_PORT;
 const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -16,7 +19,7 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
   },
   webServer: {
-    command: "npm run dev",
+    command: PORT === DEFAULT_PORT ? "npm run dev" : `npm run dev -- --port ${PORT} --strictPort`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
