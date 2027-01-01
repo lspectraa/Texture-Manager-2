@@ -1,4 +1,5 @@
 import massFx from "./toolsMassFx";
+import menuMaker from "./toolsMenuMaker";
 
 const tools = {
   common: {
@@ -722,6 +723,7 @@ const tools = {
     noSelection: "Select a sprite to edit its override.",
   },
   massFx,
+  menuMaker,
 } as const;
 
 export default tools;

@@ -22,6 +22,7 @@ import "./styles/color-picker.css";
 import "./styles/tool-page-batch.css";
 import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";
+import "./styles/tool-page-menu-maker.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
@@ -63,6 +64,7 @@ import {
   GlowMakerToolPanel,
   IconEditorToolPanel,
   MassFxToolPanel,
+  MenuMakerToolPanel,
   MenuRecolorToolPanel,
   PackInstallerMetadataSidebar,
   ParticleEditorToolPanel,
@@ -1074,9 +1076,11 @@ function App({ initialSettings }: AppProps) {
   const isSettings = selectedTool === "settings";
   const isAbout = selectedTool === "about";
   const isGeodeButtons = selectedTool === "geodeButtons";
+  // Menu Maker is a workspace of its own: no batch run, no report rail (ADR-003).
+  const isMenuMaker = selectedTool === "menuMaker";
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
-    !isIconEditor && !isParticleEditor && !isHome && !isSettings && !isAbout;
+    !isIconEditor && !isParticleEditor && !isMenuMaker && !isHome && !isSettings && !isAbout;
   // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
   const showRunAction = isToolPanel && !isPackInstaller;
   const showOperationAndReport =
@@ -1084,6 +1088,7 @@ function App({ initialSettings }: AppProps) {
     !isParticleEditor &&
     !isHome &&
     !isGeodeButtons &&
+    !isMenuMaker &&
     !isSettings &&
     !isAbout &&
     !isPackInstaller;
@@ -1502,6 +1507,8 @@ function App({ initialSettings }: AppProps) {
             geometryDashFound={appSettings.geometryDashFound}
           />
         );
+      case "menuMaker":
+        return <MenuMakerToolPanel geometryDashFound={appSettings.geometryDashFound} />;
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1882,7 +1889,7 @@ function App({ initialSettings }: AppProps) {
   const chromePage: ChromePageId | null = isHome ? null : (selectedTool as ChromePageId);
   const chromeAccent = chromePage ? toolChromeMeta(chromePage).accent : "sky";
   const pcWorkspace =
-    isIconEditor || isParticleEditor || isGeodeButtons || selectedTool === "menuRecolor";
+    isIconEditor || isParticleEditor || isGeodeButtons || isMenuMaker || selectedTool === "menuRecolor";
   // Plain value (computed after the early returns, so no hook here).
   const lastRunSummary =
     report && reportTool === selectedTool

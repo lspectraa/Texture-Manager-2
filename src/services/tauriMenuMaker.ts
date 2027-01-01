@@ -43,6 +43,7 @@ import type {
   MenuMakerStoreKind,
 } from "../domain/menuMaker";
 import { invokeErrorMessage } from "../utils/invokeErrorMessage";
+import { menuMakerDevMock } from "./menuMakerDevMock";
 import { isTauriRuntime } from "./tauriOperations";
 
 export type MenuMakerAnswer<T> =
@@ -59,10 +60,14 @@ const ask = async <T>(
   command: string,
   args?: Record<string, unknown>,
 ): Promise<MenuMakerAnswer<T>> => {
-  if (!isTauriRuntime()) {
-    return { ok: false, unavailable: true, error: "" };
-  }
   try {
+    if (!isTauriRuntime()) {
+      // A development build opened in a browser with `?menuMakerMock` has a stand-in engine.
+      const mock = await menuMakerDevMock();
+      return mock
+        ? { ok: true, value: (await mock.invoke(command, args)) as T }
+        : { ok: false, unavailable: true, error: "" };
+    }
     return { ok: true, value: await invoke<T>(command, args) };
   } catch (err) {
     return { ok: false, unavailable: false, error: invokeErrorMessage(err, String(err)) };
@@ -209,7 +214,16 @@ export const generateMenuMakerPack = async (
   onProgress?: (progress: MenuMakerGenerateProgress) => void,
 ): Promise<MenuMakerAnswer<MenuMakerGenerateReport>> => {
   if (!isTauriRuntime()) {
-    return { ok: false, unavailable: true, error: "" };
+    const mock = await menuMakerDevMock();
+    if (!mock) {
+      return { ok: false, unavailable: true, error: "" };
+    }
+    try {
+      const report = await mock.generate({ request }, (progress) => onProgress?.(progress));
+      return { ok: true, value: report as MenuMakerGenerateReport };
+    } catch (err) {
+      return { ok: false, unavailable: false, error: invokeErrorMessage(err, String(err)) };
+    }
   }
   const unlisten = await listen<MenuMakerGenerateProgress>(MENU_MAKER_PROGRESS_EVENT, (event) => {
     onProgress?.(event.payload);

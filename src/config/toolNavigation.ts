@@ -5,6 +5,7 @@ import {
   Image,
   Layers,
   Layers2,
+  LayoutGrid,
   Maximize2,
   PackageOpen,
   RefreshCw,
@@ -28,6 +29,7 @@ export type AppToolId =
   | "convertToNewVersion"
   | "geodeButtons"
   | "menuRecolor"
+  | "menuMaker"
   | "texturePackInstaller"
   | "particleEditor"
   | "upscaler";
@@ -89,6 +91,13 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         shortLabel: "tools.menuRecolor.shortLabel",
         description: "tools.menuRecolor.description",
         icon: Palette,
+      },
+      {
+        id: "menuMaker",
+        label: "tools.menuMaker.label",
+        shortLabel: "tools.menuMaker.shortLabel",
+        description: "tools.menuMaker.description",
+        icon: LayoutGrid,
       },
       {
         id: "particleEditor",
@@ -205,14 +214,17 @@ export function isUpcomingTool(toolId: AppToolId): boolean {
 }
 
 // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
+// ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
 /**
  * Tools omitted from the mobile shell.
  * - `upscaler`: desktop Vulkan sidecars
  * - `convertToNewVersion`: needs Geometry Dash `Resources` (not accessible on Android)
+ * - `menuMaker`: its engine (SVG and text drawing, system fonts) is not compiled for Android
  */
 const DESKTOP_ONLY_TOOLS: ReadonlySet<AppToolId> = new Set([
   "upscaler",
   "convertToNewVersion",
+  "menuMaker",
 ]);
 
 export function isDesktopOnlyTool(toolId: AppToolId): boolean {

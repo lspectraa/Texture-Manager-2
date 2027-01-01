@@ -42,6 +42,12 @@ export const TOOL_EMBLEM_MARKUP: Record<ToolEmblemId, string> = {
 <path d="M120 52 A68 68 0 0 1 188 120" stroke="currentColor" stroke-width="1.1" opacity=".7"/>
 <circle cx="120" cy="120" r="6" fill="currentColor" opacity=".7"/>
 </svg>`,
+  menuMaker: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+<rect x="44" y="44" width="152" height="152" rx="40" stroke="currentColor" stroke-width=".8" opacity=".55"/>
+<rect x="64" y="64" width="112" height="112" rx="28" stroke="currentColor" stroke-width=".6" stroke-dasharray="3 6" opacity=".45"/>
+<path d="M120 84 L130 108 L156 110 L136 127 L142 152 L120 139 L98 152 L104 127 L84 110 L110 108 Z" stroke="currentColor" stroke-width="1.1" opacity=".8"/>
+<circle cx="120" cy="120" r="104" stroke="currentColor" stroke-width=".6" opacity=".3"/>
+</svg>`,
   particleEditor: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
 <circle cx="120" cy="120" r="8" fill="currentColor"/>
 <circle cx="92" cy="96" r="4" fill="currentColor" opacity=".8"/>

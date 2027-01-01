@@ -117,6 +117,11 @@ const navigation = {
       shortLabel: "Recolor",
       description: "Recolor menu sprites with hue bands.",
     },
+    menuMaker: {
+      label: "Menu Maker",
+      shortLabel: "Menu Maker",
+      description: "Make menu buttons from your templates and symbols.",
+    },
     particleEditor: {
       label: "Particle Editor",
       shortLabel: "Particles",

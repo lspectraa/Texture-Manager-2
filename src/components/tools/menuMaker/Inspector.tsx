@@ -1,0 +1,798 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import {
+  MENU_MAKER_PRESET_SYMBOL,
+  type MenuMakerButtonMode,
+  type MenuMakerButtonState,
+  type MenuMakerFlip,
+  type MenuMakerFonts,
+  type MenuMakerLabelShadow,
+  type MenuMakerLabelStroke,
+  type MenuMakerResolved,
+  type MenuMakerResolvedButton,
+  type MenuMakerShape,
+  type MenuMakerSymbolRef,
+} from "../../../domain/menuMaker";
+import {
+  MENU_MAKER_TEMPLATE_SHAPES,
+  menuMakerProvenance,
+  menuMakerSymbolWords,
+  parseMenuMakerSymbolRef,
+  type MenuMakerProvenance,
+  type MenuMakerSettingPath,
+} from "../../../domain/menuMakerScopes";
+import { getMenuMakerFonts } from "../../../services/tauriMenuMaker";
+import { SegmentedControl, TabsB, ToolSelectField } from "../layout";
+import { FxSlider } from "../massFx/FxControls";
+import { MenuFxSection } from "./MenuFxSection";
+import {
+  ColorField,
+  ColorSetting,
+  NumberSetting,
+  SelectSetting,
+  SettingRow,
+  assetName,
+  kindName,
+  scopeTitle,
+} from "./parts";
+import { useMenuMaker } from "./studio";
+import { AssetThumb, BundledSymbol } from "./thumbs";
+
+export type InspectorTab = "template" | "symbol" | "label" | "menuFx";
+const TABS: readonly InspectorTab[] = ["template", "symbol", "label", "menuFx"];
+
+const MODES: readonly MenuMakerButtonMode[] = ["compose", "baseOnly", "symbolOnly", "keepOriginal", "customArt"];
+const STATES: readonly MenuMakerButtonState[] = ["normal", "on", "off", "disabled", "mod"];
+const FLIPS: readonly MenuMakerFlip[] = ["none", "horizontal", "vertical", "both"];
+const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
+
+/** What the engine uses when no scope says anything (`resolver.rs`). */
+const DEFAULTS = {
+  symbolSet: "phosphor",
+  tint: "#ffffff",
+  labelColor: "#ffffff",
+  labelWeight: 700,
+} as const;
+/** What "Add outline" and "Add shadow" start with, in fractions of the letter height. */
+const NEW_STROKE: MenuMakerLabelStroke = { color: "#000000", width: 0.08 };
+const NEW_SHADOW: MenuMakerLabelShadow = { color: "#000000", opacity: 0.5, offset: [0, 0.06], blur: 0.05 };
+/** The sliders of a label's shadow, in percent of the letter height (the opacity in percent). */
+const SHADOW_SLIDERS: readonly {
+  key: "shadowOpacity" | "shadowX" | "shadowY" | "shadowBlur";
+  min: number;
+  max: number;
+  read: (shadow: MenuMakerLabelShadow) => number;
+  write: (shadow: MenuMakerLabelShadow, value: number) => MenuMakerLabelShadow;
+}[] = [
+  {
+    key: "shadowOpacity",
+    min: 0,
+    max: 100,
+    read: (shadow) => shadow.opacity,
+    write: (shadow, opacity) => ({ ...shadow, opacity }),
+  },
+  {
+    key: "shadowX",
+    min: -100,
+    max: 100,
+    read: (shadow) => shadow.offset[0],
+    write: (shadow, x) => ({ ...shadow, offset: [x, shadow.offset[1]] }),
+  },
+  {
+    key: "shadowY",
+    min: -100,
+    max: 100,
+    read: (shadow) => shadow.offset[1],
+    write: (shadow, y) => ({ ...shadow, offset: [shadow.offset[0], y] }),
+  },
+  {
+    key: "shadowBlur",
+    min: 0,
+    max: 50,
+    read: (shadow) => shadow.blur,
+    write: (shadow, blur) => ({ ...shadow, blur }),
+  },
+];
+/** The option of the art-state select that means "the button's own state". */
+const OWN_STATE = "own";
+
+let fontsAsked: Promise<MenuMakerFonts | null> | null = null;
+
+/** The fonts installed on the computer, read once. */
+export function useMenuMakerFonts(): MenuMakerFonts | null {
+  const [fonts, setFonts] = useState<MenuMakerFonts | null>(null);
+  useEffect(() => {
+    let gone = false;
+    fontsAsked ??= getMenuMakerFonts().then((answer) => (answer.ok ? answer.value : null));
+    void fontsAsked.then((value) => {
+      if (value === null) {
+        // Asked again the next time: the engine may answer then.
+        fontsAsked = null;
+      }
+      if (!gone) {
+        setFonts(value);
+      }
+    });
+    return () => {
+      gone = true;
+    };
+  }, []);
+  return fonts;
+}
+
+/** Forgets the fonts that were read. For tests. */
+export function forgetMenuMakerFonts(): void {
+  fontsAsked = null;
+}
+
+type Resolve<T> = (button: MenuMakerResolvedButton) => MenuMakerResolved<T> | null | undefined;
+
+/** The provenance of a setting at the scope on screen. */
+function useProvenance() {
+  const { project, scope, members, editState } = useMenuMaker();
+  return <T,>(
+    path: MenuMakerSettingPath,
+    resolved: Resolve<T>,
+    only?: (button: MenuMakerResolvedButton) => boolean,
+  ): MenuMakerProvenance<T> => {
+    if (!project) {
+      throw new Error("a setting is shown for an open menu");
+    }
+    return menuMakerProvenance<T>({
+      project,
+      scope,
+      state: editState,
+      path,
+      members: only ? members.filter(only) : members,
+      resolved,
+    });
+  };
+}
+
+function Pick({
+  thumb,
+  label,
+  value,
+  children,
+}: {
+  thumb: ReactNode;
+  label: string;
+  value: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tm-mm-pick">
+      {thumb}
+      <div className="tm-mm-pick-text">
+        <span className="tm-fld-lab">{label}</span>
+        <strong>{value}</strong>
+      </div>
+      <div className="tm-mm-pick-actions">{children}</div>
+    </div>
+  );
+}
+
+// ---- Template ------------------------------------------------------------------------------
+
+function TemplateTab() {
+  const { t } = useTranslation("tools");
+  const studio = useMenuMaker();
+  const provenance = useProvenance();
+  const { members, library, editState } = studio;
+
+  const shapes = MENU_MAKER_TEMPLATE_SHAPES.filter((shape) =>
+    members.some((entry) => entry.button.shape === shape),
+  );
+  const mode = provenance<MenuMakerButtonMode>(["mode"], (button) => button.mode);
+  const everyShape = provenance<string>(
+    ["template", "id"],
+    (button) => button.template,
+    (button) => MENU_MAKER_TEMPLATE_SHAPES.includes(button.button.shape),
+  );
+  const everyShapeSet = everyShape.local.kind !== "inherit";
+  const variant = provenance<MenuMakerButtonState>(["template", "variant"], (button) => button.templateVariant);
+  const art = provenance<string>(["art"], (button) => button.art);
+  const wantsArt = mode.value === "customArt" || art.local.kind !== "inherit" || art.value !== null;
+
+  const templateText = (row: MenuMakerProvenance<string>): string =>
+    row.mixed
+      ? t("menuMaker.provenance.mixedValue")
+      : row.value
+        ? assetName(t, library, row.value)
+        : row.cleared
+          ? t("menuMaker.template.none")
+          : t("menuMaker.template.notChosen");
+
+  const choose = (path: MenuMakerSettingPath, shape?: MenuMakerShape): void =>
+    studio.openDialog({ type: "library", kind: "template", pick: { path, shape } });
+
+  return (
+    <>
+      <SelectSetting
+        label={t("menuMaker.mode.label")}
+        path={["mode"]}
+        provenance={mode}
+        fallback="keepOriginal"
+        options={MODES.map((value) => ({ value, label: t(`menuMaker.mode.options.${value}`) }))}
+        hint={mode.value && !mode.mixed ? t(`menuMaker.mode.hints.${mode.value}`) : undefined}
+      />
+
+      {shapes.length === 0 ? <p className="tm-mm-hint">{t("menuMaker.template.noShapes")}</p> : null}
+      {shapes.map((shape) => {
+        const path: MenuMakerSettingPath = ["template", "shapes", shape];
+        const row = provenance<string>(
+          path,
+          (button) => button.template,
+          (button) => button.button.shape === shape,
+        );
+        const label = t("menuMaker.template.forShape", { shape: t(`menuMaker.shapes.${shape}`) });
+        return (
+          <SettingRow
+            key={shape}
+            label={label}
+            provenance={row}
+            path={path}
+            allowNone
+            noneLabel={t("menuMaker.template.noneAction")}
+          >
+            <Pick thumb={<AssetThumb id={row.mixed ? null : row.value} />} label={label} value={templateText(row)}>
+              <button
+                type="button"
+                className="tm-btn tm-btn-ghost tm-btn--sm"
+                disabled={everyShapeSet}
+                onClick={() => choose(path, shape)}
+              >
+                {t("menuMaker.common.choose")}
+              </button>
+            </Pick>
+          </SettingRow>
+        );
+      })}
+
+      {shapes.length > 1 || everyShapeSet ? (
+        everyShapeSet ? (
+          <SettingRow
+            label={t("menuMaker.template.everyShape")}
+            provenance={everyShape}
+            path={["template", "id"]}
+          >
+            <Pick
+              thumb={<AssetThumb id={everyShape.value} />}
+              label={t("menuMaker.template.everyShape")}
+              value={templateText(everyShape)}
+            >
+              <button
+                type="button"
+                className="tm-btn tm-btn-ghost tm-btn--sm"
+                onClick={() => choose(["template", "id"])}
+              >
+                {t("menuMaker.common.choose")}
+              </button>
+            </Pick>
+            <p className="tm-mm-hint">{t("menuMaker.template.everyShapeWins")}</p>
+          </SettingRow>
+        ) : (
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm tm-mm-wide-btn"
+            onClick={() => choose(["template", "id"])}
+          >
+            <Plus size={14} strokeWidth={2} aria-hidden />
+            {t("menuMaker.template.everyShapeAction")}
+          </button>
+        )
+      ) : null}
+
+      {shapes.length > 0 ? (
+        <>
+          <SettingRow label={t("menuMaker.template.variant")} provenance={variant} path={["template", "variant"]}>
+            <ToolSelectField
+              label={t("menuMaker.template.variant")}
+              hint={t("menuMaker.template.variantHint")}
+              value={variant.value ?? OWN_STATE}
+              options={[
+                { value: OWN_STATE, label: t("menuMaker.template.variantOwn") },
+                ...STATES.map((value) => ({ value, label: t(`menuMaker.states.${value}`) })),
+              ]}
+              onChange={(next) => studio.edit(["template", "variant"], next === OWN_STATE ? undefined : next)}
+            />
+          </SettingRow>
+          <NumberSetting
+            label={t("menuMaker.template.scale")}
+            path={["template", "scale"]}
+            provenance={provenance<number>(["template", "scale"], (button) => button.templateScale)}
+            min={10}
+            max={200}
+            unit="percent"
+            factor={100}
+            fallback={1}
+          />
+        </>
+      ) : null}
+
+      {wantsArt ? (
+        <SettingRow label={t("menuMaker.art.label")} provenance={art} path={["art"]} allowNone>
+          <Pick
+            thumb={<AssetThumb id={art.mixed ? null : art.value} />}
+            label={t("menuMaker.art.label")}
+            value={
+              art.mixed
+                ? t("menuMaker.provenance.mixedValue")
+                : art.value
+                  ? assetName(t, library, art.value)
+                  : t("menuMaker.art.notChosen")
+            }
+          >
+            <button
+              type="button"
+              className="tm-btn tm-btn-ghost tm-btn--sm"
+              onClick={() => studio.openDialog({ type: "library", kind: "art", pick: { path: ["art"] } })}
+            >
+              {t("menuMaker.common.choose")}
+            </button>
+          </Pick>
+        </SettingRow>
+      ) : null}
+      {editState ? <p className="tm-mm-hint">{t("menuMaker.inspector.stateNote")}</p> : null}
+    </>
+  );
+}
+
+// ---- Symbol --------------------------------------------------------------------------------
+
+function SymbolTab() {
+  const { t } = useTranslation("tools");
+  const studio = useMenuMaker();
+  const provenance = useProvenance();
+  const { members, library, builtIn } = studio;
+  if (!builtIn) {
+    return null;
+  }
+
+  const symbol = provenance<MenuMakerSymbolRef>(["symbol", "ref"], (button) => button.symbol);
+  const offset = provenance<[number, number]>(["symbol", "offset"], (button) => button.symbolOffset);
+  const [offsetX, offsetY] = offset.value ?? [0, 0];
+
+  // What is drawn: the same symbol for every button of the scope, or each its own.
+  const picks = new Set(members.map((entry) => JSON.stringify(entry.symbolPick)));
+  const onePick = picks.size === 1 ? members[0]?.symbolPick : undefined;
+  const ref = symbol.mixed || symbol.value === null ? null : parseMenuMakerSymbolRef(symbol.value);
+  const presetOf = members.length === 1 ? (members[0].preset ?? null) : null;
+
+  let thumb: ReactNode = <span className="tm-mm-thumb" aria-hidden="true" />;
+  let text: string;
+  if (symbol.mixed) {
+    text = t("menuMaker.provenance.mixedValue");
+  } else if (ref === null) {
+    text = t("menuMaker.symbol.none");
+  } else if (ref.kind === "user") {
+    thumb = <AssetThumb id={ref.asset} />;
+    text = assetName(t, library, ref.asset);
+  } else if (onePick?.kind === "bundled") {
+    thumb = (
+      <span className="tm-mm-thumb">
+        <BundledSymbol id={onePick.id} symbols={builtIn.symbols} />
+      </span>
+    );
+    const words = menuMakerSymbolWords(onePick.id.slice(onePick.id.indexOf(":") + 1));
+    text = ref.kind === "preset" ? t("menuMaker.symbol.presetNamed", { name: words }) : words;
+  } else if (onePick?.kind === "missing") {
+    text = t("menuMaker.symbol.missing", { id: onePick.id });
+  } else if (ref.kind === "preset") {
+    text = picks.size > 1 ? t("menuMaker.symbol.presetEach") : t("menuMaker.symbol.none");
+  } else {
+    text = menuMakerSymbolWords(ref.name);
+  }
+
+  return (
+    <>
+      <SelectSetting
+        label={t("menuMaker.symbol.set")}
+        path={["symbol", "set"]}
+        provenance={provenance<string>(["symbol", "set"], (button) => button.symbolSet)}
+        fallback={DEFAULTS.symbolSet}
+        hint={t("menuMaker.symbol.setHint")}
+        options={builtIn.symbols.sets.map((set) => ({ value: set.id, label: `${set.name} (${set.style})` }))}
+      />
+      <SettingRow
+        label={t("menuMaker.symbol.label")}
+        provenance={symbol}
+        path={["symbol", "ref"]}
+        allowNone
+        noneLabel={t("menuMaker.symbol.noneAction")}
+      >
+        <Pick thumb={thumb} label={t("menuMaker.symbol.label")} value={text}>
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm"
+            onClick={() => studio.openDialog({ type: "symbols" })}
+          >
+            {t("menuMaker.common.choose")}
+          </button>
+          {symbol.mixed || symbol.value !== MENU_MAKER_PRESET_SYMBOL ? (
+            <button
+              type="button"
+              className="tm-btn tm-btn-ghost tm-btn--sm"
+              onClick={() => studio.edit(["symbol", "ref"], MENU_MAKER_PRESET_SYMBOL)}
+              title={t("menuMaker.symbol.usePresetHint")}
+            >
+              {t("menuMaker.symbol.usePreset")}
+            </button>
+          ) : null}
+        </Pick>
+        {presetOf ? (
+          <p className="tm-mm-hint">
+            {t("menuMaker.symbol.presetIs", {
+              name: menuMakerSymbolWords(presetOf.symbol.slice(presetOf.symbol.indexOf(":") + 1)),
+              meaning: presetOf.meaningName,
+            })}
+            {presetOf.setFallback ? ` ${t("menuMaker.symbol.setFallback")}` : ""}
+          </p>
+        ) : null}
+      </SettingRow>
+      <ColorSetting
+        label={t("menuMaker.symbol.tint")}
+        path={["tint"]}
+        provenance={provenance<string>(["tint"], (button) => button.tint)}
+        fallback={DEFAULTS.tint}
+        allowNone
+        noneLabel={t("menuMaker.symbol.tintNone")}
+      />
+      <NumberSetting
+        label={t("menuMaker.symbol.scale")}
+        path={["symbol", "scale"]}
+        provenance={provenance<number>(["symbol", "scale"], (button) => button.symbolScale)}
+        min={10}
+        max={400}
+        unit="percent"
+        factor={100}
+        fallback={1}
+      />
+      <NumberSetting
+        label={t("menuMaker.symbol.padding")}
+        path={["symbol", "padding"]}
+        provenance={provenance<number>(["symbol", "padding"], (button) => button.symbolPadding)}
+        min={0}
+        max={45}
+        unit="percent"
+        factor={100}
+        fallback={0}
+      />
+      <SettingRow label={t("menuMaker.symbol.offset")} provenance={offset} path={["symbol", "offset"]}>
+        <FxSlider
+          label={t("menuMaker.symbol.offsetX")}
+          value={Math.round(offsetX * 100)}
+          min={-100}
+          max={100}
+          unit="percent"
+          defaultValue={0}
+          onChange={(next) => studio.edit(["symbol", "offset"], [next / 100, offsetY], true)}
+        />
+        <FxSlider
+          label={t("menuMaker.symbol.offsetY")}
+          value={Math.round(offsetY * 100)}
+          min={-100}
+          max={100}
+          unit="percent"
+          defaultValue={0}
+          onChange={(next) => studio.edit(["symbol", "offset"], [offsetX, next / 100], true)}
+        />
+      </SettingRow>
+      <NumberSetting
+        label={t("menuMaker.symbol.rotation")}
+        path={["symbol", "rotation"]}
+        provenance={provenance<number>(["symbol", "rotation"], (button) => button.symbolRotation)}
+        min={-360}
+        max={360}
+        unit="degrees"
+        fallback={0}
+      />
+      <SelectSetting
+        label={t("menuMaker.symbol.flip")}
+        path={["symbol", "flip"]}
+        provenance={provenance<MenuMakerFlip>(["symbol", "flip"], (button) => button.symbolFlip)}
+        fallback="none"
+        options={FLIPS.map((value) => ({ value, label: t(`menuMaker.symbol.flips.${value}`) }))}
+      />
+    </>
+  );
+}
+
+// ---- Label ---------------------------------------------------------------------------------
+
+function LabelTab() {
+  const { t } = useTranslation("tools");
+  const studio = useMenuMaker();
+  const provenance = useProvenance();
+  const fonts = useMenuMakerFonts();
+
+  const text = provenance<string>(["label", "text"], (button) => button.labelText);
+  const font = provenance<string>(["label", "font"], (button) => button.labelFont);
+  const italic = provenance<boolean>(["label", "italic"], (button) => button.labelItalic);
+  const stroke = provenance<MenuMakerLabelStroke>(["label", "stroke"], (button) => button.labelStroke);
+  const shadow = provenance<MenuMakerLabelShadow>(["label", "shadow"], (button) => button.labelShadow);
+  const fontName = font.mixed ? null : (font.value ?? fonts?.defaultFamily ?? null);
+  const installed = fontName === null || fonts === null || fonts.families.some((entry) => entry.name === fontName);
+
+  return (
+    <>
+      <SettingRow
+        label={t("menuMaker.label.text")}
+        provenance={text}
+        path={["label", "text"]}
+        allowNone
+        noneLabel={t("menuMaker.label.textNone")}
+      >
+        <label className="tm-fld">
+          <span className="tm-fld-lab">{t("menuMaker.label.text")}</span>
+          <span className="tm-inp-well">
+            <textarea
+              className="tm-inp tm-mm-textarea"
+              rows={2}
+              maxLength={80}
+              value={text.mixed ? "" : (text.value ?? "")}
+              placeholder={text.mixed ? t("menuMaker.provenance.mixedValue") : t("menuMaker.label.textPlaceholder")}
+              onChange={(event) => studio.edit(["label", "text"], event.target.value, true)}
+            />
+          </span>
+          <span className="tm-fld-hint">{t("menuMaker.label.textHint")}</span>
+        </label>
+      </SettingRow>
+
+      <SettingRow label={t("menuMaker.label.font")} provenance={font} path={["label", "font"]}>
+        <Pick
+          thumb={
+            <span className="tm-mm-thumb tm-mm-font-sample" style={{ fontFamily: fontName ? `"${fontName}"` : undefined }}>
+              Aa
+            </span>
+          }
+          label={t("menuMaker.label.font")}
+          value={
+            font.mixed
+              ? t("menuMaker.provenance.mixedValue")
+              : font.value
+                ? font.value
+                : fonts?.defaultFamily
+                  ? t("menuMaker.label.fontDefault", { name: fonts.defaultFamily })
+                  : t("menuMaker.label.fontNone")
+          }
+        >
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm"
+            onClick={() => studio.openDialog({ type: "fonts" })}
+          >
+            {t("menuMaker.common.choose")}
+          </button>
+        </Pick>
+        {installed ? null : (
+          <p className="tm-mm-hint is-warning">{t("menuMaker.label.fontMissing", { name: fontName })}</p>
+        )}
+      </SettingRow>
+
+      <SelectSetting
+        label={t("menuMaker.label.weight")}
+        path={["label", "weight"]}
+        provenance={provenance<number>(["label", "weight"], (button) => button.labelWeight)}
+        fallback={DEFAULTS.labelWeight}
+        toValue={Number}
+        options={WEIGHTS.map((weight) => ({
+          value: String(weight),
+          label: t(`menuMaker.label.weights.${weight}`),
+        }))}
+      />
+      <SettingRow label={t("menuMaker.label.italic")} provenance={italic} path={["label", "italic"]}>
+        <label className="tm-chk">
+          <input
+            type="checkbox"
+            checked={italic.value === true}
+            onChange={(event) => studio.edit(["label", "italic"], event.target.checked)}
+          />
+          <span className="tm-chk-ui" aria-hidden="true" />
+          <span className="tm-chk-lab">{t("menuMaker.label.italic")}</span>
+        </label>
+      </SettingRow>
+      <ColorSetting
+        label={t("menuMaker.label.color")}
+        path={["label", "color"]}
+        provenance={provenance<string>(["label", "color"], (button) => button.labelColor)}
+        fallback={DEFAULTS.labelColor}
+      />
+      <NumberSetting
+        label={t("menuMaker.label.scale")}
+        path={["label", "scale"]}
+        provenance={provenance<number>(["label", "scale"], (button) => button.labelScale)}
+        min={10}
+        max={400}
+        unit="percent"
+        factor={100}
+        fallback={1}
+      />
+
+      <SettingRow
+        label={t("menuMaker.label.stroke")}
+        provenance={stroke}
+        path={["label", "stroke"]}
+        allowNone={stroke.value !== null}
+        noneLabel={t("menuMaker.label.strokeNone")}
+      >
+        {stroke.value ? (
+          <>
+            <ColorField
+              label={t("menuMaker.label.strokeColor")}
+              value={stroke.value.color}
+              onChange={(color) => studio.edit(["label", "stroke"], { ...stroke.value, color }, true)}
+              onCommit={studio.settle}
+            />
+            <FxSlider
+              label={t("menuMaker.label.strokeWidth")}
+              value={Math.round(stroke.value.width * 100)}
+              min={0}
+              max={50}
+              unit="percent"
+              defaultValue={Math.round(NEW_STROKE.width * 100)}
+              onChange={(next) => studio.edit(["label", "stroke"], { ...stroke.value, width: next / 100 }, true)}
+            />
+          </>
+        ) : (
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm tm-mm-wide-btn"
+            onClick={() => studio.edit(["label", "stroke"], NEW_STROKE)}
+          >
+            <Plus size={14} strokeWidth={2} aria-hidden />
+            {t("menuMaker.label.strokeAdd")}
+          </button>
+        )}
+      </SettingRow>
+
+      <SettingRow
+        label={t("menuMaker.label.shadow")}
+        provenance={shadow}
+        path={["label", "shadow"]}
+        allowNone={shadow.value !== null}
+        noneLabel={t("menuMaker.label.shadowNone")}
+      >
+        {shadow.value ? (
+          <>
+            <ColorField
+              label={t("menuMaker.label.shadowColor")}
+              value={shadow.value.color}
+              onChange={(color) => studio.edit(["label", "shadow"], { ...shadow.value, color }, true)}
+              onCommit={studio.settle}
+            />
+            {SHADOW_SLIDERS.map((slider) => (
+              <FxSlider
+                key={slider.key}
+                label={t(`menuMaker.label.${slider.key}`)}
+                value={Math.round(slider.read(shadow.value ?? NEW_SHADOW) * 100)}
+                min={slider.min}
+                max={slider.max}
+                unit="percent"
+                defaultValue={Math.round(slider.read(NEW_SHADOW) * 100)}
+                onChange={(next) =>
+                  studio.edit(["label", "shadow"], slider.write(shadow.value ?? NEW_SHADOW, next / 100), true)
+                }
+              />
+            ))}
+          </>
+        ) : (
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm tm-mm-wide-btn"
+            onClick={() => studio.edit(["label", "shadow"], NEW_SHADOW)}
+          >
+            <Plus size={14} strokeWidth={2} aria-hidden />
+            {t("menuMaker.label.shadowAdd")}
+          </button>
+        )}
+      </SettingRow>
+    </>
+  );
+}
+
+// ---- The inspector -------------------------------------------------------------------------
+
+/**
+ * The right side: the settings of the scope on screen (the tree's row, or the buttons picked in
+ * the grid), each with where its value comes from.
+ */
+export function Inspector() {
+  const { t } = useTranslation("tools");
+  const studio = useMenuMaker();
+  const [tab, setTab] = useState<InspectorTab>("template");
+  const { project, builtIn, scope, members, editState, selection, browseScope } = studio;
+  if (!project || !builtIn) {
+    return null;
+  }
+
+  const groupNameOf = (id: string): string => project.groups.find((group) => group.id === id)?.name ?? id;
+  const states = STATES.filter((state) => members.some((entry) => entry.button.state === state));
+  const kind = scope.type === "kind" ? builtIn.catalog.kinds.find((entry) => entry.id === scope.id) : undefined;
+  const single = scope.type === "buttons" && members.length === 1 ? members[0] : null;
+  const fxCount = (target: "template" | "symbol"): number =>
+    members.length === 0
+      ? 0
+      : Math.max(
+          ...members.map(
+            (entry) =>
+              (target === "template" ? entry.menuFxTemplate : entry.menuFxSymbol).effects.filter(
+                (effect) => effect.value?.enabled,
+              ).length,
+          ),
+        );
+
+  return (
+    <aside
+      className="tm-mm-inspector"
+      aria-label={t("menuMaker.inspector.aria")}
+      onPointerUp={studio.settle}
+      onBlur={studio.settle}
+    >
+      <header className="tm-mm-inspector-head">
+        <span className="tm-mm-kicker">{t(`menuMaker.scope.types.${scope.type}`)}</span>
+        <h3 data-testid="menu-maker-scope-title">{scopeTitle(t, builtIn, scope, groupNameOf)}</h3>
+        <p>
+          {t("menuMaker.inspector.reaches", { count: members.length })}
+          {single ? ` · ${kindName(t, builtIn, single.button.kind)}` : ""}
+        </p>
+        {selection.length > 0 ? (
+          <button type="button" className="tm-mm-link" onClick={() => studio.setSelection([])}>
+            <ArrowLeft size={12} strokeWidth={2.2} aria-hidden />
+            {t("menuMaker.inspector.backTo", { name: scopeTitle(t, builtIn, browseScope, groupNameOf) })}
+          </button>
+        ) : null}
+        {kind && !kind.enabledInV1 ? <p className="tm-mm-hint is-warning">{t("menuMaker.tree.laterHint")}</p> : null}
+        {states.length > 1 || editState ? (
+          <SegmentedControl
+            aria-label={t("menuMaker.inspector.stateAria")}
+            value={editState ?? "any"}
+            options={[
+              { value: "any", label: t("menuMaker.inspector.anyState") },
+              ...states.map((state) => ({ value: state, label: t(`menuMaker.states.${state}`) })),
+            ]}
+            onChange={(next) => studio.setEditState(next === "any" ? null : (next as MenuMakerButtonState))}
+            className="tm-mm-seg"
+          />
+        ) : null}
+      </header>
+
+      <TabsB
+        aria-label={t("menuMaker.inspector.tabsAria")}
+        idBase="tm-mm-inspector"
+        value={tab}
+        options={TABS.map((value) => ({
+          value,
+          label:
+            value === "menuFx" && fxCount("template") + fxCount("symbol") > 0
+              ? `${t(`menuMaker.inspector.tabs.${value}`)} (${fxCount("template") + fxCount("symbol")})`
+              : t(`menuMaker.inspector.tabs.${value}`),
+        }))}
+        onChange={setTab}
+        className="tm-mm-tabs"
+      />
+
+      <div
+        className="tm-mm-inspector-body"
+        role="tabpanel"
+        id={`tm-mm-inspector-panel-${tab}`}
+        aria-labelledby={`tm-mm-inspector-tab-${tab}`}
+      >
+        {members.length === 0 ? (
+          <p className="tm-mm-empty">
+            {studio.buttons.length === 0 ? t("menuMaker.preview.loading") : t("menuMaker.inspector.noButtons")}
+          </p>
+        ) : tab === "template" ? (
+          <TemplateTab />
+        ) : tab === "symbol" ? (
+          <SymbolTab />
+        ) : tab === "label" ? (
+          <LabelTab />
+        ) : (
+          <MenuFxSection />
+        )}
+      </div>
+    </aside>
+  );
+}

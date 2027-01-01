@@ -116,6 +116,11 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Recolor",
       description: "Recolor menu sprites with hue bands.",
     },
+    menuMaker: {
+      label: "Menu Maker",
+      shortLabel: "Menu Maker",
+      description: "Tạo nút menu từ mẫu và ký hiệu của bạn.",
+    },
     particleEditor: {
       label: "Chỉnh sửa hạt",
       shortLabel: "Hạt",
