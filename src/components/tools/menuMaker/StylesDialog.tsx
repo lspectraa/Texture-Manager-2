@@ -127,11 +127,6 @@ export function StylesDialog() {
         >
           <ToolTextField
             label={t("menuMaker.styles.saveLabel", { target })}
-            hint={
-              current.effects.length > 0
-                ? t("menuMaker.styles.saveHint", { count: current.effects.length })
-                : t("menuMaker.styles.saveEmpty")
-            }
             value={name}
             onChange={setName}
             placeholder={t("menuMaker.styles.namePlaceholder")}
@@ -148,6 +143,11 @@ export function StylesDialog() {
             <Upload size={14} strokeWidth={2} aria-hidden />
             {t("menuMaker.styles.import")}
           </button>
+          <p className="tm-mm-hint">
+            {current.effects.length > 0
+              ? t("menuMaker.styles.saveHint", { count: current.effects.length })
+              : t("menuMaker.styles.saveEmpty")}
+          </p>
         </form>
 
         {styles === null ? <p className="tm-mm-empty">{t("menuMaker.common.loading")}</p> : null}

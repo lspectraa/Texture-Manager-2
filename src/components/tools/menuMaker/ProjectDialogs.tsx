@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type {
   MenuMakerProject,
   MenuMakerProjectSummary,
+  MenuMakerQuality,
   MenuMakerSource,
   MenuMakerSourceInfo,
 } from "../../../domain/menuMaker";
@@ -76,6 +77,16 @@ function SourceChooser({ source, onChange, gameFound }: SourceChooserProps) {
     }
   };
 
+  // One row for a sheet, whatever qualities the folder has it in.
+  const sheets = new Map<string, { qualities: MenuMakerQuality[]; buttons: number }>();
+  for (const sheet of info?.sheets ?? []) {
+    const entry = sheets.get(sheet.base) ?? { qualities: [], buttons: 0 };
+    sheets.set(sheet.base, entry);
+    entry.qualities.push(sheet.quality);
+    entry.buttons = Math.max(entry.buttons, sheet.catalogSprites);
+  }
+  const found = sheets.size > 0;
+
   const option = (value: SourceChoice, select: () => void, disabled = false) => (
     <label className={`tm-chk tm-chk--radio${disabled ? " is-disabled" : ""}`}>
       <input type="radio" name="tm-mm-source" checked={choice === value} disabled={disabled} onChange={select} />
@@ -83,8 +94,8 @@ function SourceChooser({ source, onChange, gameFound }: SourceChooserProps) {
       <span className="tm-chk-copy">
         <span className="tm-chk-lab">{t(`menuMaker.source.choices.${value}.label`)}</span>
         <span className="tm-fld-hint">
-          {choice === value && pathOf(source)
-            ? pathOf(source)
+          {choice === value && (pathOf(source) || found)
+            ? pathOf(source) || info?.dir
             : disabled
               ? t("menuMaker.source.gameMissing")
               : t(`menuMaker.source.choices.${value}.hint`)}
@@ -96,27 +107,51 @@ function SourceChooser({ source, onChange, gameFound }: SourceChooserProps) {
   return (
     <fieldset className="tm-mm-checks">
       <legend>{t("menuMaker.source.question")}</legend>
-      {option("game", () => onChange({ kind: "gameInstall" }), !gameFound)}
+      {/* A game source that answers with its sheets is there, whatever the settings say. */}
+      {option("game", () => onChange({ kind: "gameInstall" }), !gameFound && !(choice === "game" && found))}
       {option("resources", () => void pick("resources"))}
       {option("pack", () => void pick("pack"))}
       {choice !== "game" ? (
         <button type="button" className="tm-btn tm-btn-ghost tm-btn--sm" onClick={() => void pick(choice)}>
           <FolderOpen size={14} strokeWidth={2} aria-hidden />
-          {t("menuMaker.source.changeFolder")}
+          {t(pathOf(source) ? "menuMaker.source.changeFolder" : "menuMaker.source.chooseFolder")}
         </button>
       ) : null}
-      <p className={`tm-mm-hint${problem || info?.sheets.length === 0 ? " is-warning" : ""}`} aria-live="polite">
+      <p className={`tm-mm-hint${problem || (info && !found) ? " is-warning" : ""}`} aria-live="polite">
         {problem
           ? t("menuMaker.source.unreadable")
           : info
-            ? info.sheets.length === 0
-              ? t("menuMaker.source.noSheets")
-              : t("menuMaker.source.found", {
-                  count: info.sheets.length,
+            ? found
+              ? t("menuMaker.source.found", {
+                  count: sheets.size,
                   qualities: info.qualities.map((quality) => quality.toUpperCase()).join(", "),
                 })
+              : t("menuMaker.source.noSheets")
             : ""}
       </p>
+      {found ? (
+        <details className="tm-mm-details">
+          <summary>{t("menuMaker.source.showSheets")}</summary>
+          <table className="tm-mm-table">
+            <thead>
+              <tr>
+                <th>{t("menuMaker.generate.sheet")}</th>
+                <th>{t("menuMaker.source.qualities")}</th>
+                <th>{t("menuMaker.source.buttonsInSheet")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...sheets.entries()].map(([base, entry]) => (
+                <tr key={base}>
+                  <td>{base}</td>
+                  <td>{entry.qualities.map((quality) => quality.toUpperCase()).join(" · ")}</td>
+                  <td>{entry.buttons}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
     </fieldset>
   );
 }
@@ -430,7 +465,7 @@ export function ProjectsDialog({ gameFound }: { gameFound: boolean }) {
 export function SourceDialog({ gameFound }: { gameFound: boolean }) {
   const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const { project, geodeSheets, geodeFramesLeftOut, sourceInfo } = studio;
+  const { project, geodeSheets, geodeFramesLeftOut } = studio;
   if (!project) {
     return null;
   }
@@ -471,24 +506,6 @@ export function SourceDialog({ gameFound }: { gameFound: boolean }) {
           gameFound={gameFound}
           onChange={(source) => studio.update((current) => ({ ...current, source }))}
         />
-        {sourceInfo && sourceInfo.sheets.length > 0 ? (
-          <table className="tm-mm-table">
-            <thead>
-              <tr>
-                <th>{t("menuMaker.generate.sheet")}</th>
-                <th>{t("menuMaker.source.buttonsInSheet")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sourceInfo.sheets.map((sheet) => (
-                <tr key={sheet.stem}>
-                  <td>{sheet.stem}</td>
-                  <td>{sheet.catalogSprites}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : null}
 
         <fieldset className="tm-mm-checks" data-section="geode">
           <legend>{t("menuMaker.geode.title")}</legend>

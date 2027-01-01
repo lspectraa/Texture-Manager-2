@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Library, Plus, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -11,19 +11,15 @@ import {
 import {
   MENU_FX_TARGETS,
   MENU_MAKER_NONE,
-  countMenuFxChanges,
   type MenuFxSlot,
-  type MenuFxStack,
   type MenuFxTarget,
 } from "../../../domain/menuMaker";
 import {
+  countMenuMakerScopeFx,
   menuFxBlending,
   menuFxGlobalLight,
   menuFxRows,
-  menuMakerScopeLayers,
-  menuMakerStatePath,
   nextMenuFxSlot,
-  readMenuMakerSetting,
   type MenuFxRow,
   type MenuMakerProvenance,
   type MenuMakerSettingPath,
@@ -34,19 +30,45 @@ import { FxPageContext, FxToolContext } from "../massFx/fxTool";
 import { sourceLabel } from "./parts";
 import { useMenuMaker } from "./studio";
 
-type Page = "blending" | MenuFxSlot;
+/** How much of a page that was just opened is brought into view, in CSS pixels. */
+const OPEN_PAGE_IN_VIEW = 260;
+
+/** The row whose settings are open under it; null when every row is closed. */
+type Page = "blending" | MenuFxSlot | null;
 
 /**
  * Menu FX: the layer effects of one part of the buttons, the template or the symbol with its
  * label. Each effect is a setting of its own: a tick sets it at the scope on screen, an empty
  * box says "none" there, and Reset leaves it to the weaker scopes again. The pages are the ones
- * of Mass FX's Layer Style.
+ * of Mass FX's Layer Style; the inspector is a narrow column, so a page opens under its row
+ * instead of beside the list.
  */
 export function MenuFxSection() {
   const { t } = useTranslation("tools");
   const studio = useMenuMaker();
   const { project, scope, members, editState, fxTarget, builtIn } = studio;
-  const [page, setPage] = useState<Page>("blending");
+  const [page, setPage] = useState<Page>(null);
+  const openNode = useRef<HTMLElement | null>(null);
+  const opened = useRef<Page>(null);
+
+  // A row that was just opened near the bottom is moved up until a good part of its settings
+  // shows, never further than its own name: the list above stays in view where it can.
+  useEffect(() => {
+    const was = opened.current;
+    opened.current = page;
+    const node = openNode.current;
+    const scroller = node?.closest(".tm-mm-inspector-body");
+    const row = node?.previousElementSibling;
+    if (page === null || page === was || !node || !row || !(scroller instanceof HTMLElement)) {
+      return;
+    }
+    const frame = scroller.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const missing = Math.min(box.height, OPEN_PAGE_IN_VIEW) - (frame.bottom - box.top);
+    if (missing > 0) {
+      scroller.scrollTop += Math.min(missing + 8, row.getBoundingClientRect().top - frame.top - 4);
+    }
+  }, [page]);
 
   const input = useMemo(
     () => (project ? { project, scope, state: editState, target: fxTarget, members } : null),
@@ -62,17 +84,7 @@ export function MenuFxSection() {
   const effectPath = (slot: MenuFxSlot): MenuMakerSettingPath => [...stackPath(fxTarget), "effects", slot];
 
   // The number beside each part: the settings this scope has in its stack.
-  const changes = (target: MenuFxTarget): number =>
-    menuMakerScopeLayers(project, scope).reduce(
-      (total, layer) =>
-        total +
-        countMenuFxChanges(
-          readMenuMakerSetting(layer, menuMakerStatePath(stackPath(target), editState)) as
-            | MenuFxStack
-            | undefined,
-        ),
-      0,
-    );
+  const changes = (target: MenuFxTarget): number => countMenuMakerScopeFx(project, scope, editState, target);
 
   const effectName = (row: Pick<MenuFxRow, "kind" | "instance">, instances: number): string => {
     const name = t(`massFx.effects.${row.kind}`);
@@ -94,8 +106,10 @@ export function MenuFxSection() {
     return { state: "inherit", text: sourceLabel(t, builtIn, source) };
   };
 
-  const selected = page === "blending" ? undefined : rows.find((row) => row.slot === page);
-  const shownPage: Page = selected ? page : "blending";
+  // An effect that is gone from the list, after an undo for one, leaves nothing open.
+  const selected = page === null || page === "blending" ? undefined : rows.find((row) => row.slot === page);
+  const shownPage: Page = selected ? page : page === "blending" ? "blending" : null;
+  const open = (next: Exclude<Page, null>): void => setPage((now) => (now === next ? null : next));
 
   const setEffect = (slot: MenuFxSlot, effect: MassFxEffect, coalesce = false): void =>
     studio.edit(effectPath(slot), effect, coalesce);
@@ -151,6 +165,37 @@ export function MenuFxSection() {
   const setLight = (next: typeof lightValue): void =>
     studio.edit([...stackPath(fxTarget), "globalLight"], next, true);
 
+  const keepOpenNode = (node: HTMLElement | null): void => {
+    openNode.current = node;
+  };
+
+  /** The settings of an effect, under its row. */
+  const effectPage = (row: MenuFxRow, label: string): ReactNode => (
+    <li className="tm-mm-fx-open" key={`${row.slot}:page`} ref={keepOpenNode}>
+      <div className="tm-fx-editor tm-mm-fx-editor">
+        {overridden(row.provenance)}
+        {row.provenance.value ? (
+          <div className="tm-fx-editor-body">
+            <FxPageContext.Provider value={{ effectName: label, settle: studio.settle }}>
+              <EffectEditor
+                effect={row.provenance.value}
+                onChange={(patch) =>
+                  setEffect(row.slot, { ...row.provenance.value, ...patch, type: row.kind } as MassFxEffect, true)
+                }
+                globalLight={lightValue}
+                onGlobalLight={setLight}
+              />
+            </FxPageContext.Provider>
+          </div>
+        ) : (
+          <p className="tm-mm-hint">
+            {row.provenance.mixed ? t("menuMaker.menuFx.mixedEffect") : t("menuMaker.menuFx.noneEffect")}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+
   return (
     <FxToolContext.Provider value="massFx">
       <div className="tm-mm-fx" data-fx-target={fxTarget}>
@@ -170,7 +215,7 @@ export function MenuFxSection() {
             }))}
             onChange={(target) => {
               studio.setFxTarget(target);
-              setPage("blending");
+              setPage(null);
             }}
             className="tm-mm-seg"
           />
@@ -186,17 +231,52 @@ export function MenuFxSection() {
         <p className="tm-mm-hint">{t(`menuMaker.menuFx.targetHints.${fxTarget}`)}</p>
 
         <div className="tm-fx-list tm-mm-fx-list">
-          <div className={`tm-fx-row tm-mm-fx-row${shownPage === "blending" ? " is-on" : ""}`}>
+          <div
+            className={`tm-fx-row tm-mm-fx-row${shownPage === "blending" ? " is-on" : ""}`}
+            data-fx-slot="blending"
+            data-provenance={blendingOrigin.state}
+          >
             <button
               type="button"
               className="tm-fx-row-name"
-              aria-current={shownPage === "blending" ? "true" : undefined}
-              onClick={() => setPage("blending")}
+              aria-expanded={shownPage === "blending"}
+              onClick={() => open("blending")}
             >
               {t("massFx.blendingOptions")}
             </button>
             <span className={`tm-mm-fx-origin is-${blendingOrigin.state}`}>{blendingOrigin.text}</span>
+            {blending.local.kind !== "inherit"
+              ? resetButton([...stackPath(fxTarget), "blending"], t("massFx.blendingOptions"))
+              : null}
           </div>
+          {shownPage === "blending" ? (
+            <div className="tm-mm-fx-open" ref={keepOpenNode}>
+              <div className="tm-fx-editor tm-mm-fx-editor">
+                {overridden(blending)}
+                <div className="tm-fx-editor-body">
+                  <FxPageContext.Provider value={{ effectName: t("massFx.blendingOptions"), settle: studio.settle }}>
+                    <BlendingEditor
+                      blending={blendingValue}
+                      onChange={(patch) =>
+                        studio.edit([...stackPath(fxTarget), "blending"], { ...blendingValue, ...patch }, true)
+                      }
+                      globalLight={lightValue}
+                      onGlobalLight={setLight}
+                    />
+                  </FxPageContext.Provider>
+                </div>
+                <div className="tm-mm-set-meta" data-setting={`menuFx.${fxTarget}.globalLight`}>
+                  <span className="tm-mm-set-origin">
+                    {t("menuMaker.menuFx.globalLight")}:{" "}
+                    <span className={`is-${lightOrigin.state}`}>{lightOrigin.text}</span>
+                  </span>
+                  {light.local.kind !== "inherit"
+                    ? resetButton([...stackPath(fxTarget), "globalLight"], t("menuMaker.menuFx.globalLight"))
+                    : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
           <ul className="tm-fx-rows" aria-label={t("massFx.effectListAria")}>
             {MASS_FX_EFFECT_ORDER.map((kind) => {
               const kindRows = rows.filter((row) => row.kind === kind);
@@ -232,14 +312,15 @@ export function MenuFxSection() {
                   </li>
                 );
               }
-              return kindRows.map((row, index) => {
+              return kindRows.flatMap((row, index) => {
                 const label = effectName(row, kindRows.length);
                 const on = row.provenance.value?.enabled === true;
                 const from = origin(row.provenance);
-                return (
+                const isOpen = shownPage === row.slot;
+                return [
                   <li
                     key={row.slot}
-                    className={`tm-fx-row tm-mm-fx-row${shownPage === row.slot ? " is-on" : ""}${on ? "" : " is-off"}`}
+                    className={`tm-fx-row tm-mm-fx-row${isOpen ? " is-on" : ""}${on ? "" : " is-off"}`}
                     data-fx-slot={row.slot}
                     data-provenance={from.state}
                   >
@@ -260,92 +341,21 @@ export function MenuFxSection() {
                     <button
                       type="button"
                       className="tm-fx-row-name"
-                      aria-current={shownPage === row.slot ? "true" : undefined}
-                      onClick={() => setPage(row.slot)}
+                      aria-expanded={isOpen}
+                      onClick={() => open(row.slot)}
                     >
                       {label}
                     </button>
                     <span className={`tm-mm-fx-origin is-${from.state}`}>{from.text}</span>
                     {row.provenance.local.kind !== "inherit" ? resetButton(effectPath(row.slot), label) : null}
                     {index === kindRows.length - 1 ? addButton : null}
-                  </li>
-                );
+                  </li>,
+                  isOpen ? effectPage(row, label) : null,
+                ];
               });
             })}
           </ul>
         </div>
-
-        {selected ? (
-          <div className="tm-fx-editor tm-mm-fx-editor" key={`${fxTarget}-${selected.slot}`}>
-            <header className="tm-fx-editor-head">
-              <h4>{effectName(selected, rows.filter((row) => row.kind === selected.kind).length)}</h4>
-              <span className={`tm-mm-fx-origin is-${origin(selected.provenance).state}`}>
-                {origin(selected.provenance).text}
-              </span>
-            </header>
-            {overridden(selected.provenance)}
-            {selected.provenance.value ? (
-              <div className="tm-fx-editor-body">
-                <FxPageContext.Provider
-                  value={{
-                    effectName: effectName(selected, rows.filter((row) => row.kind === selected.kind).length),
-                    settle: studio.settle,
-                  }}
-                >
-                  <EffectEditor
-                    effect={selected.provenance.value}
-                    onChange={(patch) =>
-                      setEffect(
-                        selected.slot,
-                        { ...selected.provenance.value, ...patch, type: selected.kind } as MassFxEffect,
-                        true,
-                      )
-                    }
-                    globalLight={lightValue}
-                    onGlobalLight={setLight}
-                  />
-                </FxPageContext.Provider>
-              </div>
-            ) : (
-              <p className="tm-mm-hint">
-                {selected.provenance.mixed
-                  ? t("menuMaker.menuFx.mixedEffect")
-                  : t("menuMaker.menuFx.noneEffect")}
-              </p>
-            )}
-          </div>
-        ) : (
-          <div className="tm-fx-editor tm-mm-fx-editor" key={`${fxTarget}-blending`}>
-            <header className="tm-fx-editor-head">
-              <h4>{t("massFx.blendingOptions")}</h4>
-              <span className={`tm-mm-fx-origin is-${blendingOrigin.state}`}>{blendingOrigin.text}</span>
-              {blending.local.kind !== "inherit"
-                ? resetButton([...stackPath(fxTarget), "blending"], t("massFx.blendingOptions"))
-                : null}
-            </header>
-            {overridden(blending)}
-            <div className="tm-fx-editor-body">
-              <FxPageContext.Provider value={{ effectName: t("massFx.blendingOptions"), settle: studio.settle }}>
-                <BlendingEditor
-                  blending={blendingValue}
-                  onChange={(patch) =>
-                    studio.edit([...stackPath(fxTarget), "blending"], { ...blendingValue, ...patch }, true)
-                  }
-                  globalLight={lightValue}
-                  onGlobalLight={setLight}
-                />
-              </FxPageContext.Provider>
-            </div>
-            <div className="tm-mm-set-meta" data-setting={`menuFx.${fxTarget}.globalLight`}>
-              <span className="tm-mm-set-origin">
-                {t("menuMaker.menuFx.globalLight")}: <span className={`is-${lightOrigin.state}`}>{lightOrigin.text}</span>
-              </span>
-              {light.local.kind !== "inherit"
-                ? resetButton([...stackPath(fxTarget), "globalLight"], t("menuMaker.menuFx.globalLight"))
-                : null}
-            </div>
-          </div>
-        )}
       </div>
     </FxToolContext.Provider>
   );

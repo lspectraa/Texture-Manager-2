@@ -14,7 +14,7 @@ import { menuMakerScopeMembers, menuMakerStrongestSource } from "../../../domain
 import { getMenuMakerOriginalSprites, previewMenuMakerButtons } from "../../../services/tauriMenuMaker";
 import { SegmentedControl } from "../layout";
 import { menuMakerNoteTitle } from "./messages";
-import { buttonLabel, kindName, scopeTitle, sourceLabel } from "./parts";
+import { buttonLabel, kindName, scopeTitle, sourceLabel, sourceShortLabel } from "./parts";
 import { MENU_MAKER_ENGINE_DELAY_MS, useMenuMaker, type MenuMakerStudio } from "./studio";
 
 /** Buttons on one page of the grid. One call previews a page. */
@@ -137,18 +137,24 @@ function useOriginals(
     for (const name of missing) {
       asked.current.names.add(name);
     }
-    let gone = false;
+    // Kept when the page changes meanwhile: the next page may show some of the same buttons.
+    const parts = chunks(missing, MENU_MAKER_MAX_ORIGINALS);
     void Promise.all(
-      chunks(missing, MENU_MAKER_MAX_ORIGINALS).map((sprites) =>
+      parts.map((sprites) =>
         getMenuMakerOriginalSprites(project, { sprites, quality, maxSide: ORIGINAL_THUMB_SIDE }),
       ),
     ).then((answers) => {
-      if (gone) {
-        // Asked again when these buttons are on screen the next time.
-        for (const name of missing) {
-          asked.current.names.delete(name);
-        }
+      if (asked.current.key !== sourceKey) {
+        // Another source or quality since: these pictures are of the old one.
         return;
+      }
+      for (const [at, answer] of answers.entries()) {
+        if (!answer.ok) {
+          // Asked again when these buttons are on screen the next time.
+          for (const name of parts[at] ?? []) {
+            asked.current.names.delete(name);
+          }
+        }
       }
       setState((current) => {
         const sprites = new Map(current.key === sourceKey ? current.sprites : []);
@@ -160,9 +166,6 @@ function useOriginals(
         return { key: sourceKey, sprites };
       });
     });
-    return () => {
-      gone = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey, key]);
 
@@ -170,6 +173,11 @@ function useOriginals(
 }
 
 const EMPTY_ORIGINALS: ReadonlyMap<string, MenuMakerOriginalSprite> = new Map();
+
+// A button is shown pixel for pixel only when all of it fits its well in the strip: a cut
+// picture would not be the real size of anything.
+const EXACT_MAX_WIDTH = 128;
+const EXACT_MAX_HEIGHT = 64;
 
 /**
  * The middle: the buttons of the row chosen in the tree as a run would draw them, a page at a
@@ -346,7 +354,9 @@ export function PreviewPane() {
                       {kept ? (
                         <span className="tm-mm-tag">{t("menuMaker.preview.kept")}</span>
                       ) : source ? (
-                        <span className={`tm-mm-tag is-${source.layer}`}>{sourceLabel(t, builtIn, source)}</span>
+                        <span className={`tm-mm-tag is-${source.layer}`} title={sourceLabel(t, builtIn, source)}>
+                          {sourceShortLabel(t, builtIn, source)}
+                        </span>
                       ) : (
                         <span className="tm-mm-tag is-default">{t("menuMaker.source.builtIn")}</span>
                       )}
@@ -418,7 +428,7 @@ export function PreviewPane() {
             </span>
             <figcaption>{t("menuMaker.preview.after", { quality: quality.toUpperCase() })}</figcaption>
           </figure>
-          {focusSmall?.png ? (
+          {focusSmall?.png && focusSmall.width <= EXACT_MAX_WIDTH && focusSmall.height <= EXACT_MAX_HEIGHT ? (
             <figure>
               <span className="tm-mm-focus-art is-exact">
                 <img

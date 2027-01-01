@@ -302,6 +302,31 @@ describe("Menu Maker provenance", () => {
     expect(inherited.source).toEqual({ layer: "global" });
   });
 
+  it("shows what the scope says at once, while the engine still answers for the old settings", () => {
+    // The engine's last answer: the symbol came from the global scope.
+    const stale = [button("a.png", "round.symbol", "round", { symbol: got("lucide:star", { layer: "global" }) })];
+    const off = menuMakerProvenance<string>({
+      project: project({ buttons: { "a.png": { symbol: { ref: MENU_MAKER_NONE } } } }),
+      scope: { type: "buttons", names: ["a.png"] },
+      path: ["symbol", "ref"],
+      members: stale,
+      resolved: (entry) => entry.symbol,
+    });
+    expect(off.value).toBeNull();
+    expect(off.cleared).toBe(true);
+    expect(off.source).toEqual({ layer: "button" });
+
+    const set = menuMakerProvenance<string>({
+      project: project({ buttons: { "a.png": { symbol: { ref: "tabler:bolt" } } } }),
+      scope: { type: "buttons", names: ["a.png"] },
+      path: ["symbol", "ref"],
+      members: stale,
+      resolved: (entry) => entry.symbol,
+    });
+    expect(set.value).toBe("tabler:bolt");
+    expect(set.mixed).toBe(false);
+  });
+
   it("says mixed when the buttons of the scope get different values", () => {
     const members = [
       button("a.png", "round.symbol", "round", { tint: got("#111111", { layer: "kind", id: "round.symbol" }) }),

@@ -98,6 +98,36 @@ export function sourceLabel(
   }
 }
 
+/**
+ * A symbol set's name as the screen says it. Menu Maker says "symbols", so the word "Icons" a
+ * set carries at the end of its own name is left out where a set is chosen. The credits keep
+ * the full name: there it names someone's work.
+ */
+export function symbolSetLabel(set: { name: string }): string {
+  return set.name.replace(/\s+icons$/i, "");
+}
+
+/**
+ * A scope's name on its own, for a tag too small for "family Main Menu": the tag's color says
+ * which kind of scope it is.
+ */
+export function sourceShortLabel(
+  t: TFunction,
+  builtIn: MenuMakerBuiltIn | null,
+  source: MenuMakerSettingSource,
+): string {
+  switch (source.layer) {
+    case "family":
+      return familyName(t, builtIn, source.id);
+    case "kind":
+      return kindName(t, builtIn, source.id);
+    case "group":
+      return source.name;
+    default:
+      return sourceLabel(t, builtIn, source);
+  }
+}
+
 /** The name of a picture of the library, or a word for one that is gone. */
 export function assetName(t: TFunction, library: readonly MenuMakerAssetRecord[], id: string): string {
   return library.find((asset) => asset.id === id)?.name ?? t("tools:menuMaker.library.missing");

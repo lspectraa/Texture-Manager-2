@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
 import type { MenuMakerSymbolManifest } from "../../../domain/menuMaker";
 import { getMenuMakerAssetPreview, getMenuMakerSymbolSvgs } from "../../../services/tauriMenuMaker";
 
@@ -8,6 +8,16 @@ const MAX_SYMBOL_SVGS = 600;
 // The pictures the engine gave so far. A symbol never changes; a library picture keeps its id.
 const symbolSvgs = new Map<string, string>();
 const symbolsAsked = new Set<string>();
+// Every place that shows symbols hears of the ones that were read, whoever asked for them.
+let symbolsRead = 0;
+const symbolListeners = new Set<() => void>();
+const listenToSymbols = (listener: () => void): (() => void) => {
+  symbolListeners.add(listener);
+  return () => {
+    symbolListeners.delete(listener);
+  };
+};
+const symbolsReadSoFar = (): number => symbolsRead;
 const assetPreviews = new Map<string, Promise<string | null>>();
 
 /** Forgets the small pictures of the library, after it changed. */
@@ -37,17 +47,17 @@ export const svgDataUrl = (svg: string): string => `data:image/svg+xml;utf8,${en
 
 /** The SVG text of the bundled symbols in `ids`, as far as it has been read. Asks for the rest. */
 export function useSymbolSvgs(ids: readonly string[]): ReadonlyMap<string, string> {
-  const [, setRead] = useState(0);
+  useSyncExternalStore(listenToSymbols, symbolsReadSoFar);
   const key = ids.join("|");
   useEffect(() => {
     const missing = ids.filter((id) => !symbolsAsked.has(id));
     if (missing.length === 0) {
       return;
     }
-    let gone = false;
     for (const id of missing) {
       symbolsAsked.add(id);
     }
+    // Not given up when this place goes: another one may be waiting for the same symbols.
     void (async () => {
       for (let at = 0; at < missing.length; at += MAX_SYMBOL_SVGS) {
         const part = missing.slice(at, at + MAX_SYMBOL_SVGS);
@@ -61,14 +71,12 @@ export function useSymbolSvgs(ids: readonly string[]): ReadonlyMap<string, strin
         for (const symbol of answer.value) {
           symbolSvgs.set(symbol.id, symbol.svg);
         }
-        if (!gone) {
-          setRead((count) => count + 1);
+        symbolsRead += 1;
+        for (const listener of [...symbolListeners]) {
+          listener();
         }
       }
     })();
-    return () => {
-      gone = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return symbolSvgs;

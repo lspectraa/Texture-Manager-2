@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Search, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MENU_MAKER_NONE, MENU_MAKER_PRESET_SYMBOL, type MenuMakerSymbolRecord } from "../../../domain/menuMaker";
 import { menuMakerSymbolWords } from "../../../domain/menuMakerScopes";
-import { MenuMakerDialog, scopeTitle } from "./parts";
+import { MenuMakerDialog, scopeTitle, symbolSetLabel } from "./parts";
 import { useMenuMaker } from "./studio";
 import { AssetThumb, SymbolGlyph, useSymbolSvgs } from "./thumbs";
 
@@ -68,7 +68,7 @@ export function SymbolPickerDialog() {
   const groupNameOf = (id: string): string => project.groups.find((group) => group.id === id)?.name ?? id;
   const filters = [
     { id: ALL, name: t("menuMaker.symbols.allSets"), count: symbols.symbols.length },
-    ...symbols.sets.map((set) => ({ id: set.id, name: set.name, count: set.symbols })),
+    ...symbols.sets.map((set) => ({ id: set.id, name: symbolSetLabel(set), count: set.symbols })),
     { id: MINE, name: t("menuMaker.symbols.mine"), count: mine.length },
   ];
 
@@ -114,6 +114,7 @@ export function SymbolPickerDialog() {
               type="button"
               role="tab"
               aria-selected={filter === entry.id}
+              data-set={entry.id}
               className={`tm-mm-tree-row${filter === entry.id ? " is-on" : ""}`}
               onClick={() => {
                 setFilter(entry.id);
@@ -129,7 +130,7 @@ export function SymbolPickerDialog() {
         <div className="tm-mm-symbols-main">
           {preset ? (
             <div className="tm-mm-preset">
-              <span className="tm-mm-thumb">
+              <span className="tm-mm-thumb is-glyph">
                 <SymbolGlyph id={preset.symbol} symbols={symbols} svgs={svgs} />
               </span>
               <div className="tm-mm-pick-text">

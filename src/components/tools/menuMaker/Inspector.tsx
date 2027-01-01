@@ -16,6 +16,7 @@ import {
 } from "../../../domain/menuMaker";
 import {
   MENU_MAKER_TEMPLATE_SHAPES,
+  countMenuMakerScopeFx,
   menuMakerProvenance,
   menuMakerSymbolWords,
   parseMenuMakerSymbolRef,
@@ -35,6 +36,7 @@ import {
   assetName,
   kindName,
   scopeTitle,
+  symbolSetLabel,
 } from "./parts";
 import { useMenuMaker } from "./studio";
 import { AssetThumb, BundledSymbol } from "./thumbs";
@@ -371,7 +373,7 @@ function SymbolTab() {
     text = assetName(t, library, ref.asset);
   } else if (onePick?.kind === "bundled") {
     thumb = (
-      <span className="tm-mm-thumb">
+      <span className="tm-mm-thumb is-glyph">
         <BundledSymbol id={onePick.id} symbols={builtIn.symbols} />
       </span>
     );
@@ -393,7 +395,10 @@ function SymbolTab() {
         provenance={provenance<string>(["symbol", "set"], (button) => button.symbolSet)}
         fallback={DEFAULTS.symbolSet}
         hint={t("menuMaker.symbol.setHint")}
-        options={builtIn.symbols.sets.map((set) => ({ value: set.id, label: `${set.name} (${set.style})` }))}
+        options={builtIn.symbols.sets.map((set) => ({
+          value: set.id,
+          label: `${symbolSetLabel(set)} (${set.style})`,
+        }))}
       />
       <SettingRow
         label={t("menuMaker.symbol.label")}
@@ -533,7 +538,8 @@ function LabelTab() {
               maxLength={80}
               value={text.mixed ? "" : (text.value ?? "")}
               placeholder={text.mixed ? t("menuMaker.provenance.mixedValue") : t("menuMaker.label.textPlaceholder")}
-              onChange={(event) => studio.edit(["label", "text"], event.target.value, true)}
+              // Emptied: the scope says nothing about the text again. "No Text" is the way to none.
+              onChange={(event) => studio.edit(["label", "text"], event.target.value || undefined, true)}
             />
           </span>
           <span className="tm-fld-hint">{t("menuMaker.label.textHint")}</span>
@@ -711,17 +717,10 @@ export function Inspector() {
   const states = STATES.filter((state) => members.some((entry) => entry.button.state === state));
   const kind = scope.type === "kind" ? builtIn.catalog.kinds.find((entry) => entry.id === scope.id) : undefined;
   const single = scope.type === "buttons" && members.length === 1 ? members[0] : null;
-  const fxCount = (target: "template" | "symbol"): number =>
-    members.length === 0
-      ? 0
-      : Math.max(
-          ...members.map(
-            (entry) =>
-              (target === "template" ? entry.menuFxTemplate : entry.menuFxSymbol).effects.filter(
-                (effect) => effect.value?.enabled,
-              ).length,
-          ),
-        );
+  // Beside the tab's name: the Menu FX settings made at this scope, as the tree counts them.
+  const fxCount =
+    countMenuMakerScopeFx(project, scope, editState, "template") +
+    countMenuMakerScopeFx(project, scope, editState, "symbol");
 
   return (
     <aside
@@ -765,8 +764,8 @@ export function Inspector() {
         options={TABS.map((value) => ({
           value,
           label:
-            value === "menuFx" && fxCount("template") + fxCount("symbol") > 0
-              ? `${t(`menuMaker.inspector.tabs.${value}`)} (${fxCount("template") + fxCount("symbol")})`
+            value === "menuFx" && fxCount > 0
+              ? `${t(`menuMaker.inspector.tabs.${value}`)} (${fxCount})`
               : t(`menuMaker.inspector.tabs.${value}`),
         }))}
         onChange={setTab}

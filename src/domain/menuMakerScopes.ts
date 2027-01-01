@@ -23,6 +23,7 @@ import {
   menuFxSlot,
   parseMenuFxSlot,
   type MenuFxSlot,
+  type MenuFxStack,
   type MenuFxTarget,
   type MenuMakerButtonState,
   type MenuMakerLayerSettings,
@@ -266,6 +267,26 @@ export function countMenuMakerScopeSettings(project: MenuMakerProject, scope: Me
   );
 }
 
+/**
+ * How many Menu FX settings a scope states for one part of the buttons: its effects, its blending
+ * and its light, in the plain stack or in the stack of one state. Several buttons: the sum.
+ */
+export function countMenuMakerScopeFx(
+  project: MenuMakerProject,
+  scope: MenuMakerScope,
+  state: MenuMakerButtonState | null,
+  target: MenuFxTarget,
+): number {
+  return menuMakerScopeLayers(project, scope).reduce(
+    (total, layer) =>
+      total +
+      countMenuFxChanges(
+        readMenuMakerSetting(layer, menuMakerStatePath(["menuFx", target], state)) as MenuFxStack | undefined,
+      ),
+    0,
+  );
+}
+
 // ---- What a scope says ---------------------------------------------------------------------
 
 /** What the layer of a scope says about one setting. `mixed`: the selected buttons differ. */
@@ -436,7 +457,8 @@ export function menuMakerProvenance<T>(input: {
   const fromHere = local.kind === "set" || local.kind === "none";
   return {
     local,
-    value: local.kind === "set" ? local.value : agree && first ? first.value : null,
+    // What the scope says itself holds at once: the engine's answer for it comes a moment later.
+    value: local.kind === "set" ? local.value : local.kind === "none" ? null : agree && first ? first.value : null,
     mixed: local.kind === "mixed" || (!fromHere && !agree),
     source: fromHere ? own : oneSource && first ? first.source : null,
     cleared: local.kind === "none" || (!fromHere && agree && first?.cleared === true),
