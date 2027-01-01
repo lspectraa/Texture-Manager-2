@@ -11,14 +11,22 @@
 //! walk that counts them never goes deeper than that limit either.
 //!
 //! Which style wins is not worked out: every link an element *could* follow counts.
+//!
+//! The texts of a file are read once, and how many links are followed is limited too: a file
+//! made for it could keep the walk busy for hours otherwise.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use resvg::usvg::roxmltree::{Document, Node, NodeId};
 
 use super::svg::SvgLimits;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
+
+/// How many links are followed at most, counting one again for every element that has it. That is
+/// 40 for each element of the largest template.
+const MAX_LINKS: usize = 2_000_000;
 
 /// What an element stands for with everything it copies and links to.
 #[derive(Debug, Clone, Copy)]
@@ -30,7 +38,7 @@ struct Weight {
 }
 
 /// Where a link of an element is followed from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Reach {
     /// The element itself: its clip path, mask or filter.
     Own,
@@ -38,21 +46,79 @@ enum Reach {
     Inside,
 }
 
-/// Where the links of the style sheets go, by what an element must have for the rule to be about
-/// it: its class (`.name`), its id (`#name`), its tag (`name`), or nothing at all (empty).
-type SheetLinks = HashMap<String, Vec<(Reach, String)>>;
+/// A link to an element.
+type Link<'a, 'input> = (Reach, Node<'a, 'input>);
+
+/// Every element with an id. `<use>` goes to the first one of a name, other links to the last one
+/// the reader knows, so those are followed to all of them.
+#[derive(Default)]
+struct Ids<'a, 'input> {
+    /// By the length of the id, then by the id: a long text that is none is not compared with any.
+    nodes: HashMap<usize, HashMap<&'a str, Vec<Node<'a, 'input>>>>,
+}
+
+impl<'a, 'input> Ids<'a, 'input> {
+    fn add(&mut self, id: &'a str, node: Node<'a, 'input>) {
+        let same_length = self.nodes.entry(id.len()).or_default();
+        same_length.entry(id).or_default().push(node);
+    }
+
+    fn all(&self, id: &str) -> &[Node<'a, 'input>] {
+        let found = self.nodes.get(&id.len()).and_then(|ids| ids.get(id));
+        found.map_or(&[], Vec::as_slice)
+    }
+
+    /// The elements called `id` that draw something. A gradient is left out: it is colors, and
+    /// links to nothing that is drawn.
+    fn drawn<'s>(&'s self, id: &str) -> impl Iterator<Item = Node<'a, 'input>> + 's {
+        let gradient =
+            |node: &&Node| matches!(node.tag_name().name(), "linearGradient" | "radialGradient");
+        self.all(id)
+            .iter()
+            .filter(move |node| !gradient(node))
+            .copied()
+    }
+
+    /// The links of `found` that go to something drawn, each once.
+    fn links<'s>(&self, found: impl Iterator<Item = (Reach, &'s str)>) -> Vec<Link<'a, 'input>> {
+        let (mut names, mut seen) = (HashSet::new(), HashSet::new());
+        let mut links = Vec::new();
+        for (reach, id) in found {
+            // A name that is there many times is looked up once.
+            if !self.all(id).is_empty() && names.insert((reach, id)) {
+                let new = self
+                    .drawn(id)
+                    .filter(|node| seen.insert((reach, node.id())));
+                links.extend(new.map(|node| (reach, node)));
+            }
+        }
+        links
+    }
+}
+
+/// The links of the style sheets.
+#[derive(Default)]
+struct SheetLinks<'a, 'input> {
+    /// Of each rule that has any.
+    rules: Vec<Vec<Link<'a, 'input>>>,
+    /// The rules by what an element must have for them to be about it: its class (`.name`), its
+    /// id (`#name`), its tag (`name`), or nothing at all (empty).
+    by_key: HashMap<String, Vec<usize>>,
+}
 
 struct Walk<'a, 'input> {
     limits: SvgLimits,
-    /// Every element with an id. `<use>` goes to the first one of a name, other links to the
-    /// last one the reader knows, so those are followed to all of them.
-    by_id: HashMap<&'a str, Vec<Node<'a, 'input>>>,
-    sheets: SheetLinks,
+    by_id: Ids<'a, 'input>,
+    sheets: SheetLinks<'a, 'input>,
     /// The ids of what an `<feImage>` draws.
     pictured: HashSet<&'a str>,
     /// Somewhere a property asks for the value of the element around it, so any can be passed on.
     inherits: bool,
     known: HashMap<NodeId, Weight>,
+    /// The links of an element itself, once they were read.
+    own: HashMap<NodeId, Rc<[Link<'a, 'input>]>>,
+    /// How many more links are followed.
+    links_left: usize,
     /// The elements the walk is in. Never more than the limit on depth.
     open: Vec<NodeId>,
 }
@@ -60,21 +126,23 @@ struct Walk<'a, 'input> {
 /// Whether `document` stays within `limits` once every `<use>` is replaced by what it points to
 /// and every link is followed. A link that leads back to itself does not.
 pub fn is_within(document: &Document, limits: SvgLimits) -> bool {
-    let mut by_id: HashMap<&str, Vec<Node>> = HashMap::new();
-    let mut sheets = SheetLinks::new();
+    let mut by_id = Ids::default();
+    let mut styles = Vec::new();
     let mut pictured = HashSet::new();
     for node in document.descendants().filter(Node::is_element) {
         for id in values_of(node, "id") {
-            by_id.entry(id).or_default().push(node);
+            by_id.add(id, node);
         }
         match node.tag_name().name() {
-            "style" => {
-                let css: String = node.children().filter_map(|child| child.text()).collect();
-                add_sheet_links(&css, &mut sheets);
-            }
+            "style" => styles.push(node),
             "feImage" => pictured.extend(values_of(node, "href").filter_map(linked_element)),
             _ => {}
         }
+    }
+    let mut sheets = SheetLinks::default();
+    for style in styles {
+        let css: String = style.children().filter_map(|child| child.text()).collect();
+        sheets.add(&css, &by_id);
     }
     let mut walk = Walk {
         limits,
@@ -83,6 +151,8 @@ pub fn is_within(document: &Document, limits: SvgLimits) -> bool {
         pictured,
         inherits: document.input_text().contains("inherit"),
         known: HashMap::new(),
+        own: HashMap::new(),
+        links_left: MAX_LINKS,
         open: Vec::new(),
     };
     // The document itself is the first level.
@@ -123,7 +193,7 @@ impl<'a, 'input> Walk<'a, 'input> {
         }
         // What it links to is drawn from here, or from the deepest element in it.
         let inside = weight.depth;
-        for (reach, target) in self.links_of(node) {
+        for (reach, target) in self.links_of(node)? {
             let steps = match reach {
                 Reach::Own => 1,
                 Reach::Inside => inside,
@@ -143,77 +213,79 @@ impl<'a, 'input> Walk<'a, 'input> {
                 .find(|attribute| attribute.name() == "href" && attribute.namespace() == namespace)
         };
         let href = link(None).or_else(|| link(Some(XLINK)))?.value();
-        self.by_id.get(linked_element(href)?)?.first().copied()
+        self.by_id.all(linked_element(href)?).first().copied()
     }
 
-    /// Everything `node` could draw through a link.
-    fn links_of(&self, node: Node<'a, 'input>) -> Vec<(Reach, Node<'a, 'input>)> {
+    /// Everything `node` could draw through a link. `None` when too many links were followed.
+    fn links_of(&mut self, node: Node<'a, 'input>) -> Option<Vec<Link<'a, 'input>>> {
         let tag = node.tag_name().name();
-        let mut links = self.own_links(node);
+        let mut links = self.own_links(node)?.to_vec();
         if matches!(tag, "pattern" | "filter" | "feImage") {
-            links.extend(
-                values_of(node, "href")
-                    .filter_map(linked_element)
-                    .flat_map(|id| self.linked(Reach::Own, id)),
-            );
+            let hrefs = values_of(node, "href").filter_map(linked_element);
+            let reach = self.passed_on(Reach::Own);
+            links.extend(self.by_id.links(hrefs.map(|id| (reach, id))));
         }
         // What is drawn through a link has the fill, the stroke and the markers of the elements
         // around it in the file, not of the element that links to it.
         let drawn_by_link = matches!(tag, "clipPath" | "mask" | "pattern" | "marker" | "filter")
             || values_of(node, "id").any(|id| self.pictured.contains(id));
         if drawn_by_link {
-            let around = node.ancestors().skip(1).filter(Node::is_element);
-            links.extend(
-                around
-                    .flat_map(|outer| self.own_links(outer))
-                    // The reader leaves out a pattern on itself.
-                    .filter(|(reach, target)| *reach == Reach::Inside && *target != node),
-            );
+            for outer in node.ancestors().skip(1).filter(Node::is_element) {
+                // The reader leaves out a pattern on itself.
+                let is_passed_on =
+                    |(reach, target): &&Link| *reach == Reach::Inside && *target != node;
+                links.extend(self.own_links(outer)?.iter().filter(is_passed_on));
+            }
         }
-        links
+        Some(links)
+    }
+
+    fn passed_on(&self, reach: Reach) -> Reach {
+        if self.inherits {
+            Reach::Inside
+        } else {
+            reach
+        }
     }
 
     /// The links in the attributes of `node` and in the style sheet rules that could be about it.
-    fn own_links(&self, node: Node<'a, 'input>) -> Vec<(Reach, Node<'a, 'input>)> {
-        let mut links = Vec::new();
-        for attribute in node.attributes() {
-            if attribute.name() == "style" {
-                for (reach, id) in style_links(attribute.value()) {
-                    links.extend(self.linked(reach, id));
-                }
-            } else {
-                for (_, id) in urls_in(attribute.value()) {
-                    links.extend(self.linked(reach_of(attribute.name()), id));
-                }
-            }
+    /// `None` when too many links were followed.
+    fn own_links(&mut self, node: Node<'a, 'input>) -> Option<Rc<[Link<'a, 'input>]>> {
+        if let Some(own) = self.own.get(&node.id()) {
+            let own = Rc::clone(own);
+            self.links_left = self.links_left.checked_sub(own.len())?;
+            return Some(own);
         }
-        if !self.sheets.is_empty() {
+        let in_attributes = node.attributes().flat_map(|attribute| {
+            let is_style = attribute.name() == "style";
+            let links = style_links(attribute.value());
+            links.map(move |(reach, id)| match is_style {
+                true => (reach, id),
+                false => (reach_of(attribute.name()), id),
+            })
+        });
+        let mut links = self.by_id.links(in_attributes);
+        self.links_left = self.links_left.checked_sub(links.len())?;
+        if !self.sheets.rules.is_empty() {
             let classes = values_of(node, "class").flat_map(str::split_whitespace);
-            let keys = [String::new(), node.tag_name().name().to_string()]
+            let keys: HashSet<String> = [String::new(), node.tag_name().name().to_string()]
                 .into_iter()
                 .chain(values_of(node, "id").map(|id| format!("#{id}")))
-                .chain(classes.map(|class| format!(".{class}")));
-            for (reach, id) in keys.filter_map(|key| self.sheets.get(&key)).flatten() {
-                links.extend(self.linked(*reach, id));
+                .chain(classes.map(|class| format!(".{class}")))
+                .collect();
+            let rules = keys.iter().filter_map(|key| self.sheets.by_key.get(key));
+            for rule in rules.flatten() {
+                let rule = &self.sheets.rules[*rule];
+                self.links_left = self.links_left.checked_sub(rule.len())?;
+                links.extend(rule);
             }
         }
         links
-    }
-
-    /// The elements called `id`. A gradient is left out: it is colors, and links to nothing that
-    /// is drawn.
-    fn linked<'s>(
-        &'s self,
-        reach: Reach,
-        id: &str,
-    ) -> impl Iterator<Item = (Reach, Node<'a, 'input>)> + 's {
-        let reach = if self.inherits { Reach::Inside } else { reach };
-        self.by_id
-            .get(id)
-            .into_iter()
-            .flatten()
-            .filter(|node| !matches!(node.tag_name().name(), "linearGradient" | "radialGradient"))
-            .map(move |node| (reach, *node))
+            .iter_mut()
+            .for_each(|link| link.0 = self.passed_on(link.0));
+        let links: Rc<[Link]> = links.into();
+        self.own.insert(node.id(), Rc::clone(&links));
+        Some(links)
     }
 }
 
@@ -239,79 +311,98 @@ fn reach_of(property: &str) -> Reach {
 
 /// Every `url(#id)` in `value`: where it starts, and the id.
 fn urls_in(value: &str) -> impl Iterator<Item = (usize, &str)> {
-    value.match_indices("url(").filter_map(|(at, start)| {
+    // Where the last id without quotes ends. One that begins before that ends there as well.
+    let mut end = 0;
+    value.match_indices("url(").filter_map(move |(at, start)| {
         let link = value[at + start.len()..].trim_start();
         match link.chars().next().filter(|first| "\"'".contains(*first)) {
             Some(quote) => {
                 let id = link[1..].trim_start().strip_prefix('#')?;
                 Some((at, id.split(quote).next()?.trim_end()))
             }
-            None => Some((at, link.strip_prefix('#')?.split([' ', ')']).next()?)),
+            None => {
+                let id = link.strip_prefix('#')?;
+                let from = value.len() - id.len();
+                if end < from {
+                    end = id
+                        .find([' ', ')'])
+                        .map_or(value.len(), |length| from + length);
+                }
+                Some((at, &value[from..end]))
+            }
         }
     })
 }
 
 /// The links of a list of `property: value;`, each with the reach of its property.
 fn style_links(style: &str) -> impl Iterator<Item = (Reach, &str)> {
-    urls_in(style).map(|(at, id)| {
-        let before = &style[..at];
-        let start = before.rfind([';', '{']).map_or(0, |end| end + 1);
-        // Anything but the plain name of the property in front of the link is taken as passed on.
-        let property = before[start..].trim().strip_suffix(':').map(str::trim);
-        (property.map_or(Reach::Inside, reach_of), id)
+    let mut last = 0;
+    urls_in(style).map(move |(at, id)| {
+        // Anything but the plain name of the property in front of the link is taken as passed on,
+        // also another link.
+        let before = &style[last..at];
+        let start = match before.rfind([';', '{']) {
+            Some(end) => Some(end + 1),
+            None => (last == 0).then_some(0),
+        };
+        last = at + 1;
+        let property = start.and_then(|start| before[start..].trim().strip_suffix(':'));
+        (
+            property.map_or(Reach::Inside, |name| reach_of(name.trim())),
+            id,
+        )
     })
 }
 
-/// Adds the links of a style sheet. The CSS reader looks for braces without regard to strings
-/// once it meets something it cannot read. So its rules are only known where no brace is in a
-/// string, a comment or brackets; the links of any other sheet are taken to be on every element.
-fn add_sheet_links(css: &str, sheets: &mut SheetLinks) {
-    let parts: Vec<&str> = css.split(['{', '}']).collect();
-    if css.contains('\\') || !parts.iter().all(|part| is_closed(part)) {
-        let links = style_links(css).map(|(reach, id)| (reach, id.to_string()));
-        sheets.entry(String::new()).or_default().extend(links);
-        return;
+impl<'a, 'input> SheetLinks<'a, 'input> {
+    /// Adds the links of a style sheet. The CSS reader looks for braces without regard to strings
+    /// once it meets something it cannot read. So its rules are only known where no brace is in a
+    /// string, a comment or brackets; the links of any other sheet are taken to be on every
+    /// element.
+    fn add(&mut self, css: &str, by_id: &Ids<'a, 'input>) {
+        let parts: Vec<&str> = css.split(['{', '}']).collect();
+        if css.contains('\\') || !parts.iter().all(|part| is_closed(part)) {
+            self.add_rule([String::new()].into(), by_id.links(style_links(css)));
+            return;
+        }
+        // What is between braces belongs to the selectors right before it.
+        for rule in parts.windows(2) {
+            let links = by_id.links(style_links(rule[1]));
+            if !links.is_empty() {
+                let selectors = without_comments_before(rule[0]).split(',');
+                self.add_rule(selectors.map(key_of).collect(), links);
+            }
+        }
     }
-    // What is between braces belongs to the selectors right before it.
-    for rule in parts.windows(2) {
-        let links: Vec<(Reach, String)> = style_links(rule[1])
-            .map(|(reach, id)| (reach, id.to_string()))
-            .collect();
+
+    fn add_rule(&mut self, keys: HashSet<String>, links: Vec<Link<'a, 'input>>) {
         if links.is_empty() {
-            continue;
+            return;
         }
-        let keys: HashSet<String> = without_comments_before(rule[0])
-            .split(',')
-            .map(key_of)
-            .collect();
         for key in keys {
-            sheets.entry(key).or_default().extend(links.iter().cloned());
+            self.by_key.entry(key).or_default().push(self.rules.len());
         }
+        self.rules.push(links);
     }
 }
 
 /// Whether every string, comment and bracket that opens in `css` also ends in it.
 fn is_closed(css: &str) -> bool {
     let mut rest = css;
-    loop {
-        let opening = ["\"", "'", "(", "/*"]
-            .iter()
-            .filter_map(|mark| Some((rest.find(mark)?, *mark)))
-            .min();
-        let Some((at, mark)) = opening else {
-            return true;
+    while let Some(at) = rest.find(['"', '\'', '(', '/']) {
+        let (opening, end) = match &rest[at..] {
+            mark if mark.starts_with("/*") => (2, "*/"),
+            mark if mark.starts_with('/') => (1, ""),
+            mark if mark.starts_with('(') => (1, ")"),
+            mark => (1, &mark[..1]),
         };
-        let end = match mark {
-            "(" => ")",
-            "/*" => "*/",
-            quote => quote,
-        };
-        let inside = &rest[at + mark.len()..];
+        let inside = &rest[at + opening..];
         match inside.find(end) {
             Some(length) => rest = &inside[length + end.len()..],
             None => return false,
         }
     }
+    true
 }
 
 fn without_comments_before(css: &str) -> &str {
@@ -351,6 +442,7 @@ fn key_of(selector: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::svg::{SvgImage, TEMPLATE_LIMITS, TOO_COMPLEX_MESSAGE};
+    use super::{is_within, Document};
 
     /// A file in which `count` things link to each other in a row, the last one to a red square.
     type Chain = fn(count: usize) -> String;
@@ -588,5 +680,46 @@ mod tests {
             "</g>".repeat(20)
         ));
         assert_eq!(read(text), Ok(()));
+    }
+
+    #[test]
+    fn a_file_made_to_keep_the_walk_busy_is_done_soon() {
+        let rects = r##"<rect class="a"/>"##.repeat(20_000);
+        let parts = links(20_000, |at, _| format!(r##"<clipPath id="c{at}"/>"##));
+        let to_parts = links(20_000, |at, _| format!("clip-path:url(#c{at});"));
+        let to_nothing = links(200_000, |at, _| format!("fill:url(#z{at});"));
+        let gradient = r##"<linearGradient id="g"/>"##;
+        let started = std::time::Instant::now();
+        for (name, body, within) in [
+            (
+                "a sheet that is not read by rules, with links to nothing",
+                format!(r##"<style>\{to_nothing}</style>{rects}"##),
+                true,
+            ),
+            (
+                "the same with one link many times",
+                format!(
+                    r##"{gradient}<style>\{}</style>{rects}"##,
+                    "fill:url(#g);".repeat(200_000)
+                ),
+                true,
+            ),
+            (
+                "links that do not end",
+                format!("<style>a{{fill:{}</style>", "url(#".repeat(400_000)),
+                true,
+            ),
+            (
+                "many elements with many links each",
+                format!("<style>.a{{{to_parts}}}</style>{parts}{rects}"),
+                false,
+            ),
+        ] {
+            let text = svg(&body);
+            let document = Document::parse(&text).expect("svg");
+            assert_eq!(is_within(&document, TEMPLATE_LIMITS), within, "{name}");
+        }
+        // It took many minutes when every element went through every link.
+        assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     }
 }
