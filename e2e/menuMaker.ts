@@ -14,24 +14,40 @@ const LAST_PROJECT_KEY = "texture-manager:menu-maker:last-project:v1";
 type OpenOptions = {
   /** The project to come back to, as if it was open the last time. `null`: the start screen. */
   project?: string | null;
+  /** The language to choose in the welcome steps, by the name it has there ("Deutsch"). */
+  language?: string;
 };
 
-/** Opens the app with the stand-in engine, passes the welcome steps and goes to Menu Maker. */
-export async function openMenuMaker(page: Page, { project = SAMPLE_PROJECT }: OpenOptions = {}): Promise<void> {
-  if (project) {
-    await page.addInitScript(([key, id]) => window.localStorage.setItem(key, id), [LAST_PROJECT_KEY, project]);
-  }
+/** Opens the app with the stand-in engine and passes the welcome steps. Ends on the home screen. */
+export async function openApp(page: Page, { language }: Pick<OpenOptions, "language"> = {}): Promise<void> {
   await page.goto("/?menuMakerMock=1");
   // A browser keeps no settings, so the welcome steps show on every load.
   const dock = page.locator('[data-tool-id="menuMaker"]');
+  if (language) {
+    // The first welcome step asks for the language.
+    await page.locator(".tm-onboarding-language-card", { hasText: language }).first().click();
+  }
   for (let step = 0; step < 6 && !(await dock.isVisible()); step += 1) {
-    const next = page.getByRole("button", { name: /^(Next|Finish)$/ }).last();
+    // "Next" and "Finish", whatever the language calls them.
+    const next = page.locator(".tm-onboarding-nav-btn--primary");
     if (await next.isVisible()) {
       await next.click();
     }
     await page.waitForTimeout(250);
   }
-  await dock.click();
+  await expect(dock).toBeVisible();
+}
+
+/** Opens the app with the stand-in engine, passes the welcome steps and goes to Menu Maker. */
+export async function openMenuMaker(
+  page: Page,
+  { project = SAMPLE_PROJECT, language }: OpenOptions = {},
+): Promise<void> {
+  if (project) {
+    await page.addInitScript(([key, id]) => window.localStorage.setItem(key, id), [LAST_PROJECT_KEY, project]);
+  }
+  await openApp(page, { language });
+  await page.locator('[data-tool-id="menuMaker"]').click();
   await expect(page.getByTestId("menu-maker")).toHaveAttribute("data-status", "ready");
   if (project) {
     await expect(tile(page, "GJ_playBtn_001.png")).toBeVisible();

@@ -139,7 +139,12 @@ export function MenuMakerToolPanel({ geometryDashFound }: MenuMakerToolPanelProp
       <>
         <header className="tm-mm-bar" role="toolbar" aria-label={t("menuMaker.bar.aria")}>
           <div className="tm-mm-bar-group">
-            <button type="button" className={tool} onClick={() => studio.openDialog({ type: "projects" })}>
+            <button
+              type="button"
+              className={tool}
+              data-bar="projects"
+              onClick={() => studio.openDialog({ type: "projects" })}
+            >
               <FolderOpen size={14} strokeWidth={2} aria-hidden />
               {t("menuMaker.bar.menus")}
             </button>
@@ -159,6 +164,7 @@ export function MenuMakerToolPanel({ geometryDashFound }: MenuMakerToolPanelProp
             <button
               type="button"
               className={tool}
+              data-bar="save"
               disabled={!dirty || studio.saving || !project.name.trim()}
               onClick={() => void saveProject()}
               title={`${t("menuMaker.bar.saveHint")} (${t("menuMaker.bar.saveShortcut")})`}
@@ -191,6 +197,7 @@ export function MenuMakerToolPanel({ geometryDashFound }: MenuMakerToolPanelProp
             <button
               type="button"
               className={tool}
+              data-bar="source"
               onClick={() => studio.openDialog({ type: "source" })}
               title={t("menuMaker.bar.sourceHint")}
             >
@@ -199,17 +206,28 @@ export function MenuMakerToolPanel({ geometryDashFound }: MenuMakerToolPanelProp
               {qualities ? <span className="tm-mm-bar-sub">{qualities}</span> : null}
               {project.geode.enabled ? <span className="tm-mm-tag">{t("menuMaker.bar.geode")}</span> : null}
             </button>
-            <button type="button" className={tool} onClick={() => studio.openDialog({ type: "library", kind: "template" })}>
+            <button
+              type="button"
+              className={tool}
+              data-bar="library"
+              onClick={() => studio.openDialog({ type: "library", kind: "template" })}
+            >
               <Images size={14} strokeWidth={2} aria-hidden />
               {t("menuMaker.bar.library")}
             </button>
-            <button type="button" className={tool} onClick={() => studio.openDialog({ type: "credits" })}>
+            <button
+              type="button"
+              className={tool}
+              data-bar="credits"
+              onClick={() => studio.openDialog({ type: "credits" })}
+            >
               <ScrollText size={14} strokeWidth={2} aria-hidden />
               {t("menuMaker.bar.credits")}
             </button>
             <button
               type="button"
               className="tm-btn tm-btn-primary tm-btn--sm"
+              data-bar="generate"
               onClick={() => studio.openDialog({ type: "generate" })}
             >
               <Play size={14} strokeWidth={2} aria-hidden />

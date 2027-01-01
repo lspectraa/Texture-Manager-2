@@ -16,6 +16,7 @@ import {
   fxRow,
   inspector,
   inspectorTab,
+  openApp,
   openMenuMaker,
   previewsDrawn,
   scopeRow,
@@ -209,6 +210,51 @@ test.describe("Menu Maker screenshots", () => {
       await dialog(page, "library").locator('[data-asset="tpl-aqua-circle"]').click();
       await shot(page, "36-template-library-1280x800");
     });
+  });
+
+  test.describe("in other languages, on a 1280 x 800 window", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+
+    const languages = [
+      ["de", "Deutsch", 38],
+      ["ru", "Русский", 43],
+      ["ja", "日本語", 48],
+    ] as const;
+
+    for (const [code, name, first] of languages) {
+      test(`the screen in ${code}`, async ({ page }) => {
+        const numbered = (offset: number, what: string): string => `${first + offset}-${code}-${what}-1280x800`;
+        await openMenuMaker(page, { language: name });
+        await shot(page, numbered(0, "main-global"));
+
+        await scopeRow(page, "family:main").click();
+        await tile(page, "GJ_playBtn_001.png").click();
+        await page.locator("#tm-mm-inspector-tab-symbol").click();
+        await shot(page, numbered(1, "button-symbol-tab"));
+
+        await page.locator("#tm-mm-inspector-tab-menuFx").click();
+        await fxRow(page, "stroke").locator(".tm-fx-row-name").click();
+        await shot(page, numbered(2, "button-menu-fx"));
+
+        await bar(page).locator('[data-bar="source"]').click();
+        await dialog(page, "source").waitFor();
+        await shot(page, numbered(3, "source-and-geode"));
+        await page.keyboard.press("Escape");
+
+        await bar(page).locator('[data-bar="generate"]').click();
+        await dialog(page, "generate").waitFor();
+        await shot(page, numbered(4, "generate"));
+      });
+    }
+  });
+
+  test("the About page names the symbol sets", async ({ page }) => {
+    await openApp(page);
+    await page.locator(".tm-path-wordmark-copy").click();
+    const sets = page.locator('[data-about-list="symbol-sets"]');
+    await sets.waitFor();
+    await sets.scrollIntoViewIfNeeded();
+    await shot(page, "53-about-symbol-sets");
   });
 
   test("the light theme", async ({ page }) => {
