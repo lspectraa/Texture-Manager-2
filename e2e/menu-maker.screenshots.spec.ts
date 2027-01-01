@@ -196,8 +196,79 @@ test.describe("Menu Maker screenshots", () => {
     await shot(page, "33-presets");
   });
 
+  /** Types a number into the field beside a slider of the inspector. */
+  const typeNumber = async (page: Page, path: string, value: number): Promise<void> => {
+    const field = setting(page, path).locator('input[type="number"]');
+    await field.fill(String(value));
+    await field.press("Enter");
+  };
+
+  /** Opens the color picker of a setting and types a hex into it. The picker stays open. */
+  const typeHex = async (page: Page, path: string, hex: string): Promise<void> => {
+    await setting(page, path).locator(".tm-cp-trigger").click();
+    const field = page.locator(".tm-cp-hex-input");
+    await field.fill(hex);
+    await field.press("Enter");
+  };
+
+  const closePicker = async (page: Page, path: string): Promise<void> => {
+    await setting(page, path).locator(".tm-cp-trigger").click();
+    await page.locator(".tm-cp-hex-input").waitFor({ state: "detached" });
+  };
+
+  /** Brings the colors of the template to the top of the inspector. */
+  const showTemplateColors = async (page: Page): Promise<void> => {
+    await page.locator('[data-colors="template"]').evaluate((node) => node.scrollIntoView({ block: "start" }));
+  };
+
+  test("the colors of a template and of a symbol", async ({ page }) => {
+    await openMenuMaker(page);
+    // The whole menu: every template a third of the color wheel on, and a little darker.
+    await typeNumber(page, "template.hue", 120);
+    await typeNumber(page, "template.brightness", -12);
+    await showTemplateColors(page);
+    await shot(page, "54-template-colors-global-1440x900");
+
+    // The group of the danger buttons keeps its own hue and gets a tint.
+    await scopeRow(page, "group:group-1").click();
+    await typeNumber(page, "template.hue", 0);
+    await showTemplateColors(page);
+    await typeHex(page, "template.tint", "#ff9d5c");
+    await shot(page, "55-template-tint-color-picker");
+    await closePicker(page, "template.tint");
+    await shot(page, "56-template-colors-group-scope");
+
+    // One of its buttons: tint and hue from the group, brightness from the whole menu, its own saturation.
+    await tile(page, "GJ_deleteBtn_001.png").click();
+    await typeNumber(page, "template.saturation", -45);
+    await showTemplateColors(page);
+    await shot(page, "57-template-colors-button-provenance");
+
+    // Two buttons that differ.
+    await tile(page, "GJ_trashBtn_001.png").click({ modifiers: ["Control"] });
+    await showTemplateColors(page);
+    await shot(page, "58-template-colors-several-buttons-mixed");
+
+    // The color of the symbol, at a kind.
+    await page.getByRole("button", { name: "Clear Selection" }).click();
+    await page.getByRole("button", { name: "Show the kinds of Round" }).click();
+    await scopeRow(page, "kind:round.symbol").click();
+    await inspectorTab(page, "Symbol").click();
+    await typeHex(page, "tint", "#ffe45c");
+    await shot(page, "59-symbol-color-picker");
+  });
+
   test.describe("at 1280 by 800", () => {
     test.use({ viewport: { width: 1280, height: 800 } });
+
+    test("the colors of a template", async ({ page }) => {
+      await openMenuMaker(page);
+      await typeHex(page, "template.tint", "#ffd27a");
+      await closePicker(page, "template.tint");
+      await typeNumber(page, "template.hue", -60);
+      await showTemplateColors(page);
+      await shot(page, "60-template-colors-1280x800");
+    });
 
     test("the main screen and one button", async ({ page }) => {
       await openMenuMaker(page);
@@ -244,6 +315,28 @@ test.describe("Menu Maker screenshots", () => {
         await bar(page).locator('[data-bar="generate"]').click();
         await dialog(page, "generate").waitFor();
         await shot(page, numbered(4, "generate"));
+      });
+    }
+  });
+
+  test.describe("the colors of a template in other languages, on a 1280 x 800 window", () => {
+    test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+
+    const languages = [
+      ["de", "Deutsch", 61],
+      ["ru", "Русский", 62],
+      ["ja", "日本語", 63],
+    ] as const;
+
+    for (const [code, name, number] of languages) {
+      test(`the template colors in ${code}`, async ({ page }) => {
+        await openMenuMaker(page, { language: name });
+        await scopeRow(page, "family:main").click();
+        await tile(page, "GJ_playBtn_001.png").click();
+        await typeNumber(page, "template.hue", 120);
+        await setting(page, "template.tint").locator(".tm-mm-link").first().waitFor();
+        await showTemplateColors(page);
+        await shot(page, `${number}-${code}-template-colors-1280x800`);
       });
     }
   });

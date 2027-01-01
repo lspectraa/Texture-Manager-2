@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import {
   bar,
   dialog,
@@ -12,6 +12,13 @@ import {
   setting,
   tile,
 } from "./menuMaker";
+
+/**
+ * What a picture of the stand-in engine shows. The stand-in numbers the parts of every drawing
+ * afresh, so two drawings of the same button differ in those numbers and in nothing else.
+ */
+const drawingOf = async (picture: Locator): Promise<string> =>
+  decodeURIComponent((await picture.getAttribute("src")) ?? "").replace(/\b(tf|tg|go|gm|ly|fx|ls|color)\d+/g, "$1");
 
 test.describe("Menu Maker", () => {
   test("starts on its own screen and opens a project from there", async ({ page }) => {
@@ -72,6 +79,55 @@ test.describe("Menu Maker", () => {
     await expect(symbol).toHaveAttribute("data-provenance", "set");
     await bar(page).getByRole("button", { name: /^Redo/ }).click();
     await expect(symbol).toHaveAttribute("data-provenance", "inherit");
+  });
+
+  test("the colors of a template change its picture, and each goes back on its own", async ({ page }) => {
+    await openMenuMaker(page);
+    await scopeRow(page, "family:main").click();
+    await tile(page, "GJ_playBtn_001.png").click();
+    await previewsDrawn(page);
+    const picture = tile(page, "GJ_playBtn_001.png").locator(".tm-mm-tile-art img");
+    const other = tile(page, "GJ_garageBtn_001.png").locator(".tm-mm-tile-art img");
+    const plain = await drawingOf(picture);
+    const otherPlain = await drawingOf(other);
+
+    // A tint, by its hex, in the app's color picker.
+    const tint = setting(page, "template.tint");
+    await expect(tint).toHaveAttribute("data-provenance", "inherit");
+    await tint.locator(".tm-cp-trigger").click();
+    const hex = page.locator(".tm-cp-hex-input");
+    await hex.fill("#ff8000");
+    await hex.press("Enter");
+    await expect(tint).toHaveAttribute("data-provenance", "set");
+    await expect(tint.locator(".tm-cp-trigger-hex")).toHaveText("#FF8000");
+    await expect.poll(() => drawingOf(picture)).not.toBe(plain);
+    const tinted = await drawingOf(picture);
+    await tint.locator(".tm-cp-trigger").click();
+    await expect(hex).toHaveCount(0);
+
+    // A turn of the hue, typed beside its slider.
+    const hue = setting(page, "template.hue");
+    await hue.locator('input[type="number"]').fill("120");
+    await hue.locator('input[type="number"]').press("Enter");
+    await expect(hue).toHaveAttribute("data-provenance", "set");
+    await expect.poll(() => drawingOf(picture)).not.toBe(tinted);
+
+    // Another button of the family keeps its picture: the colors are this button's.
+    await previewsDrawn(page);
+    expect(await drawingOf(other)).toBe(otherPlain);
+
+    // The tint goes, the hue stays; then the hue goes and the picture is the first one again.
+    await tint.getByRole("button", { name: /Reset$/ }).click();
+    await expect(tint).toHaveAttribute("data-provenance", "inherit");
+    await expect(hue).toHaveAttribute("data-provenance", "set");
+    await hue.getByRole("button", { name: /Reset$/ }).click();
+    await expect(hue).toHaveAttribute("data-provenance", "inherit");
+    await expect.poll(() => drawingOf(picture)).toBe(plain);
+
+    // Undo brings the hue back.
+    await bar(page).getByRole("button", { name: /^Undo/ }).click();
+    await expect(hue).toHaveAttribute("data-provenance", "set");
+    await expect.poll(() => drawingOf(picture)).not.toBe(plain);
   });
 
   test("Menu FX keeps a stack for the template and one for the symbol, each effect on its own", async ({
