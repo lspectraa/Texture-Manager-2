@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::catalog::{catalog, ButtonState, Shape, Slot};
-use super::library::{AssetArt, Library};
+use super::library::{AssetArt, AssetRecord, Library};
 use super::raster::{resize, resize_part, visible_part, BoxF, Layer, Part};
 use super::settings::is_asset_id;
 use super::svg::MAX_RENDER_SIDE;
@@ -288,6 +288,20 @@ impl TemplateManifest {
         Ok(())
     }
 
+    /// The library id of the picture that is drawn in place of the template's own: the art for
+    /// the state if the template has it, else the hand-made picture for the quality.
+    fn other_picture(&self, variant: ButtonState, quality: Quality) -> Option<&str> {
+        self.variants
+            .get(&variant)
+            .or_else(|| self.qualities.get(&quality))
+            .map(String::as_str)
+    }
+
+    /// Whether `quality` is drawn with a picture the other qualities do not have.
+    pub fn differs_at(&self, variant: ButtonState, quality: Quality) -> bool {
+        !self.variants.contains_key(&variant) && self.qualities.contains_key(&quality)
+    }
+
     pub fn slot(&self, which: SlotUse) -> TemplateSlot {
         let own = match which {
             SlotUse::Symbol => self.slots.symbol,
@@ -370,6 +384,16 @@ pub struct PlacedTemplate {
     pub face: BoxF,
     /// The template's picture is smaller than the button and was enlarged.
     pub upscaled: bool,
+    pub picture: DrawnPicture,
+}
+
+/// Which picture of a template was drawn.
+pub enum DrawnPicture {
+    Own,
+    /// The one for the button's state or for the quality.
+    Other(Box<AssetRecord>),
+    /// The template's own, because the one for the state or the quality is gone.
+    OwnForMissing,
 }
 
 /// Why a template was not drawn.
@@ -414,15 +438,15 @@ pub fn place_template(
 ) -> Result<(PlacedTemplate, TemplateManifest), NotPlaced> {
     let main = library.load(id).map_err(|_| NotPlaced::Missing)?;
     let manifest = main.record.template.clone().ok_or(NotPlaced::Missing)?;
-    // The state's art if the template has it, else the hand-made picture for this quality, else
-    // the template's own picture.
-    let pick = manifest
-        .variants
-        .get(&variant)
-        .or_else(|| manifest.qualities.get(&quality));
-    let asset = match pick {
-        Some(other) => library.load(other).unwrap_or(main),
-        None => main,
+    let (asset, picture) = match manifest.other_picture(variant, quality) {
+        Some(other) => match library.load(other) {
+            Ok(asset) => {
+                let record = Box::new(asset.record.clone());
+                (asset, DrawnPicture::Other(record))
+            }
+            Err(_) => (main, DrawnPicture::OwnForMissing),
+        },
+        None => (main, DrawnPicture::Own),
     };
     let area = face_area(canvas, scale);
     let (layer, face, upscaled) = draw_fitted(&asset.art, &manifest, area)?;
@@ -431,6 +455,7 @@ pub fn place_template(
             layer: Some(layer),
             face,
             upscaled,
+            picture,
         },
         manifest,
     ))

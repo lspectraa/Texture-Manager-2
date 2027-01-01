@@ -709,6 +709,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Modelo grande demais",
       help: "Quase toda a imagem fica fora da face do botão e ficaria muito maior que o botão. O botão manteve a arte original. Aumente a face ou recorte a imagem.",
     },
+    templatePictureMissing: {
+      title: "Imagem do modelo ausente",
+      help: "A imagem que o modelo tem para este estado ou qualidade não está mais na biblioteca. A imagem do próprio modelo foi usada no lugar.",
+    },
     symbolSetFallback: {
       title: "Símbolo de outro conjunto",
       help: "O conjunto escolhido não tem um símbolo para este botão, então foi usado um de outro conjunto.",

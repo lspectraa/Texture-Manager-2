@@ -530,6 +530,14 @@ fn plan_jobs(env: &GenerateEnv, request: &GenerateRequest) -> Result<Plan, AppEr
     })
 }
 
+/// Whether the template of `button` has a picture for `quality` alone.
+fn differs_at(library: &Library, button: &ResolvedButton, quality: Quality) -> bool {
+    button
+        .drawn_template()
+        .and_then(|id| library.record(id)?.template)
+        .is_some_and(|manifest| manifest.differs_at(button.variant(), quality))
+}
+
 /// What a run would say, worked out without writing anything.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -546,10 +554,11 @@ pub struct CreditsPreview {
 
 /// The credits and the notes of the pack `project` would give, without writing a sheet.
 ///
-/// Every button a run would generate is drawn once, at the best quality its sheet has in the
-/// source, which is the quality the credits of a run are written from. The sheets' pictures are
-/// not read: the plists say which sprites a sheet holds. A project that generates nothing yet
-/// still has credits: they say so.
+/// Every button a run would generate is drawn at the best quality its sheet has in the source,
+/// which is the quality the credits of a run are written from. It is drawn again at another
+/// quality only when its template has a picture for that one, or when the better one could not
+/// be drawn. The sheets' pictures are not read: the plists say which sprites a sheet holds. A
+/// project that generates nothing yet still has credits: they say so.
 pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPreview, AppError> {
     project.check()?;
     let request = GenerateRequest {
@@ -563,15 +572,8 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
     if !found_sheets {
         return Err(AppError::InvalidOperation(NO_SHEETS_MESSAGE));
     }
-    let mut best: BTreeMap<String, Job> = BTreeMap::new();
-    for (_, job) in jobs {
-        match best.get(&job.base) {
-            Some(known) if known.quality >= job.quality => {}
-            _ => {
-                best.insert(job.base.clone(), job);
-            }
-        }
-    }
+    let mut jobs: Vec<Job> = jobs.into_iter().map(|(_, job)| job).collect();
+    jobs.sort_by(|a, b| (&a.base, b.quality).cmp(&(&b.base, a.quality)));
 
     let library = Library::open(env.game_files_root);
     let context = ComposeContext {
@@ -580,12 +582,12 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
         game_files_root: env.game_files_root,
     };
     let catalog = catalog();
-    let mut sprites: Vec<GeneratedSprite> = Vec::new();
+    let mut sprites: BTreeMap<String, GeneratedSprite> = BTreeMap::new();
     let mut seen: HashSet<(super::compose::NoteCode, String, Option<String>)> = HashSet::new();
     let mut notes: Vec<Note> = Vec::new();
     // Per sheet with a generated button: its quality and the sprites it keeps.
     let mut sheets: Vec<(Quality, usize)> = Vec::new();
-    for job in best.values() {
+    for job in &jobs {
         let mut plist_root = Value::from_file(&job.candidate.plist_path)
             .map_err(|err| AppError::ParseError(format!("failed to parse plist: {err}")))?;
         normalize_plist_frames_to_format3(&mut plist_root);
@@ -607,6 +609,13 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
             })
             .collect();
         targets.sort_by(|a, b| a.0.cmp(b.0));
+        // What a better quality of the sheet was drawn with holds for this one too, unless the
+        // template has a picture of its own for it.
+        let in_sheet = targets.len();
+        targets.retain(|(name, button, _)| {
+            !sprites.contains_key(*name) || differs_at(&library, button, job.quality)
+        });
+        let mut made = in_sheet - targets.len();
         let drawn: Vec<_> = targets
             .into_par_iter()
             .map(|(name, button, canvas)| {
@@ -621,7 +630,6 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
         if env.cancel.load(Ordering::Relaxed) {
             return Err(AppError::Cancelled);
         }
-        let mut made = 0usize;
         for (name, button, result) in drawn {
             let (used, sprite_notes): (Option<Used>, Vec<Note>) = match result {
                 Some(Ok((used, notes))) => (Some(used), notes),
@@ -637,20 +645,23 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
                 continue;
             };
             made += 1;
-            sprites.push(GeneratedSprite {
-                name: name.clone(),
-                sheet: job.base.clone(),
-                kind: button.button.kind.clone(),
-                mode: mode_word(button),
-                used,
-                output_hash: BTreeMap::new(),
-            });
+            sprites
+                .entry(name.clone())
+                .or_insert_with(|| GeneratedSprite {
+                    name: name.clone(),
+                    sheet: job.base.clone(),
+                    kind: button.button.kind.clone(),
+                    mode: mode_word(button),
+                    used: used.clone(),
+                    output_hash: BTreeMap::new(),
+                })
+                .also_used(&used);
         }
         if made > 0 {
             sheets.push((job.quality, total.saturating_sub(made)));
         }
     }
-    sprites.sort_by(|a, b| a.name.cmp(&b.name));
+    let sprites: Vec<GeneratedSprite> = sprites.into_values().collect();
     notes.sort_by(|a, b| {
         (b.level, a.code, &a.sprite, &a.subject).cmp(&(a.level, b.code, &b.sprite, &b.subject))
     });
@@ -767,13 +778,14 @@ pub fn generate(
         (b.level, a.code, &a.sprite, &a.subject).cmp(&(a.level, b.code, &b.sprite, &b.subject))
     });
 
-    // One record per sprite over all qualities, with what the highest quality was made of.
+    // One record per sprite over all qualities: what the highest quality was made of, and the
+    // pictures a template has for the others.
     let mut by_name: BTreeMap<String, GeneratedSprite> = BTreeMap::new();
     let mut by_quality: Vec<&SheetOutcome> = outcomes.iter().collect();
     by_quality.sort_by_key(|outcome| std::cmp::Reverse(outcome.quality));
     for outcome in by_quality {
         for drawn in &outcome.drawn {
-            by_name
+            let sprite = by_name
                 .entry(drawn.name.clone())
                 .or_insert_with(|| GeneratedSprite {
                     name: drawn.name.clone(),
@@ -782,7 +794,9 @@ pub fn generate(
                     mode: drawn.mode.clone(),
                     used: drawn.used.clone(),
                     output_hash: BTreeMap::new(),
-                })
+                });
+            sprite.also_used(&drawn.used);
+            sprite
                 .output_hash
                 .insert(outcome.quality, drawn.hash.clone());
         }

@@ -73,6 +73,7 @@ export const MENU_MAKER_NOTE_CODES: readonly MenuMakerNoteCode[] = [
   "noFonts",
   "templateUpscaled",
   "templateTooLarge",
+  "templatePictureMissing",
   "symbolSetFallback",
   "styleTooLarge",
   "patternMissing",

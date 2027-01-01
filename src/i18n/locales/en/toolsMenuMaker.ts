@@ -707,6 +707,10 @@ const menuMaker = {
       title: "Template too large",
       help: "Most of the picture is outside its button face, so it would become far larger than the button. The button kept its original art. Make the face larger or crop the picture.",
     },
+    templatePictureMissing: {
+      title: "Template picture missing",
+      help: "The picture the template has for this state or quality is no longer in the library. The template's own picture was used instead.",
+    },
     symbolSetFallback: {
       title: "Symbol from another set",
       help: "The chosen set has no symbol for this button, so one of another set was used.",

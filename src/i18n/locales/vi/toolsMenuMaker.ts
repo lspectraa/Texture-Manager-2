@@ -709,6 +709,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Mẫu quá lớn",
       help: "Phần lớn hình nằm ngoài mặt nút nên sẽ lớn hơn nút rất nhiều. Nút đã giữ hình gốc. Hãy mở rộng mặt nút hoặc cắt bớt hình.",
     },
+    templatePictureMissing: {
+      title: "Thiếu hình của mẫu",
+      help: "Hình mà mẫu dùng cho trạng thái hoặc chất lượng này không còn trong thư viện. Hình chính của mẫu đã được dùng thay thế.",
+    },
     symbolSetFallback: {
       title: "Ký hiệu từ bộ khác",
       help: "Bộ đã chọn không có ký hiệu cho nút này, nên một ký hiệu của bộ khác đã được dùng.",

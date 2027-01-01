@@ -709,6 +709,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Plantilla demasiado grande",
       help: "Casi toda la imagen queda fuera de la cara del botón, así que sería mucho más grande que el botón. El botón conservó su arte original. Agranda la cara o recorta la imagen.",
     },
+    templatePictureMissing: {
+      title: "Falta una imagen de la plantilla",
+      help: "La imagen que la plantilla tiene para este estado o calidad ya no está en la biblioteca. Se usó la imagen propia de la plantilla.",
+    },
     symbolSetFallback: {
       title: "Símbolo de otro conjunto",
       help: "El conjunto elegido no tiene un símbolo para este botón, así que se usó uno de otro conjunto.",

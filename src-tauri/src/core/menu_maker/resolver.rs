@@ -243,6 +243,13 @@ impl ResolvedButton {
         self.mode.value.unwrap_or(ButtonMode::KeepOriginal)
     }
 
+    /// The library id of the template the button is drawn on. `None` for a button without a base.
+    pub fn drawn_template(&self) -> Option<&str> {
+        matches!(self.mode(), ButtonMode::Compose | ButtonMode::BaseOnly)
+            .then_some(self.template.value.as_deref())
+            .flatten()
+    }
+
     /// The state whose template art is used.
     pub fn variant(&self) -> ButtonState {
         self.template_variant.value.unwrap_or(self.button.state)

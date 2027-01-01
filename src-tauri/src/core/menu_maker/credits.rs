@@ -40,6 +40,14 @@ pub struct GeneratedSprite {
     pub output_hash: BTreeMap<Quality, String>,
 }
 
+impl GeneratedSprite {
+    /// Adds the pictures another quality of the sprite was drawn with.
+    pub fn also_used(&mut self, used: &Used) {
+        let pictures = used.template_pictures.iter().cloned();
+        self.used.template_pictures.extend(pictures);
+    }
+}
+
 /// What the two files are written from.
 pub struct PackFacts<'a> {
     pub project: &'a Project,
@@ -73,6 +81,9 @@ fn used_things<'a>(facts: &'a PackFacts, library: &Library) -> UsedThings<'a> {
             }
         };
         asset(&sprite.used.template);
+        for id in &sprite.used.template_pictures {
+            asset(&Some(id.clone()));
+        }
         asset(&sprite.used.art);
         match &sprite.used.symbol {
             Some(UsedSymbol::Bundled { id, .. }) => {
@@ -398,6 +409,10 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
             }
             if let Some(template) = &sprite.used.template {
                 record["template"] = json!({ "asset": template });
+                // The pictures it has for a state or a quality, where one was drawn.
+                if !sprite.used.template_pictures.is_empty() {
+                    record["template"]["pictures"] = json!(sprite.used.template_pictures);
+                }
             }
             if let Some(art) = &sprite.used.art {
                 record["art"] = json!({ "asset": art });

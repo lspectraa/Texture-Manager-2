@@ -524,6 +524,13 @@ export function createMenuMakerMock(): MenuMakerDevMock {
     subject,
   });
 
+  /** The id of the picture a template has for the state of a button, when it has one. */
+  const statePictureOf = (resolved: MenuMakerResolvedButton): string | undefined => {
+    const mode = resolved.mode.value;
+    const template = mode === "compose" || mode === "baseOnly" ? asset(resolved.template.value) : undefined;
+    return template?.record.template?.variants?.[resolved.templateVariant.value ?? resolved.button.state];
+  };
+
   /** The notes the engine would give for a button that is generated. */
   const notesOf = (resolved: MenuMakerResolvedButton): MenuMakerNote[] => {
     const notes: MenuMakerNote[] = [];
@@ -545,6 +552,15 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       }
     }
     const template = mode === "customArt" || mode === "symbolOnly" ? undefined : asset(resolved.template.value);
+    const statePicture = statePictureOf(resolved);
+    if (template && statePicture) {
+      const entry = asset(statePicture);
+      if (!entry) {
+        notes.push(noteOf("templatePictureMissing", "warning", name, template.record.id));
+      } else if (entry.record.credit.origin === "unknown") {
+        notes.push(noteOf("unknownSource", "warning", name, statePicture));
+      }
+    }
     if (template?.record.template && template.record.template.shape !== resolved.button.shape) {
       notes.push(noteOf("shapeMismatch", "info", name, template.record.id));
     }
@@ -666,6 +682,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
         padding: [drawing.reach, drawing.reach, drawing.reach, drawing.reach],
         used: {
           template: template?.record.id ?? null,
+          templatePictures: [statePictureOf(resolved)].flatMap((id) => (id && asset(id) ? [id] : [])),
           symbol:
             pick.kind === "bundled"
               ? { kind: "bundled", id: pick.id, fromPreset: pick.fromPreset }
@@ -728,6 +745,10 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       }
       if (entry.template.value && (mode === "compose" || mode === "baseOnly")) {
         assets.add(entry.template.value);
+        const statePicture = statePictureOf(entry);
+        if (statePicture) {
+          assets.add(statePicture);
+        }
       }
       if ((entry.labelText.value ?? "").trim() && (mode === "compose" || mode === "symbolOnly")) {
         const font = entry.labelFont.value;

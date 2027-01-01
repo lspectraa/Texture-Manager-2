@@ -709,6 +709,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Modèle trop grand",
       help: "Presque toute l’image se trouve hors de la face du bouton : elle deviendrait bien plus grande que le bouton. Le bouton a gardé son dessin d’origine. Agrandissez la face ou recadrez l’image.",
     },
+    templatePictureMissing: {
+      title: "Image du modèle absente",
+      help: "L’image que le modèle prévoit pour cet état ou cette qualité n’est plus dans la bibliothèque. L’image principale du modèle a été utilisée à la place.",
+    },
     symbolSetFallback: {
       title: "Symbole d’un autre jeu",
       help: "Le jeu choisi n’a pas de symbole pour ce bouton ; celui d’un autre jeu a donc été utilisé.",

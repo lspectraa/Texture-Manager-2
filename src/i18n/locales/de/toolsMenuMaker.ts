@@ -709,6 +709,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Vorlage zu groß",
       help: "Der größte Teil des Bildes liegt außerhalb der Fläche des Buttons und würde viel größer als der Button. Der Button hat seine Originalgrafik behalten. Vergrößere die Fläche oder schneide das Bild zu.",
     },
+    templatePictureMissing: {
+      title: "Bild der Vorlage fehlt",
+      help: "Das Bild, das die Vorlage für diesen Zustand oder diese Qualität hat, ist nicht mehr in der Bibliothek. Stattdessen wurde das eigene Bild der Vorlage verwendet.",
+    },
     symbolSetFallback: {
       title: "Symbol aus einem anderen Satz",
       help: "Der gewählte Satz hat kein Symbol für diesen Button, deshalb wurde eines aus einem anderen Satz verwendet.",

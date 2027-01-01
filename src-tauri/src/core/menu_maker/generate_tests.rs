@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{json, Value};
 
-use super::catalog::{catalog, Shape};
-use super::compose::NoteCode;
+use super::catalog::{catalog, ButtonState, Shape};
+use super::compose::{Note, NoteCode, NoteLevel};
 use super::credits::{CREDITS_FILE, PROVENANCE_FILE};
 use super::generate::{
     credits_preview, generate, CreditsPreview, GenerateEnv, GenerateReport, GenerateRequest,
@@ -20,6 +20,7 @@ use super::generate::{
 };
 use super::library::{AssetKind, AssetOrigin};
 use super::project::{Project, MENU_MAKER_DIR};
+use super::template::TemplateManifest;
 use super::test_support::{
     bounds_of_color, canvas_in, open_sheet, png_bytes, project_of, round_button, same_picture,
     snapshot, write_sheet, SheetFrame, Studio, DISC_SVG, SQUARE_SVG,
@@ -743,6 +744,171 @@ fn the_credits_and_the_record_say_what_every_sprite_is_made_of() {
     }
 }
 
+/// What the notes are about, without their words.
+fn causes(notes: &[Note]) -> Vec<(NoteCode, String, Option<String>)> {
+    notes
+        .iter()
+        .map(|note| (note.code, note.sprite.clone(), note.subject.clone()))
+        .collect()
+}
+
+/// A template in a green disc, with a gray picture for the state `off` and a yellow one for HD,
+/// whose sources are not known. Gives the three library ids.
+fn template_with_pictures(studio: &Studio) -> [String; 3] {
+    let found = |color: [u8; 3], name: &str| {
+        let picture = png_bytes(&round_button(400, color));
+        studio.asset(&picture, name, AssetKind::Template, AssetOrigin::Unknown)
+    };
+    let off = found(GRAY, "found off.png");
+    let hd = found(YELLOW, "found hd.png");
+    let mut manifest = TemplateManifest::whole(Shape::Circle);
+    manifest.variants.insert(ButtonState::Off, off.clone());
+    manifest.qualities.insert(Quality::Hd, hd.clone());
+    let id = studio.template_with(DISC_SVG.as_bytes(), "disc.svg", manifest);
+    [id, off, hd]
+}
+
+const GRAY: [u8; 3] = [128, 128, 128];
+const YELLOW: [u8; 3] = [230, 220, 20];
+
+#[test]
+fn the_pictures_a_template_has_for_a_state_or_a_quality_are_credited() {
+    let studio = Studio::new("generate-template-pictures");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let [id, off, hd] = template_with_pictures(&studio);
+    let project = project_of(json!({
+        "source": folder_source(&dir),
+        "global": { "template": { "shapes": { "circle": id } }, "symbol": { "ref": { "none": true } } },
+        "buttons": { DELETE: { "template": { "variant": "off" } } }
+    }));
+    let report = run(&studio, &request(project.clone())).expect("generated");
+
+    // The pack has both pictures in it.
+    let out = Path::new(&report.output_dir);
+    let uhd_sheet = open_sheet(out, &format!("{SHEET}-uhd"));
+    let hd_sheet = open_sheet(out, &format!("{SHEET}-hd"));
+    assert!(bounds_of_color(&uhd_sheet.sprites[DELETE], GRAY).is_some());
+    assert!(bounds_of_color(&uhd_sheet.sprites[INFO], GREEN).is_some());
+    assert!(bounds_of_color(&hd_sheet.sprites[INFO], YELLOW).is_some());
+
+    // The notes name each on the buttons it is on.
+    let unknown: Vec<(&str, &str)> = report
+        .notes
+        .iter()
+        .filter(|note| note.code == NoteCode::UnknownSource)
+        .map(|note| (note.sprite.as_str(), note.subject.as_deref().unwrap_or("")))
+        .collect();
+    let mut expected = vec![(DELETE, off.as_str()), (INFO, &hd), (PLAIN, &hd)];
+    expected.sort();
+    assert_eq!(unknown, expected);
+
+    // The credits and the record do too, beside the template itself.
+    let credits = credits_of(&report);
+    assert!(credits.contains("\"found off\" (template): SOURCE NOT KNOWN"));
+    assert!(credits.contains("\"found hd\" (template): SOURCE NOT KNOWN"));
+    assert!(credits.contains("\"disc\" (template): the pack author's own work"));
+    assert!(credits.contains("The source of some art in this pack is not known"));
+    let record = provenance_of(&report);
+    for (name, picture) in [(DELETE, &off), (INFO, &hd), (PLAIN, &hd)] {
+        assert_eq!(
+            record["sprites"][name]["template"],
+            json!({ "asset": id, "pictures": [picture] }),
+            "{name}"
+        );
+    }
+    for picture in [&off, &hd] {
+        assert_eq!(record["assets"][picture]["origin"], "unknown");
+    }
+
+    // The credits that are shown before a run say the same.
+    let preview = preview_credits(&studio, &project).expect("a preview");
+    assert_eq!(undated(&preview.text), undated(&credits));
+    assert_eq!(causes(&preview.notes), causes(&report.notes));
+    assert_eq!(
+        (preview.generated, preview.kept),
+        (report.generated, report.kept)
+    );
+
+    // A pack without HD sheets does not have the HD picture, and does not credit it.
+    let mut only_uhd = request(project);
+    only_uhd.qualities = vec![Quality::Uhd];
+    let report = run(&studio, &only_uhd).expect("generated");
+    assert!(!credits_of(&report).contains("found hd"));
+    let record = provenance_of(&report);
+    assert_eq!(record["sprites"][INFO]["template"], json!({ "asset": id }));
+    assert!(record["assets"].get(&hd).is_none());
+}
+
+#[test]
+fn a_picture_of_a_template_that_is_gone_is_told() {
+    let studio = Studio::new("generate-template-picture-gone");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let [id, off, hd] = template_with_pictures(&studio);
+    let project = project_of(json!({
+        "source": folder_source(&dir),
+        "global": { "template": { "shapes": { "circle": id } }, "symbol": { "ref": { "none": true } } },
+        "buttons": { DELETE: { "template": { "variant": "off" } } }
+    }));
+    studio.library.remove(&off).expect("removed");
+    studio.library.remove(&hd).expect("removed");
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    // The template's own picture is on every button, and a note on each says so.
+    let out = Path::new(&report.output_dir);
+    for stem in [format!("{SHEET}-uhd"), format!("{SHEET}-hd")] {
+        let sheet = open_sheet(out, &stem);
+        for name in [INFO, DELETE, PLAIN] {
+            let sprite = &sheet.sprites[name];
+            assert!(bounds_of_color(sprite, GREEN).is_some(), "{name}");
+        }
+    }
+    let mut expected: Vec<_> = [INFO, DELETE, PLAIN]
+        .map(|name| {
+            (
+                NoteCode::TemplatePictureMissing,
+                name.to_string(),
+                Some(id.clone()),
+            )
+        })
+        .to_vec();
+    expected.sort();
+    assert_eq!(causes(&report.notes), expected);
+    assert!(report.notes.iter().all(|note| {
+        note.level == NoteLevel::Warning && note.message.contains("no longer in the library")
+    }));
+    let record = provenance_of(&report);
+    assert_eq!(
+        record["sprites"][DELETE]["template"],
+        json!({ "asset": id })
+    );
+    let preview = preview_credits(&studio, &project).expect("a preview");
+    assert_eq!(causes(&preview.notes), expected);
+}
+
+#[test]
+fn the_credits_preview_has_a_button_that_only_a_lower_quality_can_draw() {
+    let studio = Studio::new("generate-preview-lower");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Sd]);
+    // A button of 1% of its picture, in a color that is almost clear: too large at UHD only.
+    let mut art = image::RgbaImage::from_pixel(1000, 1000, image::Rgba([0, 0, 0, 9]));
+    let button = image::RgbaImage::from_pixel(20, 20, image::Rgba([200, 40, 40, 255]));
+    image::imageops::replace(&mut art, &button, 490, 490);
+    let id = studio.suggested_template(&png_bytes(&art), "small.png");
+    let project = project_of(json!({
+        "source": folder_source(&dir),
+        "buttons": { PLAIN: { "template": { "id": id }, "symbol": { "ref": { "none": true } } } }
+    }));
+    let report = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!((report.generated, report.kept), (1, 5));
+    assert_eq!(report.sheets.len(), 1);
+    assert_eq!(report.sheets[0].quality, Quality::Sd);
+    let preview = preview_credits(&studio, &project).expect("a preview");
+    assert_eq!((preview.generated, preview.kept), (1, 5));
+    assert_eq!(undated(&preview.text), undated(&credits_of(&report)));
+    assert_eq!(causes(&preview.notes), causes(&report.notes));
+    let codes: Vec<NoteCode> = report.notes.iter().map(|note| note.code).collect();
+    assert!(codes.contains(&NoteCode::TemplateTooLarge), "{codes:?}");
+}
+
 /// A folder with a sheet named and laid out as Geode's blank bases are: frames named
 /// `geode.loader/…`.
 fn geode_source(studio: &Studio) -> PathBuf {
@@ -902,12 +1068,6 @@ fn the_credits_can_be_read_before_the_pack_is_generated() {
     assert_eq!(undated(&preview.text), undated(&credits_of(&report)));
     assert_eq!(preview.generated, report.generated);
     assert_eq!(preview.kept, report.kept);
-    let causes = |notes: &[super::compose::Note]| {
-        notes
-            .iter()
-            .map(|note| (note.code, note.sprite.clone(), note.subject.clone()))
-            .collect::<Vec<_>>()
-    };
     assert_eq!(causes(&preview.notes), causes(&report.notes));
     let codes: Vec<NoteCode> = preview.notes.iter().map(|note| note.code).collect();
     assert!(codes.contains(&NoteCode::UnknownSource), "{codes:?}");

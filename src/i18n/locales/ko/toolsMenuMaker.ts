@@ -708,6 +708,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "템플릿이 너무 큽니다",
       help: "이미지의 대부분이 버튼 면 밖에 있어 버튼보다 훨씬 커집니다. 버튼은 원본 그대로 유지했습니다. 버튼 면을 키우거나 이미지를 잘라 내세요.",
     },
+    templatePictureMissing: {
+      title: "템플릿 이미지가 없습니다",
+      help: "템플릿이 이 상태나 화질에 쓰는 이미지가 더 이상 라이브러리에 없습니다. 대신 템플릿의 기본 이미지를 사용했습니다.",
+    },
     symbolSetFallback: {
       title: "다른 세트의 심볼",
       help: "고른 세트에 이 버튼용 심볼이 없어 다른 세트의 심볼을 사용했습니다.",

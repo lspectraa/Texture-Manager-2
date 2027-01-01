@@ -18,6 +18,7 @@
 //!
 //! The preview and the generator both call [`compose`], so they cannot disagree.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use image::RgbaImage;
@@ -33,8 +34,8 @@ use super::settings::Flip;
 use super::svg::{SvgImage, MAX_RENDER_SIDE, SYMBOL_LIMITS};
 use super::symbols::symbol_library;
 use super::template::{
-    bare_face, catalog_slot, place_template, AlignX, AlignY, NotPlaced, SlotUse, TemplateManifest,
-    TemplateSlot,
+    bare_face, catalog_slot, place_template, AlignX, AlignY, DrawnPicture, NotPlaced, SlotUse,
+    TemplateManifest, TemplateSlot,
 };
 use super::text::{draw_label, Fonts, LabelStyle};
 use super::Quality;
@@ -77,6 +78,8 @@ pub enum NoteCode {
     TemplateUpscaled,
     /// What a template draws around its face would be larger than any sheet. The button is kept.
     TemplateTooLarge,
+    /// The picture a template has for a state or a quality is gone; its own picture was used.
+    TemplatePictureMissing,
     /// The chosen symbol set has no symbol for the button's meaning; the preset's set was used.
     SymbolSetFallback,
     /// The Menu FX of a part needs too much memory on this button and was left off.
@@ -117,6 +120,9 @@ pub enum UsedSymbol {
 #[serde(rename_all = "camelCase")]
 pub struct Used {
     pub template: Option<String>,
+    /// The pictures the template has for a state or a quality that were drawn in place of its
+    /// own, by library id.
+    pub template_pictures: BTreeSet<String>,
     pub symbol: Option<UsedSymbol>,
     pub art: Option<String>,
     /// The font family of the label.
@@ -441,9 +447,7 @@ pub fn compose(
         used.art = Some(id.to_string());
     } else {
         // The base, and the face the slots are measured on.
-        let with_base = matches!(mode, ButtonMode::Compose | ButtonMode::BaseOnly);
-        let template_id = button.template.value.as_deref().filter(|_| with_base);
-        let (face, manifest): (BoxF, Option<TemplateManifest>) = match template_id {
+        let (face, manifest): (BoxF, Option<TemplateManifest>) = match button.drawn_template() {
             Some(id) => {
                 let scale = button.template_scale();
                 let (placed, manifest) = place_template(
@@ -465,6 +469,21 @@ pub fn compose(
                 })?;
                 if let Some(record) = context.library.record(id) {
                     notes.credit(&record);
+                }
+                match &placed.picture {
+                    DrawnPicture::Own => {}
+                    DrawnPicture::Other(record) => {
+                        if record.id != id {
+                            notes.credit(record);
+                            used.template_pictures.insert(record.id.clone());
+                        }
+                    }
+                    DrawnPicture::OwnForMissing => notes.add(
+                        NoteCode::TemplatePictureMissing,
+                        NoteLevel::Warning,
+                        "The picture the template has for this state or quality is no longer in the library, so the template's own picture is used.".to_string(),
+                        Some(id),
+                    ),
                 }
                 if placed.upscaled {
                     notes.add(

@@ -615,6 +615,7 @@ export type MenuMakerNoteCode =
   | "noFonts"
   | "templateUpscaled"
   | "templateTooLarge"
+  | "templatePictureMissing"
   | "symbolSetFallback"
   | "styleTooLarge"
   | "patternMissing"
@@ -637,6 +638,8 @@ export type MenuMakerUsedSymbol =
 
 export interface MenuMakerUsed {
   template: string | null;
+  /** Pictures the template has for a state or a quality that were drawn in place of its own. */
+  templatePictures: string[];
   symbol: MenuMakerUsedSymbol | null;
   art: string | null;
   font: string | null;
