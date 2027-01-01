@@ -252,6 +252,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     mixedHere: "部分按钮在此设置",
     mixed: "混合",
     mixedValue: "混合",
+    fromSeveral: "来自不同的范围",
+    startsFrom: "取色器从 {{name}} 的颜色开始。",
     from: "来自：{{name}}",
     goTo: "前往：{{name}}",
     none: "无",
@@ -480,7 +482,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     },
     styles: "已保存的样式…",
     globalLight: "全局光",
-    mixedEffect: "所选按钮的这个效果设置各不相同。更改任一数值，就会让它们全部一致。",
+    mixedEffect: "这些按钮在此处的设置各不相同。",
+    mixedUse: "全部使用 {{name}} 的设置",
     noneEffect: "这个效果在这里已关闭。勾选即可在此设置，或使用“重置”恢复为继承的效果。",
   },
   styles: {

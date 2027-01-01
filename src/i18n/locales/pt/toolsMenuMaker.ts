@@ -252,6 +252,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     mixedHere: "Definido aqui para alguns botões",
     mixed: "Misto",
     mixedValue: "Misto",
+    fromSeveral: "De escopos diferentes",
+    startsFrom: "O seletor começa com a cor de {{name}}.",
     from: "Vem de: {{name}}",
     goTo: "Ir para: {{name}}",
     none: "Nenhum",
@@ -482,7 +484,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     },
     styles: "Estilos salvos…",
     globalLight: "Luz global",
-    mixedEffect: "Os botões selecionados têm ajustes diferentes para este efeito. Mude um valor para dar o mesmo a todos.",
+    mixedEffect: "Estes botões têm ajustes diferentes aqui.",
+    mixedUse: "Usar os de {{name}} para todos",
     noneEffect: "Este efeito está desligado aqui. Marque-o para defini-lo aqui, ou use Redefinir para voltar ao efeito herdado.",
   },
   styles: {

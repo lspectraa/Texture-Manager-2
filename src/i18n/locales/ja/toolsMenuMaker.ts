@@ -252,6 +252,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     mixedHere: "一部のボタンだけここで設定",
     mixed: "混在",
     mixedValue: "混在",
+    fromSeveral: "複数の範囲から継承",
+    startsFrom: "カラーピッカーは {{name}} の色から始まります。",
     from: "継承元: {{name}}",
     goTo: "{{name}} へ移動",
     none: "なし",
@@ -481,7 +483,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     },
     styles: "保存したスタイル…",
     globalLight: "包括光源",
-    mixedEffect: "選択したボタンで、この効果の設定が異なります。値を変えると、すべて同じ設定になります。",
+    mixedEffect: "これらのボタンは、ここの設定が異なります。",
+    mixedUse: "{{name}} の設定をすべてに使う",
     noneEffect: "この効果はここでオフになっています。チェックを入れるとここで設定し、「リセット」を使うと継承した効果に戻ります。",
   },
   styles: {

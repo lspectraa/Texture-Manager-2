@@ -7,6 +7,7 @@ import {
   defaultMassFxEffect,
   type MassFxEffect,
   type MassFxEffectKind,
+  type MassFxGlobalLight,
 } from "../../../domain/massFx";
 import {
   MENU_FX_TARGETS,
@@ -19,6 +20,9 @@ import {
   menuFxBlending,
   menuFxGlobalLight,
   menuFxRows,
+  menuMakerFirstValue,
+  menuMakerPart,
+  menuMakerWithDefault,
   nextMenuFxSlot,
   type MenuFxRow,
   type MenuMakerProvenance,
@@ -27,7 +31,7 @@ import {
 import { SegmentedControl } from "../layout";
 import { BlendingEditor, EffectEditor } from "../massFx/EffectEditor";
 import { FxPageContext, FxToolContext } from "../massFx/fxTool";
-import { sourceLabel } from "./parts";
+import { buttonLabel, sourceLabel } from "./parts";
 import { useMenuMaker } from "./studio";
 
 /** How much of a page that was just opened is brought into view, in CSS pixels. */
@@ -78,8 +82,8 @@ export function MenuFxSection() {
   if (!input || !project) {
     return null;
   }
-  const blending = menuFxBlending(input);
-  const light = menuFxGlobalLight(input);
+  const blending = menuMakerWithDefault(menuFxBlending(input), MASS_FX_STYLE_DEFAULTS.blending);
+  const light = menuMakerWithDefault(menuFxGlobalLight(input), MASS_FX_STYLE_DEFAULTS.globalLight);
   const stackPath = (target: MenuFxTarget): MenuMakerSettingPath => ["menuFx", target];
   const effectPath = (slot: MenuFxSlot): MenuMakerSettingPath => [...stackPath(fxTarget), "effects", slot];
 
@@ -104,8 +108,11 @@ export function MenuFxSection() {
       // Just reset: the engine still answers for the effect that was here a moment ago.
       return { state: "inherit", text: t("menuMaker.preview.updating") };
     }
-    if (local.kind === "mixed" || mixed || !source) {
+    if (local.kind === "mixed" || mixed) {
       return { state: "mixed", text: t("menuMaker.provenance.mixed") };
+    }
+    if (!source) {
+      return { state: "inherit", text: t("menuMaker.provenance.fromSeveral") };
     }
     return { state: "inherit", text: sourceLabel(t, builtIn, source) };
   };
@@ -123,8 +130,10 @@ export function MenuFxSection() {
       studio.edit(effectPath(row.slot), MENU_MAKER_NONE);
       return;
     }
-    // Ticked: the effect is set here, as the weaker scopes have it or with the defaults.
-    const base = row.provenance.value ?? defaultMassFxEffect(row.kind);
+    // Ticked: the effect is set here, as the weaker scopes have it or with the defaults. Of
+    // several buttons that differ, all get what the first one has.
+    const base =
+      row.provenance.value ?? menuMakerFirstValue(row.provenance)?.value ?? defaultMassFxEffect(row.kind);
     setEffect(row.slot, { ...base, enabled: true });
     setPage(row.slot);
   };
@@ -165,9 +174,53 @@ export function MenuFxSection() {
   const blendingOrigin = origin(blending);
   const lightOrigin = origin(light);
   const blendingValue = blending.value ?? MASS_FX_STYLE_DEFAULTS.blending;
-  const lightValue = light.value ?? MASS_FX_STYLE_DEFAULTS.globalLight;
-  const setLight = (next: typeof lightValue): void =>
-    studio.edit([...stackPath(fxTarget), "globalLight"], next, true);
+  // A part of the light the buttons do not share is not a number: its slider says "mixed".
+  const angle = menuMakerPart(light, (value) => value.angle);
+  const altitude = menuMakerPart(light, (value) => value.altitude);
+  const lightValue: MassFxGlobalLight = {
+    angle: angle.mixed ? Number.NaN : (angle.value ?? MASS_FX_STYLE_DEFAULTS.globalLight.angle),
+    altitude: altitude.mixed ? Number.NaN : (altitude.value ?? MASS_FX_STYLE_DEFAULTS.globalLight.altitude),
+  };
+  const setLight = (next: MassFxGlobalLight): void =>
+    studio.editEach<MassFxGlobalLight>(
+      [...stackPath(fxTarget), "globalLight"],
+      light,
+      (now) => {
+        const own = now ?? MASS_FX_STYLE_DEFAULTS.globalLight;
+        return {
+          angle: Number.isNaN(next.angle) ? own.angle : next.angle,
+          altitude: Number.isNaN(next.altitude) ? own.altitude : next.altitude,
+        };
+      },
+      true,
+    );
+  const fxPage = (name: string) => ({
+    effectName: name,
+    settle: studio.settle,
+    mixed: t("menuMaker.provenance.mixedValue"),
+  });
+
+  /**
+   * In place of settings that differ between the buttons: none of their values is shown as if it
+   * were the one, and a button gives them all those of the first, to go on from there.
+   */
+  const mixedPage = <T,>(provenance: MenuMakerProvenance<T>, path: MenuMakerSettingPath): ReactNode => {
+    const first = menuMakerFirstValue(provenance);
+    return (
+      <div className="tm-mm-mixed-page">
+        <p className="tm-mm-hint">{t("menuMaker.menuFx.mixedEffect")}</p>
+        {first ? (
+          <button
+            type="button"
+            className="tm-btn tm-btn-ghost tm-btn--sm"
+            onClick={() => studio.edit(path, first.value)}
+          >
+            {t("menuMaker.menuFx.mixedUse", { name: buttonLabel(first.name) })}
+          </button>
+        ) : null}
+      </div>
+    );
+  };
 
   const keepOpenNode = (node: HTMLElement | null): void => {
     openNode.current = node;
@@ -180,7 +233,7 @@ export function MenuFxSection() {
         {overridden(row.provenance)}
         {row.provenance.value ? (
           <div className="tm-fx-editor-body">
-            <FxPageContext.Provider value={{ effectName: label, settle: studio.settle }}>
+            <FxPageContext.Provider value={fxPage(label)}>
               <EffectEditor
                 effect={row.provenance.value}
                 onChange={(patch) =>
@@ -191,10 +244,10 @@ export function MenuFxSection() {
               />
             </FxPageContext.Provider>
           </div>
+        ) : row.provenance.mixed ? (
+          mixedPage(row.provenance, effectPath(row.slot))
         ) : (
-          <p className="tm-mm-hint">
-            {row.provenance.mixed ? t("menuMaker.menuFx.mixedEffect") : t("menuMaker.menuFx.noneEffect")}
-          </p>
+          <p className="tm-mm-hint">{t("menuMaker.menuFx.noneEffect")}</p>
         )}
       </div>
     </li>
@@ -257,18 +310,22 @@ export function MenuFxSection() {
             <div className="tm-mm-fx-open" ref={keepOpenNode}>
               <div className="tm-fx-editor tm-mm-fx-editor">
                 {overridden(blending)}
-                <div className="tm-fx-editor-body">
-                  <FxPageContext.Provider value={{ effectName: t("massFx.blendingOptions"), settle: studio.settle }}>
-                    <BlendingEditor
-                      blending={blendingValue}
-                      onChange={(patch) =>
-                        studio.edit([...stackPath(fxTarget), "blending"], { ...blendingValue, ...patch }, true)
-                      }
-                      globalLight={lightValue}
-                      onGlobalLight={setLight}
-                    />
-                  </FxPageContext.Provider>
-                </div>
+                {blending.mixed ? (
+                  mixedPage(blending, [...stackPath(fxTarget), "blending"])
+                ) : (
+                  <div className="tm-fx-editor-body">
+                    <FxPageContext.Provider value={fxPage(t("massFx.blendingOptions"))}>
+                      <BlendingEditor
+                        blending={blendingValue}
+                        onChange={(patch) =>
+                          studio.edit([...stackPath(fxTarget), "blending"], { ...blendingValue, ...patch }, true)
+                        }
+                        globalLight={lightValue}
+                        onGlobalLight={setLight}
+                      />
+                    </FxPageContext.Provider>
+                  </div>
+                )}
                 <div className="tm-mm-set-meta" data-setting={`menuFx.${fxTarget}.globalLight`}>
                   <span className="tm-mm-set-origin">
                     {t("menuMaker.menuFx.globalLight")}:{" "}

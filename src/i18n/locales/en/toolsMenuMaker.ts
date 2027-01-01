@@ -250,6 +250,8 @@ const menuMaker = {
     mixedHere: "Set here for some buttons",
     mixed: "Mixed",
     mixedValue: "Mixed",
+    fromSeveral: "From different scopes",
+    startsFrom: "The picker starts from the color of {{name}}.",
     from: "From {{name}}",
     goTo: "Go to {{name}}",
     none: "None",
@@ -480,7 +482,8 @@ const menuMaker = {
     },
     styles: "Saved Styles…",
     globalLight: "Global light",
-    mixedEffect: "The selected buttons have different settings for this effect. Change a value to give them all the same.",
+    mixedEffect: "These buttons have different settings here.",
+    mixedUse: "Use Those of {{name}} for All",
     noneEffect: "This effect is switched off here. Tick it to set it here, or use Reset to go back to the inherited effect.",
   },
   styles: {

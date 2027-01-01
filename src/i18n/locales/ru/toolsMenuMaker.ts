@@ -267,6 +267,8 @@ const menuMaker: WithPluralForms<AppLocaleResources["tools"]["menuMaker"], "few"
     mixedHere: "Задано здесь для части кнопок",
     mixed: "Разные",
     mixedValue: "Разные",
+    fromSeveral: "Из разных областей",
+    startsFrom: "Выбор цвета начинается с цвета {{name}}.",
     from: "Источник: {{name}}",
     goTo: "Перейти: {{name}}",
     none: "Нет",
@@ -511,7 +513,8 @@ const menuMaker: WithPluralForms<AppLocaleResources["tools"]["menuMaker"], "few"
     },
     styles: "Сохранённые стили…",
     globalLight: "Глобальное освещение",
-    mixedEffect: "У выделенных кнопок разные настройки этого эффекта. Измените значение, чтобы дать всем одно и то же.",
+    mixedEffect: "У этих кнопок здесь разные настройки.",
+    mixedUse: "Взять для всех настройки {{name}}",
     noneEffect: "Этот эффект здесь выключен. Отметьте его, чтобы задать здесь, или нажмите «Сбросить», чтобы вернуть унаследованный эффект.",
   },
   styles: {

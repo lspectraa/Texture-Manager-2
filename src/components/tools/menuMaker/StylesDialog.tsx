@@ -61,9 +61,13 @@ export function StylesDialog() {
 
   const apply = (style: MenuFxSavedStyle): Promise<void> =>
     run(async () => {
-      // Effects the weaker scopes give and the style does not have are set to none here.
+      // Effects the weaker scopes give and the style does not have are set to none here. Of
+      // several buttons that differ, one that gets the effect is enough.
       const inherited = rows
-        .filter((row) => row.provenance.local.kind === "inherit" && row.provenance.value !== null)
+        .filter(
+          ({ provenance }) =>
+            provenance.mixed || (provenance.local.kind === "inherit" && provenance.value !== null),
+        )
         .map((row) => row.slot);
       const stack = studio.take(await menuFxStackOfStyle(style.style, inherited));
       if (stack) {

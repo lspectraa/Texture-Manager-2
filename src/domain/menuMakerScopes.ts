@@ -232,6 +232,19 @@ export function setMenuMakerSetting(
   return updateMenuMakerScope(project, scope, (layer) => writeMenuMakerSetting(layer, path, value));
 }
 
+/** `project` with one setting of several buttons set, each to a value of its own. */
+export function setMenuMakerSettingEach(
+  project: MenuMakerProject,
+  path: MenuMakerSettingPath,
+  values: readonly MenuMakerButtonValue<unknown>[],
+): MenuMakerProject {
+  let { buttons } = project;
+  for (const { name, value } of values) {
+    buttons = withLayer(buttons, name, (layer) => writeMenuMakerSetting(layer, path, value));
+  }
+  return { ...project, buttons };
+}
+
 function countStack(layer: MenuMakerLayerSettings): number {
   return countMenuFxChanges(layer.menuFx?.template) + countMenuFxChanges(layer.menuFx?.symbol);
 }
@@ -394,13 +407,21 @@ const sourceKey = (source: MenuMakerSettingSource): string => JSON.stringify(sou
 
 // ---- Provenance ----------------------------------------------------------------------------
 
+/** What one button has for a setting. `null`: none. */
+export type MenuMakerButtonValue<T> = { name: string; value: T | null };
+
 /** One setting at one scope: what is said here, and what the scope's buttons end up with. */
 export type MenuMakerProvenance<T> = {
   local: MenuMakerLocal<T>;
   /** What the buttons get, when they agree. `null`: none, or they differ (`mixed`). */
   value: T | null;
-  /** The buttons this scope decides for get different values. */
+  /**
+   * The buttons this scope decides for get different values. There is no one value to show then:
+   * a control says "mixed" and shows none.
+   */
   mixed: boolean;
+  /** What each of those buttons has, while they differ. Empty when they agree. */
+  each: readonly MenuMakerButtonValue<T>[];
   /** The layer the value comes from when it is not said here. `null` when the buttons differ. */
   source: MenuMakerSettingSource | null;
   /** A layer said "none", as opposed to no layer saying anything. */
@@ -460,7 +481,18 @@ export function menuMakerProvenance<T>(input: {
   // When every button takes it from a stronger scope, show what those get.
   const shown = decided.length > 0 ? decided : answers;
   const first = shown[0]?.resolved;
-  const agree = shown.every((answer) => same(answer.resolved.value, first?.value));
+  // Of several buttons, each may say something itself: that holds before the engine answers.
+  const each = shown.map((answer): MenuMakerButtonValue<T> => {
+    const stated =
+      scope.type === "buttons"
+        ? readMenuMakerSetting(project.buttons[answer.name], menuMakerStatePath(path, state))
+        : undefined;
+    return {
+      name: answer.name,
+      value: stated === undefined ? answer.resolved.value : isMenuMakerNone(stated) ? null : (stated as T),
+    };
+  });
+  const agree = each.every((entry) => same(entry.value, each[0]?.value));
   const oneSource = shown.every(
     (answer) => first !== undefined && sourceKey(answer.resolved.source) === sourceKey(first.source),
   );
@@ -479,17 +511,71 @@ export function menuMakerProvenance<T>(input: {
         menuMakerSourceRank(answer.resolved.source, project) === rank &&
         (answer.resolved.state ?? null) === (state ?? null),
     );
+  const mixed = !fromHere && !agree;
   return {
     local,
     // What the scope says itself holds at once: the engine's answer for it comes a moment later.
-    value: local.kind === "set" ? local.value : local.kind === "none" ? null : agree && first ? first.value : null,
-    mixed: local.kind === "mixed" || (!fromHere && !agree),
+    value: local.kind === "set" ? local.value : local.kind === "none" || mixed ? null : (each[0]?.value ?? null),
+    mixed,
+    each: mixed ? each : [],
     source: fromHere ? own : oneSource && first ? first.source : null,
     cleared: local.kind === "none" || (!fromHere && agree && first?.cleared === true),
     overriddenBy,
     members: members.length,
     pending,
   };
+}
+
+/**
+ * `provenance` with `fallback` where a button has none: for a setting where "none" and the value
+ * the app starts with are the same thing, so that the two do not count as different values.
+ */
+export function menuMakerWithDefault<T>(provenance: MenuMakerProvenance<T>, fallback: T): MenuMakerProvenance<T> {
+  if (!provenance.mixed) {
+    return provenance.value === null ? { ...provenance, value: fallback } : provenance;
+  }
+  const each = provenance.each.map((entry) => ({ ...entry, value: entry.value ?? fallback }));
+  const mixed = !each.every((entry) => same(entry.value, each[0]?.value));
+  return { ...provenance, value: mixed ? null : (each[0]?.value ?? fallback), mixed, each: mixed ? each : [] };
+}
+
+/** One part of a setting that holds several values, like the color of an outline. */
+export type MenuMakerPart<P> = {
+  /** What the buttons have, when they agree. `null`: no button has the setting, or they differ. */
+  value: P | null;
+  mixed: boolean;
+};
+
+/**
+ * One part of a setting. Buttons whose outlines differ can still have the same outline color:
+ * only the parts that differ are mixed. A button without the setting differs from one that has it.
+ */
+export function menuMakerPart<T, P>(
+  provenance: Pick<MenuMakerProvenance<T>, "value" | "mixed" | "each">,
+  read: (value: T) => P,
+): MenuMakerPart<P> {
+  const of = (value: T | null): P | null => (value === null ? null : read(value));
+  if (!provenance.mixed) {
+    return { value: of(provenance.value), mixed: false };
+  }
+  const parts = provenance.each.map((entry) => of(entry.value));
+  const mixed = !parts.every((part) => same(part, parts[0]));
+  return { value: mixed ? null : (parts[0] ?? null), mixed };
+}
+
+/**
+ * The first button that has the setting, and what it has: where a control that shows a value
+ * starts from while the buttons differ. `null`: no button has any.
+ */
+export function menuMakerFirstValue<T>(
+  provenance: Pick<MenuMakerProvenance<T>, "each">,
+): { name: string; value: T } | null {
+  for (const { name, value } of provenance.each) {
+    if (value !== null) {
+      return { name, value };
+    }
+  }
+  return null;
 }
 
 /** Every setting the engine resolved for a button, to look at their sources. */
@@ -764,7 +850,7 @@ export type MenuMakerHistoryAction =
   | { type: "undo" }
   | { type: "redo" }
   | { type: "settle" }
-  /** The project on screen was written to disk as `project`. */
+  /** `project` was written to disk. What changed while that took a moment is not in it. */
   | { type: "saved"; project: MenuMakerProject };
 
 export const EMPTY_MENU_MAKER_HISTORY: MenuMakerHistory = {
@@ -834,8 +920,11 @@ export function menuMakerHistoryReducer(
     case "settle":
       return state.lastKey === null ? state : { ...state, lastKey: null };
     case "saved":
-      // What was saved is what is on screen, with the dates the engine wrote.
-      return { ...state, present: action.project, saved: action.project, lastKey: null };
+      // Another menu was opened meanwhile: its changes are not the ones that were saved.
+      if (state.present?.id !== action.project.id) {
+        return state;
+      }
+      return { ...state, saved: action.project, lastKey: null };
   }
 }
 

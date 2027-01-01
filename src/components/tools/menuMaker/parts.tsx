@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type { TFunction } from "i18next";
-import { RotateCcw, X } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   MENU_MAKER_NONE,
@@ -8,7 +8,9 @@ import {
   type MenuMakerSettingSource,
 } from "../../../domain/menuMaker";
 import {
+  menuMakerFirstValue,
   menuMakerScopeOfSource,
+  menuMakerWithDefault,
   type MenuMakerProvenance,
   type MenuMakerScope,
   type MenuMakerSettingPath,
@@ -16,9 +18,9 @@ import {
 import { ColorInspector } from "../../colorPicker/ColorInspector";
 import { ColorTrigger } from "../../colorPicker/ColorTrigger";
 import { useColorPicker } from "../../colorPicker/useColorPicker";
-import { OverlayPortal } from "../../OverlayPortal";
 import { ToolSelectField } from "../layout";
 import { FxSlider, type FxUnit } from "../massFx/FxControls";
+export { MenuMakerDialog } from "./MenuMakerDialog";
 import { MENU_MAKER_GEODE_FAMILY, useMenuMaker, type MenuMakerBuiltIn } from "./studio";
 
 // ---- Names ---------------------------------------------------------------------------------
@@ -133,80 +135,6 @@ export function assetName(t: TFunction, library: readonly MenuMakerAssetRecord[]
   return library.find((asset) => asset.id === id)?.name ?? t("tools:menuMaker.library.missing");
 }
 
-// ---- Dialog --------------------------------------------------------------------------------
-
-type MenuMakerDialogProps = {
-  title: string;
-  subtitle?: string;
-  size?: "sm" | "md" | "lg";
-  onClose: () => void;
-  footer?: ReactNode;
-  children: ReactNode;
-  /** A name for tests and screenshots. */
-  name: string;
-};
-
-/** A window over the screen, for a library or a step that needs room. Escape closes it. */
-export function MenuMakerDialog({
-  title,
-  subtitle,
-  size = "md",
-  onClose,
-  footer,
-  children,
-  name,
-}: MenuMakerDialogProps) {
-  const { t } = useTranslation("tools");
-  const titleId = useId();
-  const dialogRef = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
-
-  return (
-    <OverlayPortal>
-      <div className="tm-mm-backdrop" role="presentation" onMouseDown={onClose}>
-        <section
-          ref={dialogRef}
-          className={`tm-mm-dialog tm-mm-dialog--${size} tm-acc-cyan`}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          data-menu-maker-dialog={name}
-          tabIndex={-1}
-          onMouseDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !event.defaultPrevented) {
-              event.preventDefault();
-              event.stopPropagation();
-              onClose();
-            }
-          }}
-        >
-          <header className="tm-mm-dialog-head">
-            <div>
-              <h3 id={titleId}>{title}</h3>
-              {subtitle ? <p>{subtitle}</p> : null}
-            </div>
-            <button
-              type="button"
-              className="tm-btn tm-btn-ghost tm-btn--sm tm-mm-icon-btn"
-              onClick={onClose}
-              aria-label={t("menuMaker.common.close")}
-              title={t("menuMaker.common.close")}
-            >
-              <X size={16} strokeWidth={2} aria-hidden />
-            </button>
-          </header>
-          <div className="tm-mm-dialog-body">{children}</div>
-          {footer ? <footer className="tm-mm-dialog-foot">{footer}</footer> : null}
-        </section>
-      </div>
-    </OverlayPortal>
-  );
-}
-
 // ---- A setting with where it comes from -----------------------------------------------------
 
 type SettingRowProps<T> = {
@@ -249,8 +177,11 @@ export function SettingRow<T>({
   } else if (pending) {
     // Just reset: the engine still answers for the setting that was here a moment ago.
     origin = t("menuMaker.preview.updating");
-  } else if (mixed || !source) {
+  } else if (mixed) {
     origin = t("menuMaker.provenance.mixed");
+  } else if (!source) {
+    // One value for all of them, from a kind here and a group there.
+    origin = t("menuMaker.provenance.fromSeveral");
   } else {
     const name = sourceLabel(t, studio.builtIn, source);
     origin = target ? (
@@ -336,13 +267,15 @@ export function NumberSetting({
   factor = 1,
   fallback,
 }: NumberSettingProps) {
+  const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const value = provenance.value ?? fallback;
+  const shown = menuMakerWithDefault(provenance, fallback);
   return (
-    <SettingRow label={label} provenance={provenance} path={path}>
+    <SettingRow label={label} provenance={shown} path={path}>
       <FxSlider
         label={label}
-        value={Math.round(value * factor)}
+        value={Math.round((shown.value ?? fallback) * factor)}
+        mixed={shown.mixed ? t("menuMaker.provenance.mixedValue") : undefined}
         min={min}
         max={max}
         unit={unit}
@@ -369,6 +302,38 @@ type SelectSettingProps<T extends string | number> = {
 
 const MIXED_OPTION = "\u0000mixed";
 
+type MixedSelectProps = {
+  label: string;
+  hint?: string;
+  value: string;
+  /** The buttons differ: the select says so, and offers every option. */
+  mixed: boolean;
+  options: readonly { value: string; label: string }[];
+  onChange: (value: string) => void;
+};
+
+/** A select that says "Mixed" while the buttons differ, until one option is chosen for all. */
+export function MixedSelect({ label, hint, value, mixed, options, onChange }: MixedSelectProps) {
+  const { t } = useTranslation("tools");
+  return (
+    <ToolSelectField
+      label={label}
+      hint={hint}
+      value={mixed ? MIXED_OPTION : value}
+      options={
+        mixed
+          ? [{ value: MIXED_OPTION, label: t("menuMaker.provenance.mixedValue"), disabled: true }, ...options]
+          : options
+      }
+      onChange={(next) => {
+        if (next !== MIXED_OPTION) {
+          onChange(next);
+        }
+      }}
+    />
+  );
+}
+
 export function SelectSetting<T extends string | number>({
   label,
   path,
@@ -380,31 +345,23 @@ export function SelectSetting<T extends string | number>({
   allowNone,
   noneLabel,
 }: SelectSettingProps<T>) {
-  const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const shown = provenance.mixed ? MIXED_OPTION : String(provenance.value ?? fallback);
+  const shown = menuMakerWithDefault(provenance, fallback);
   return (
     <SettingRow
       label={label}
-      provenance={provenance}
+      provenance={shown}
       path={path}
       allowNone={allowNone}
       noneLabel={noneLabel}
     >
-      <ToolSelectField
+      <MixedSelect
         label={label}
         hint={hint}
-        value={shown}
-        options={
-          provenance.mixed
-            ? [{ value: MIXED_OPTION, label: t("menuMaker.provenance.mixedValue"), disabled: true }, ...options]
-            : options
-        }
-        onChange={(next) => {
-          if (next !== MIXED_OPTION) {
-            studio.edit(path, toValue ? toValue(next) : next);
-          }
-        }}
+        value={String(shown.value ?? fallback)}
+        mixed={shown.mixed}
+        options={options}
+        onChange={(next) => studio.edit(path, toValue ? toValue(next) : next)}
       />
     </SettingRow>
   );
@@ -423,6 +380,7 @@ type ColorSettingProps = {
 /** A color of the scope, with the app's color picker docked below it. */
 export function ColorSetting({ label, path, provenance, fallback, allowNone, noneLabel }: ColorSettingProps) {
   const studio = useMenuMaker();
+  const first = menuMakerFirstValue(provenance);
   return (
     <SettingRow
       label={label}
@@ -433,7 +391,9 @@ export function ColorSetting({ label, path, provenance, fallback, allowNone, non
     >
       <ColorField
         label={label}
-        value={provenance.value ?? fallback}
+        value={provenance.value ?? first?.value ?? fallback}
+        mixed={provenance.mixed}
+        startsFrom={first?.name}
         onChange={(hex) => studio.edit(path, hex, true)}
         onCommit={studio.settle}
       />
@@ -443,14 +403,19 @@ export function ColorSetting({ label, path, provenance, fallback, allowNone, non
 
 type ColorFieldProps = {
   label: string;
-  /** `#rrggbb`. */
+  /** `#rrggbb`. While the buttons differ: the color the picker starts from. */
   value: string;
+  /** The buttons have different colors: the field shows none of them. */
+  mixed?: boolean;
+  /** The button whose color `value` is, while they differ. */
+  startsFrom?: string;
   onChange: (hex: string) => void;
   onCommit: () => void;
 };
 
 /** A color with its label: the swatch that opens the picker, which docks below the field. */
-export function ColorField({ label, value, onChange, onCommit }: ColorFieldProps) {
+export function ColorField({ label, value, mixed = false, startsFrom, onChange, onCommit }: ColorFieldProps) {
+  const { t } = useTranslation("tools");
   const picker = useColorPicker();
   const fieldRef = useRef<HTMLDivElement>(null);
   const hex = value.toUpperCase();
@@ -460,13 +425,22 @@ export function ColorField({ label, value, onChange, onCommit }: ColorFieldProps
         <span className="tm-fld-lab" aria-hidden="true">
           {label}
         </span>
-        <ColorTrigger {...picker.triggerProps()} label={label} hex={hex} />
+        <ColorTrigger
+          {...picker.triggerProps()}
+          label={label}
+          hex={hex}
+          mixed={mixed ? t("menuMaker.provenance.mixedValue") : undefined}
+        />
       </div>
+      {picker.open && mixed && startsFrom ? (
+        <p className="tm-mm-hint">{t("menuMaker.provenance.startsFrom", { name: buttonLabel(startsFrom) })}</p>
+      ) : null}
       {picker.open ? (
         <ColorInspector
           {...picker.inspectorProps}
           title={label}
           value={hex}
+          mixed={mixed}
           dockTo={fieldRef}
           onChange={(next) => onChange(next.toLowerCase())}
           onCommit={onCommit}

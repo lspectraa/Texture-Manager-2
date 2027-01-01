@@ -252,6 +252,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     mixedHere: "일부 버튼만 여기에서 설정",
     mixed: "혼합",
     mixedValue: "혼합",
+    fromSeveral: "여러 범위에서 상속",
+    startsFrom: "색상 선택기는 {{name}}의 색상에서 시작합니다.",
     from: "상속: {{name}}",
     goTo: "이동: {{name}}",
     none: "없음",
@@ -481,7 +483,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     },
     styles: "저장한 스타일…",
     globalLight: "전체 조명",
-    mixedEffect: "선택한 버튼들의 이 효과 설정이 서로 다릅니다. 값을 바꾸면 모두 같은 설정이 됩니다.",
+    mixedEffect: "이 버튼들은 여기의 설정이 서로 다릅니다.",
+    mixedUse: "{{name}}의 설정을 모두에 사용",
     noneEffect: "이 효과는 여기에서 꺼져 있습니다. 체크하면 여기에서 설정하고, 재설정을 쓰면 상속된 효과로 돌아갑니다.",
   },
   styles: {

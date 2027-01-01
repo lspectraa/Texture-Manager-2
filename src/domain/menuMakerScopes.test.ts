@@ -16,9 +16,11 @@ import {
   countMenuMakerSettings,
   menuFxRows,
   menuFxStyleOfRows,
+  menuMakerFirstValue,
   menuMakerHasUnsavedChanges,
   menuMakerHistoryReducer,
   menuMakerLocal,
+  menuMakerPart,
   menuMakerProvenance,
   menuMakerScopeKey,
   menuMakerScopeMembers,
@@ -32,7 +34,9 @@ import {
   readMenuMakerSetting,
   removeMenuMakerGroup,
   setMenuMakerGroupMembers,
+  menuMakerWithDefault,
   setMenuMakerSetting,
+  setMenuMakerSettingEach,
   writeMenuMakerSetting,
 } from "./menuMakerScopes";
 
@@ -426,6 +430,83 @@ describe("Menu Maker provenance", () => {
     expect(oneSetOneNot.mixed).toBe(true);
   });
 
+  it("says what each button has while they differ, and the one value when they agree after all", () => {
+    const members = [
+      button("a.png", "round.symbol", "round", { templateHue: got(30, { layer: "kind", id: "round.symbol" }) }),
+      button("c.png", "round.text", "round"),
+    ];
+    const ask = (menu: MenuMakerProject) =>
+      menuMakerProvenance<number>({
+        project: menu,
+        scope: { type: "buttons", names: ["a.png", "c.png"] },
+        path: ["template", "hue"],
+        members,
+        resolved: (entry) => entry.templateHue,
+      });
+    const differ = ask(project());
+    expect(differ.mixed).toBe(true);
+    expect(differ.each).toEqual([
+      { name: "a.png", value: 30 },
+      { name: "c.png", value: null },
+    ]);
+    expect(menuMakerFirstValue(differ)).toEqual({ name: "a.png", value: 30 });
+
+    // One button says something itself: that counts at once, before the engine has answered.
+    const own = ask(project({ buttons: { "c.png": { template: { hue: -90 } } } }));
+    expect(own.local).toEqual({ kind: "mixed" });
+    expect(own.each.map((entry) => entry.value)).toEqual([30, -90]);
+
+    // Set at one button only, and the same as the other one inherits: one value, not two.
+    const agree = ask(project({ buttons: { "c.png": { template: { hue: 30 } } } }));
+    expect(agree.local).toEqual({ kind: "mixed" });
+    expect(agree.mixed).toBe(false);
+    expect(agree.value).toBe(30);
+    expect(agree.each).toEqual([]);
+
+    // No hue and a hue of 0 are the same thing; no hue and a hue of 30 are not.
+    const zero = ask(project({ buttons: { "a.png": { template: { hue: 0 } } } }));
+    expect(zero.mixed).toBe(true);
+    expect(menuMakerWithDefault(zero, 0)).toMatchObject({ mixed: false, value: 0, each: [] });
+    expect(menuMakerWithDefault(differ, 0)).toMatchObject({ mixed: true, value: null });
+    expect(menuMakerWithDefault(differ, 0).each.map((entry) => entry.value)).toEqual([30, 0]);
+  });
+
+  it("finds the parts of a setting that differ, and changes one part of each button", () => {
+    const outline = (color: string, width: number) => ({ color, width });
+    const members = [button("a.png", "round.symbol", "round"), button("c.png", "round.text", "round")];
+    const names = ["a.png", "c.png"];
+    const menu = project({
+      buttons: {
+        "a.png": { label: { stroke: outline("#000000", 0.1) } },
+        "c.png": { label: { stroke: outline("#000000", 0.3) } },
+      },
+    });
+    const stroke = menuMakerProvenance({
+      project: menu,
+      scope: { type: "buttons", names },
+      path: ["label", "stroke"],
+      members,
+      resolved: (entry) => entry.labelStroke,
+    });
+    expect(stroke.mixed).toBe(true);
+    expect(menuMakerPart(stroke, (value) => value.color)).toEqual({ value: "#000000", mixed: false });
+    expect(menuMakerPart(stroke, (value) => value.width)).toEqual({ value: null, mixed: true });
+    // A button without an outline has no color either: that differs from one that has.
+    expect(
+      menuMakerPart({ ...stroke, each: [...stroke.each, { name: "d.png", value: null }] }, (value) => value.color),
+    ).toEqual({ value: null, mixed: true });
+
+    const changed = setMenuMakerSettingEach(
+      menu,
+      ["label", "stroke"],
+      stroke.each.map(({ name, value }) => ({ name, value: { ...value, color: "#ff0000" } })),
+    );
+    expect(changed.buttons).toEqual({
+      "a.png": { label: { stroke: outline("#ff0000", 0.1) } },
+      "c.png": { label: { stroke: outline("#ff0000", 0.3) } },
+    });
+  });
+
   it("reads a setting for one state from that state's block and its buttons", () => {
     const menu = project({ global: { states: { disabled: { tint: "#777777" } } } });
     const members = [
@@ -632,8 +713,8 @@ describe("Menu Maker undo and redo", () => {
   });
 
   it("is saved after a save and starts over when another project is opened", () => {
-    const changed = menuMakerHistoryReducer(start, { type: "set", project: { ...opened, name: "A" } });
-    const written = { ...opened, name: "A", updatedAt: "now" };
+    const written = { ...opened, name: "A" };
+    const changed = menuMakerHistoryReducer(start, { type: "set", project: written });
     const saved = menuMakerHistoryReducer(changed, { type: "saved", project: written });
     expect(menuMakerHasUnsavedChanges(saved)).toBe(false);
     expect(saved.present).toBe(written);
@@ -643,5 +724,22 @@ describe("Menu Maker undo and redo", () => {
     const fresh = menuMakerHistoryReducer(saved, { type: "open", project: project({ id: "p2" }), saved: false });
     expect(fresh.past).toEqual([]);
     expect(menuMakerHasUnsavedChanges(fresh)).toBe(true);
+  });
+
+  it("keeps what was changed while the file was written, as unsaved", () => {
+    const written = { ...opened, name: "A" };
+    const later = { ...written, name: "B" };
+    let state = menuMakerHistoryReducer(start, { type: "set", project: written });
+    // The save of `written` is under way when the name changes again.
+    state = menuMakerHistoryReducer(state, { type: "set", project: later });
+    state = menuMakerHistoryReducer(state, { type: "saved", project: written });
+    expect(state.present).toBe(later);
+    expect(menuMakerHasUnsavedChanges(state)).toBe(true);
+    // Back to what was saved: nothing is left to save.
+    expect(menuMakerHasUnsavedChanges(menuMakerHistoryReducer(state, { type: "undo" }))).toBe(false);
+
+    // Another menu was opened before the answer came: its changes were not the ones saved.
+    const other = menuMakerHistoryReducer(state, { type: "open", project: project({ id: "p2" }), saved: false });
+    expect(menuMakerHistoryReducer(other, { type: "saved", project: written })).toBe(other);
   });
 });

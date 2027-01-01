@@ -28,13 +28,16 @@ import { MENU_MAKER_QUALITIES } from "../../../domain/menuMaker";
 import {
   EMPTY_MENU_MAKER_HISTORY,
   MENU_MAKER_GLOBAL_SCOPE,
+  menuMakerFirstValue,
   menuMakerHasUnsavedChanges,
   menuMakerHistoryReducer,
   menuMakerScopeKey,
   menuMakerScopeMembers,
   menuMakerStatePath,
   setMenuMakerSetting,
+  setMenuMakerSettingEach,
   type MenuMakerHistory,
+  type MenuMakerProvenance,
   type MenuMakerScope,
   type MenuMakerSettingPath,
 } from "../../../domain/menuMakerScopes";
@@ -110,6 +113,16 @@ export type MenuMakerStudio = {
   update: (change: (project: MenuMakerProject) => MenuMakerProject, key?: string) => void;
   /** Sets, clears (`MENU_MAKER_NONE`) or resets (`undefined`) one setting of the scope on screen. */
   edit: (path: MenuMakerSettingPath, value: unknown, coalesce?: boolean) => void;
+  /**
+   * Changes a setting that holds several values (an offset, an outline): `change` gets what is
+   * there and gives the whole setting back. Buttons that differ each keep what it leaves alone.
+   */
+  editEach: <T>(
+    path: MenuMakerSettingPath,
+    provenance: MenuMakerProvenance<T>,
+    change: (now: T | null) => T,
+    coalesce?: boolean,
+  ) => void;
   /** Ends the undo step that is open: the drag is over. */
   settle: () => void;
   undo: () => void;
@@ -464,6 +477,24 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     [update],
   );
 
+  const editEach = useCallback<MenuMakerStudio["editEach"]>(
+    (path, provenance, change, coalesce = false) => {
+      const at = scopeRef.current;
+      if (at.type !== "buttons" || !provenance.mixed) {
+        // One layer holds one value: the first button's stands in for what it leaves alone.
+        edit(path, change(provenance.value ?? menuMakerFirstValue(provenance)?.value ?? null), coalesce);
+        return;
+      }
+      const full = menuMakerStatePath(path, editStateRef.current);
+      const values = provenance.each.map(({ name, value }) => ({ name, value: change(value) }));
+      update(
+        (current) => setMenuMakerSettingEach(current, full, values),
+        coalesce ? `${menuMakerScopeKey(at)}:${full.join(".")}` : undefined,
+      );
+    },
+    [edit, update],
+  );
+
   const settle = useCallback(() => dispatch({ type: "settle" }), []);
   const undo = useCallback(() => dispatch({ type: "undo" }), []);
   const redo = useCallback(() => dispatch({ type: "redo" }), []);
@@ -604,6 +635,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     dirty: menuMakerHasUnsavedChanges(history),
     update,
     edit,
+    editEach,
     settle,
     undo,
     redo,

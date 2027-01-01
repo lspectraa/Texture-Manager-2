@@ -252,6 +252,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     mixedHere: "Đặt ở đây cho một số nút",
     mixed: "Hỗn hợp",
     mixedValue: "Hỗn hợp",
+    fromSeveral: "Từ các phạm vi khác nhau",
+    startsFrom: "Bảng chọn bắt đầu từ màu của {{name}}.",
     from: "Lấy từ: {{name}}",
     goTo: "Đi tới: {{name}}",
     none: "Không có",
@@ -482,7 +484,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     },
     styles: "Kiểu đã lưu…",
     globalLight: "Ánh sáng chung",
-    mixedEffect: "Các nút đang chọn có thiết lập khác nhau cho hiệu ứng này. Đổi một giá trị để tất cả có cùng thiết lập.",
+    mixedEffect: "Các nút này có thiết lập khác nhau ở đây.",
+    mixedUse: "Dùng thiết lập của {{name}} cho tất cả",
     noneEffect: "Hiệu ứng này đang tắt ở đây. Đánh dấu để đặt nó ở đây, hoặc dùng Đặt lại để quay về hiệu ứng được kế thừa.",
   },
   styles: {

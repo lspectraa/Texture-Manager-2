@@ -17,19 +17,23 @@ import {
 import {
   MENU_MAKER_TEMPLATE_SHAPES,
   countMenuMakerScopeFx,
+  menuMakerFirstValue,
+  menuMakerPart,
   menuMakerProvenance,
   menuMakerSymbolWords,
+  menuMakerWithDefault,
   parseMenuMakerSymbolRef,
   type MenuMakerProvenance,
   type MenuMakerSettingPath,
 } from "../../../domain/menuMakerScopes";
 import { getMenuMakerFonts } from "../../../services/tauriMenuMaker";
-import { SegmentedControl, TabsB, ToolSelectField } from "../layout";
+import { SegmentedControl, TabsB } from "../layout";
 import { FxSlider } from "../massFx/FxControls";
 import { MenuFxSection } from "./MenuFxSection";
 import {
   ColorField,
   ColorSetting,
+  MixedSelect,
   NumberSetting,
   SelectSetting,
   SettingRow,
@@ -231,6 +235,10 @@ function TemplateTab() {
   const variant = provenance<MenuMakerButtonState>(["template", "variant"], (button) => button.templateVariant);
   const art = provenance<string>(["art"], (button) => button.art);
   const wantsArt = mode.value === "customArt" || art.local.kind !== "inherit" || art.value !== null;
+  const tint = provenance<string>(["template", "tint"], (button) => button.templateTint);
+  // A symbol alone has no template to color. At a scope that stronger ones give another mode, its
+  // colors still reach their buttons.
+  const symbolsAlone = mode.value === "symbolOnly" && mode.overriddenBy.length === 0;
 
   const templateText = (row: MenuMakerProvenance<string>): string =>
     row.mixed
@@ -326,10 +334,11 @@ function TemplateTab() {
       {shapes.length > 0 ? (
         <>
           <SettingRow label={t("menuMaker.template.variant")} provenance={variant} path={["template", "variant"]}>
-            <ToolSelectField
+            <MixedSelect
               label={t("menuMaker.template.variant")}
               hint={t("menuMaker.template.variantHint")}
               value={variant.value ?? OWN_STATE}
+              mixed={variant.mixed}
               options={[
                 { value: OWN_STATE, label: t("menuMaker.template.variantOwn") },
                 ...STATES.map((value) => ({ value, label: t(`menuMaker.states.${value}`) })),
@@ -373,7 +382,7 @@ function TemplateTab() {
           </Pick>
         </SettingRow>
       ) : null}
-      {shapes.length > 0 || wantsArt ? (
+      {(shapes.length > 0 || wantsArt) && !symbolsAlone ? (
         <section className="tm-mm-colors" data-colors="template" aria-label={t("menuMaker.template.colors")}>
           <h4 className="tm-mm-subhead">{t("menuMaker.template.colors")}</h4>
           <p className="tm-mm-hint">
@@ -383,9 +392,10 @@ function TemplateTab() {
           <ColorSetting
             label={t("menuMaker.template.tint")}
             path={["template", "tint"]}
-            provenance={provenance<string>(["template", "tint"], (button) => button.templateTint)}
+            provenance={menuMakerWithDefault(tint, DEFAULTS.templateTint)}
             fallback={DEFAULTS.templateTint}
-            allowNone
+            // Offered where there is a tint to take away, not where no scope gives one.
+            allowNone={tint.mixed || tint.value !== null}
             noneLabel={t("menuMaker.template.tintNone")}
           />
           {TEMPLATE_COLOR_SLIDERS.map((slider) => (
@@ -420,8 +430,10 @@ function SymbolTab() {
   }
 
   const symbol = provenance<MenuMakerSymbolRef>(["symbol", "ref"], (button) => button.symbol);
-  const offset = provenance<[number, number]>(["symbol", "offset"], (button) => button.symbolOffset);
-  const [offsetX, offsetY] = offset.value ?? [0, 0];
+  const offset = menuMakerWithDefault<[number, number]>(
+    provenance<[number, number]>(["symbol", "offset"], (button) => button.symbolOffset),
+    [0, 0],
+  );
 
   // What is drawn: the same symbol for every button of the scope, or each its own.
   const picks = new Set(members.map((entry) => JSON.stringify(entry.symbolPick)));
@@ -532,24 +544,29 @@ function SymbolTab() {
         fallback={0}
       />
       <SettingRow label={t("menuMaker.symbol.offset")} provenance={offset} path={["symbol", "offset"]}>
-        <FxSlider
-          label={t("menuMaker.symbol.offsetX")}
-          value={Math.round(offsetX * 100)}
-          min={-100}
-          max={100}
-          unit="percent"
-          defaultValue={0}
-          onChange={(next) => studio.edit(["symbol", "offset"], [next / 100, offsetY], true)}
-        />
-        <FxSlider
-          label={t("menuMaker.symbol.offsetY")}
-          value={Math.round(offsetY * 100)}
-          min={-100}
-          max={100}
-          unit="percent"
-          defaultValue={0}
-          onChange={(next) => studio.edit(["symbol", "offset"], [offsetX, next / 100], true)}
-        />
+        {([0, 1] as const).map((axis) => {
+          const part = menuMakerPart(offset, (value) => value[axis]);
+          return (
+            <FxSlider
+              key={axis}
+              label={t(axis === 0 ? "menuMaker.symbol.offsetX" : "menuMaker.symbol.offsetY")}
+              value={Math.round((part.value ?? 0) * 100)}
+              min={-100}
+              max={100}
+              unit="percent"
+              defaultValue={0}
+              mixed={part.mixed ? t("menuMaker.provenance.mixedValue") : undefined}
+              onChange={(next) =>
+                studio.editEach<[number, number]>(
+                  ["symbol", "offset"],
+                  offset,
+                  (now) => (axis === 0 ? [next / 100, now?.[1] ?? 0] : [now?.[0] ?? 0, next / 100]),
+                  true,
+                )
+              }
+            />
+          );
+        })}
       </SettingRow>
       <NumberSetting
         label={t("menuMaker.symbol.rotation")}
@@ -581,9 +598,25 @@ function LabelTab() {
 
   const text = provenance<string>(["label", "text"], (button) => button.labelText);
   const font = provenance<string>(["label", "font"], (button) => button.labelFont);
-  const italic = provenance<boolean>(["label", "italic"], (button) => button.labelItalic);
+  const italic = menuMakerWithDefault(
+    provenance<boolean>(["label", "italic"], (button) => button.labelItalic),
+    false,
+  );
   const stroke = provenance<MenuMakerLabelStroke>(["label", "stroke"], (button) => button.labelStroke);
   const shadow = provenance<MenuMakerLabelShadow>(["label", "shadow"], (button) => button.labelShadow);
+  // An outline and a shadow hold several values. Each part is mixed or not on its own, and a
+  // change to one part leaves the others of every button as they are.
+  const mixedWord = (part: { mixed: boolean }): string | undefined =>
+    part.mixed ? t("menuMaker.provenance.mixedValue") : undefined;
+  const strokeFrom = menuMakerFirstValue(stroke);
+  const strokeColor = menuMakerPart(stroke, (value) => value.color);
+  const strokeWidth = menuMakerPart(stroke, (value) => value.width);
+  const setStroke = (patch: Partial<MenuMakerLabelStroke>): void =>
+    studio.editEach(["label", "stroke"], stroke, (now) => ({ ...(now ?? NEW_STROKE), ...patch }), true);
+  const shadowFrom = menuMakerFirstValue(shadow);
+  const shadowColor = menuMakerPart(shadow, (value) => value.color);
+  const setShadow = (change: (shadow: MenuMakerLabelShadow) => MenuMakerLabelShadow): void =>
+    studio.editEach(["label", "shadow"], shadow, (now) => change(now ?? NEW_SHADOW), true);
   const fontName = font.mixed ? null : (font.value ?? fonts?.defaultFamily ?? null);
   const installed = fontName === null || fonts === null || fonts.families.some((entry) => entry.name === fontName);
 
@@ -660,6 +693,11 @@ function LabelTab() {
           <input
             type="checkbox"
             checked={italic.value === true}
+            ref={(node) => {
+              if (node) {
+                node.indeterminate = italic.mixed;
+              }
+            }}
             onChange={(event) => studio.edit(["label", "italic"], event.target.checked)}
           />
           <span className="tm-chk-ui" aria-hidden="true" />
@@ -687,25 +725,28 @@ function LabelTab() {
         label={t("menuMaker.label.stroke")}
         provenance={stroke}
         path={["label", "stroke"]}
-        allowNone={stroke.value !== null}
+        allowNone={stroke.mixed || stroke.value !== null}
         noneLabel={t("menuMaker.label.strokeNone")}
       >
-        {stroke.value ? (
+        {stroke.mixed || stroke.value ? (
           <>
             <ColorField
               label={t("menuMaker.label.strokeColor")}
-              value={stroke.value.color}
-              onChange={(color) => studio.edit(["label", "stroke"], { ...stroke.value, color }, true)}
+              value={strokeColor.value ?? strokeFrom?.value.color ?? NEW_STROKE.color}
+              mixed={strokeColor.mixed}
+              startsFrom={strokeFrom?.name}
+              onChange={(color) => setStroke({ color })}
               onCommit={studio.settle}
             />
             <FxSlider
               label={t("menuMaker.label.strokeWidth")}
-              value={Math.round(stroke.value.width * 100)}
+              value={Math.round((strokeWidth.value ?? NEW_STROKE.width) * 100)}
               min={0}
               max={50}
               unit="percent"
               defaultValue={Math.round(NEW_STROKE.width * 100)}
-              onChange={(next) => studio.edit(["label", "stroke"], { ...stroke.value, width: next / 100 }, true)}
+              mixed={mixedWord(strokeWidth)}
+              onChange={(next) => setStroke({ width: next / 100 })}
             />
           </>
         ) : (
@@ -724,31 +765,35 @@ function LabelTab() {
         label={t("menuMaker.label.shadow")}
         provenance={shadow}
         path={["label", "shadow"]}
-        allowNone={shadow.value !== null}
+        allowNone={shadow.mixed || shadow.value !== null}
         noneLabel={t("menuMaker.label.shadowNone")}
       >
-        {shadow.value ? (
+        {shadow.mixed || shadow.value ? (
           <>
             <ColorField
               label={t("menuMaker.label.shadowColor")}
-              value={shadow.value.color}
-              onChange={(color) => studio.edit(["label", "shadow"], { ...shadow.value, color }, true)}
+              value={shadowColor.value ?? shadowFrom?.value.color ?? NEW_SHADOW.color}
+              mixed={shadowColor.mixed}
+              startsFrom={shadowFrom?.name}
+              onChange={(color) => setShadow((now) => ({ ...now, color }))}
               onCommit={studio.settle}
             />
-            {SHADOW_SLIDERS.map((slider) => (
-              <FxSlider
-                key={slider.key}
-                label={t(`menuMaker.label.${slider.key}`)}
-                value={Math.round(slider.read(shadow.value ?? NEW_SHADOW) * 100)}
-                min={slider.min}
-                max={slider.max}
-                unit="percent"
-                defaultValue={Math.round(slider.read(NEW_SHADOW) * 100)}
-                onChange={(next) =>
-                  studio.edit(["label", "shadow"], slider.write(shadow.value ?? NEW_SHADOW, next / 100), true)
-                }
-              />
-            ))}
+            {SHADOW_SLIDERS.map((slider) => {
+              const part = menuMakerPart(shadow, slider.read);
+              return (
+                <FxSlider
+                  key={slider.key}
+                  label={t(`menuMaker.label.${slider.key}`)}
+                  value={Math.round((part.value ?? slider.read(NEW_SHADOW)) * 100)}
+                  min={slider.min}
+                  max={slider.max}
+                  unit="percent"
+                  defaultValue={Math.round(slider.read(NEW_SHADOW) * 100)}
+                  mixed={mixedWord(part)}
+                  onChange={(next) => setShadow((now) => slider.write(now, next / 100))}
+                />
+              );
+            })}
           </>
         ) : (
           <button
