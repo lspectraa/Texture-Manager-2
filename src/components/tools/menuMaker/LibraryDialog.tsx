@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AlertTriangle, Check, Trash2, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -19,12 +19,14 @@ import {
   importMenuMakerAsset,
   removeMenuMakerAsset,
   updateMenuMakerAsset,
+  type MenuMakerAnswer,
 } from "../../../services/tauriMenuMaker";
 import { TabsB, ToolSelectField, ToolTextField } from "../layout";
 import { menuMakerErrorText } from "./messages";
 import { MenuMakerDialog, scopeTitle } from "./parts";
 import { useMenuMaker, type MenuMakerPick } from "./studio";
 import { AssetThumb, forgetAssetPreviews, useAssetPreview } from "./thumbs";
+import { UnsavedActions } from "./UnsavedChanges";
 
 const KINDS: readonly MenuMakerAssetKind[] = ["template", "symbol", "art"];
 const ORIGINS: readonly MenuMakerAssetOrigin[] = ["ownWork", "freeLicense", "permission", "unknown"];
@@ -350,6 +352,8 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<{ file: string; error: string }[]>([]);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  /** What the user wants to do that would drop the unsaved changes of the form. */
+  const [pending, setPending] = useState<(() => void) | null>(null);
 
   const listed = useMemo(() => {
     const ofKind = library.filter((asset) => asset.kind === kind);
@@ -369,6 +373,38 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
     // Only when another picture is selected or the library is read again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, selected?.sha256, library]);
+
+  const dirty = draft !== null && selected !== null && JSON.stringify(draft) !== JSON.stringify(selected);
+  const problem = draft ? creditProblem(draft.credit) : null;
+  const problemText = problem ? t(`tools:menuMaker.credit.needs.${problem}`) : null;
+
+  const writeDraft = async (): Promise<MenuMakerAnswer<unknown>> => {
+    if (!draft) {
+      return { ok: true, value: null };
+    }
+    const answer = await updateMenuMakerAsset(draft.id, {
+      name: draft.name,
+      credit: draft.credit,
+      template: draft.template,
+    });
+    if (answer.ok) {
+      await studio.reloadLibrary();
+    }
+    return answer;
+  };
+  const writeLatest = useRef(writeDraft);
+  writeLatest.current = writeDraft;
+
+  // While the form has changes the library does not have, the app asks before it is closed.
+  const { setDraft: announceDraft } = studio;
+  const draftName = dirty ? draft.name.trim() || selected.name : null;
+  useEffect(() => {
+    if (draftName === null) {
+      return;
+    }
+    announceDraft({ name: draftName, problem: problemText, save: () => writeLatest.current() });
+    return () => announceDraft(null);
+  }, [announceDraft, draftName, problemText]);
 
   if (!builtIn || !project) {
     return null;
@@ -418,25 +454,25 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
     }
   };
 
-  const dirty = draft !== null && selected !== null && JSON.stringify(draft) !== JSON.stringify(selected);
-  const draftProblem = draft ? creditProblem(draft.credit) : null;
-
-  const save = async (): Promise<void> => {
-    if (!draft) {
-      return;
-    }
+  const save = async (): Promise<boolean> => {
     setBusy(true);
-    const saved = studio.take(
-      await updateMenuMakerAsset(draft.id, {
-        name: draft.name,
-        credit: draft.credit,
-        template: draft.template,
-      }),
-    );
-    if (saved) {
-      await studio.reloadLibrary();
-    }
+    const saved = studio.done(await writeDraft());
     setBusy(false);
+    return saved;
+  };
+
+  /** Runs `work` at once, or after the user said what happens to the unsaved changes of the form. */
+  const guarded = (work: () => void): void => {
+    if (dirty) {
+      setPending(() => work);
+    } else {
+      work();
+    }
+  };
+  const select = (asset: MenuMakerAssetRecord): void => {
+    if (asset.id !== selectedId) {
+      guarded(() => setSelectedId(asset.id));
+    }
   };
 
   const remove = async (): Promise<void> => {
@@ -470,9 +506,34 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
           ? t("tools:menuMaker.library.pickFor", { scope: scopeTitle(t, builtIn, scope, groupNameOf) })
           : t("tools:menuMaker.library.subtitle")
       }
-      onClose={studio.closeDialog}
+      // With the question open, Escape takes the question back.
+      onClose={() => (pending ? setPending(null) : guarded(studio.closeDialog))}
       footer={
-        incoming ? (
+        pending ? (
+          <>
+            <span className="tm-mm-hint is-warning" role="alert" data-unsaved="library">
+              {t("tools:menuMaker.projects.unsaved", { name: draftName ?? "" })}
+            </span>
+            <UnsavedActions
+              busy={busy}
+              problem={problemText}
+              onCancel={() => setPending(null)}
+              onDiscard={() => {
+                setPending(null);
+                setDraft(selected);
+                pending();
+              }}
+              onSave={() => {
+                void save().then((saved) => {
+                  setPending(null);
+                  if (saved) {
+                    pending();
+                  }
+                });
+              }}
+            />
+          </>
+        ) : incoming ? (
           <>
             <button type="button" className="tm-btn tm-btn-ghost" disabled={busy} onClick={() => setIncoming(null)}>
               {t("tools:menuMaker.common.cancel")}
@@ -512,7 +573,7 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
                   <button
                     type="button"
                     className="tm-btn tm-btn-ghost"
-                    disabled={!dirty || busy || draftProblem !== null}
+                    disabled={!dirty || busy || problem !== null}
                     onClick={() => void save()}
                   >
                     {t("tools:menuMaker.library.save")}
@@ -546,13 +607,15 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
               label: `${t(`tools:menuMaker.library.kinds.${value}`)} (${library.filter((asset) => asset.kind === value).length})`,
               disabled: Boolean(pick) && value !== startKind,
             }))}
-            onChange={(next) => {
-              setKind(next);
-              setSelectedId(null);
-              setIncoming(null);
-            }}
+            onChange={(next) =>
+              guarded(() => {
+                setKind(next);
+                setSelectedId(null);
+                setIncoming(null);
+              })
+            }
           />
-          <button type="button" className="tm-btn tm-btn-acc tm-btn--sm" disabled={busy} onClick={() => void startImport()}>
+          <button type="button" className="tm-btn tm-btn-acc tm-btn--sm" disabled={busy} onClick={() => guarded(() => void startImport())}>
             <Upload size={14} strokeWidth={2} aria-hidden />
             {t("tools:menuMaker.library.add")}
           </button>
@@ -606,8 +669,13 @@ export function LibraryDialog({ kind: startKind, pick }: LibraryDialogProps) {
                     className={`tm-mm-asset${asset.id === selectedId ? " is-on" : ""}`}
                     aria-pressed={asset.id === selectedId}
                     data-asset={asset.id}
-                    onClick={() => setSelectedId(asset.id)}
-                    onDoubleClick={() => use(asset)}
+                    onClick={() => select(asset)}
+                    onDoubleClick={() => {
+                      // Its first click has asked already when there are changes: now for this.
+                      if (pick) {
+                        guarded(() => use(asset));
+                      }
+                    }}
                   >
                     <AssetThumb id={asset.id} />
                     <span className="tm-mm-asset-name">{asset.name}</span>

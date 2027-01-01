@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MENU_MAKER_MAX_NAME } from "../../domain/menuMakerScopes";
+import type { MenuMakerSession } from "../../hooks/useMenuMakerSession";
 import { massFxHistoryShortcut } from "./massFx/LayerStyleEditor";
 import { CreditsDialog } from "./menuMaker/CreditsDialog";
 import { FontPickerDialog } from "./menuMaker/FontPickerDialog";
@@ -29,6 +30,8 @@ import { SymbolPickerDialog } from "./menuMaker/SymbolPickerDialog";
 import { MenuMakerProvider, useMenuMakerStudio, type MenuMakerStudio } from "./menuMaker/studio";
 
 type MenuMakerToolPanelProps = {
+  /** The open menu, which the app keeps while another tool is on screen. */
+  session: MenuMakerSession;
   /** Whether the app knows a Geometry Dash install, to offer it as a menu's source. */
   geometryDashFound: boolean;
 };
@@ -69,9 +72,9 @@ function Dialogs({ studio, gameFound }: { studio: MenuMakerStudio; gameFound: bo
  * See docs/adrs/003-batch-vs-dedicated-invokes.md
  * ADR-004: desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
  */
-export function MenuMakerToolPanel({ geometryDashFound }: MenuMakerToolPanelProps) {
+export function MenuMakerToolPanel({ session, geometryDashFound }: MenuMakerToolPanelProps) {
   const { t } = useTranslation("tools");
-  const studio = useMenuMakerStudio();
+  const studio = useMenuMakerStudio(session);
   const { project, status, history, dirty, buttons, sourceInfo, notice } = studio;
   const dialogOpen = studio.dialog !== null;
   const { undo, redo, saveProject } = studio;

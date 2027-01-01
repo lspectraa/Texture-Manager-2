@@ -21,6 +21,7 @@ import {
 import { TabsB, ToolTextField } from "../layout";
 import { MenuMakerDialog } from "./parts";
 import { useMenuMaker } from "./studio";
+import { UnsavedActions } from "./UnsavedChanges";
 
 type SourceChoice = "game" | "resources" | "pack";
 
@@ -348,31 +349,20 @@ export function ProjectsDialog({ gameFound }: { gameFound: boolean }) {
         <div className="tm-mm-banner is-warning" role="alertdialog" aria-label={t("menuMaker.projects.unsavedTitle")}>
           <p>{t("menuMaker.projects.unsaved", { name: project?.name ?? "" })}</p>
           <div className="tm-mm-banner-actions">
-            <button type="button" className="tm-btn tm-btn-ghost tm-btn--sm" onClick={() => setPending(null)}>
-              {t("menuMaker.common.cancel")}
-            </button>
-            <button
-              type="button"
-              className="tm-btn tm-btn-ghost tm-btn--sm"
-              onClick={() => {
+            <UnsavedActions
+              small
+              onCancel={() => setPending(null)}
+              onDiscard={() => {
                 const work = pending;
                 setPending(null);
                 void work();
               }}
-            >
-              {t("menuMaker.projects.discard")}
-            </button>
-            <button
-              type="button"
-              className="tm-btn tm-btn-primary tm-btn--sm"
-              onClick={() => {
+              onSave={() => {
                 const work = pending;
                 setPending(null);
                 void studio.saveProject().then((saved) => (saved ? work() : undefined));
               }}
-            >
-              {t("menuMaker.projects.saveFirst")}
-            </button>
+            />
           </div>
         </div>
       ) : null}

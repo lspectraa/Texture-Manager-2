@@ -7,16 +7,21 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMenuMakerMock } from "../../dev/menuMakerMock";
+import { MASS_FX_STYLE_DEFAULTS } from "../../domain/massFx";
 import type {
   MenuMakerGenerateReport,
   MenuMakerGenerateRequest,
   MenuMakerProject,
 } from "../../domain/menuMaker";
+import { useMenuMakerLeaveGuard } from "../../hooks/useMenuMakerLeaveGuard";
+import { useMenuMakerSession } from "../../hooks/useMenuMakerSession";
 import { initAppI18n } from "../../i18n";
+import { MENU_MAKER_LAST_PROJECT_KEY } from "../../services/menuMakerLastProject";
+import type { WindowClose } from "../../services/tauriWindowControls";
 import { MenuMakerToolPanel } from "./MenuMakerToolPanel";
 import { forgetMenuMakerFonts } from "./menuMaker/Inspector";
-import { MENU_MAKER_LAST_PROJECT_KEY } from "./menuMaker/studio";
 import { forgetMenuMakerThumbs } from "./menuMaker/thumbs";
+import { MenuMakerLeavePrompt } from "./menuMaker/UnsavedChanges";
 
 /**
  * The screen runs here as it does in the desktop app: through the real command wrappers, with
@@ -208,6 +213,48 @@ async function slide(path: string, value: number): Promise<void> {
   });
 }
 
+/** One slider of a setting that has several (an offset, an outline), by its label. */
+function partSlider(path: string, label: string): HTMLElement {
+  const found = all(".tm-fx-sld", setting(path)).find((node) => text(one(".tm-sld-lab", node)) === label);
+  if (!found) {
+    throw new Error(`${path} has no slider ${label}`);
+  }
+  return found;
+}
+const numberIn = (slider: HTMLElement): HTMLInputElement => one<HTMLInputElement>('input[type="number"]', slider);
+
+/** Asserts that a slider says "Mixed" and shows no number, neither in its field nor to a screen reader. */
+function expectMixedSlider(slider: HTMLElement): void {
+  expect(slider.classList).toContain("is-mixed");
+  expect(numberIn(slider).value).toBe("");
+  expect(numberIn(slider).placeholder).toBe("Mixed");
+  expect(one('input[type="range"]', slider).getAttribute("aria-valuetext")).toBe("Mixed");
+  expect(slider.querySelector(".tm-fx-unit")).toBeNull();
+}
+
+/** Picks several buttons of a family: the inspector edits them together. */
+async function pickButtons(family: string, [first, ...others]: string[]): Promise<void> {
+  await pickButton(family, first);
+  for (const name of others) {
+    await click(tile(name), { ctrlKey: true });
+  }
+  await until("the buttons together", () => scopeTitle() === `${others.length + 1} buttons`);
+}
+
+const selectLabel = (path: string): string => text(one(".tm-app-select-trigger .tm-app-select-label", setting(path)));
+/** The options of a setting's select, which is open. */
+const selectOptions = (): HTMLButtonElement[] => all<HTMLButtonElement>('.tm-app-select-menu [role="option"]');
+
+/** Opens the select of a setting and chooses an option by its label. */
+async function choose(path: string, label: string): Promise<void> {
+  await click(one(".tm-app-select-trigger", setting(path)));
+  const option = selectOptions().find((node) => text(node) === label);
+  if (!option) {
+    throw new Error(`${path} has no option ${label}`);
+  }
+  await click(option);
+}
+
 const swatchHex = (path: string): string => text(one(".tm-cp-trigger-hex", setting(path)));
 
 /** Opens the color picker of a setting, types a hex into its field and closes it again. */
@@ -242,6 +289,52 @@ async function projectSent(): Promise<MenuMakerProject> {
   return lastCall("menu_maker_resolve").args?.project as MenuMakerProject;
 }
 
+/** The app's window: a close asks whoever listens, as the X of the title bar does. */
+const appWindow = {
+  listeners: new Set<() => void>(),
+  destroyed: 0,
+  control: {
+    onCloseRequested: async (handler) => {
+      appWindow.listeners.add(handler);
+      return () => appWindow.listeners.delete(handler);
+    },
+    destroy: async () => {
+      appWindow.destroyed += 1;
+    },
+  } satisfies WindowClose,
+};
+
+async function closeWindow(): Promise<void> {
+  expect(appWindow.listeners.size).toBe(1);
+  await act(async () => {
+    for (const listener of appWindow.listeners) {
+      listener();
+    }
+  });
+}
+
+/** What `App.tsx` does for Menu Maker: it keeps the open menu while another tool is on screen. */
+function Shell({ tool }: { tool: "menuMaker" | "other" }) {
+  const session = useMenuMakerSession();
+  const guard = useMenuMakerLeaveGuard(session, appWindow.control);
+  return (
+    <>
+      {tool === "menuMaker" ? (
+        <MenuMakerToolPanel session={session} geometryDashFound />
+      ) : (
+        <p data-testid="other-tool" />
+      )}
+      <MenuMakerLeavePrompt guard={guard} />
+    </>
+  );
+}
+
+async function showTool(tool: "menuMaker" | "other"): Promise<void> {
+  await act(async () => {
+    root?.render(<Shell tool={tool} />);
+  });
+}
+
 async function render(lastProject: string | null = "sample-aqua"): Promise<void> {
   if (lastProject) {
     window.localStorage.setItem(MENU_MAKER_LAST_PROJECT_KEY, lastProject);
@@ -249,9 +342,7 @@ async function render(lastProject: string | null = "sample-aqua"): Promise<void>
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => {
-    root?.render(<MenuMakerToolPanel geometryDashFound />);
-  });
+  await showTool("menuMaker");
   await until("the screen", () => screen().getAttribute("data-status") === "ready");
   if (lastProject) {
     await until("the buttons", () => tiles().length > 0);
@@ -260,6 +351,8 @@ async function render(lastProject: string | null = "sample-aqua"): Promise<void>
 
 beforeEach(async () => {
   await initAppI18n("en");
+  // jsdom lays nothing out and has no scrolling.
+  Element.prototype.scrollIntoView = () => undefined;
   // The desktop app: the commands go through Tauri's `invoke`.
   (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
   window.localStorage.clear();
@@ -270,6 +363,8 @@ beforeEach(async () => {
   engine.listeners.clear();
   engine.opened.length = 0;
   engine.folder = "/home/you/Packs/Neon";
+  appWindow.listeners.clear();
+  appWindow.destroyed = 0;
 });
 
 afterEach(() => {
@@ -364,6 +459,81 @@ describe("Menu Maker: projects", () => {
   });
 });
 
+describe("Menu Maker: leaving with unsaved changes", () => {
+  const nameField = (): HTMLInputElement => one<HTMLInputElement>(".tm-mm-name input");
+
+  it("keeps the changes and the undo steps while another tool is open", async () => {
+    await render();
+    await type(nameField(), "Aqua Menu 2");
+    await pickButton("main", "GJ_playBtn_001.png");
+    await openTab("symbol");
+    await click(button("Symbol: Reset", setting("symbol.ref")));
+    const before = await projectSent();
+    expect(before.buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBeUndefined();
+
+    await showTool("other");
+    expect(document.querySelector('[data-testid="menu-maker"]')).toBeNull();
+    // Nothing is lost, so nothing is asked.
+    expect(hasDialog("unsaved")).toBe(false);
+
+    await showTool("menuMaker");
+    await until("the buttons again", () => tiles().length > 0);
+    expect(nameField().value).toBe("Aqua Menu 2");
+    expect(await projectSent()).toEqual(before);
+    expect(button("Save").disabled).toBe(false);
+    // The copy on disk was read once, at the start, and did not take the place of the open menu.
+    expect(callsOf("menu_maker_load_project")).toHaveLength(1);
+
+    await click(button("Undo"));
+    expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBe("lucide:play");
+    await click(button("Undo"));
+    expect(nameField().value).toBe("Aqua Menu");
+    expect(button("Save").disabled).toBe(true);
+  });
+
+  it("asks before the window closes, from Menu Maker and from another tool", async () => {
+    await render();
+    // Nothing to lose: the window closes without the page having a say.
+    expect(appWindow.listeners.size).toBe(0);
+    await type(nameField(), "Aqua Menu 2");
+
+    await closeWindow();
+    expect(text(dialog("unsaved"))).toContain("“Aqua Menu 2” has changes that are not saved.");
+    await click(button("Cancel", dialog("unsaved")));
+    expect(hasDialog("unsaved")).toBe(false);
+    expect(appWindow.destroyed).toBe(0);
+    expect(nameField().value).toBe("Aqua Menu 2");
+
+    await showTool("other");
+    await closeWindow();
+    await click(button("Save and Continue", dialog("unsaved")));
+    await until("the window to close", () => appWindow.destroyed === 1);
+    const saved = lastCall("menu_maker_save_project").args as { kind: string; project: MenuMakerProject };
+    expect(saved.kind).toBe("project");
+    expect(saved.project.name).toBe("Aqua Menu 2");
+  });
+
+  it("asks about a picture of the library whose changes are not saved", async () => {
+    await render();
+    await click(button("Library"));
+    await until("the templates", () => dialog("library").querySelector('[data-asset="tpl-aqua-circle"]'));
+    await click(one('[data-asset="tpl-aqua-circle"]', dialog("library")));
+    expect(appWindow.listeners.size).toBe(0);
+    await type(one<HTMLInputElement>(".tm-mm-asset-detail input", dialog("library")), "Aqua ring");
+
+    await closeWindow();
+    expect(text(dialog("unsaved"))).toContain("“Aqua ring” has changes that are not saved.");
+    await click(button("Save and Continue", dialog("unsaved")));
+    await until("the window to close", () => appWindow.destroyed === 1);
+    expect(lastCall("menu_maker_library_update").args).toMatchObject({
+      id: "tpl-aqua-circle",
+      update: { name: "Aqua ring" },
+    });
+    // The menu had no changes: it is not written again.
+    expect(callsOf("menu_maker_save_project")).toHaveLength(0);
+  });
+});
+
 describe("Menu Maker: presets", () => {
   it("applies a preset to the open project, and deletes one after asking", async () => {
     await render();
@@ -440,6 +610,76 @@ describe("Menu Maker: scopes", () => {
     expect(found).toContain("GJ_garageBtn_001.png");
     await click(one('.tm-mm-tree [data-button="GJ_garageBtn_001.png"]'));
     await until("the button in the inspector", () => scopeTitle() === "GJ_garageBtn_001");
+  });
+
+  /** Whether the strip under the grid has the pictures of the picked button: before, and after. */
+  const hasBeforeAndAfter = (): boolean => {
+    const [before, after] = all(".tm-mm-focus figure");
+    return before.querySelector("img") !== null && after.querySelector("img") !== null;
+  };
+
+  it("shows a button found by search wherever it is in its kind, with its before and after", async () => {
+    await render();
+    // A kind with more buttons than a page of the grid holds: its last button is not on the first.
+    await click(button("Show the kinds of Editor"));
+    const kinds = all('.tm-mm-tree [data-scope^="kind:editor."]');
+    const big = kinds.find((node) => Number(text(node).match(/(\d+)$/)?.[1]) > 60);
+    await click(big as HTMLElement);
+    await until("a full page", () => tiles().length === 60);
+    const firstPage = tiles();
+    await click(button("Next page"));
+    await until("the next page", () => tiles().length > 0 && !tiles().includes(firstPage[0]));
+    const wanted = tiles()[tiles().length - 1];
+
+    await click(scopeRow("family:main"));
+    await until("the main menu", () => scopeTitle() === "Main Menu");
+    await type(one<HTMLInputElement>(".tm-mm-tree input"), wanted.replace(/\.png$/, ""));
+    await until("the match", () => document.querySelector(`.tm-mm-tree [data-button="${wanted}"]`));
+    await click(one(`.tm-mm-tree [data-button="${wanted}"]`));
+
+    await until("its page", () => tiles().includes(wanted));
+    expect(tiles()).not.toContain(firstPage[0]);
+    expect(tile(wanted).getAttribute("aria-pressed")).toBe("true");
+    await until("its before and after", hasBeforeAndAfter);
+  });
+
+  it("keeps the before and after of a picked button while the grid is on another page", async () => {
+    await render();
+    await click(scopeRow("family:round"));
+    await until("a full page", () => tiles().length === 60);
+    const first = tiles()[0];
+    await click(button("Next page"));
+    await until("the next page", () => tiles().length > 0 && !tiles().includes(first));
+    // One that is drawn anew: for a button that is kept, the original stands in for the result.
+    const picked = one(".tm-mm-tile:not(.is-kept)").getAttribute("data-button") as string;
+    await click(tile(picked));
+    await until("its before and after", hasBeforeAndAfter);
+
+    await click(button("Previous page"));
+    // The pictures of the page that was left are dropped once those of this one are there.
+    await until("the pictures of the first page", () => tile(first).querySelector(".tm-mm-tile-art img"));
+    await projectSent();
+    expect(tiles()).not.toContain(picked);
+    expect(scopeTitle()).toBe(picked.replace(/\.png$/, ""));
+    expect(hasBeforeAndAfter()).toBe(true);
+  });
+
+  it("drops a filter that hides the button found by search", async () => {
+    await render();
+    await click(scopeRow("family:main"));
+    await until("the main menu", () => tiles().length === 22);
+    const filter = (name: string): HTMLElement =>
+      all('.tm-mm-stage-bar [role="radio"]').find((node) => text(node) === name) as HTMLElement;
+    await click(filter("Changed"));
+    await until("the changed buttons", () => tiles().length < 22);
+    expect(tiles()).not.toContain("GJ_creatorBtn_001.png");
+
+    await type(one<HTMLInputElement>(".tm-mm-tree input"), "GJ_creatorBtn_001");
+    await until("the match", () => document.querySelector('.tm-mm-tree [data-button="GJ_creatorBtn_001.png"]'));
+    await click(one('.tm-mm-tree [data-button="GJ_creatorBtn_001.png"]'));
+    await until("the button in the grid", () => tiles().includes("GJ_creatorBtn_001.png"));
+    expect(filter("All").getAttribute("aria-checked")).toBe("true");
+    await until("its before and after", hasBeforeAndAfter);
   });
 
   it("edits one button, or several at once, picked in the grid", async () => {
@@ -654,6 +894,115 @@ describe("Menu Maker: settings of a scope", () => {
   });
 });
 
+describe("Menu Maker: several buttons that differ", () => {
+  const PLAY = "GJ_playBtn_001.png";
+  const CREATOR = "GJ_creatorBtn_001.png";
+
+  it("says mixed in a select, and sets the option that is chosen for all of them", async () => {
+    await render();
+    await pickButton("main", PLAY);
+    await choose("mode", "Template only");
+    await projectSent();
+    await click(tile(CREATOR), { ctrlKey: true });
+    await until("the two together", () => provenance("mode") === "mixed");
+    expect(selectLabel("mode")).toBe("Mixed");
+    await click(one(".tm-app-select-trigger", setting("mode")));
+    // "Mixed" says how it is. It cannot be chosen.
+    expect(selectOptions().filter((option) => option.disabled).map(text)).toEqual(["Mixed"]);
+    await click(one(".tm-app-select-trigger", setting("mode")));
+
+    await choose("mode", "Template with a symbol or text");
+    expect(selectLabel("mode")).toBe("Template with a symbol or text");
+    await click(one(".tm-app-select-trigger", setting("mode")));
+    expect(selectOptions().map(text)).not.toContain("Mixed");
+    const sent = await projectSent();
+    expect([sent.buttons[PLAY]?.mode, sent.buttons[CREATOR]?.mode]).toEqual(["compose", "compose"]);
+  });
+
+  it("is mixed per direction of an offset, and keeps the other direction of each button", async () => {
+    await render();
+    const typeInto = async (label: string, value: number): Promise<void> => {
+      await type(numberIn(partSlider("symbol.offset", label)), String(value));
+      await projectSent();
+    };
+    await pickButton("main", PLAY);
+    await openTab("symbol");
+    await typeInto("Horizontal", 10);
+    await typeInto("Vertical", 20);
+    await click(tile(CREATOR));
+    await openTab("symbol");
+    await typeInto("Horizontal", 10);
+    await typeInto("Vertical", -5);
+
+    await click(tile(PLAY), { ctrlKey: true });
+    await until("the two together", () => provenance("symbol.offset") === "mixed");
+    // Sideways they agree: that value is shown. Only the other one is mixed.
+    expect(numberIn(partSlider("symbol.offset", "Horizontal")).value).toBe("10");
+    expectMixedSlider(partSlider("symbol.offset", "Vertical"));
+
+    await typeInto("Horizontal", 30);
+    const sent = (await projectSent()).buttons;
+    expect(sent[PLAY]?.symbol?.offset).toEqual([0.3, 0.2]);
+    expect(sent[CREATOR]?.symbol?.offset).toEqual([0.3, -0.05]);
+    // The whole change is one step back.
+    await click(button("Undo"));
+    const undone = (await projectSent()).buttons;
+    expect(undone[PLAY]?.symbol?.offset).toEqual([0.1, 0.2]);
+    expect(undone[CREATOR]?.symbol?.offset).toEqual([0.1, -0.05]);
+  });
+
+  it("is mixed per part of an outline, and keeps the other parts of each button", async () => {
+    await render();
+    await pickButton("main", PLAY);
+    await openTab("label");
+    await type(numberIn(partSlider("label.stroke", "Width")), "25");
+    await projectSent();
+    await click(tile(CREATOR), { ctrlKey: true });
+    await until("the two together", () => provenance("label.stroke") === "mixed");
+    expectMixedSlider(partSlider("label.stroke", "Width"));
+    // Both outlines have the menu's color.
+    expect(swatchHex("label.stroke")).toBe("#06344C");
+
+    await pickColor("label.stroke", "#ff0000");
+    const sent = (await projectSent()).buttons;
+    expect(sent[PLAY]?.label?.stroke).toEqual({ color: "#ff0000", width: 0.25 });
+    expect(sent[CREATOR]?.label?.stroke).toEqual({ color: "#ff0000", width: 0.09 });
+    expect(swatchHex("label.stroke")).toBe("#FF0000");
+    expectMixedSlider(partSlider("label.stroke", "Width"));
+  });
+
+  it("shows a checkbox that is neither on nor off, and ticks it for all of them", async () => {
+    await render();
+    await pickButton("main", PLAY);
+    await openTab("label");
+    const italic = (): HTMLInputElement => one<HTMLInputElement>('input[type="checkbox"]', setting("label.italic"));
+    await click(italic());
+    await projectSent();
+    await click(tile(CREATOR), { ctrlKey: true });
+    await until("the two together", () => provenance("label.italic") === "mixed");
+    expect(italic().indeterminate).toBe(true);
+
+    await click(italic());
+    expect(italic().indeterminate).toBe(false);
+    expect(italic().checked).toBe(true);
+    const sent = (await projectSent()).buttons;
+    expect([sent[PLAY]?.label?.italic, sent[CREATOR]?.label?.italic]).toEqual([true, true]);
+  });
+
+  it("does not say mixed beside a value all of them have, wherever each gets it", async () => {
+    await render();
+    await pickButton("main", PLAY);
+    await openTab("symbol");
+    // What the menu gives the other button already.
+    await pickColor("tint", "#ffffff");
+    await projectSent();
+    await click(tile(CREATOR), { ctrlKey: true });
+    await projectSent();
+    expect(swatchHex("tint")).toBe("#FFFFFF");
+    expect(text(setting("tint"))).not.toContain("Mixed");
+  });
+});
+
 // ---- Colors --------------------------------------------------------------------------------------
 
 const TEMPLATE_COLORS = ["template.tint", "template.hue", "template.saturation", "template.brightness"] as const;
@@ -702,6 +1051,42 @@ describe("Menu Maker: colors", () => {
     expect(text(setting("template.hue"))).toContain("From Default");
     expect(after.global.template?.hue).toBeUndefined();
     expect(after.global.template).toMatchObject({ tint: "#3a7bff", saturation: 0.25, brightness: -0.1 });
+  });
+
+  it("offers No Tint only where there is a tint to take away", async () => {
+    await render();
+    const noTint = (): HTMLElement | undefined =>
+      all("button", setting("template.tint")).find((node) => text(node) === "No Tint");
+    expect(text(setting("template.tint"))).toContain("From Default");
+    expect(noTint()).toBeUndefined();
+
+    await pickColor("template.tint", "#ff8000");
+    await projectSent();
+    await click(noTint() as HTMLElement);
+    expect(provenance("template.tint")).toBe("none");
+    expect((await projectSent()).global.template?.tint).toEqual({ none: true });
+  });
+
+  it("has no template colors where only the symbol is drawn", async () => {
+    await render();
+    const colors = (): Element | null => document.querySelector('[data-colors="template"]');
+    const setMode = async (label: string): Promise<void> => {
+      await choose("mode", label);
+      await projectSent();
+    };
+    await pickButton("main", "GJ_creatorBtn_001.png");
+    expect(colors()).not.toBeNull();
+    await setMode("Symbol or text only");
+    expect(colors()).toBeNull();
+    await setMode("Template only");
+    expect(colors()).not.toBeNull();
+
+    // All Buttons draws symbols alone, but one button still has a template to color.
+    await click(scopeRow("global"));
+    await until("every button", () => scopeTitle() === "All Buttons");
+    await setMode("Symbol or text only");
+    await until("the stronger scopes", () => /stronger scope/.test(text(setting("mode"))));
+    expect(colors()).not.toBeNull();
   });
 
   it("inherits a template color from a weaker scope, overrides it at a button and resets it", async () => {
@@ -757,11 +1142,14 @@ describe("Menu Maker: colors", () => {
     expect(scopeTitle()).toBe("2 buttons");
     await until("the two answers", () => provenance("template.brightness") === "mixed");
     expect(text(setting("template.brightness"))).toContain("Set here for some buttons");
+    // No value is shown as if it were the one of both.
+    expectMixedSlider(partSlider("template.brightness", "Brightness"));
     // Neither says anything about the saturation: that is not mixed.
     expect(provenance("template.saturation")).toBe("inherit");
 
     await slide("template.brightness", -35);
     expect(provenance("template.brightness")).toBe("set");
+    expect(partSlider("template.brightness", "Brightness").classList).not.toContain("is-mixed");
     const sent = await projectSent();
     expect(sent.buttons["GJ_playBtn_001.png"]?.template?.brightness).toBe(-0.35);
     expect(sent.buttons["GJ_garageBtn_001.png"]?.template?.brightness).toBe(-0.35);
@@ -770,6 +1158,32 @@ describe("Menu Maker: colors", () => {
     const reset = await projectSent();
     expect(reset.buttons["GJ_playBtn_001.png"]?.template).toBeUndefined();
     expect(reset.buttons["GJ_garageBtn_001.png"]?.template).toBeUndefined();
+  });
+
+  it("shows no color for buttons of different colors, and starts the picker from the first one", async () => {
+    await render();
+    // One leaves the symbol its own colors, the other has a yellow symbol.
+    const names = ["GJ_garageBtn_001.png", "GJ_playBtn_001.png"];
+    await pickButtons("main", names);
+    await openTab("symbol");
+    expect(provenance("tint")).toBe("mixed");
+    const trigger = one(".tm-cp-trigger", setting("tint"));
+    expect(text(one(".tm-cp-trigger-hex", trigger))).toBe("Mixed");
+    expect(trigger.getAttribute("aria-label")).toContain("Mixed");
+    expect(one(".tm-cp-trigger-swatch i", trigger).getAttribute("style")).toBeNull();
+
+    await click(trigger);
+    await until("the color picker", () => document.querySelector(".tm-cp-hex-input"));
+    expect(one<HTMLInputElement>(".tm-cp-hex-input").value).toBe("#FFE066");
+    expect(text(setting("tint"))).toContain("The picker starts from the color of GJ_playBtn_001.");
+    await click(trigger);
+
+    // The color the picker starts from can be chosen for all of them, too.
+    await pickColor("tint", "#ffe066");
+    expect(provenance("tint")).toBe("set");
+    expect(swatchHex("tint")).toBe("#FFE066");
+    const sent = await projectSent();
+    expect(names.map((name) => sent.buttons[name]?.tint)).toEqual(["#ffe066", "#ffe066"]);
   });
 
   it("changes the colors of the buttons in one state only, on request", async () => {
@@ -929,6 +1343,58 @@ describe("Menu Maker: Menu FX", () => {
     expect(stroke).toMatchObject({ type: "stroke", enabled: true, size: before + 3 });
     // The global scope keeps its own.
     expect((await projectSent()).global.menuFx?.symbol?.effects?.stroke).toMatchObject({ size: before });
+  });
+
+  it("shows no settings of an effect that differs between buttons, and gives all of them the first one's", async () => {
+    await render();
+    const names = ["GJ_playBtn_001.png", "GJ_creatorBtn_001.png"];
+    await pickButtons("main", names);
+    await openTab("menuFx");
+    // Only the play button has a stroke around its template.
+    await until("the two stacks", () => fxRow("stroke").getAttribute("data-provenance") === "mixed");
+    expect(fxBox("stroke").indeterminate).toBe(true);
+    await click(one(".tm-fx-row-name", fxRow("stroke")));
+    const page = one(".tm-mm-fx-open");
+    expect(text(page)).toContain("These buttons have different settings here.");
+    expect(page.querySelector(".tm-fx-sld")).toBeNull();
+
+    await click(button("Use Those of GJ_playBtn_001 for All", page));
+    expect(fxRow("stroke").getAttribute("data-provenance")).toBe("set");
+    expect(fxBox("stroke").indeterminate).toBe(false);
+    expect(fxBox("stroke").checked).toBe(true);
+    expect(one(".tm-mm-fx-open").querySelector(".tm-fx-sld")).not.toBeNull();
+    const sent = (await projectSent()).buttons;
+    const strokes = names.map((name) => sent[name]?.menuFx?.template?.effects?.stroke);
+    expect(strokes[0]).toMatchObject({ type: "stroke", size: 8, color: [255, 209, 102] });
+    expect(strokes[1]).toEqual(strokes[0]);
+  });
+
+  it("is mixed per part of the global light, and keeps the other part of each button", async () => {
+    await render();
+    const light = (label: string): HTMLElement => {
+      const found = all(".tm-mm-fx-open .tm-fx-sld").find((node) => text(one(".tm-sld-lab", node)) === label);
+      if (!found) {
+        throw new Error(`no slider ${label}`);
+      }
+      return found;
+    };
+    const names = ["GJ_playBtn_001.png", "GJ_creatorBtn_001.png"];
+    await pickButton("main", names[0]);
+    await openTab("menuFx");
+    await click(button("Blending Options"));
+    await type(numberIn(light("Angle")), "45");
+    await projectSent();
+    await click(tile(names[1]), { ctrlKey: true });
+    await until("the two lights", () => light("Angle").classList.contains("is-mixed"));
+    expectMixedSlider(light("Angle"));
+    expect(numberIn(light("Altitude")).value).toBe(String(MASS_FX_STYLE_DEFAULTS.globalLight.altitude));
+
+    await type(numberIn(light("Altitude")), "60");
+    const sent = (await projectSent()).buttons;
+    expect(names.map((name) => sent[name]?.menuFx?.template?.globalLight)).toEqual([
+      { angle: 45, altitude: 60 },
+      { ...MASS_FX_STYLE_DEFAULTS.globalLight, altitude: 60 },
+    ]);
   });
 
   it("applies a saved style to the stack on screen, and saves the stack as a style", async () => {
@@ -1094,6 +1560,96 @@ describe("Menu Maker: the library", () => {
     expect(hasDialog("library")).toBe(false);
     expect((await projectSent()).families.garage?.template?.shapes?.[shape as "circle"]).toBe(picked);
     expect(setting(path).getAttribute("data-provenance")).toBe("set");
+  });
+
+  describe("with changes that are not saved", () => {
+    /** Opens the library to choose a template for the round buttons and renames one in it. */
+    const renameOne = async (): Promise<HTMLElement> => {
+      await render();
+      await click(scopeRow("family:round"));
+      await until("the round buttons", () => scopeTitle() === "Round");
+      await click(button("Choose…", setting("template.shapes.circle")));
+      const library = dialog("library");
+      await until("the templates", () => library.querySelector('[data-asset="tpl-ember-circle"]'));
+      await click(one('[data-asset="tpl-aqua-circle"]', library));
+      await type(nameOf(library), "Aqua ring");
+      return library;
+    };
+    const nameOf = (library: HTMLElement): HTMLInputElement =>
+      one<HTMLInputElement>(".tm-mm-asset-detail input", library);
+    const question = (): Element | null => document.querySelector('[data-unsaved="library"]');
+    const picked = async (): Promise<unknown> =>
+      (await projectSent()).families.round?.template?.shapes?.circle;
+    /** Two clicks, the way a browser reports them. */
+    const doubleClick = async (node: HTMLElement): Promise<void> => {
+      await click(node);
+      await click(node);
+      await act(async () => {
+        node.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+      });
+    };
+
+    it("does not use the changed picture on a double-click before the user says what happens to them", async () => {
+      const library = await renameOne();
+      await doubleClick(one('[data-asset="tpl-aqua-circle"]', library));
+      expect(hasDialog("library")).toBe(true);
+      expect(text(question())).toBe("“Aqua ring” has changes that are not saved.");
+      expect(callsOf("menu_maker_library_update")).toHaveLength(0);
+
+      await click(button("Save and Continue", library));
+      await until("the library to close", () => !hasDialog("library"));
+      expect(lastCall("menu_maker_library_update").args).toMatchObject({
+        id: "tpl-aqua-circle",
+        update: { name: "Aqua ring" },
+      });
+      expect(await picked()).toBe("tpl-aqua-circle");
+    });
+
+    it("asks before a double-click on another picture as well, and goes on without the changes", async () => {
+      const library = await renameOne();
+      await doubleClick(one('[data-asset="tpl-ember-circle"]', library));
+      // The first of the two clicks has not dropped the changes either.
+      expect(hasDialog("library")).toBe(true);
+      expect(question()).not.toBeNull();
+      expect(nameOf(library).value).toBe("Aqua ring");
+
+      await click(button("Discard Changes", library));
+      expect(hasDialog("library")).toBe(false);
+      expect(callsOf("menu_maker_library_update")).toHaveLength(0);
+      expect(await picked()).toBe("tpl-ember-circle");
+    });
+
+    it("asks before another picture is opened and before the window closes, and Cancel keeps the changes", async () => {
+      const library = await renameOne();
+      for (const leave of [
+        () => click(one('[data-asset="tpl-ember-circle"]', library)),
+        () => click(button("Close", library)),
+        () => click(button("Add Pictures…", library)),
+        () =>
+          act(async () => {
+            library.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          }),
+      ]) {
+        await leave();
+        expect(question()).not.toBeNull();
+        await click(button("Cancel", library));
+        expect(question()).toBeNull();
+        expect(nameOf(library).value).toBe("Aqua ring");
+      }
+
+      await click(button("Close", library));
+      await click(button("Discard Changes", library));
+      expect(hasDialog("library")).toBe(false);
+      expect(callsOf("menu_maker_library_update")).toHaveLength(0);
+    });
+
+    it("uses a picture on a double-click at once when nothing was changed", async () => {
+      const library = await renameOne();
+      await type(nameOf(library), "Aqua circle");
+      await doubleClick(one('[data-asset="tpl-ember-circle"]', library));
+      expect(hasDialog("library")).toBe(false);
+      expect(await picked()).toBe("tpl-ember-circle");
+    });
   });
 
   it("removes a picture from the library after asking", async () => {

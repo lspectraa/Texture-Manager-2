@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from "react";
@@ -26,11 +25,9 @@ import type {
 } from "../../../domain/menuMaker";
 import { MENU_MAKER_QUALITIES } from "../../../domain/menuMaker";
 import {
-  EMPTY_MENU_MAKER_HISTORY,
   MENU_MAKER_GLOBAL_SCOPE,
   menuMakerFirstValue,
   menuMakerHasUnsavedChanges,
-  menuMakerHistoryReducer,
   menuMakerScopeKey,
   menuMakerScopeMembers,
   menuMakerStatePath,
@@ -41,6 +38,12 @@ import {
   type MenuMakerScope,
   type MenuMakerSettingPath,
 } from "../../../domain/menuMakerScopes";
+import type { MenuMakerSession } from "../../../hooks/useMenuMakerSession";
+import {
+  readLastMenuMakerProject,
+  saveOpenMenuMakerProject,
+  storeLastMenuMakerProject,
+} from "../../../services/menuMakerLastProject";
 import {
   deleteMenuMakerProject,
   describeMenuMakerSource,
@@ -53,13 +56,10 @@ import {
   loadMenuMakerProject,
   newMenuMakerProject,
   resolveMenuMakerButtons,
-  saveMenuMakerProject,
   type MenuMakerAnswer,
 } from "../../../services/tauriMenuMaker";
 import { menuMakerErrorText } from "./messages";
 
-/** The id of the menu that was open last, to open it again. */
-export const MENU_MAKER_LAST_PROJECT_KEY = "texture-manager:menu-maker:last-project:v1";
 /** How long the screen waits after a change before it asks the engine again. */
 export const MENU_MAKER_ENGINE_DELAY_MS = 140;
 /** Geode's own blank bases are always listed; the other sprites of mods only up to this many. */
@@ -153,6 +153,8 @@ export type MenuMakerStudio = {
   reloadLibrary: () => Promise<void>;
   /** Goes up when the library changed: the pictures on screen are older than it. */
   libraryEpoch: number;
+  /** Names the unsaved changes of the library's form, so that closing the app asks about them. */
+  setDraft: MenuMakerSession["setDraft"];
 
   /** The part of the menu the grid lists: the row chosen in the tree. */
   browseScope: MenuMakerScope;
@@ -203,26 +205,6 @@ export function useMenuMaker(): MenuMakerStudio {
   return studio;
 }
 
-const readLastProject = (): string | null => {
-  try {
-    return window.localStorage.getItem(MENU_MAKER_LAST_PROJECT_KEY);
-  } catch {
-    return null;
-  }
-};
-
-const storeLastProject = (id: string | null): void => {
-  try {
-    if (id) {
-      window.localStorage.setItem(MENU_MAKER_LAST_PROJECT_KEY, id);
-    } else {
-      window.localStorage.removeItem(MENU_MAKER_LAST_PROJECT_KEY);
-    }
-  } catch {
-    // Without storage the menu is chosen again next time.
-  }
-};
-
 /** The quality previews start with: the best one the source has. */
 function bestQuality(info: MenuMakerSourceInfo | null): MenuMakerQuality | null {
   const available = MENU_MAKER_QUALITIES.filter((quality) => info?.qualities.includes(quality));
@@ -231,13 +213,15 @@ function bestQuality(info: MenuMakerSourceInfo | null): MenuMakerQuality | null 
 
 const QUALITY_SCALE: Record<MenuMakerQuality, number> = { sd: 1, hd: 2, uhd: 4 };
 
-/** Everything Menu Maker's screen knows and can do. One per panel. */
-export function useMenuMakerStudio(): MenuMakerStudio {
+/**
+ * Everything Menu Maker's screen knows and can do. One per panel. The open menu itself is the
+ * app's (`session`): it is still there when the user comes back from another tool.
+ */
+export function useMenuMakerStudio({ history, dispatch, setDraft }: MenuMakerSession): MenuMakerStudio {
   const { t } = useTranslation(["tools", "errors"]);
   const [status, setStatus] = useState<MenuMakerStudio["status"]>("loading");
   const [statusText, setStatusText] = useState("");
   const [builtIn, setBuiltIn] = useState<MenuMakerBuiltIn | null>(null);
-  const [history, dispatch] = useReducer(menuMakerHistoryReducer, EMPTY_MENU_MAKER_HISTORY);
   const project = history.present;
   const projectRef = useRef<MenuMakerProject | null>(project);
   projectRef.current = project;
@@ -286,7 +270,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     }
   }, []);
 
-  // What the app has built in, once; then the menu that was open last.
+  // What the app has built in, once; then the menu that was open last, unless one still is.
   useEffect(() => {
     let gone = false;
     void (async () => {
@@ -307,7 +291,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
       }
       setBuiltIn({ catalog: catalog.value, geodeKinds: geodeKinds.value, symbols: symbols.value });
       void reloadLibrary();
-      const last = readLastProject();
+      const last = projectRef.current ? null : readLastMenuMakerProject();
       if (last) {
         const answer = await loadMenuMakerProject("project", last);
         if (gone) {
@@ -316,7 +300,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
         if (answer.ok) {
           dispatch({ type: "open", project: answer.value, saved: true });
         } else {
-          storeLastProject(null);
+          storeLastMenuMakerProject(null);
         }
       }
       setStatus("ready");
@@ -459,7 +443,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     }
     projectRef.current = next;
     dispatch({ type: "set", project: next, key });
-  }, []);
+  }, [dispatch]);
 
   const scope: MenuMakerScope = useMemo(
     () => (selection.length > 0 ? { type: "buttons", names: [...selection] } : browseScope),
@@ -500,9 +484,9 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     [edit, update],
   );
 
-  const settle = useCallback(() => dispatch({ type: "settle" }), []);
-  const undo = useCallback(() => dispatch({ type: "undo" }), []);
-  const redo = useCallback(() => dispatch({ type: "redo" }), []);
+  const settle = useCallback(() => dispatch({ type: "settle" }), [dispatch]);
+  const undo = useCallback(() => dispatch({ type: "undo" }), [dispatch]);
+  const redo = useCallback(() => dispatch({ type: "redo" }), [dispatch]);
 
   const members = useMemo(
     () => (project ? menuMakerScopeMembers(scope, project, buttons) : []),
@@ -522,11 +506,11 @@ export function useMenuMakerStudio(): MenuMakerStudio {
         return false;
       }
       dispatch({ type: "open", project: opened, saved: true });
-      storeLastProject(opened.id);
+      storeLastMenuMakerProject(opened.id);
       resetView();
       return true;
     },
-    [take, resetView],
+    [take, resetView, dispatch],
   );
 
   const createProject = useCallback<MenuMakerStudio["createProject"]>(
@@ -539,7 +523,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
       resetView();
       return true;
     },
-    [take, resetView],
+    [take, resetView, dispatch],
   );
 
   const saveProject = useCallback<MenuMakerStudio["saveProject"]>(async () => {
@@ -548,24 +532,21 @@ export function useMenuMakerStudio(): MenuMakerStudio {
       return false;
     }
     setSaving(true);
-    const saved = take(await saveMenuMakerProject("project", current));
+    const saved = take(await saveOpenMenuMakerProject(current));
     setSaving(false);
     if (!saved) {
       return false;
     }
     // Changes made while the file was written stay unsaved.
-    if (projectRef.current === current) {
-      dispatch({ type: "saved", project: current });
-    }
-    storeLastProject(current.id);
+    dispatch({ type: "saved", project: current });
     return true;
-  }, [take]);
+  }, [take, dispatch]);
 
   const closeProject = useCallback(() => {
     dispatch({ type: "open", project: null, saved: false });
-    storeLastProject(null);
+    storeLastMenuMakerProject(null);
     resetView();
-  }, [resetView]);
+  }, [resetView, dispatch]);
 
   const removeProject = useCallback<MenuMakerStudio["removeProject"]>(
     async (id) => {
@@ -668,6 +649,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     library,
     reloadLibrary,
     libraryEpoch,
+    setDraft,
     browseScope,
     setBrowseScope,
     selection,

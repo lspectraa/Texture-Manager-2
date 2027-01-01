@@ -108,7 +108,7 @@
   color: var(--hint);
 }
 [data-shell] .tm-mm-hint.is-warning,
-[data-shell] .tm-fld-hint.is-warning {
+[data-shell] :is(.tm-mm, .tm-mm-dialog) .tm-fld-hint.is-warning {
   color: var(--amber-ink);
 }
 [data-shell] .tm-mm-hint svg {
@@ -1115,7 +1115,9 @@
 [data-shell] .tm-mm-fx-origin.is-none {
   color: var(--mm-none);
 }
+/* One short word: a long name of an effect gives way to it. */
 [data-shell] .tm-mm-fx-origin.is-mixed {
+  flex-shrink: 0;
   color: var(--mm-mixed);
 }
 [data-shell] .tm-mm-fx-row .tm-mm-set-reset {
@@ -1135,6 +1137,21 @@
 }
 [data-shell] .tm-mm-fx-editor .tm-fx-group-body {
   grid-template-columns: minmax(0, 1fr);
+}
+[data-shell] .tm-mm-mixed-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-mm-mixed-page > .tm-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
 }
 [data-shell] .tm-mm-fx-row .tm-fx-row-name[aria-expanded="true"] {
   color: var(--head);
@@ -1180,6 +1197,10 @@
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
+/* Over the card of a run (.tm-progress-overlay, 1000), under the title bar with the X (2000). */
+[data-shell] .tm-mm-backdrop.is-over-all {
+  z-index: 1300;
+}
 [data-shell] .tm-mm-dialog {
   display: flex;
   flex-direction: column;
@@ -1199,6 +1220,10 @@
 }
 [data-shell] .tm-mm-dialog--sm {
   width: min(100%, 460px);
+}
+/* A question: its three answers fit beside each other in every language. */
+[data-shell] .tm-mm-dialog--ask {
+  width: min(100%, 560px);
 }
 [data-shell] .tm-mm-dialog--lg {
   width: min(100%, 1060px);
@@ -1250,6 +1275,12 @@
 }
 [data-shell] .tm-mm-dialog-foot > .tm-mm-hint {
   flex: 1 1 200px;
+}
+[data-shell] .tm-mm-unsaved {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 [data-shell] .tm-mm-form {
   display: flex;

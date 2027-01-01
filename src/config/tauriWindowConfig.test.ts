@@ -28,6 +28,8 @@ const WINDOW_CONTROL_PERMISSIONS = [
   "core:window:allow-minimize",
   "core:window:allow-toggle-maximize",
   "core:window:allow-close",
+  // Closes the window after Menu Maker asked about unsaved changes.
+  "core:window:allow-destroy",
   "core:window:allow-start-dragging",
 ];
 

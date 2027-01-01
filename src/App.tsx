@@ -77,6 +77,8 @@ import {
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
 import { useMassFxHistory } from "./hooks/useMassFxHistory";
+import { useMenuMakerLeaveGuard } from "./hooks/useMenuMakerLeaveGuard";
+import { useMenuMakerSession } from "./hooks/useMenuMakerSession";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
 import { MobileHome } from "./components/mobile/MobileHome";
 import { MobileSheet } from "./components/mobile/MobileSheet";
@@ -100,6 +102,7 @@ import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
 import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
+import { MenuMakerLeavePrompt } from "./components/tools/menuMaker/UnsavedChanges";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
 import {
   allAppBackgroundOptions,
@@ -328,6 +331,8 @@ function App({ initialSettings }: AppProps) {
   const [massFxInputDir, setMassFxInputDir] = useState("");
   const [massFxOutputDir, setMassFxOutputDir] = useState("");
   const [massFxHistory, dispatchMassFx] = useMassFxHistory();
+  const menuMakerSession = useMenuMakerSession();
+  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession);
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -1030,13 +1035,7 @@ function App({ initialSettings }: AppProps) {
     }
   }, [report, t]);
 
-  const navigateTool = (tool: PrimaryTool): void => {
-    if (tool !== "home" && tool !== "settings" && tool !== "about") {
-      // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
-      if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
-        return;
-      }
-    }
+  const openTool = (tool: PrimaryTool): void => {
     // Instant cut on every shell: the mock's PC Traverse overlay was dropped by
     // owner decision (2026-11-28), and Android never animates page switches.
     if (tool === "home" && !mobileShell) {
@@ -1045,6 +1044,26 @@ function App({ initialSettings }: AppProps) {
       setHomePreviewTool(DEFAULT_HOME_PREVIEW_TOOL);
     }
     mobileNav.navigate(tool);
+  };
+
+  const navigateTool = (tool: PrimaryTool): void => {
+    if (tool !== "home" && tool !== "settings" && tool !== "about") {
+      // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
+      if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
+        return;
+      }
+    }
+    if (menuMakerSession.draft) {
+      // The open menu is kept while other tools are open. A picture of its library that is being
+      // edited is not, and the keyboard reaches the dock under the library's window.
+      void menuMakerGuard.confirmLeave({ keepsMenu: true }).then((goOn) => {
+        if (goOn) {
+          openTool(tool);
+        }
+      });
+      return;
+    }
+    openTool(tool);
   };
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
@@ -1508,7 +1527,12 @@ function App({ initialSettings }: AppProps) {
           />
         );
       case "menuMaker":
-        return <MenuMakerToolPanel geometryDashFound={appSettings.geometryDashFound} />;
+        return (
+          <MenuMakerToolPanel
+            session={menuMakerSession}
+            geometryDashFound={appSettings.geometryDashFound}
+          />
+        );
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1585,6 +1609,7 @@ function App({ initialSettings }: AppProps) {
       <AppUpdateBanner
         update={availableUpdate}
         operationRunning={isRunning}
+        confirmInstall={menuMakerGuard.confirmLeave}
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
     ) : null;
@@ -2112,6 +2137,7 @@ function App({ initialSettings }: AppProps) {
         open={isCopyrightOpen}
         onClose={() => setIsCopyrightOpen(false)}
       />
+      <MenuMakerLeavePrompt guard={menuMakerGuard} />
     </main>
     </ToolRailSlotContext.Provider>
     </ToolLastRunContext.Provider>
