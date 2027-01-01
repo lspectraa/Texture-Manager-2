@@ -244,6 +244,11 @@ mod desktop {
         let layout = game_files.snapshot();
         let cache = session.sheets();
         run_blocking(move || {
+            // No sprites: the screen is left and gives the sheets' memory back. That needs no
+            // source, so it works when the source is gone too.
+            if request.sprites.is_empty() {
+                return original_sprites(&cache, &[], &[], &request).map_err(text);
+            }
             let dir = source_dir(&project.source, Some(&layout)).map_err(text)?;
             let qualities = [request.quality];
             let sheets = discover_source(&dir, vanilla_dir(Some(&layout)).as_deref(), &qualities);
