@@ -284,6 +284,54 @@ test.describe("Menu Maker screenshots", () => {
     await shot(page, "94-hue-slider-light-theme");
   });
 
+  /** Saturation and brightness in view, with the hue above them. */
+  const showColorSliders = async (page: Page): Promise<void> => {
+    await setting(page, "template.hue").evaluate((node) => node.scrollIntoView({ block: "start" }));
+  };
+
+  test("the colored sliders of a template's saturation and brightness", async ({ page }) => {
+    await openMenuMaker(page);
+    await showColorSliders(page);
+    await shot(page, "95-saturation-brightness-global");
+    await typeNumber(page, "template.saturation", -40);
+    await typeNumber(page, "template.brightness", 25);
+    await showColorSliders(page);
+    await shot(page, "96-saturation-brightness-changed");
+
+    await scopeRow(page, "group:group-1").click();
+    await showColorSliders(page);
+    await shot(page, "97-saturation-brightness-inherited-red-template");
+
+    await tile(page, "GJ_deleteBtn_001.png").click();
+    await typeNumber(page, "template.saturation", 60);
+    await typeNumber(page, "template.brightness", -35);
+    await tile(page, "GJ_trashBtn_001.png").click({ modifiers: ["Control"] });
+    await page.locator('[data-setting="template.brightness"][data-provenance="mixed"]').waitFor();
+    await showColorSliders(page);
+    await shot(page, "98-saturation-brightness-mixed");
+
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await shot(page, "99-saturation-brightness-mixed-light-theme");
+    await page.getByRole("button", { name: "Clear Selection" }).click();
+    await showColorSliders(page);
+    await shot(page, "100-saturation-brightness-light-theme");
+    // By the keyboard, with the thumb near the dark end.
+    await typeNumber(page, "template.brightness", -85);
+    await setting(page, "template.brightness").getByRole("slider").press("ArrowLeft");
+    await shot(page, "107-brightness-by-keyboard-light-theme");
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+    await shot(page, "108-brightness-by-keyboard");
+  });
+
+  test("the colored sliders of a gray template", async ({ page }) => {
+    await openMenuMaker(page);
+    await scopeRow(page, "family:tabs").click();
+    await setting(page, "template.shapes.tab").getByRole("button", { name: /^Choose/ }).click();
+    await dialog(page, "library").locator('[data-asset="tpl-slate-tab"]').dblclick();
+    await showColorSliders(page);
+    await shot(page, "101-saturation-brightness-of-a-slate-template");
+  });
+
   /** Two buttons that differ in most of what the inspector shows. */
   const pickTwoThatDiffer = async (page: Page): Promise<void> => {
     await pickButton(page, "main", "GJ_playBtn_001.png");
@@ -377,6 +425,19 @@ test.describe("Menu Maker screenshots", () => {
       await shot(page, "60-template-colors-1280x800");
     });
 
+    test("the colored sliders of a template", async ({ page }) => {
+      await openMenuMaker(page);
+      await pickButton(page, "main", "GJ_playBtn_001.png");
+      await typeNumber(page, "template.saturation", 35);
+      await typeNumber(page, "template.brightness", -20);
+      await showColorSliders(page);
+      await shot(page, "102-saturation-brightness-1280x800");
+      await tile(page, "GJ_garageBtn_001.png").click({ modifiers: ["Control"] });
+      await page.locator('[data-setting="template.brightness"][data-provenance="mixed"]').waitFor();
+      await showColorSliders(page);
+      await shot(page, "103-saturation-brightness-mixed-1280x800");
+    });
+
     test("the main screen and one button", async ({ page }) => {
       await openMenuMaker(page);
       await shot(page, "34-main-global-1280x800");
@@ -444,6 +505,14 @@ test.describe("Menu Maker screenshots", () => {
         await setting(page, "template.hue").and(page.locator('[data-provenance="set"]')).waitFor({ timeout: 5000 });
         await showTemplateColors(page);
         await shot(page, `${number}-${code}-template-colors-1280x800`);
+
+        // The longest words for "mixed" beside the longest names.
+        await typeNumber(page, "template.saturation", 40);
+        await typeNumber(page, "template.brightness", -20);
+        await tile(page, "GJ_garageBtn_001.png").click({ modifiers: ["Control"] });
+        await page.locator('[data-setting="template.brightness"][data-provenance="mixed"]').waitFor();
+        await showColorSliders(page);
+        await shot(page, `${number + 43}-${code}-saturation-brightness-mixed-1280x800`);
       });
     }
   });

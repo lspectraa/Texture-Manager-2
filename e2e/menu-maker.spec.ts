@@ -163,6 +163,66 @@ test.describe("Menu Maker", () => {
     await expect.poll(async () => hueOf(await paint("--hsv-thumb"))).toBeLessThan(45);
   });
 
+  test("saturation and brightness have the same colored slider, by mouse and by keyboard", async ({ page }) => {
+    await openMenuMaker(page);
+    await scopeRow(page, "family:main").click();
+    await tile(page, "GJ_playBtn_001.png").click();
+    const picture = tile(page, "GJ_playBtn_001.png").locator(".tm-mm-tile-art img");
+    const plain = await drawingOf(picture);
+
+    for (const [key, name, last] of [
+      ["saturation", "Saturation", /^rgb\(0 /],
+      ["brightness", "Brightness", /^rgb\(255 255 255\)$/],
+    ] as const) {
+      const row = setting(page, `template.${key}`);
+      const slider = row.locator(".tm-sld-hsv");
+      const range = slider.getByRole("slider", { name });
+      const field = row.getByRole("textbox", { name });
+      const colors = (): Promise<string[]> =>
+        slider.evaluate((node) => node.style.getPropertyValue("--hsv-track").match(/rgb\([^)]*\)/g) ?? []);
+      await range.scrollIntoViewIfNeeded();
+      await expect(slider.locator(".tm-meter")).toHaveCSS("background-image", /^linear-gradient\(90deg, rgb/);
+      // Gray on the left of both: black for the brightness. Then the vivid color, or white.
+      expect((await colors())[0]).toMatch(/^rgb\((\d+) \1 \1\)$/);
+      expect((await colors())[12]).toMatch(last);
+
+      // One percent for each press of a key.
+      await range.focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await expect(range).toHaveAttribute("aria-valuetext", "-2%");
+      // Where the keyboard is can be seen in both themes.
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+        await expect(slider.locator(".tm-meter")).toHaveCSS("outline-style", "solid");
+      }
+      await expect(row).toHaveAttribute("data-provenance", "set");
+
+      // The mouse at the right end, and what is typed.
+      const box = await range.boundingBox();
+      if (!box) {
+        throw new Error(`${name} is not on the screen`);
+      }
+      await page.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
+      await expect(field).toHaveValue("+100%");
+      await field.fill("-60");
+      await field.press("Enter");
+      await expect(field).toHaveValue("-60%");
+      await expect.poll(() => drawingOf(picture)).not.toBe(plain);
+
+      // A double-click is zero, set here; Reset takes the setting away; Undo brings it back.
+      await range.dblclick();
+      await expect(field).toHaveValue("0%");
+      await expect(row).toHaveAttribute("data-provenance", "set");
+      await row.getByRole("button", { name: /Reset$/ }).click();
+      await expect(row).toHaveAttribute("data-provenance", "inherit");
+      await bar(page).getByRole("button", { name: /^Undo/ }).click();
+      await expect(row).toHaveAttribute("data-provenance", "set");
+      await row.getByRole("button", { name: /Reset$/ }).click();
+      await expect.poll(() => drawingOf(picture)).toBe(plain);
+    }
+  });
+
   test("Menu FX keeps a stack for the template and one for the symbol, each effect on its own", async ({
     page,
   }) => {
@@ -346,22 +406,27 @@ test.describe("Menu Maker", () => {
     await scopeRow(page, "family:main").click();
     await tile(page, "GJ_playBtn_001.png").click();
     const saturation = setting(page, "template.saturation");
-    const field = saturation.locator('input[type="number"]');
+    const field = saturation.getByRole("textbox", { name: "Saturation" });
     await field.fill("-45");
     await field.press("Enter");
     await tile(page, "GJ_creatorBtn_001.png").click({ modifiers: ["Control"] });
     await expect(saturation).toHaveAttribute("data-provenance", "mixed");
-    await expect(field).toHaveValue("");
-    await expect(field).toHaveAttribute("placeholder", "Mixed");
+    await expect(field).toHaveValue("Mixed");
+    await expect(saturation.getByRole("slider")).toHaveAttribute("aria-valuetext", "Mixed");
+    await expect(saturation.locator(".tm-meter-thumb")).toBeHidden();
 
     await inspectorTab(page, "Symbol").click();
     await expect(setting(page, "tint").locator(".tm-cp-trigger-hex")).toHaveText("Mixed");
+    // A plain slider leaves its field empty.
+    const size = setting(page, "symbol.scale").locator('input[type="number"]');
+    await expect(size).toHaveValue("");
+    await expect(size).toHaveAttribute("placeholder", "Mixed");
 
     // A double-click on the slider gives all of them the default, as it does for one button.
     await inspectorTab(page, "Template").click();
     await saturation.locator('input[type="range"]').dblclick();
     await expect(saturation).toHaveAttribute("data-provenance", "set");
-    await expect(field).toHaveValue("0");
+    await expect(field).toHaveValue("0%");
   });
 
   test("a button found by search is shown on its page, with its before and after", async ({ page }) => {
