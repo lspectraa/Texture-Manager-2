@@ -59,23 +59,38 @@ pub struct SheetCache(Arc<Mutex<Vec<KeptSheet>>>);
 
 type KeptSheet = (SheetKey, Arc<OpenSheet>);
 
-/// A sheet as it was when it was read: a sheet that changed on disk is read again.
+/// A sheet as it was when it was read: a sheet that changed on disk is read again. The plist says
+/// where each sprite is in the PNG, so a change to either of the two is a change of the sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SheetKey {
-    png: PathBuf,
-    plist: PathBuf,
+    png: FileStamp,
+    plist: FileStamp,
+}
+
+/// A file, with what tells that it was written again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    path: PathBuf,
     bytes: u64,
     modified: Option<SystemTime>,
 }
 
-impl SheetKey {
-    fn of(candidate: &SheetCandidate) -> Self {
-        let metadata = std::fs::metadata(&candidate.png_path).ok();
+impl FileStamp {
+    fn of(path: &Path) -> Self {
+        let metadata = std::fs::metadata(path).ok();
         Self {
-            png: candidate.png_path.clone(),
-            plist: candidate.plist_path.clone(),
+            path: path.to_path_buf(),
             bytes: metadata.as_ref().map_or(0, std::fs::Metadata::len),
             modified: metadata.and_then(|metadata| metadata.modified().ok()),
+        }
+    }
+}
+
+impl SheetKey {
+    fn of(candidate: &SheetCandidate) -> Self {
+        Self {
+            png: FileStamp::of(&candidate.png_path),
+            plist: FileStamp::of(&candidate.plist_path),
         }
     }
 }
@@ -159,7 +174,7 @@ impl SheetCache {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        kept.retain(|(known, _)| known.png != key.png);
+        kept.retain(|(known, _)| known.png.path != key.png.path);
         kept.push((key, Arc::clone(&sheet)));
         let extra = kept.len().saturating_sub(OPEN_SHEETS_KEPT);
         kept.drain(..extra);
@@ -819,6 +834,83 @@ mod tests {
         assert!(first[0].png.is_some() && second[0].png.is_some());
         assert_ne!(first[0].png, second[0].png);
         // The old picture of the sheet is not kept next to the new one.
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn a_sheet_whose_plist_alone_changed_is_read_again() {
+        let studio = Studio::new("api-originals-plist");
+        let dir = studio.dir.path().join("my pack");
+        let candidate = write_sheet(
+            &dir,
+            "GJ_GameSheet03-hd",
+            &[
+                SheetFrame::of_catalog(INFO, Quality::Hd, 10),
+                SheetFrame::new("filler.png", (20, 20), 0, 60),
+            ],
+        );
+        let request = OriginalsRequest {
+            sprites: vec![INFO.to_string()],
+            quality: Quality::Hd,
+            max_side: None,
+        };
+        let source = discover_source(&dir, None, &[Quality::Hd]);
+        let cache = SheetCache::default();
+        let show = || original_sprites(&cache, &source, &[], &request).expect("originals");
+        let first = show();
+        let png_before = std::fs::read(&candidate.png_path).expect("the png");
+        let png_stamp = FileStamp::of(&candidate.png_path);
+
+        // The sprite is now read from five pixels further down: a plist of the same length.
+        let mut sheet = plist::Value::from_file(&candidate.plist_path).expect("the plist");
+        let rect = sheet
+            .as_dictionary_mut()
+            .and_then(|root| root.get_mut("frames"))
+            .and_then(plist::Value::as_dictionary_mut)
+            .and_then(|frames| frames.get_mut(INFO))
+            .and_then(plist::Value::as_dictionary_mut)
+            .and_then(|frame| frame.get_mut("textureRect"))
+            .expect("the sprite's place");
+        let moved = rect
+            .as_string()
+            .expect("a rectangle")
+            .replacen("{{0,0}", "{{0,5}", 1);
+        assert_ne!(rect.as_string(), Some(moved.as_str()));
+        *rect = plist::Value::String(moved);
+        let bytes = std::fs::metadata(&candidate.plist_path)
+            .expect("the plist")
+            .len();
+        sheet.to_file_xml(&candidate.plist_path).expect("written");
+        // Two writes can fall into one tick of the file system's clock; an edit by hand does not.
+        std::fs::File::options()
+            .write(true)
+            .open(&candidate.plist_path)
+            .and_then(|file| {
+                file.set_modified(SystemTime::now() + std::time::Duration::from_secs(5))
+            })
+            .expect("a later time");
+        assert_eq!(
+            std::fs::metadata(&candidate.plist_path)
+                .expect("the plist")
+                .len(),
+            bytes
+        );
+
+        let second = show();
+        assert_eq!(
+            std::fs::read(&candidate.png_path).expect("the png"),
+            png_before
+        );
+        assert_eq!(FileStamp::of(&candidate.png_path), png_stamp);
+        assert!(first[0].png.is_some() && second[0].png.is_some());
+        assert_ne!(first[0].png, second[0].png);
+        // What is shown is what the sheet says now, and the old reading is not kept beside it.
+        let theirs = open_sheet(&dir, "GJ_GameSheet03-hd");
+        let ours = picture_of(second[0].png.as_deref().expect("a picture"));
+        assert!(same_picture(&ours, &theirs.sprites[INFO]));
+        assert_eq!(cache.len(), 1);
+        // Nothing changed since: the sheet that was read stays.
+        assert_eq!(second, show());
         assert_eq!(cache.len(), 1);
     }
 }
