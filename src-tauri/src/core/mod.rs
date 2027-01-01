@@ -5,6 +5,7 @@ pub mod dir_entry;
 pub mod discovery;
 pub mod errors;
 pub mod executor;
+mod export_file;
 pub mod file_hash_cache;
 pub mod game_files;
 pub mod geode_buttons;
