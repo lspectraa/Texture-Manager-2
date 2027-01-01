@@ -63,6 +63,11 @@ export type ColorInspectorProps = {
   dockTo?: RefObject<HTMLElement | null>;
   /** Moves the focus into the inspector as it opens. */
   focusOnOpen?: boolean;
+  /**
+   * What is edited has several colours, and `value` is only the one to start from: choosing just
+   * that colour is a change as well.
+   */
+  mixed?: boolean;
   /** Every change, live. `color` is uppercase `#RRGGBB`; `alpha` is there when the picker has it. */
   onChange: (color: string, alpha?: number) => void;
   /** A drag, a key press or an entry is over. */
@@ -120,6 +125,7 @@ export function ColorInspector({
   compact = false,
   dockTo,
   focusOnOpen = false,
+  mixed = false,
   onChange,
   onCommit,
   onClose,
@@ -177,7 +183,7 @@ export function ColorInspector({
 
   const emit = (nextHex: string, nextAlpha: number): void => {
     const now = live.current;
-    if (nextHex === now.hex && nextAlpha === now.alpha) {
+    if (!mixed && nextHex === now.hex && nextAlpha === now.alpha) {
       return;
     }
     if (nextHex !== now.hex) {

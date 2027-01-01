@@ -64,6 +64,17 @@
 .tm-cp-trigger.is-round .tm-cp-trigger-swatch > i {
   border-radius: 9px;
 }
+/* Several things of different colours: no colour is shown as if it were the one. */
+.tm-cp-trigger.is-mixed .tm-cp-trigger-swatch > i {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--purple-ink) 45%, transparent) 0 4px,
+    transparent 4px 9px
+  );
+}
+.tm-cp-trigger.is-mixed .tm-cp-trigger-hex {
+  color: var(--purple-ink);
+}
 .tm-cp-trigger-hex {
   font-family: var(--f-mono);
   font-size: 12px;

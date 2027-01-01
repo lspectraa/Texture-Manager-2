@@ -49,6 +49,11 @@ type FxSliderProps = {
   /** What a double-click or a double-tap on the slider goes back to. */
   defaultValue: number;
   disabled?: boolean;
+  /**
+   * Set while the slider stands for several things that have different values: the word to show
+   * instead of a number. `value` is not shown then, and any number the user gives is a change.
+   */
+  mixed?: string;
   onChange: (value: number) => void;
 };
 
@@ -65,6 +70,7 @@ export function FxSlider({
   sliderMax,
   defaultValue,
   disabled = false,
+  mixed,
   onChange,
 }: FxSliderProps) {
   const { t } = useTranslation("tools");
@@ -76,7 +82,9 @@ export function FxSlider({
     }
   });
   const top = sliderMax ?? max;
-  const safe = Number.isFinite(value) ? clamp(value, min, max) : min;
+  // With nothing to show, the slider waits where a double-click would put it.
+  const shownValue = mixed === undefined ? value : defaultValue;
+  const safe = Number.isFinite(shownValue) ? clamp(shownValue, min, max) : min;
   const shown = clamp(safe, min, top);
   const pct = top > min ? ((shown - min) / (top - min)) * 100 : 0;
   const style = { "--p": `${pct.toFixed(2)}%` } as CSSProperties;
@@ -107,7 +115,7 @@ export function FxSlider({
         value={shown}
         disabled={disabled}
         aria-label={label}
-        aria-valuetext={`${safe}${unitText ? ` ${unitText}` : ""}`}
+        aria-valuetext={mixed ?? `${safe}${unitText ? ` ${unitText}` : ""}`}
         title={t("particleEditor.fields.resetHint")}
         onChange={(event) => onChange(Number(event.currentTarget.value))}
         {...doubleReset}
@@ -115,7 +123,10 @@ export function FxSlider({
     </span>
   );
   return (
-    <div className={`tm-sld-c tm-fx-sld${disabled ? " is-disabled" : ""}`} style={style}>
+    <div
+      className={`tm-sld-c tm-fx-sld${disabled ? " is-disabled" : ""}${mixed === undefined ? "" : " is-mixed"}`}
+      style={style}
+    >
       <label className="tm-sld-lab" htmlFor={id}>
         {label}
       </label>
@@ -126,7 +137,9 @@ export function FxSlider({
           min={min}
           max={max}
           step={1}
-          value={safe}
+          value={mixed === undefined ? safe : ""}
+          placeholder={mixed}
+          style={mixed === undefined ? undefined : { width: `${Math.max(6, mixed.length + 2)}ch` }}
           disabled={disabled}
           onChange={(event) => {
             const next = Number.parseInt(event.currentTarget.value, 10);
@@ -135,7 +148,7 @@ export function FxSlider({
             }
           }}
         />
-        {unitText ? <span className="tm-fx-unit">{unitText}</span> : null}
+        {unitText && mixed === undefined ? <span className="tm-fx-unit">{unitText}</span> : null}
       </span>
       {hasStepButtons ? (
         <span className="tm-fx-steps">
