@@ -46,7 +46,7 @@ type Page = "blending" | MenuFxSlot | null;
 export function MenuFxSection() {
   const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const { project, scope, members, editState, fxTarget, builtIn } = studio;
+  const { project, scope, members, editState, fxTarget, builtIn, resolving } = studio;
   const [page, setPage] = useState<Page>(null);
   const openNode = useRef<HTMLElement | null>(null);
   const opened = useRef<Page>(null);
@@ -71,8 +71,8 @@ export function MenuFxSection() {
   }, [page]);
 
   const input = useMemo(
-    () => (project ? { project, scope, state: editState, target: fxTarget, members } : null),
-    [project, scope, editState, fxTarget, members],
+    () => (project ? { project, scope, state: editState, target: fxTarget, members, stale: resolving } : null),
+    [project, scope, editState, fxTarget, members, resolving],
   );
   const rows = useMemo(() => (input ? menuFxRows(input) : []), [input]);
   if (!input || !project) {
@@ -93,12 +93,16 @@ export function MenuFxSection() {
 
   /** A short word for where an effect comes from, beside its name. */
   const origin = (provenance: MenuMakerProvenance<unknown>): { state: string; text: string } => {
-    const { local, source, mixed } = provenance;
+    const { local, source, mixed, pending } = provenance;
     if (local.kind === "set") {
       return { state: "set", text: t("menuMaker.provenance.setHere") };
     }
     if (local.kind === "none") {
       return { state: "none", text: t("menuMaker.provenance.noneHere") };
+    }
+    if (pending) {
+      // Just reset: the engine still answers for the effect that was here a moment ago.
+      return { state: "inherit", text: t("menuMaker.preview.updating") };
     }
     if (local.kind === "mixed" || mixed || !source) {
       return { state: "mixed", text: t("menuMaker.provenance.mixed") };

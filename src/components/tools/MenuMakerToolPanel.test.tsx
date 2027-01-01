@@ -478,8 +478,13 @@ describe("Menu Maker: settings of a scope", () => {
 
     await click(button("Symbol: Reset", setting("symbol.ref")));
     expect(provenance("symbol.ref")).toBe("inherit");
+    // The engine's last answer is from before the reset. The row does not pass it on as
+    // "from this button": it waits for the new one.
+    expect(text(setting("symbol.ref"))).toContain("updating");
+    expect(text(setting("symbol.ref"))).not.toContain("this button");
     expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.symbol?.ref).toBeUndefined();
     await until("the preset symbol", () => /Preset: play/.test(text(setting("symbol.ref"))));
+    expect(text(setting("symbol.ref"))).not.toContain("updating");
 
     await click(button("Symbol: No Symbol", setting("symbol.ref")));
     expect(provenance("symbol.ref")).toBe("none");
@@ -665,7 +670,8 @@ describe("Menu Maker: Menu FX", () => {
     // Reset gives the stroke back to the weaker scope, and leaves the glow alone.
     await click(button("Stroke: Reset", fxRow("stroke")));
     expect(fxRow("stroke").getAttribute("data-provenance")).toBe("inherit");
-    // What it inherits is the engine's to say.
+    // What it inherits is the engine's to say, and the row waits for it.
+    expect(text(fxRow("stroke"))).toContain("updating");
     await until("the inherited stroke", () => fxBox("stroke").checked);
     expect(text(fxRow("stroke"))).toContain("All Buttons");
     expect((await own())?.menuFx?.symbol?.effects).toEqual({

@@ -132,11 +132,12 @@ type Resolve<T> = (button: MenuMakerResolvedButton) => MenuMakerResolved<T> | nu
 
 /** The provenance of a setting at the scope on screen. */
 function useProvenance() {
-  const { project, scope, members, editState } = useMenuMaker();
+  const { project, scope, members, editState, resolving } = useMenuMaker();
   return <T,>(
     path: MenuMakerSettingPath,
     resolved: Resolve<T>,
     only?: (button: MenuMakerResolvedButton) => boolean,
+    alsoHere?: readonly MenuMakerSettingPath[],
   ): MenuMakerProvenance<T> => {
     if (!project) {
       throw new Error("a setting is shown for an open menu");
@@ -148,6 +149,8 @@ function useProvenance() {
       path,
       members: only ? members.filter(only) : members,
       resolved,
+      stale: resolving,
+      alsoHere,
     });
   };
 }
@@ -227,6 +230,8 @@ function TemplateTab() {
           path,
           (button) => button.template,
           (button) => button.button.shape === shape,
+          // One template for every shape, set here, is what these buttons get.
+          [["template", "id"]],
         );
         const label = t("menuMaker.template.forShape", { shape: t(`menuMaker.shapes.${shape}`) });
         return (

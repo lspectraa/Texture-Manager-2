@@ -235,7 +235,7 @@ export function SettingRow<T>({
 }: SettingRowProps<T>) {
   const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const { local, source, mixed, overriddenBy } = provenance;
+  const { local, source, mixed, overriddenBy, pending } = provenance;
   const state = local.kind === "inherit" ? (mixed ? "mixed" : "inherit") : local.kind;
   const target = source && local.kind === "inherit" ? menuMakerScopeOfSource(source, null) : null;
 
@@ -246,6 +246,9 @@ export function SettingRow<T>({
     origin = t("menuMaker.provenance.noneHere");
   } else if (local.kind === "mixed") {
     origin = t("menuMaker.provenance.mixedHere");
+  } else if (pending) {
+    // Just reset: the engine still answers for the setting that was here a moment ago.
+    origin = t("menuMaker.preview.updating");
   } else if (mixed || !source) {
     origin = t("menuMaker.provenance.mixed");
   } else {

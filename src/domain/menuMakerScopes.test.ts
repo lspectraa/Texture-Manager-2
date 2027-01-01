@@ -327,6 +327,72 @@ describe("Menu Maker provenance", () => {
     expect(set.mixed).toBe(false);
   });
 
+  it("knows an answer of the engine that is older than a reset", () => {
+    const scope = { type: "family", id: "round" } as const;
+    const ask = (members: MenuMakerResolvedButton[], state?: MenuMakerButtonState, stale = true) =>
+      menuMakerProvenance<string>({
+        // The family says nothing about the tint any more.
+        project: project(),
+        scope,
+        state,
+        path: ["tint"],
+        members,
+        resolved: (entry) => entry.tint,
+        stale,
+      });
+    const fromFamily = [
+      button("a.png", "round.symbol", "round", { tint: got("#111111", { layer: "family", id: "round" }) }),
+    ];
+
+    // The engine's last answer is from before the reset: the tint came from the family.
+    const old = ask(fromFamily);
+    expect(old.local.kind).toBe("inherit");
+    expect(old.pending).toBe(true);
+    // Nothing is said to be on its way when no newer answer was asked for.
+    expect(ask(fromFamily, undefined, false).pending).toBe(false);
+
+    // An old answer that names a weaker scope stands until the new one comes.
+    const weaker = ask([button("a.png", "round.symbol", "round", { tint: got("#222222", { layer: "global" }) })]);
+    expect(weaker.pending).toBe(false);
+    expect(weaker.source).toEqual({ layer: "global" });
+
+    // A stronger scope is not this scope.
+    const stronger = ask([
+      button("a.png", "round.symbol", "round", { tint: got("#333333", { layer: "kind", id: "round.symbol" }) }),
+    ]);
+    expect(stronger.pending).toBe(false);
+    expect(stronger.overriddenBy).toEqual(["a.png"]);
+
+    // The family's settings for one state are the family's: "Any State" inherits, truly.
+    const forOn: MenuMakerResolved<string> = {
+      value: "#444444",
+      source: { layer: "family", id: "round" },
+      state: "on",
+      cleared: false,
+    };
+    const onButton = button("b.png", "round.toggle", "round", { tint: forOn }, "on");
+    expect(ask([onButton]).pending).toBe(false);
+    // Looked at for that state, with nothing said for it here, the same answer is the old one.
+    expect(ask([onButton], "on").pending).toBe(true);
+  });
+
+  it("does not wait for an answer when another setting of the scope gives the value", () => {
+    // The family has one template for every shape; the row of one shape says nothing itself.
+    const perShape = menuMakerProvenance<string>({
+      project: project({ families: { round: { template: { id: "tpl-every" } } } }),
+      scope: { type: "family", id: "round" },
+      path: ["template", "shapes", "circle"],
+      members: [button("a.png", "round.symbol", "round", { template: got("tpl-every", { layer: "family", id: "round" }) })],
+      resolved: (entry) => entry.template,
+      stale: true,
+      alsoHere: [["template", "id"]],
+    });
+    expect(perShape.local.kind).toBe("inherit");
+    expect(perShape.pending).toBe(false);
+    expect(perShape.value).toBe("tpl-every");
+    expect(perShape.source).toEqual({ layer: "family", id: "round" });
+  });
+
   it("says mixed when the buttons of the scope get different values", () => {
     const members = [
       button("a.png", "round.symbol", "round", { tint: got("#111111", { layer: "kind", id: "round.symbol" }) }),

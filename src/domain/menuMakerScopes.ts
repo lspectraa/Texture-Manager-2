@@ -409,6 +409,11 @@ export type MenuMakerProvenance<T> = {
   overriddenBy: string[];
   /** Buttons the setting is about. */
   members: number;
+  /**
+   * The scope says nothing here, yet the engine's last answer still names this scope as the
+   * source: it answers for the settings before the last change, and a newer answer is on its way.
+   */
+  pending: boolean;
 };
 
 const NOTHING: MenuMakerResolved<never> = {
@@ -426,9 +431,14 @@ export function menuMakerProvenance<T>(input: {
   path: MenuMakerSettingPath;
   members: readonly MenuMakerResolvedButton[];
   resolved: (button: MenuMakerResolvedButton) => MenuMakerResolved<T> | null | undefined;
+  /** `members` were resolved for the settings before the last change; a newer answer is asked for. */
+  stale?: boolean;
+  /** Other settings of the scope that give the same answer: one template for every shape and one per shape. */
+  alsoHere?: readonly MenuMakerSettingPath[];
 }): MenuMakerProvenance<T> {
   const { project, scope, state, path } = input;
-  const local = menuMakerLocal<T>(menuMakerScopeLayers(project, scope), menuMakerStatePath(path, state));
+  const layers = menuMakerScopeLayers(project, scope);
+  const local = menuMakerLocal<T>(layers, menuMakerStatePath(path, state));
   const members = state
     ? input.members.filter((entry) => entry.button.state === state)
     : input.members;
@@ -455,6 +465,20 @@ export function menuMakerProvenance<T>(input: {
     (answer) => first !== undefined && sourceKey(answer.resolved.source) === sourceKey(first.source),
   );
   const fromHere = local.kind === "set" || local.kind === "none";
+  // An old answer gives a value from this scope's own settings for the state on screen, although
+  // they say nothing of it any more.
+  const saidElsewhere = (input.alsoHere ?? []).some(
+    (other) => menuMakerLocal(layers, menuMakerStatePath(other, state)).kind !== "inherit",
+  );
+  const pending =
+    input.stale === true &&
+    local.kind === "inherit" &&
+    !saidElsewhere &&
+    answers.some(
+      (answer) =>
+        menuMakerSourceRank(answer.resolved.source, project) === rank &&
+        (answer.resolved.state ?? null) === (state ?? null),
+    );
   return {
     local,
     // What the scope says itself holds at once: the engine's answer for it comes a moment later.
@@ -464,6 +488,7 @@ export function menuMakerProvenance<T>(input: {
     cleared: local.kind === "none" || (!fromHere && agree && first?.cleared === true),
     overriddenBy,
     members: members.length,
+    pending,
   };
 }
 
@@ -540,6 +565,8 @@ type FxInput = {
   state?: MenuMakerButtonState | null;
   target: MenuFxTarget;
   members: readonly MenuMakerResolvedButton[];
+  /** `members` were resolved for the settings before the last change. */
+  stale?: boolean;
 };
 
 /** The effects of one part at a scope: every effect this layer or a button of the scope names. */
@@ -574,6 +601,7 @@ export function menuFxRows(input: FxInput): MenuFxRow[] {
         path: ["menuFx", target, "effects", slot],
         members,
         resolved: (button) => resolvedFx(button, target).effects.find((effect) => effect.slot === slot),
+        stale: input.stale,
       }),
     });
   }
