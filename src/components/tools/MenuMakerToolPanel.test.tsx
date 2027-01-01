@@ -229,6 +229,22 @@ function expectMixedSlider(slider: HTMLElement): void {
   expect(slider.querySelector(".tm-fx-unit")).toBeNull();
 }
 
+/** The colored slider of one of a template's colors, and its range. */
+const hsvSlider = (path: string): HTMLElement => one(".tm-sld-hsv", setting(path));
+const hsvRange = (path: string): HTMLInputElement => one<HTMLInputElement>('input[type="range"]', hsvSlider(path));
+/** The colors along its track, and the one of its thumb. */
+const hsvTrack = (path: string): string[] =>
+  hsvSlider(path).style.getPropertyValue("--hsv-track").match(/rgb\([^)]*\)/g) ?? [];
+const hsvThumb = (path: string): string => hsvSlider(path).style.getPropertyValue("--hsv-thumb");
+
+/** Asserts that a colored slider says "Mixed" and shows no number, but still its colors. */
+function expectMixedHsv(path: string): void {
+  expect(hsvSlider(path).classList).toContain("is-mixed");
+  expect(sliderField(path).value).toBe("Mixed");
+  expect(hsvRange(path).getAttribute("aria-valuetext")).toBe("Mixed");
+  expect(hsvTrack(path)).toHaveLength(13);
+}
+
 /** Picks several buttons of a family: the inspector edits them together. */
 async function pickButtons(family: string, [first, ...others]: string[]): Promise<void> {
   await pickButton(family, first);
@@ -1050,64 +1066,139 @@ describe("Menu Maker: colors", () => {
     expect(after.global.template).toMatchObject({ tint: "#3a7bff", saturation: 0.25, brightness: -0.1 });
   });
 
-  describe("the hue, on the colored slider of the other tools", () => {
-    const slider = (): HTMLElement => one(".tm-sld-hsv", setting("template.hue"));
-    const range = (): HTMLInputElement => one<HTMLInputElement>('input[type="range"]', slider());
-    /** The colors along the track, and the one of the thumb. */
-    const track = (): string[] => slider().style.getPropertyValue("--hsv-track").match(/rgb\([^)]*\)/g) ?? [];
-    const thumb = (): string => slider().style.getPropertyValue("--hsv-thumb");
+  describe("hue, saturation and brightness, on the colored slider of the other tools", () => {
+    /** Each with its range, its word, and the step of an arrow key as the field shows it. */
+    const SLIDERS = [
+      { path: "template.hue", key: "hue", label: "Hue", limit: "180", step: "1", perUnit: 1, end: "-180°", typed: "-45°" },
+      { path: "template.saturation", key: "saturation", label: "Saturation", limit: "1", step: "0.01", perUnit: 100, end: "-100%", typed: "-45%" },
+      { path: "template.brightness", key: "brightness", label: "Brightness", limit: "1", step: "0.01", perUnit: 100, end: "-100%", typed: "-45%" },
+    ] as const;
 
     it("goes around the whole color wheel, and shows the color the other changes leave", async () => {
       await render();
-      expect([range().min, range().max, range().value]).toEqual(["-180", "180", "0"]);
-      const wheel = track();
+      const wheel = hsvTrack("template.hue");
       expect(wheel).toHaveLength(13);
       // Half a turn either way is the same color; between the two no color comes twice.
       expect(wheel[0]).toBe(wheel[12]);
       expect(new Set(wheel).size).toBe(12);
-      expect(thumb()).toBe(wheel[6]);
+      expect(hsvThumb("template.hue")).toBe(wheel[6]);
 
       await slide("template.hue", 30);
-      expect(thumb()).toBe(wheel[7]);
+      expect(hsvThumb("template.hue")).toBe(wheel[7]);
+      // The other two start from the turned color.
+      expect(hsvTrack("template.saturation")[6]).toBe(wheel[7]);
+      expect(hsvTrack("template.brightness")[6]).toBe(wheel[7]);
       // Without saturation every turn gives the same gray.
       await slide("template.saturation", -100);
-      expect(new Set(track()).size).toBe(1);
+      expect(new Set(hsvTrack("template.hue")).size).toBe(1);
+      expect(hsvThumb("template.saturation")).toBe(hsvTrack("template.saturation")[0]);
     });
 
-    it("says its value to a screen reader, and keeps to its range", async () => {
+    it("paints brightness from black to white, and saturation from gray to vivid", async () => {
       await render();
-      expect(text(document.getElementById(range().getAttribute("aria-labelledby") ?? ""))).toBe("Hue");
-      await slide("template.hue", -400);
-      expect(range().getAttribute("aria-valuetext")).toBe("-180°");
-      expect((await projectSent()).global.template?.hue).toBe(-180);
-      await act(async () => {
-        range().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+      const brightness = hsvTrack("template.brightness");
+      expect(brightness).toHaveLength(13);
+      expect([brightness[0], brightness[12]]).toEqual(["rgb(0 0 0)", "rgb(255 255 255)"]);
+      expect(hsvThumb("template.brightness")).toBe(brightness[6]);
+      const saturation = hsvTrack("template.saturation");
+      expect(saturation[0]).toMatch(/^rgb\((\d+) \1 \1\)$/);
+      expect(saturation[12]).toMatch(/^rgb\(0 /);
+      expect(hsvThumb("template.saturation")).toBe(saturation[6]);
+
+      await slide("template.brightness", 100);
+      expect(new Set(hsvTrack("template.saturation"))).toEqual(new Set(["rgb(255 255 255)"]));
+    });
+
+    for (const { path, key, label, limit, step, perUnit, end, typed } of SLIDERS) {
+      it(`${key}: says its value to a screen reader, and keeps to its range`, async () => {
+        await render();
+        const range = hsvRange(path);
+        expect([range.min, range.max, range.step, range.value]).toEqual([`-${limit}`, limit, step, "0"]);
+        expect(text(document.getElementById(range.getAttribute("aria-labelledby") ?? ""))).toBe(label);
+        expect(range.title).toBe("Double-click to reset");
+        await slide(path, -400);
+        expect(range.getAttribute("aria-valuetext")).toBe(end);
+        expect((await projectSent()).global.template?.[key]).toBe(-Number(limit));
+
+        // The arrow keys of the field go by its smallest step.
+        await act(async () => {
+          sliderField(path).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }),
+          );
+        });
+        expect((await projectSent()).global.template?.[key]).toBe((-Number(limit) * perUnit + 1) / perUnit);
+
+        await act(async () => {
+          range.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+        });
+        expect((await projectSent()).global.template?.[key]).toBe(0);
       });
-      expect((await projectSent()).global.template?.hue).toBe(0);
-    });
 
-    it("shows no value for buttons with different hues, and gives all of them the one typed", async () => {
+      it(`${key}: shows no value for buttons that differ, and gives all of them the one typed`, async () => {
+        await render();
+        const names = ["GJ_playBtn_001.png", "GJ_garageBtn_001.png"];
+        await pickButton("main", names[0]);
+        await slide(path, 90);
+        await projectSent();
+        await click(tile(names[1]), { ctrlKey: true });
+        await until("the two together", () => provenance(path) === "mixed");
+        expectMixedHsv(path);
+
+        // Looking into the field and leaving it changes nothing.
+        await act(async () => {
+          sliderField(path).focus();
+          sliderField(path).blur();
+        });
+        expectMixedHsv(path);
+
+        await slide(path, -45);
+        expect(hsvSlider(path).classList).not.toContain("is-mixed");
+        expect(sliderField(path).value).toBe(typed);
+        const sent = await projectSent();
+        expect(names.map((name) => sent.buttons[name]?.template?.[key])).toEqual([-45 / perUnit, -45 / perUnit]);
+
+        await click(button(`${label}: Reset`, setting(path)));
+        const reset = await projectSent();
+        expect(names.map((name) => reset.buttons[name]?.template)).toEqual([undefined, undefined]);
+      });
+
+      it(`${key}: comes from a weaker scope until it is set here, and can be undone`, async () => {
+        await render();
+        await slide(path, 30);
+        await projectSent();
+        await pickButton("main", "GJ_playBtn_001.png");
+        const inherited = sliderField(path).value;
+        expect(inherited).toMatch(/^\+30/);
+        expect(provenance(path)).toBe("inherit");
+        expect(text(setting(path))).toContain("From All Buttons");
+
+        await slide(path, -45);
+        expect(provenance(path)).toBe("set");
+        await click(button("Undo"));
+        expect(provenance(path)).toBe("inherit");
+        await until("the menu's value", () => sliderField(path).value === inherited);
+        expect((await projectSent()).buttons["GJ_playBtn_001.png"]?.template).toBeUndefined();
+        await click(button("Redo"));
+        expect(provenance(path)).toBe("set");
+        expect(sliderField(path).value).toBe(typed);
+      });
+    }
+
+    it("saves the number that is being typed when Ctrl+S is pressed", async () => {
       await render();
-      const names = ["GJ_playBtn_001.png", "GJ_garageBtn_001.png"];
-      await pickButton("main", names[0]);
-      await slide("template.hue", 90);
-      await projectSent();
-      await click(tile(names[1]), { ctrlKey: true });
-      await until("the two together", () => provenance("template.hue") === "mixed");
-      expect(slider().classList).toContain("is-mixed");
-      expect(sliderField("template.hue").value).toBe("Mixed");
-      expect(range().getAttribute("aria-valuetext")).toBe("Mixed");
-      expect(track()).toHaveLength(13);
-
-      await slide("template.hue", -45);
-      expect(slider().classList).not.toContain("is-mixed");
-      expect(sliderField("template.hue").value).toBe("-45°");
-      const sent = await projectSent();
-      expect(names.map((name) => sent.buttons[name]?.template?.hue)).toEqual([-45, -45]);
-
-      await click(button("Hue: Reset", setting("template.hue")));
-      const reset = await projectSent();
-      expect(names.map((name) => reset.buttons[name]?.template)).toEqual([undefined, undefined]);
+      const field = sliderField("template.saturation");
+      await act(async () => {
+        field.focus();
+      });
+      await type(field, "25");
+      await act(async () => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+      await until("the saved menu", () => callsOf("menu_maker_save_project").length > 0);
+      const saved = lastCall("menu_maker_save_project").args?.project as MenuMakerProject;
+      expect(saved.global.template?.saturation).toBe(0.25);
+      // The cursor is still where it was.
+      expect(document.activeElement).toBe(field);
     });
   });
 
@@ -1201,13 +1292,14 @@ describe("Menu Maker: colors", () => {
     await until("the two answers", () => provenance("template.brightness") === "mixed");
     expect(text(setting("template.brightness"))).toContain("Set here for some buttons");
     // No value is shown as if it were the one of both.
-    expectMixedSlider(partSlider("template.brightness", "Brightness"));
+    expectMixedHsv("template.brightness");
     // Neither says anything about the saturation: that is not mixed.
     expect(provenance("template.saturation")).toBe("inherit");
 
     await slide("template.brightness", -35);
     expect(provenance("template.brightness")).toBe("set");
-    expect(partSlider("template.brightness", "Brightness").classList).not.toContain("is-mixed");
+    expect(hsvSlider("template.brightness").classList).not.toContain("is-mixed");
+    expect(sliderField("template.brightness").value).toBe("-35%");
     const sent = await projectSent();
     expect(sent.buttons["GJ_playBtn_001.png"]?.template?.brightness).toBe(-0.35);
     expect(sent.buttons["GJ_garageBtn_001.png"]?.template?.brightness).toBe(-0.35);

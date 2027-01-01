@@ -27,24 +27,25 @@ import {
   type MenuMakerSettingPath,
 } from "../../../domain/menuMakerScopes";
 import { getMenuMakerFonts } from "../../../services/tauriMenuMaker";
+import type { HsvChannel } from "../hsvSlider";
 import { SegmentedControl, TabsB } from "../layout";
 import { FxSlider } from "../massFx/FxControls";
 import { MenuFxSection } from "./MenuFxSection";
 import {
   ColorField,
   ColorSetting,
-  HueSetting,
   MixedSelect,
   NumberSetting,
   SelectSetting,
   SettingRow,
+  TemplateColorSetting,
   assetName,
   kindName,
   scopeTitle,
   symbolSetLabel,
 } from "./parts";
 import { useMenuMaker } from "./studio";
-import { templateHueBase, useAssetColor } from "./templateColor";
+import { templateColorTracks, useAssetColor } from "./templateColor";
 import { AssetThumb, BundledSymbol } from "./thumbs";
 
 export type InspectorTab = "template" | "symbol" | "label" | "menuFx";
@@ -64,34 +65,15 @@ const DEFAULTS = {
   labelColor: "#ffffff",
   labelWeight: 700,
 } as const;
-/**
- * The sliders of a template's colors below its hue, in the order the engine applies them after
- * the tint (`raster.rs`). `factor` is what the slider shows for 1 of the engine's unit.
- */
+/** The sliders of a template's colors, in the order the engine applies them after the tint (`raster.rs`). */
 const TEMPLATE_COLOR_SLIDERS: readonly {
-  key: "saturation" | "brightness";
-  min: number;
-  max: number;
-  unit: "percent";
-  factor: number;
+  key: "hue" | "saturation" | "brightness";
+  channel: HsvChannel;
   read: (button: MenuMakerResolvedButton) => MenuMakerResolved<number>;
 }[] = [
-  {
-    key: "saturation",
-    min: -100,
-    max: 100,
-    unit: "percent",
-    factor: 100,
-    read: (button) => button.templateSaturation,
-  },
-  {
-    key: "brightness",
-    min: -100,
-    max: 100,
-    unit: "percent",
-    factor: 100,
-    read: (button) => button.templateBrightness,
-  },
+  { key: "hue", channel: "hueDeg", read: (button) => button.templateHue },
+  { key: "saturation", channel: "satDelta", read: (button) => button.templateSaturation },
+  { key: "brightness", channel: "valDelta", read: (button) => button.templateBrightness },
 ];
 /** The library picture the colors of a template change: the template, or the artwork in its place. */
 const colored = (button: MenuMakerResolvedButton): string | null =>
@@ -240,11 +222,18 @@ function TemplateTab() {
   const art = provenance<string>(["art"], (button) => button.art);
   const wantsArt = mode.value === "customArt" || art.local.kind !== "inherit" || art.value !== null;
   const tint = provenance<string>(["template", "tint"], (button) => button.templateTint);
-  // The hue's track is painted with the template of the first button that has one.
+  const colorSliders = TEMPLATE_COLOR_SLIDERS.map((slider) => ({
+    ...slider,
+    provenance: provenance<number>(["template", slider.key], slider.read),
+  }));
+  // The sliders are painted with the template of the first button that has one.
   const drawn = members.find((entry) => colored(entry) !== null);
-  const hueBase = templateHueBase(useAssetColor(drawn ? colored(drawn) : null), tint.value);
-  const saturation = provenance<number>(["template", "saturation"], (button) => button.templateSaturation);
-  const brightness = provenance<number>(["template", "brightness"], (button) => button.templateBrightness);
+  const [hue, saturation, brightness] = colorSliders.map((slider) => slider.provenance.value ?? 0);
+  const tracks = templateColorTracks(useAssetColor(drawn ? colored(drawn) : null), tint.value, {
+    hueDeg: hue,
+    satDelta: saturation,
+    valDelta: brightness,
+  });
   // A symbol alone has no template to color. At a scope that stronger ones give another mode, its
   // colors still reach their buttons.
   const symbolsAlone = mode.value === "symbolOnly" && mode.overriddenBy.length === 0;
@@ -407,25 +396,14 @@ function TemplateTab() {
             allowNone={tint.mixed || tint.value !== null}
             noneLabel={t("menuMaker.template.tintNone")}
           />
-          <HueSetting
-            label={t("menuMaker.template.hue")}
-            path={["template", "hue"]}
-            provenance={provenance<number>(["template", "hue"], (button) => button.templateHue)}
-            base={hueBase}
-            saturation={saturation.value ?? 0}
-            brightness={brightness.value ?? 0}
-          />
-          {TEMPLATE_COLOR_SLIDERS.map((slider) => (
-            <NumberSetting
+          {colorSliders.map((slider) => (
+            <TemplateColorSetting
               key={slider.key}
               label={t(`menuMaker.template.${slider.key}`)}
               path={["template", slider.key]}
-              provenance={provenance<number>(["template", slider.key], slider.read)}
-              min={slider.min}
-              max={slider.max}
-              unit={slider.unit}
-              factor={slider.factor}
-              fallback={0}
+              provenance={slider.provenance}
+              channel={slider.channel}
+              trackStyle={tracks[slider.channel]}
             />
           ))}
         </section>

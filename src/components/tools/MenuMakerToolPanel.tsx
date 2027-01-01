@@ -15,7 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { MENU_MAKER_MAX_NAME } from "../../domain/menuMakerScopes";
 import type { MenuMakerSession } from "../../hooks/useMenuMakerSession";
-import { massFxHistoryShortcut } from "./massFx/LayerStyleEditor";
+import { isTextEntry, massFxHistoryShortcut } from "./massFx/LayerStyleEditor";
 import { CreditsDialog } from "./menuMaker/CreditsDialog";
 import { FontPickerDialog } from "./menuMaker/FontPickerDialog";
 import { GenerateDialog } from "./menuMaker/GenerateDialog";
@@ -98,6 +98,12 @@ export function MenuMakerToolPanel({ session, geometryDashFound }: MenuMakerTool
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
+        // A number typed beside a colored slider counts once its field is left, so leave it first.
+        const field = document.activeElement;
+        if (field instanceof HTMLElement && isTextEntry(field)) {
+          field.blur();
+          field.focus();
+        }
         void saveProject();
       }
     };

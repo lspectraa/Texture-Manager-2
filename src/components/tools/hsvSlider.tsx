@@ -80,6 +80,8 @@ type HsvSliderRowProps = {
   disabled?: boolean;
   /** See `LiveHsvSlider`. */
   mixed?: string;
+  /** See `LiveHsvSlider`. */
+  rangeHint?: string;
   onChange: (value: number) => void;
   onReset: () => void;
 };
@@ -123,6 +125,8 @@ type LiveHsvSliderProps = {
    * word to show instead of a number. The track then has no thumb.
    */
   mixed?: string;
+  /** The tooltip of the slider itself, not of its field: what a double-click does. */
+  rangeHint?: string;
   onChange: (value: number) => void;
   onReset: () => void;
 };
@@ -144,6 +148,7 @@ export function LiveHsvSlider({
   trackStyle,
   disabled = false,
   mixed,
+  rangeHint,
   onChange,
   onReset,
 }: LiveHsvSliderProps) {
@@ -204,7 +209,7 @@ export function LiveHsvSlider({
           inputMode="decimal"
           aria-labelledby={labelId}
           value={draft ?? readout}
-          style={mixed === undefined ? undefined : { width: `${mixed.length + 2}ch` }}
+          style={mixed === undefined ? undefined : { width: `${Math.max(7, mixed.length + 2)}ch` }}
           disabled={disabled}
           onFocus={(event) => {
             // Select synchronously: a deferred select() can land after Enter blurred the field and refocus it.
@@ -237,6 +242,7 @@ export function LiveHsvSlider({
           disabled={disabled}
           aria-labelledby={labelId}
           aria-valuetext={readout}
+          title={rangeHint}
           onChange={(event) => onChange(Number(event.currentTarget.value))}
           {...reset}
         />
@@ -286,6 +292,7 @@ export function HsvSliderRow(props: HsvSliderRowProps) {
       trackStyle={props.trackStyle}
       disabled={props.disabled}
       mixed={props.mixed}
+      rangeHint={props.rangeHint}
       onChange={props.onChange}
       onReset={props.onReset}
     />
