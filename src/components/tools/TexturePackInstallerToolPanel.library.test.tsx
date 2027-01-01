@@ -273,6 +273,130 @@ describe("Browse sprites", () => {
   });
 });
 
+describe("Save one sprite", () => {
+  const savedPath = "/home/user/sprites/GJ_playBtn_001-uhd.png";
+
+  function tile(name: string): HTMLElement {
+    const found = [...document.querySelectorAll<HTMLElement>(".tm-pack-sprite-tile")].find(
+      (node) => node.querySelector(".tm-pack-sprite-name")?.textContent === name,
+    );
+    if (!found) {
+      throw new Error(`missing sprite: ${name}`);
+    }
+    return found;
+  }
+
+  async function pressSave(name: string): Promise<void> {
+    await act(async () => {
+      tile(name).querySelector<HTMLButtonElement>(`button[aria-label="Save ${name} as PNG…"]`)!.click();
+    });
+    await flush();
+  }
+
+  async function openMenu(name: string): Promise<HTMLElement> {
+    await act(async () => {
+      tile(name).dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 }),
+      );
+    });
+    return document.querySelector<HTMLElement>('[role="menu"]')!;
+  }
+
+  function notice(): string {
+    return document.querySelector(".tm-pack-sprites-notice")?.textContent ?? "";
+  }
+
+  beforeEach(async () => {
+    backend.commands.browse_pack_sprites = (): PackSprites => ({
+      sheets: [
+        {
+          path: "GJ_GameSheet03-uhd.plist",
+          name: "GJ_GameSheet03-uhd",
+          folder: "",
+          spriteNames: ["GJ_playBtn_001.png"],
+        },
+      ],
+      images: ["extras/logo-hd.png"],
+      unreadable: [],
+    });
+    backend.commands.pack_sprite_thumbs = ({ sprites }) =>
+      (sprites as PackSpriteRef[]).map(() => "data:image/png;base64,");
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+  });
+
+  it("saves a frame of a sheet to the picked file and says so", async () => {
+    saveDialog.answer = savedPath;
+    await pressSave("GJ_playBtn_001.png");
+
+    expect(saveDialog.options).toEqual([
+      expect.objectContaining({
+        defaultPath: "GJ_playBtn_001-uhd.png",
+        filters: [{ name: "PNG image", extensions: ["png"] }],
+      }),
+    ]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      {
+        packDir: demoPack.path,
+        sprite: { sheet: "GJ_GameSheet03-uhd.plist", name: "GJ_playBtn_001.png" },
+        outputPath: savedPath,
+      },
+    ]);
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+
+  it("saves an image without a sheet from the right-click menu", async () => {
+    saveDialog.answer = "/home/user/sprites/logo-hd.png";
+    const menu = await openMenu("logo-hd.png");
+    const item = menu.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(document.activeElement).toBe(item);
+    await act(async () => item.click());
+    await flush();
+
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(saveDialog.options).toEqual([expect.objectContaining({ defaultPath: "logo-hd.png" })]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      expect.objectContaining({ sprite: { sheet: null, name: "extras/logo-hd.png" } }),
+    ]);
+  });
+
+  it("closes the menu on Escape and puts the focus back", async () => {
+    const button = tile("logo-hd.png").querySelector("button")!;
+    button.focus();
+    const menu = await openMenu("logo-hd.png");
+    await act(async () => {
+      menu
+        .querySelector("button")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(saveDialog.options).toEqual([]);
+  });
+
+  it("does nothing when the save dialog is canceled", async () => {
+    await pressSave("GJ_playBtn_001.png");
+    expect(saveDialog.options).toHaveLength(1);
+    expect(callsTo("save_pack_sprite")).toEqual([]);
+    expect(notice()).toBe("");
+  });
+
+  it("says why a sprite was not saved, and can save again", async () => {
+    saveDialog.answer = savedPath;
+    backend.commands.save_pack_sprite = () => {
+      throw "io error: No space left on device";
+    };
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Could not save the sprite.No space left on device");
+
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+});
+
 describe("Export zip", () => {
   it("writes the zip to the picked file and says where", async () => {
     saveDialog.answer = "/home/user/exports/Demo.zip";

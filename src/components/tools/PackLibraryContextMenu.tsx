@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   Copy,
   FileArchive,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { InstalledPack } from "../../domain/packInstaller";
+import { PackContextMenuSurface } from "./packLibrary/PackContextMenuSurface";
 
 export type PackLibraryContextAction =
   | "browseSprites"
@@ -107,54 +107,14 @@ export function PackLibraryContextMenu({
   onClose,
 }: PackLibraryContextMenuProps) {
   const { t } = useTranslation("tools");
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    const onPointerDown = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("mousedown", onPointerDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [onClose]);
-
-  useEffect(() => {
-    const el = menuRef.current;
-    if (!el) {
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    const pad = 8;
-    let nextX = x;
-    let nextY = y;
-    if (nextX + rect.width > window.innerWidth - pad) {
-      nextX = Math.max(pad, window.innerWidth - rect.width - pad);
-    }
-    if (nextY + rect.height > window.innerHeight - pad) {
-      nextY = Math.max(pad, window.innerHeight - rect.height - pad);
-    }
-    el.style.left = `${nextX}px`;
-    el.style.top = `${nextY}px`;
-  }, [x, y]);
 
   return (
-    <div
-      ref={menuRef}
-      className="tm-pack-library-context-menu"
-      role="menu"
-      aria-label={t("packInstaller.libraryContextMenu")}
-      style={{ left: x, top: y }}
-      data-pack-id={pack.id}
+    <PackContextMenuSurface
+      label={t("packInstaller.libraryContextMenu")}
+      x={x}
+      y={y}
+      packId={pack.id}
+      onClose={onClose}
     >
       {MENU_ITEMS.filter(
         (item) =>
@@ -182,6 +142,6 @@ export function PackLibraryContextMenu({
           </button>
         );
       })}
-    </div>
+    </PackContextMenuSurface>
   );
 }

@@ -5,6 +5,7 @@ import {
   LOOSE_IMAGES_FILTER,
   MAX_LISTED_SHEETS_PER_FOLDER,
   packSheetFilters,
+  packSpriteFileName,
   packSpriteTiles,
   type PackSprites,
   type PackSpriteSheet,
@@ -91,5 +92,36 @@ describe("packSheetFilters", () => {
       sheet(`icons/player_${index}.plist`, [`player_${index}.png`]),
     );
     expect(packSheetFilters(icons).map((entry) => entry.value)).toEqual(["folder:icons"]);
+  });
+});
+
+describe("packSpriteFileName", () => {
+  it("adds the quality of the sheet, so the same frame of two sheets gets two names", () => {
+    const name = "GJ_playBtn_001.png";
+    expect(packSpriteFileName({ sheet: "GJ_GameSheet03.plist", name })).toBe("GJ_playBtn_001.png");
+    expect(packSpriteFileName({ sheet: "GJ_GameSheet03-hd.plist", name })).toBe(
+      "GJ_playBtn_001-hd.png",
+    );
+    expect(packSpriteFileName({ sheet: "icons/player_01-uhd.plist", name })).toBe(
+      "GJ_playBtn_001-uhd.png",
+    );
+    expect(packSpriteFileName({ sheet: "a-uhd.plist", name: "logo-uhd.png" })).toBe("logo-uhd.png");
+  });
+
+  it("keeps the name of an image without a sheet, without its folder", () => {
+    expect(packSpriteFileName({ sheet: null, name: "extras/play_banner.png" })).toBe(
+      "play_banner.png",
+    );
+    expect(packSpriteFileName({ sheet: null, name: "GJ_gradientBG-uhd.png" })).toBe(
+      "GJ_gradientBG-uhd.png",
+    );
+  });
+
+  it("makes a usable file name of any frame name", () => {
+    const sheet = "mod.plist";
+    expect(packSpriteFileName({ sheet, name: "geode.loader/close.png" })).toBe("close.png");
+    expect(packSpriteFileName({ sheet, name: "folder\\a:b?.PNG" })).toBe("a_b_.png");
+    expect(packSpriteFileName({ sheet, name: "no_extension" })).toBe("no_extension.png");
+    expect(packSpriteFileName({ sheet, name: ".png" })).toBe("sprite.png");
   });
 });

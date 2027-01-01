@@ -1,16 +1,24 @@
-import { useEffect, useMemo } from "react";
-import { ImageOff } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Download, ImageOff } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { PackSpriteTile } from "../../../domain/packSprites";
 import { usePackSpriteThumbs } from "../../../hooks/usePackSpriteThumbs";
 import { useSpriteGridWindow } from "../../../hooks/useSpriteGridWindow";
+import { isMobileShell } from "../../../utils/platform";
+import { OverlayPortal } from "../../OverlayPortal";
+import { PackContextMenuSurface } from "./PackContextMenuSurface";
 
 type PackSpriteGridProps = {
   packDir: string;
   tiles: PackSpriteTile[];
   label: string;
+  onSave: (tile: PackSpriteTile) => void;
 };
 
-export function PackSpriteGrid({ packDir, tiles, label }: PackSpriteGridProps) {
+export function PackSpriteGrid({ packDir, tiles, label, onSave }: PackSpriteGridProps) {
+  const { t } = useTranslation("tools");
+  const [menu, setMenu] = useState<{ tile: PackSpriteTile; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const { scrollerRef, onScroll, startIndex, endIndex, spacerStyle, windowStyle } =
     useSpriteGridWindow(tiles.length);
   const visible = useMemo(
@@ -45,6 +53,15 @@ export function PackSpriteGrid({ packDir, tiles, label }: PackSpriteGridProps) {
                 className="tm-menu-recolor-tile tm-pack-sprite-tile"
                 role="listitem"
                 title={`${tile.label}\n${tile.source}`}
+                // The Android shell shows the button on every tile instead.
+                onContextMenu={
+                  isMobileShell()
+                    ? undefined
+                    : (event) => {
+                        event.preventDefault();
+                        setMenu({ tile, x: event.clientX, y: event.clientY });
+                      }
+                }
               >
                 {thumb ? (
                   <img className="tm-menu-recolor-thumb" src={thumb} alt="" draggable={false} />
@@ -55,11 +72,45 @@ export function PackSpriteGrid({ packDir, tiles, label }: PackSpriteGridProps) {
                 )}
                 <span className="tm-pack-sprite-name">{tile.label}</span>
                 <span className="tm-pack-sprite-source">{tile.source}</span>
+                <button
+                  type="button"
+                  className="tm-pack-sprite-save"
+                  title={t("packInstaller.spriteSaveAction")}
+                  aria-label={t("packInstaller.spriteSaveAria", { name: tile.label })}
+                  onClick={() => onSave(tile)}
+                >
+                  <Download size={15} aria-hidden />
+                </button>
               </div>
             );
           })}
         </div>
       </div>
+      {menu ? (
+        <OverlayPortal>
+          <PackContextMenuSurface
+            key={`${menu.tile.id}@${menu.x},${menu.y}`}
+            label={t("packInstaller.spriteMenuAria", { name: menu.tile.label })}
+            x={menu.x}
+            y={menu.y}
+            takeFocus
+            onClose={closeMenu}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="tm-pack-library-context-item"
+              onClick={() => {
+                onSave(menu.tile);
+                closeMenu();
+              }}
+            >
+              <Download size={14} aria-hidden />
+              <span>{t("packInstaller.spriteSaveAction")}</span>
+            </button>
+          </PackContextMenuSurface>
+        </OverlayPortal>
+      ) : null}
     </div>
   );
 }
