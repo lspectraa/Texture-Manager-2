@@ -160,6 +160,10 @@ export type MenuMakerStudio = {
   /** The buttons picked in the grid. With any, the inspector edits them and not the tree's row. */
   selection: readonly string[];
   setSelection: (names: readonly string[]) => void;
+  /** Picks a button that may not be on screen: the grid goes to its kind and to its page. */
+  revealButton: (button: MenuMakerResolvedButton) => void;
+  /** The button picked that way last. Another object each time, also for the same button. */
+  revealed: { name: string } | null;
   /** What the inspector edits. */
   scope: MenuMakerScope;
   /** The buttons the scope reaches. */
@@ -247,6 +251,7 @@ export function useMenuMakerStudio(): MenuMakerStudio {
   const [library, setLibrary] = useState<MenuMakerAssetRecord[]>([]);
   const [browseScope, setBrowseScopeState] = useState<MenuMakerScope>(MENU_MAKER_GLOBAL_SCOPE);
   const [selection, setSelectionState] = useState<readonly string[]>([]);
+  const [revealed, setRevealed] = useState<MenuMakerStudio["revealed"]>(null);
   const [editState, setEditState] = useState<MenuMakerButtonState | null>(null);
   const [fxTarget, setFxTarget] = useState<MenuFxTarget>("template");
   const [quality, setQuality] = useState<MenuMakerQuality>("uhd");
@@ -586,6 +591,13 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     setEditState(null);
   }, []);
 
+  const revealButton = useCallback<MenuMakerStudio["revealButton"]>(({ button }) => {
+    setBrowseScopeState({ type: "kind", id: button.kind });
+    setSelectionState([button.name]);
+    setEditState(null);
+    setRevealed({ name: button.name });
+  }, []);
+
   const canvasesOf = useCallback<MenuMakerStudio["canvasesOf"]>(
     (names, wanted) => {
       const canvases: Record<string, [number, number]> = {};
@@ -660,6 +672,8 @@ export function useMenuMakerStudio(): MenuMakerStudio {
     setBrowseScope,
     selection,
     setSelection,
+    revealButton,
+    revealed,
     scope,
     members,
     editState,

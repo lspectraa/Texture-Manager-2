@@ -186,7 +186,7 @@ const EXACT_MAX_HEIGHT = 64;
 export function PreviewPane() {
   const { t } = useTranslation("tools");
   const studio = useMenuMaker();
-  const { project, builtIn, browseScope, buttons, selection, quality, sourceInfo } = studio;
+  const { project, builtIn, browseScope, buttons, selection, revealed, quality, sourceInfo } = studio;
   const [filter, setFilter] = useState<MenuMakerFilter>("all");
   const [compare, setCompare] = useState(false);
   const [page, setPage] = useState(0);
@@ -209,16 +209,53 @@ export function PreviewPane() {
   );
   const names = useMemo(() => onPage.map((entry) => entry.button.name), [onPage]);
 
-  // Another row of the tree or another filter starts at the first page.
+  // Another row of the tree or another filter starts at the first page. A button found by search
+  // is shown instead, wherever in its kind it is.
   const browseKey = JSON.stringify(browseScope);
+  const shownReveal = useRef<typeof revealed>(null);
+  const scrollTo = useRef<string | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setPage(0);
-  }, [browseKey, filter]);
-
-  const { previews, busy } = usePreviews(studio, names, quality);
-  const originals = useOriginals(studio, names, quality);
+    if (!revealed || revealed === shownReveal.current) {
+      setPage(0);
+      return;
+    }
+    const at = listed.findIndex((entry) => entry.button.name === revealed.name);
+    if (at < 0 && filter !== "all") {
+      // The filter hides the button that was asked for. Without it this runs again.
+      setFilter("all");
+      return;
+    }
+    shownReveal.current = revealed;
+    scrollTo.current = revealed.name;
+    setPage(Math.floor(Math.max(0, at) / MENU_MAKER_PAGE_SIZE));
+    // `listed` is the list of this row and filter. A later change of it must not move the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browseKey, filter, revealed]);
+  useEffect(() => {
+    const tile = scrollTo.current
+      ? grid.current?.querySelector(`[data-button="${CSS.escape(scrollTo.current)}"]`)
+      : null;
+    if (tile) {
+      scrollTo.current = null;
+      tile.scrollIntoView({ block: "nearest" });
+    }
+  }, [names, revealed]);
 
   const focusName = selection[0] ?? null;
+  // The picked button can be on another page or hidden by the filter: its pictures are asked for
+  // besides those of the page.
+  const focusElsewhere = focusName !== null && !names.includes(focusName) ? focusName : null;
+  const originalNames = useMemo(
+    () => (focusElsewhere ? [...names, focusElsewhere] : names),
+    [names, focusElsewhere],
+  );
+  const elsewhereNames = useMemo(() => (focusElsewhere ? [focusElsewhere] : []), [focusElsewhere]);
+
+  const { previews, busy } = usePreviews(studio, names, quality);
+  const elsewhere = usePreviews(studio, elsewhereNames, quality).previews;
+  const originals = useOriginals(studio, originalNames, quality);
+
   const focus = focusName ? (studio.buttonsByName.get(focusName) ?? null) : null;
   const focusNames = useMemo(() => (focusName ? [focusName] : []), [focusName]);
   // The picked button at the smallest quality, pixel for pixel: what it is on a small screen.
@@ -256,7 +293,8 @@ export function PreviewPane() {
   const keepText = (entry: MenuMakerResolvedButton): string | null =>
     entry.outcome.kind === "keep" ? t(`menuMaker.keep.${entry.outcome.reason}`) : null;
 
-  const focusPreview = focusName ? previews.get(`${quality}:${focusName}`) : undefined;
+  const focusKey = `${quality}:${focusName}`;
+  const focusPreview = previews.get(focusKey) ?? elsewhere.get(focusKey);
   const focusOriginal = focusName ? originals.get(focusName) : undefined;
   const focusSmall = focusName ? small.get(`${smallQuality}:${focusName}`) : undefined;
 
@@ -314,7 +352,7 @@ export function PreviewPane() {
         </div>
       ) : null}
 
-      <div className="tm-mm-grid-wrap">
+      <div className="tm-mm-grid-wrap" ref={grid}>
         {listed.length === 0 ? (
           <p className="tm-mm-empty">
             {buttons.length === 0 ? t("menuMaker.preview.loading") : t("menuMaker.preview.none")}
