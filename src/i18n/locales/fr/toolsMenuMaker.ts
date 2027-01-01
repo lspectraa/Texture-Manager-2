@@ -793,6 +793,16 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "Le dossier de sortie contient déjà des fichiers. Choisissez un dossier vide ou un nouveau.",
     outputChanged:
       "Des fichiers du dossier de sortie ont été ajoutés ou modifiés depuis la génération de son pack, et un nouveau pack les remplacerait. Déplacez-les ou choisissez un autre dossier.",
+    outputLinked:
+      "Un lien se trouve à la place du pack dans le dossier de sortie, et les liens ne sont pas suivis. Supprimez-le ou choisissez un autre dossier.",
+    outputRecordInvalid:
+      "La liste de fichiers de menu-maker-provenance.json dans le dossier de sortie n'est pas valide : impossible de distinguer les fichiers du pack des vôtres. Choisissez un dossier vide ou un nouveau.",
+    outputRecovery:
+      "Une exécution précédente a été interrompue, et des fichiers de votre pack précédent sont encore dans son dossier caché. Sortez-les de ce dossier, ou supprimez-le si vous n'en avez pas besoin. Relancez ensuite la génération. Le dossier : {{folder}}",
+    outputBusy:
+      "Une autre exécution écrit dans le dossier de sortie, ou y a été interrompue. Attendez qu'elle se termine, ou supprimez son dossier caché si aucune n'est en cours : {{folder}}",
+    outputNotUndone:
+      "Le nouveau pack n'a pas pu être mis en place, et certains fichiers de votre pack précédent n'ont pas pu être remis. Ils sont dans ce dossier caché : {{folder}} La raison : {{reason}}",
     outputProtected:
       "Le pack ne peut pas être écrit dans la source, dans le jeu ni dans les dossiers de l’application. Choisissez un autre dossier.",
     outputNotFolder: "La sortie n’est pas un dossier.",

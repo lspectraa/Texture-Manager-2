@@ -793,6 +793,16 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "Thư mục đầu ra đã có tệp. Hãy chọn một thư mục trống hoặc một thư mục mới.",
     outputChanged:
       "Trong thư mục đầu ra có tệp được thêm hoặc sửa sau khi gói của nó được tạo, và gói mới sẽ thay thế chúng. Hãy chuyển chúng đi hoặc chọn thư mục khác.",
+    outputLinked:
+      "Trong thư mục đầu ra có một liên kết nằm ở vị trí của gói, và ứng dụng không đi theo liên kết. Hãy xóa liên kết đó hoặc chọn thư mục khác.",
+    outputRecordInvalid:
+      "Danh sách tệp trong menu-maker-provenance.json ở thư mục đầu ra không hợp lệ, nên không thể phân biệt tệp của gói với tệp của bạn. Hãy chọn một thư mục trống hoặc một thư mục mới.",
+    outputRecovery:
+      "Một lần tạo trước đó đã bị gián đoạn và các tệp của gói trước vẫn còn trong thư mục ẩn của nó. Hãy chuyển chúng ra khỏi đó, hoặc xóa thư mục ấy nếu bạn không cần. Sau đó hãy tạo lại. Thư mục: {{folder}}",
+    outputBusy:
+      "Một lần tạo khác đang ghi vào thư mục đầu ra hoặc đã bị gián đoạn ở đó. Hãy chờ nó kết thúc, hoặc xóa thư mục ẩn của nó nếu không có lần tạo nào đang chạy: {{folder}}",
+    outputNotUndone:
+      "Không thể đặt gói mới vào vị trí, và một số tệp của gói trước không thể đưa trở lại. Chúng nằm trong thư mục ẩn này: {{folder}} Lý do: {{reason}}",
     outputProtected:
       "Không thể ghi gói vào nguồn, vào game hoặc vào các thư mục riêng của ứng dụng. Hãy chọn thư mục khác.",
     outputNotFolder: "Đầu ra không phải là một thư mục.",

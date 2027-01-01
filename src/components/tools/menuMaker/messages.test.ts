@@ -15,6 +15,7 @@ import vi from "../../../i18n/locales/vi";
 import zh from "../../../i18n/locales/zh";
 import {
   MENU_MAKER_ERROR_KEYS,
+  MENU_MAKER_FOLDER_ERROR_KEYS,
   MENU_MAKER_NOTE_CODES,
   groupMenuMakerNotes,
   menuMakerErrorText,
@@ -121,6 +122,7 @@ describe("Menu Maker texts", () => {
       ...["author", "license", "source", "note"].flatMap((field) => [`credit.${field}`, `credit.${field}Placeholder`]),
       ...MENU_MAKER_NOTE_CODES.flatMap((code) => [`notes.${code}.title`, `notes.${code}.help`]),
       ...Object.values(MENU_MAKER_ERROR_KEYS).map((key) => `errors.${key}`),
+      ...Object.values(MENU_MAKER_FOLDER_ERROR_KEYS).map((key) => `errors.${key}`),
     ];
     expect(keys.filter((key) => !hasText(key))).toEqual([]);
   });
@@ -236,7 +238,8 @@ describe("Menu Maker engine messages", () => {
       .map((file) => fs.readFileSync(file, "utf8"))
       .join("\n")
       .replace(/\\\r?\n\s*/g, "");
-    const gone = Object.keys(MENU_MAKER_ERROR_KEYS).filter((sentence) => !rust.includes(sentence));
+    const sentences = [...Object.keys(MENU_MAKER_ERROR_KEYS), ...Object.keys(MENU_MAKER_FOLDER_ERROR_KEYS)];
+    const gone = sentences.filter((sentence) => !rust.includes(sentence));
     expect(gone).toEqual([]);
   });
 
@@ -253,6 +256,33 @@ describe("Menu Maker engine messages", () => {
     expect(menuMakerErrorText(echo, "nothing was generated. the disk is full")).toBe(
       'tools:menuMaker.errors.nothingGenerated {"reason":"the disk is full"}',
     );
+  });
+
+  it("says where the files of an earlier pack are, in every language", async () => {
+    const folder = "/home/me/out & more/.tm2-menu-maker-1-0.partial/replaced";
+    const [recovery, busy, notUndone] = Object.keys(MENU_MAKER_FOLDER_ERROR_KEYS);
+    const locales = { en, es, fr, de, pt, ru, ja, ko, vi, zh };
+    for (const [language, locale] of Object.entries(locales)) {
+      const i18n = i18next.createInstance();
+      await i18n.init({
+        lng: language,
+        ns: ["tools"],
+        resources: { [language]: { tools: locale.tools } },
+        interpolation: { escapeValue: false },
+      });
+      const { errors } = locale.tools.menuMaker;
+      const say = (error: string): string => menuMakerErrorText(i18n.t, error);
+      expect(say(`${recovery}${folder}`)).toBe(errors.outputRecovery.replace("{{folder}}", folder));
+      expect(say(`${busy}${folder}`)).toBe(errors.outputBusy.replace("{{folder}}", folder));
+      // The reason behind the folder is in the user's language too, where there is a text for it.
+      const withReason = (reason: string): string =>
+        errors.outputNotUndone.replace("{{folder}}", folder).replace("{{reason}}", reason);
+      const [changed] = Object.entries(MENU_MAKER_ERROR_KEYS).find(([, key]) => key === "outputChanged") ?? [];
+      expect(say(`${notUndone}${folder}\ninvalid path: ${changed}`)).toBe(withReason(errors.outputChanged));
+      expect(say(`${notUndone}${folder}\nio error: no space left on device`)).toBe(
+        withReason("no space left on device"),
+      );
+    }
   });
 
   it("groups a run's notes by kind, warnings first, each button and subject once", () => {

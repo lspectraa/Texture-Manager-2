@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { MenuMakerNote, MenuMakerNoteCode } from "../../../domain/menuMaker";
+import { normalizeBackendErrorMessage } from "../../../utils/invokeErrorMessage";
 
 /**
  * The engine's refusals, by their English sentence. The engine has no error codes: a sentence
@@ -11,6 +12,10 @@ export const MENU_MAKER_ERROR_KEYS: Readonly<Record<string, string>> = {
   "the output folder already has files in it; choose an empty folder or a new one": "outputNotEmpty",
   "files in the output folder were added or changed since its pack was generated, and a new pack would replace them; move them away or choose another folder":
     "outputChanged",
+  "a link is in the way of the pack in the output folder, and links are not followed; remove it or choose another folder":
+    "outputLinked",
+  "the list of files in menu-maker-provenance.json in the output folder is not valid, so the files of the pack cannot be told from yours; choose an empty folder or a new one":
+    "outputRecordInvalid",
   "the pack cannot be written into the source, the game, or the app's own folders; choose another folder":
     "outputProtected",
   "the output is not a folder": "outputNotFolder",
@@ -38,6 +43,19 @@ export const MENU_MAKER_ERROR_KEYS: Readonly<Record<string, string>> = {
   "Menu Maker is only available in the desktop app.": "desktopOnly",
 };
 
+/**
+ * Refusals that end with the path of a hidden folder in the output folder, by the sentence in front
+ * of it. On the next line can be what went wrong first, which is a refusal of its own.
+ */
+export const MENU_MAKER_FOLDER_ERROR_KEYS: Readonly<Record<string, string>> = {
+  "an earlier run was interrupted, and files of your earlier pack are still in its hidden folder; move them out of it, or delete that folder if you do not need them, then generate again: ":
+    "outputRecovery",
+  "another run is writing into the output folder, or was interrupted there; wait for it to end, or delete its hidden folder if no run is going on: ":
+    "outputBusy",
+  "the new pack could not be put in place, and some files of your earlier pack could not be put back; they are in this hidden folder: ":
+    "outputNotUndone",
+};
+
 /** The sentence the app says when no game install is known. It has a text of its own already. */
 const GAME_REQUIRED_SENTENCE =
   "Geometry Dash is not configured. Open Settings and set or detect the install path.";
@@ -62,6 +80,17 @@ export function menuMakerErrorText(t: TFunction, error: string): string {
     return t("tools:menuMaker.errors.nothingGenerated", {
       reason: message.slice(NOTHING_GENERATED_PREFIX.length),
     });
+  }
+  for (const [sentence, name] of Object.entries(MENU_MAKER_FOLDER_ERROR_KEYS)) {
+    if (message.startsWith(sentence)) {
+      // A folder can have a line break in its name, the reason behind it has none.
+      const rest = message.slice(sentence.length);
+      const end = name === "outputNotUndone" ? rest.lastIndexOf("\n") : -1;
+      return t(`tools:menuMaker.errors.${name}`, {
+        folder: end < 0 ? rest : rest.slice(0, end),
+        reason: end < 0 ? "" : menuMakerErrorText(t, normalizeBackendErrorMessage(rest.slice(end + 1))),
+      });
+    }
   }
   return message;
 }

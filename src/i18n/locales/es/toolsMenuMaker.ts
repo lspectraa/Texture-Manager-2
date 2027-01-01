@@ -793,6 +793,16 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "La carpeta de salida ya tiene archivos. Elige una carpeta vacía o una nueva.",
     outputChanged:
       "En la carpeta de salida hay archivos añadidos o modificados desde que se generó su pack, y un pack nuevo los reemplazaría. Muévelos a otro lugar o elige otra carpeta.",
+    outputLinked:
+      "En la carpeta de salida hay un enlace en el lugar del pack, y los enlaces no se siguen. Quítalo o elige otra carpeta.",
+    outputRecordInvalid:
+      "La lista de archivos de menu-maker-provenance.json en la carpeta de salida no es válida, así que no se pueden distinguir los archivos del pack de los tuyos. Elige una carpeta vacía o una nueva.",
+    outputRecovery:
+      "Una ejecución anterior se interrumpió y en su carpeta oculta todavía hay archivos de tu pack anterior. Sácalos de ahí, o borra esa carpeta si no los necesitas. Después, vuelve a generar. La carpeta: {{folder}}",
+    outputBusy:
+      "Otra ejecución está escribiendo en la carpeta de salida o se interrumpió ahí. Espera a que termine, o borra su carpeta oculta si no hay ninguna en marcha: {{folder}}",
+    outputNotUndone:
+      "No se pudo colocar el pack nuevo, y algunos archivos de tu pack anterior no se pudieron devolver a su lugar. Están en esta carpeta oculta: {{folder}} El motivo: {{reason}}",
     outputProtected:
       "El pack no se puede escribir en el origen, en el juego ni en las carpetas propias de la aplicación. Elige otra carpeta.",
     outputNotFolder: "La salida no es una carpeta.",

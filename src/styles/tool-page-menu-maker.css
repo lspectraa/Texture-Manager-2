@@ -380,6 +380,8 @@
   color: var(--head);
   font-size: 13px;
   line-height: 1.45;
+  /* Some errors have the path of a folder in them. */
+  overflow-wrap: anywhere;
 }
 [data-shell] .tm-mm-banner.is-error {
   background: color-mix(in srgb, #ff5d73 14%, var(--glass-2));

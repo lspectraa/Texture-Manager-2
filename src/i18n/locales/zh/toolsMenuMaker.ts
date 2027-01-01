@@ -790,6 +790,11 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "输出文件夹里已经有文件。请选择一个空文件夹或新文件夹。",
     outputChanged:
       "输出文件夹中的材质包生成后，有文件被添加或修改，新的材质包会替换它们。请移走这些文件或选择其他文件夹。",
+    outputLinked: "输出文件夹中材质包的位置上有一个链接，而应用不会跟随链接。请删除该链接或选择其他文件夹。",
+    outputRecordInvalid: "输出文件夹里 menu-maker-provenance.json 中的文件列表无效，因此无法区分材质包的文件和你的文件。请选择一个空文件夹或新文件夹。",
+    outputRecovery: "之前的一次生成被中断，你之前的材质包的文件仍在它的隐藏文件夹中。请把文件移出该文件夹；如果不需要，也可以删除该文件夹。然后重新生成。文件夹：{{folder}}",
+    outputBusy: "另一次生成正在写入输出文件夹，或在那里被中断。请等待它结束；如果没有正在进行的生成，请删除它的隐藏文件夹：{{folder}}",
+    outputNotUndone: "新的材质包未能放入文件夹，你之前的材质包中有些文件也未能放回。它们在这个隐藏文件夹中：{{folder}} 原因：{{reason}}",
     outputProtected: "材质包不能写入来源、游戏或应用自身的文件夹。请选择其他文件夹。",
     outputNotFolder: "输出位置不是文件夹。",
     nothingToGenerate: "不会生成任何内容。请至少为一种按钮形状选择模板，或启用某个种类的按钮。",

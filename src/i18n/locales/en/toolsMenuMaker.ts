@@ -791,6 +791,16 @@ const menuMaker = {
     outputNotEmpty: "The output folder already has files in it. Choose an empty folder or a new one.",
     outputChanged:
       "Files in the output folder were added or changed since its pack was generated, and a new pack would replace them. Move them away or choose another folder.",
+    outputLinked:
+      "A link is in the way of the pack in the output folder, and links are not followed. Remove it or choose another folder.",
+    outputRecordInvalid:
+      "The list of files in menu-maker-provenance.json in the output folder is not valid, so the files of the pack cannot be told from yours. Choose an empty folder or a new one.",
+    outputRecovery:
+      "An earlier run was interrupted, and files of your earlier pack are still in its hidden folder. Move them out of it, or delete that folder if you do not need them. Then generate again. The folder: {{folder}}",
+    outputBusy:
+      "Another run is writing into the output folder, or was interrupted there. Wait for it to end, or delete its hidden folder if no run is going on: {{folder}}",
+    outputNotUndone:
+      "The new pack could not be put in place, and some files of your earlier pack could not be put back. They are in this hidden folder: {{folder}} What went wrong: {{reason}}",
     outputProtected:
       "The pack cannot be written into the source, the game or the app's own folders. Choose another folder.",
     outputNotFolder: "The output is not a folder.",

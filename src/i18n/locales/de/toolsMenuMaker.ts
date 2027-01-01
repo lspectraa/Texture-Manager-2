@@ -793,6 +793,16 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "Im Ausgabeordner liegen bereits Dateien. Wähle einen leeren oder einen neuen Ordner.",
     outputChanged:
       "Im Ausgabeordner wurden Dateien hinzugefügt oder geändert, seit sein Paket erstellt wurde, und ein neues Paket würde sie ersetzen. Verschiebe sie oder wähle einen anderen Ordner.",
+    outputLinked:
+      "Im Ausgabeordner ist dem Paket eine Verknüpfung im Weg, und Verknüpfungen wird nicht gefolgt. Entferne sie oder wähle einen anderen Ordner.",
+    outputRecordInvalid:
+      "Die Dateiliste in menu-maker-provenance.json im Ausgabeordner ist ungültig. Deshalb lassen sich die Dateien des Pakets nicht von deinen unterscheiden. Wähle einen leeren oder einen neuen Ordner.",
+    outputRecovery:
+      "Ein früherer Durchlauf wurde unterbrochen, und Dateien deines früheren Pakets liegen noch in seinem versteckten Ordner. Verschiebe sie von dort oder lösche diesen Ordner, wenn du sie nicht brauchst. Erstelle das Paket dann erneut. Der Ordner: {{folder}}",
+    outputBusy:
+      "Ein anderer Durchlauf schreibt gerade in den Ausgabeordner oder wurde dort unterbrochen. Warte, bis er fertig ist, oder lösche seinen versteckten Ordner, wenn gerade keiner läuft: {{folder}}",
+    outputNotUndone:
+      "Das neue Paket konnte nicht abgelegt werden, und einige Dateien deines früheren Pakets konnten nicht zurückgelegt werden. Sie liegen in diesem versteckten Ordner: {{folder}} Der Grund: {{reason}}",
     outputProtected:
       "Das Paket kann nicht in die Quelle, ins Spiel oder in die eigenen Ordner der App geschrieben werden. Wähle einen anderen Ordner.",
     outputNotFolder: "Die Ausgabe ist kein Ordner.",

@@ -793,6 +793,16 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNotEmpty: "A pasta de saída já tem arquivos. Escolha uma pasta vazia ou uma nova.",
     outputChanged:
       "Arquivos da pasta de saída foram adicionados ou alterados desde que o pack dela foi gerado, e um novo pack os substituiria. Mova-os ou escolha outra pasta.",
+    outputLinked:
+      "Há um link no lugar do pack na pasta de saída, e links não são seguidos. Remova-o ou escolha outra pasta.",
+    outputRecordInvalid:
+      "A lista de arquivos de menu-maker-provenance.json na pasta de saída não é válida, então não dá para distinguir os arquivos do pack dos seus. Escolha uma pasta vazia ou uma nova.",
+    outputRecovery:
+      "Uma execução anterior foi interrompida, e arquivos do seu pack anterior ainda estão na pasta oculta dela. Tire-os de lá ou exclua essa pasta se não precisar deles. Depois, gere de novo. A pasta: {{folder}}",
+    outputBusy:
+      "Outra execução está gravando na pasta de saída ou foi interrompida ali. Espere ela terminar ou exclua a pasta oculta dela se nenhuma estiver em andamento: {{folder}}",
+    outputNotUndone:
+      "Não foi possível colocar o novo pack no lugar, e alguns arquivos do seu pack anterior não puderam ser devolvidos. Eles estão nesta pasta oculta: {{folder}} O motivo: {{reason}}",
     outputProtected:
       "O pack não pode ser gravado na origem, no jogo nem nas pastas próprias do aplicativo. Escolha outra pasta.",
     outputNotFolder: "A saída não é uma pasta.",
