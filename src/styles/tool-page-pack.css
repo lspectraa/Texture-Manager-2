@@ -270,6 +270,21 @@
   color: var(--muted);
 }
 
+[data-shell] .tm-pack-library-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+[data-shell] .tm-pack-library-search .tm-fld {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-shell] .tm-pack-library-search button {
+  flex-shrink: 0;
+  margin-bottom: 3px;
+}
+
 /* Sprite browser: Menu Recolor's virtual grid (its JS sizes). A tile can only be saved. */
 [data-shell] .tm-pack-sprites .tm-pack-library-toolbar {
   align-items: center;

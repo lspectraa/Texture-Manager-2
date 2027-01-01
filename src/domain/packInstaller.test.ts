@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  filterInstalledPacks,
   PACK_INSTALL_RESELECT_ARCHIVE_CODE,
   packInstallIssueMessage,
   relocatedPackPngPath,
+  type InstalledPack,
   type PackInstallIssue,
 } from "./packInstaller";
 
@@ -53,5 +55,42 @@ describe("packInstallIssueMessage", () => {
     };
     expect(packInstallIssueMessage(consumed, reselect)).toBe(reselect);
     expect(packInstallIssueMessage(other, reselect)).toBe(other.message);
+  });
+});
+
+describe("filterInstalledPacks", () => {
+  const pack = (folderName: string, name?: string, author?: string): InstalledPack => ({
+    id: folderName,
+    folderName,
+    path: `/gd/packs/${folderName}`,
+    metadata: name
+      ? { textureldr: "1.5.0", name, id: folderName, version: "1.0.0", author: author ?? "" }
+      : undefined,
+  });
+  const packs = [
+    pack("aurora", "Aurora", "Mira"),
+    pack("aurora copy", "Aurora copy", "Mira"),
+    pack("No Json Pack"),
+    pack("old-folder", "Zenith", "Tomé"),
+  ];
+  const found = (search: string): string[] =>
+    filterInstalledPacks(packs, search).map((entry) => entry.folderName);
+
+  it("looks in the name, author and folder, whatever the case, and keeps the order", () => {
+    expect(found("AURORA")).toEqual(["aurora", "aurora copy"]);
+    expect(found(" aurora COPY ")).toEqual(["aurora copy"]);
+    expect(found("mira")).toEqual(["aurora", "aurora copy"]);
+    expect(found("json")).toEqual(["No Json Pack"]);
+    expect(found("old-f")).toEqual(["old-folder"]);
+    expect(found("nothing")).toEqual([]);
+  });
+
+  it("finds an accent however it is encoded", () => {
+    expect(found("tome\u0301")).toEqual(["old-folder"]);
+  });
+
+  it("returns every pack without a search text", () => {
+    expect(filterInstalledPacks(packs, "")).toBe(packs);
+    expect(filterInstalledPacks(packs, "  ")).toBe(packs);
   });
 });

@@ -18,7 +18,10 @@ import {
   type SaveAppSettingsRequest,
 } from "../../domain/settings";
 import { initAppI18n } from "../../i18n";
-import { TexturePackInstallerToolPanel } from "./TexturePackInstallerToolPanel";
+import {
+  TexturePackInstallerToolPanel,
+  type PackInstallerSidebarActions,
+} from "./TexturePackInstallerToolPanel";
 
 type InvokeArgs = Record<string, unknown>;
 
@@ -80,6 +83,12 @@ const demoPack: InstalledPack = {
   },
 };
 
+/** What the panel offers the metadata sidebar, which is not rendered here. */
+const sidebar: { actions: PackInstallerSidebarActions | null } = { actions: null };
+const keepSidebarActions = (actions: PackInstallerSidebarActions): void => {
+  sidebar.actions = actions;
+};
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -94,6 +103,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      onSidebarActionsChange={keepSidebarActions}
       packBackupSettings={settings}
       onAppSettingsUpdated={setSettings}
     />
@@ -394,6 +404,127 @@ describe("Save one sprite", () => {
     backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
     await pressSave("GJ_playBtn_001.png");
     expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+});
+
+describe("Search the library", () => {
+  const pack = (folderName: string, name: string, author: string): InstalledPack => ({
+    id: `library:${folderName}`,
+    folderName,
+    path: `/gd/packs/${folderName}`,
+    metadata: { ...demoPack.metadata!, name, author, id: `tester.${folderName}` },
+  });
+  const aurora = pack("aurora", "Aurora", "Mira");
+  const auroraCopy = pack("aurora-copy", "Aurora copy", "Mira");
+  const zenith = pack("old-folder", "Zenith", "Tom");
+  let packs: InstalledPack[];
+
+  function shown(): (string | null)[] {
+    return [...document.querySelectorAll(".tm-pack-library-title")].map((node) => node.textContent);
+  }
+
+  function searchField(): HTMLInputElement {
+    return document.querySelector<HTMLInputElement>(".tm-pack-library-search input")!;
+  }
+
+  beforeEach(async () => {
+    packs = [aurora, auroraCopy, zenith];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.read_pack_metadata = () => null;
+    await renderLibrary();
+  });
+
+  it("filters while typing by name, author or folder, and clears", async () => {
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    await type(searchField(), "AURORA");
+    expect(shown()).toEqual(["Aurora", "Aurora copy"]);
+    await type(searchField(), "tom");
+    expect(shown()).toEqual(["Zenith"]);
+    await type(searchField(), "old-folder");
+    expect(shown()).toEqual(["Zenith"]);
+
+    await type(searchField(), "nebula");
+    expect(shown()).toEqual([]);
+    expect(document.querySelector(".tm-pack-library-empty")?.textContent).toBe(
+      "No packs match “nebula”.",
+    );
+
+    await click("Clear");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    expect(document.activeElement).toBe(searchField());
+    expect(buttons("Clear")).toHaveLength(0);
+  });
+
+  it("has no search field while the library is empty", async () => {
+    packs = [];
+    await click("Refresh");
+    expect(searchField()).toBeNull();
+    expect(document.body.textContent).toContain("No packs found");
+  });
+
+  it("acts on the pack that is shown, and never on one the search hides", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "copy");
+    expect(buttons("Export zip…")).toHaveLength(0);
+
+    await selectPack("Aurora copy");
+    saveDialog.answer = "/home/user/copy.zip";
+    backend.commands.export_installed_pack_zip = ({ zipPath }) => zipPath;
+    await click("Export zip…");
+    expect(callsTo("export_installed_pack_zip")).toEqual([
+      { packDir: auroraCopy.path, zipPath: "/home/user/copy.zip" },
+    ]);
+    expect(shown()).toEqual(["Aurora copy"]);
+  });
+
+  it("keeps the selection while the search hides it", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "aurora");
+    await type(searchField(), "");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Zenith");
+    expect(buttons("Export zip…")).toHaveLength(1);
+  });
+
+  it("keeps the search after browsing sprites", async () => {
+    backend.commands.browse_pack_sprites = () => ({ sheets: [], images: [], unreadable: [] });
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Browse sprites");
+    await click("Back to library");
+    expect(searchField().value).toBe("zen");
+    expect(shown()).toEqual(["Zenith"]);
+  });
+
+  it("shows a duplicate also when its name does not match", async () => {
+    const other = pack("nebula", "Nebula", "Mira");
+    backend.commands.duplicate_installed_pack = () => {
+      packs = [aurora, auroraCopy, other, zenith];
+      return other;
+    };
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Duplicate…");
+    await click("Duplicate");
+    expect(searchField().value).toBe("");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Nebula");
+  });
+
+  it("does not drop a pack from the list while its name is edited", async () => {
+    await type(searchField(), "zenith");
+    await selectPack("Zenith");
+    act(() => sidebar.actions?.updateLibraryPackMetadata({ ...zenith.metadata!, name: "Neb" }));
+    expect(shown()).toEqual(["Neb"]);
+
+    backend.commands.update_installed_pack_metadata = ({ metadata }) => ({
+      metadata,
+      packPngPath: null,
+    });
+    await act(async () => sidebar.actions?.saveLibraryMetadata());
+    await flush();
+    expect(searchField().value).toBe("");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Neb"]);
+    await type(searchField(), "neb");
+    expect(shown()).toEqual(["Neb"]);
   });
 });
 
