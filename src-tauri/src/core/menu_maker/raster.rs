@@ -164,7 +164,7 @@ pub fn resize_part(image: &RgbaImage, scaled: (u32, u32), part: Part) -> RgbaIma
         line.fill([0.0; 4]);
         for (y, share) in (row.first..).zip(&row.shares) {
             let start = (y * own_width as usize + left) * 4;
-            let pixels = image.as_raw()[start..start + line.len() * 4].chunks_exact(4);
+            let (pixels, _) = image.as_raw()[start..start + line.len() * 4].as_chunks::<4>();
             for (sum, pixel) in line.iter_mut().zip(pixels) {
                 let alpha = f32::from(pixel[3]) / 255.0;
                 for channel in 0..3 {
@@ -173,7 +173,7 @@ pub fn resize_part(image: &RgbaImage, scaled: (u32, u32), part: Part) -> RgbaIma
                 sum[3] += alpha * share;
             }
         }
-        for (to, column) in out_row.chunks_exact_mut(4).zip(&columns) {
+        for (to, column) in out_row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
             let mut mixed = [0f32; 4];
             for (pixel, share) in line[column.first - left..].iter().zip(&column.shares) {
                 for channel in 0..4 {
