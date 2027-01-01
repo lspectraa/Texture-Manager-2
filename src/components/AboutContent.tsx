@@ -5,6 +5,7 @@ import {
   MessageCircle,
   Play,
   Scale,
+  Shapes,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,9 @@ import {
   COPYRIGHT_HOLDER,
   COPYRIGHT_YEAR,
 } from "../config/appMeta";
+import { BUNDLED_SYMBOL_SETS } from "../config/menuMakerSymbolSets";
 import { openExternalUrl } from "../utils/openExternalUrl";
+import { isMobileShell } from "../utils/platform";
 import { ToolSection } from "./tools/layout";
 
 export const ABOUT_LINK_ITEMS = [
@@ -148,6 +151,32 @@ export function AboutContent({
             url={APP_LINKS.thirdPartyNotice}
           />
         </ToolSection>
+
+        {/* ADR-004: Menu Maker and its symbol sets are in the desktop app only. See docs/adrs/004-menu-maker-desktop-only-engine.md */}
+        {isMobileShell() ? null : (
+          <ToolSection
+            title={t("about.symbolSetsHeading")}
+            subtitle={BUNDLED_SYMBOL_SETS.map((set) => set.name).join(", ")}
+            icon={Shapes}
+            className="tm-about-section"
+          >
+            <span className="tm-about-spdx">
+              {[...new Set(BUNDLED_SYMBOL_SETS.map((set) => set.license))].join(" / ")}
+            </span>
+            <p className="tm-about-summary">{t("about.symbolSetsSummary")}</p>
+            <ul className="tm-about-third-party-list" data-about-list="symbol-sets">
+              {BUNDLED_SYMBOL_SETS.map((set) => (
+                <li key={set.id} data-set={set.id}>
+                  {t(set.attributionRequired ? "about.symbolSetsItemCredit" : "about.symbolSetsItem", {
+                    name: set.name,
+                    license: set.license,
+                    author: set.author,
+                  })}
+                </li>
+              ))}
+            </ul>
+          </ToolSection>
+        )}
 
         <ToolSection
           title={t("about.linksHeading")}
