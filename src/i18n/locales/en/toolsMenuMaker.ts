@@ -703,6 +703,10 @@ const menuMaker = {
       title: "Template enlarged",
       help: "The template is smaller than the button at this quality and may look soft. Use a larger picture or an SVG.",
     },
+    templateTooLarge: {
+      title: "Template too large",
+      help: "Most of the picture is outside its button face, so it would become far larger than the button. The button kept its original art. Make the face larger or crop the picture.",
+    },
     symbolSetFallback: {
       title: "Symbol from another set",
       help: "The chosen set has no symbol for this button, so one of another set was used.",

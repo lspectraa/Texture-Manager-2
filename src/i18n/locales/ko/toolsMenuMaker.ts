@@ -704,6 +704,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "템플릿을 확대했습니다",
       help: "이 화질에서는 템플릿이 버튼보다 작아 흐릿해 보일 수 있습니다. 더 큰 이미지나 SVG를 사용하세요.",
     },
+    templateTooLarge: {
+      title: "템플릿이 너무 큽니다",
+      help: "이미지의 대부분이 버튼 면 밖에 있어 버튼보다 훨씬 커집니다. 버튼은 원본 그대로 유지했습니다. 버튼 면을 키우거나 이미지를 잘라 내세요.",
+    },
     symbolSetFallback: {
       title: "다른 세트의 심볼",
       help: "고른 세트에 이 버튼용 심볼이 없어 다른 세트의 심볼을 사용했습니다.",

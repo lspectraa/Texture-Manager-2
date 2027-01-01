@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use plist::Value;
@@ -321,10 +321,14 @@ fn generate_sheet(
         })
         .collect();
 
+    // The drawn buttons are all kept until the sheet is packed, so they are counted while they are
+    // drawn: nothing more is drawn once they are more than a sheet may have.
+    let pixels = AtomicU64::new(0);
+    let too_many = || pixels.load(Ordering::Relaxed) > MAX_STYLED_SHEET_PIXELS;
     let drawn: Vec<DrawnButton> = targets
         .into_par_iter()
         .map(|(name, button, canvas)| {
-            let result = if cancel.load(Ordering::Relaxed) {
+            let result = if cancel.load(Ordering::Relaxed) || too_many() {
                 Err(Box::new(Note {
                     code: super::compose::NoteCode::NotDrawn,
                     level: NoteLevel::Warning,
@@ -335,17 +339,23 @@ fn generate_sheet(
             } else {
                 compose(context, button, canvas, job.quality)
             };
+            if let Ok(composed) = &result {
+                let (width, height) = composed.image.dimensions();
+                pixels.fetch_add(u64::from(width) * u64::from(height), Ordering::Relaxed);
+            }
             (name, button, canvas, result)
         })
         .collect();
     if cancel.load(Ordering::Relaxed) {
         return Err(AppError::Cancelled);
     }
+    if too_many() {
+        return Err(AppError::InvalidOperation(STYLE_TOO_LARGE_MESSAGE));
+    }
 
     let mut notes = Vec::new();
     let mut made: Vec<Drawn> = Vec::new();
     let mut generated: HashSet<String> = HashSet::new();
-    let mut pixels = 0u64;
     for (name, button, canvas, result) in drawn {
         let composed = match result {
             Ok(composed) => composed,
@@ -374,7 +384,6 @@ fn generate_sheet(
             -(padding.bottom as f32),
         );
         let (width, height) = composed.image.dimensions();
-        pixels += u64::from(width) * u64::from(height);
         let mut hasher = Sha256::new();
         hasher.update(width.to_le_bytes());
         hasher.update(height.to_le_bytes());
@@ -396,9 +405,6 @@ fn generate_sheet(
     }
     if made.is_empty() {
         return Ok((None, notes));
-    }
-    if pixels > MAX_STYLED_SHEET_PIXELS {
-        return Err(AppError::InvalidOperation(STYLE_TOO_LARGE_MESSAGE));
     }
 
     let total = sprites.len();
@@ -604,8 +610,11 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
         let drawn: Vec<_> = targets
             .into_par_iter()
             .map(|(name, button, canvas)| {
-                let result = (!env.cancel.load(Ordering::Relaxed))
-                    .then(|| compose(&context, button, canvas, job.quality));
+                // Only what the picture is made of is kept, not the picture.
+                let result = (!env.cancel.load(Ordering::Relaxed)).then(|| {
+                    compose(&context, button, canvas, job.quality)
+                        .map(|composed| (composed.used, composed.notes))
+                });
                 (name, button, result)
             })
             .collect();
@@ -615,7 +624,7 @@ pub fn credits_preview(env: &GenerateEnv, project: &Project) -> Result<CreditsPr
         let mut made = 0usize;
         for (name, button, result) in drawn {
             let (used, sprite_notes): (Option<Used>, Vec<Note>) = match result {
-                Some(Ok(composed)) => (Some(composed.used), composed.notes),
+                Some(Ok((used, notes))) => (Some(used), notes),
                 Some(Err(note)) => (None, vec![*note]),
                 None => (None, Vec::new()),
             };

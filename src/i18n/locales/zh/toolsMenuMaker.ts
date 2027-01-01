@@ -703,6 +703,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "模板被放大",
       help: "在这个画质下，模板比按钮小，看起来可能会模糊。请使用更大的图片或 SVG。",
     },
+    templateTooLarge: {
+      title: "模板过大",
+      help: "图片的大部分在按钮表面之外，会比按钮大得多。该按钮保留了原图。请扩大表面或裁剪图片。",
+    },
     symbolSetFallback: {
       title: "来自其他符号集的符号",
       help: "所选的符号集里没有这个按钮对应的符号，因此使用了其他符号集里的符号。",

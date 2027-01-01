@@ -705,6 +705,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Modelo ampliado",
       help: "O modelo é menor que o botão nesta qualidade e pode ficar borrado. Use uma imagem maior ou um SVG.",
     },
+    templateTooLarge: {
+      title: "Modelo grande demais",
+      help: "Quase toda a imagem fica fora da face do botão e ficaria muito maior que o botão. O botão manteve a arte original. Aumente a face ou recorte a imagem.",
+    },
     symbolSetFallback: {
       title: "Símbolo de outro conjunto",
       help: "O conjunto escolhido não tem um símbolo para este botão, então foi usado um de outro conjunto.",

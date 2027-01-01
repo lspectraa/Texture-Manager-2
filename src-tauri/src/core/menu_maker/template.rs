@@ -24,8 +24,9 @@ use serde_json::Value;
 
 use super::catalog::{catalog, ButtonState, Shape, Slot};
 use super::library::{AssetArt, Library};
-use super::raster::{resize, BoxF, Layer};
+use super::raster::{resize, resize_part, visible_part, BoxF, Layer, Part};
 use super::settings::is_asset_id;
+use super::svg::MAX_RENDER_SIDE;
 use super::Quality;
 use crate::core::errors::AppError;
 
@@ -371,6 +372,16 @@ pub struct PlacedTemplate {
     pub upscaled: bool,
 }
 
+/// Why a template was not drawn.
+#[derive(Debug)]
+pub enum NotPlaced {
+    /// It is gone from the library, or cannot be read.
+    Missing,
+    /// What it draws around its face would be larger than any sheet, at the size its face needs.
+    TooLarge,
+    Failed(AppError),
+}
+
 /// Where a face goes on a canvas: in the middle, covering [`FACE_OF_CANVAS`] times `scale` of it.
 pub fn face_area(canvas: (u32, u32), scale: f32) -> BoxF {
     BoxF {
@@ -400,15 +411,9 @@ pub fn place_template(
     canvas: (u32, u32),
     quality: Quality,
     scale: f32,
-) -> Result<(PlacedTemplate, TemplateManifest), AppError> {
-    let main = library.load(id)?;
-    let manifest = main
-        .record
-        .template
-        .clone()
-        .ok_or(AppError::InvalidOperation(
-            "this file of the library is not a template",
-        ))?;
+) -> Result<(PlacedTemplate, TemplateManifest), NotPlaced> {
+    let main = library.load(id).map_err(|_| NotPlaced::Missing)?;
+    let manifest = main.record.template.clone().ok_or(NotPlaced::Missing)?;
     // The state's art if the template has it, else the hand-made picture for this quality, else
     // the template's own picture.
     let pick = manifest
@@ -437,7 +442,7 @@ fn draw_fitted(
     art: &AssetArt,
     manifest: &TemplateManifest,
     area: BoxF,
-) -> Result<(Layer, BoxF, bool), AppError> {
+) -> Result<(Layer, BoxF, bool), NotPlaced> {
     let (own_w, own_h) = art.size();
     let face_w = manifest.face.w * own_w;
     let face_h = manifest.face.h * own_h;
@@ -473,39 +478,102 @@ fn draw_fitted(
     let plain_h = ((own_h * sy).round() as u32).max(1);
     let upscaled = matches!(art, AssetArt::Raster(_)) && (sx > 1.02 || sy > 1.02);
 
+    // Nine-slice: the borders in pixels, and how many pixels the middle gets on top of its own.
+    let (borders, more) = if manifest.fit == FitMode::NineSlice {
+        let insets = manifest.insets();
+        let borders = [
+            (insets.left * plain_w as f32).round() as u32,
+            (insets.top * plain_h as f32).round() as u32,
+            (insets.right * plain_w as f32).round() as u32,
+            (insets.bottom * plain_h as f32).round() as u32,
+        ];
+        let more = (
+            extra_w.round().max(0.0) as u32,
+            extra_h.round().max(0.0) as u32,
+        );
+        (fitted_borders(borders, plain_w, plain_h), more)
+    } else {
+        ([0; 4], (0, 0))
+    };
+
+    // A picture can be far larger than its face: a small button in a large clear PNG. Only what
+    // is not clear is made. A nine-slice also needs the whole of the middle it stretches.
+    let mut part = Part {
+        x: 0,
+        y: 0,
+        width: plain_w,
+        height: plain_h,
+    };
+    if let AssetArt::Raster(image) = art {
+        if let Some(seen) = visible_part(image, (plain_w, plain_h)) {
+            part = seen;
+        }
+        if more.0 > 0 {
+            (part.x, part.width) =
+                with_middle((part.x, part.width), (borders[0], borders[2]), plain_w);
+        }
+        if more.1 > 0 {
+            (part.y, part.height) =
+                with_middle((part.y, part.height), (borders[1], borders[3]), plain_h);
+        }
+    }
+    let (width, height) = (
+        part.width.saturating_add(more.0),
+        part.height.saturating_add(more.1),
+    );
+    if width > MAX_RENDER_SIDE || height > MAX_RENDER_SIDE {
+        return Err(NotPlaced::TooLarge);
+    }
     let plain = match art {
-        AssetArt::Raster(image) => resize(image, plain_w, plain_h),
-        AssetArt::Vector(svg) => svg.render(
-            plain_w,
-            plain_h,
-            Transform::from_scale(plain_w as f32 / own_w, plain_h as f32 / own_h),
-        )?,
+        AssetArt::Raster(image) => resize_part(image, (plain_w, plain_h), part),
+        AssetArt::Vector(svg) => svg
+            .render(
+                plain_w,
+                plain_h,
+                Transform::from_scale(plain_w as f32 / own_w, plain_h as f32 / own_h),
+            )
+            .map_err(NotPlaced::Failed)?,
     };
     let image = if manifest.fit == FitMode::NineSlice {
-        let insets = manifest.insets();
-        nine_slice(
-            &plain,
-            [
-                (insets.left * plain_w as f32).round() as u32,
-                (insets.top * plain_h as f32).round() as u32,
-                (insets.right * plain_w as f32).round() as u32,
-                (insets.bottom * plain_h as f32).round() as u32,
-            ],
-            plain_w + extra_w.round().max(0.0) as u32,
-            plain_h + extra_h.round().max(0.0) as u32,
-        )
+        let cut_right = plain_w - part.x - part.width;
+        let cut_bottom = plain_h - part.y - part.height;
+        let borders = [
+            borders[0].saturating_sub(part.x),
+            borders[1].saturating_sub(part.y),
+            borders[2].saturating_sub(cut_right),
+            borders[3].saturating_sub(cut_bottom),
+        ];
+        nine_slice(&plain, borders, width, height)
     } else {
         plain
     };
     Ok((
         Layer {
             image,
-            x: x as i32,
-            y: y as i32,
+            x: x as i32 + part.x as i32,
+            y: y as i32 + part.y as i32,
         },
         face,
         upscaled,
     ))
+}
+
+/// The borders of a nine-slice, each as wide as the picture has room for with a middle left over.
+/// Left, top, right and bottom.
+fn fitted_borders(borders: [u32; 4], width: u32, height: u32) -> [u32; 4] {
+    let left = borders[0].min(width.saturating_sub(1));
+    let top = borders[1].min(height.saturating_sub(1));
+    let right = borders[2].min(width - left - 1);
+    let bottom = borders[3].min(height - top - 1);
+    [left, top, right, bottom]
+}
+
+/// A start and a length, longer where they leave out some of what is between two `borders` of
+/// a picture that is `whole` pixels long.
+fn with_middle(part: (u32, u32), borders: (u32, u32), whole: u32) -> (u32, u32) {
+    let start = part.0.min(borders.0);
+    let end = (part.0 + part.1).max(whole - borders.1);
+    (start, end - start)
 }
 
 /// `image` at `width` x `height` with its four corners as they are, its edges stretched along
@@ -517,10 +585,7 @@ pub fn nine_slice(image: &RgbaImage, borders: [u32; 4], width: u32, height: u32)
     if (width, height) == (own_w, own_h) {
         return image.clone();
     }
-    let left = borders[0].min(own_w.saturating_sub(1));
-    let right = borders[2].min(own_w - left - 1);
-    let top = borders[1].min(own_h.saturating_sub(1));
-    let bottom = borders[3].min(own_h - top - 1);
+    let [left, top, right, bottom] = fitted_borders(borders, own_w, own_h);
     // Columns and rows: (start in the source, length in the source, length in the result).
     let columns = [
         (0, left, left),
@@ -559,4 +624,186 @@ pub fn solid_bounds(image: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
         }
     }
     super::raster::visible_bounds(&solid)
+}
+
+#[cfg(test)]
+mod tests {
+    use image::Rgba;
+
+    use super::super::raster::{flatten, visible_bounds};
+    use super::super::svg::{SvgImage, TEMPLATE_LIMITS};
+    use super::super::test_support::{long_button, round_button};
+    use super::*;
+
+    /// `image` around its face on `canvas`, with the whole picture scaled first.
+    fn from_the_whole_picture(
+        image: &RgbaImage,
+        manifest: &TemplateManifest,
+        canvas: (u32, u32),
+    ) -> RgbaImage {
+        let area = face_area(canvas, 1.0);
+        let (own_w, own_h) = (image.width() as f32, image.height() as f32);
+        let (face_w, face_h) = (manifest.face.w * own_w, manifest.face.h * own_h);
+        let (scale_x, scale_y) = (area.w / face_w, area.h / face_h);
+        let uniform = scale_x.min(scale_y);
+        let (sx, sy) = match manifest.fit {
+            FitMode::Stretch => (scale_x, scale_y),
+            _ => (uniform, uniform),
+        };
+        let more = |room: f32, face: f32| match manifest.fit {
+            FitMode::NineSlice => room - face * uniform,
+            _ => 0.0,
+        };
+        let (more_w, more_h) = (more(area.w, face_w), more(area.h, face_h));
+        let (width, height) = ((own_w * sx).round() as u32, (own_h * sy).round() as u32);
+        let mut whole = resize(image, width, height);
+        if manifest.fit == FitMode::NineSlice {
+            let insets = manifest.insets();
+            let share = |inset: f32, side: u32| (inset * side as f32).round() as u32;
+            whole = nine_slice(
+                &whole,
+                [
+                    share(insets.left, width),
+                    share(insets.top, height),
+                    share(insets.right, width),
+                    share(insets.bottom, height),
+                ],
+                width + more_w.round().max(0.0) as u32,
+                height + more_h.round().max(0.0) as u32,
+            );
+        }
+        let (cx, cy) = area.center();
+        let layer = Layer {
+            image: whole,
+            x: (cx - (face_w * sx + more_w) / 2.0 - manifest.face.x * own_w * sx).round() as i32,
+            y: (cy - (face_h * sy + more_h) / 2.0 - manifest.face.y * own_h * sy).round() as i32,
+        };
+        flatten(canvas, &[layer]).0
+    }
+
+    /// `image` on a clear picture of `side` pixels, with its corner at `at`.
+    fn in_a_clear_picture(image: &RgbaImage, side: u32, at: (i64, i64)) -> RgbaImage {
+        let mut out = RgbaImage::new(side, side);
+        image::imageops::replace(&mut out, image, at.0, at.1);
+        out
+    }
+
+    const FITS: [FitMode; 3] = [FitMode::Contain, FitMode::Stretch, FitMode::NineSlice];
+
+    #[test]
+    fn a_template_is_drawn_as_if_its_whole_picture_were_scaled() {
+        let pictures = [
+            round_button(400, [40, 160, 255]),
+            round_button(44, [40, 160, 255]),
+            long_button(300, 100, [230, 120, 20]),
+            in_a_clear_picture(&long_button(90, 40, [230, 120, 20]), 260, (31, 150)),
+        ];
+        for (index, image) in pictures.iter().enumerate() {
+            for fit in FITS {
+                let mut manifest = suggest_manifest(image);
+                manifest.fit = fit;
+                for canvas in [(184, 188), (46, 47), (420, 100)] {
+                    let drawn = draw_fitted(
+                        &AssetArt::Raster(image.clone()),
+                        &manifest,
+                        face_area(canvas, 1.0),
+                    );
+                    let (layer, _, _) = drawn.expect("drawn");
+                    assert!(
+                        flatten(canvas, &[layer]).0
+                            == from_the_whole_picture(image, &manifest, canvas),
+                        "picture {index}, {fit:?} on {canvas:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_small_button_in_a_large_clear_picture_is_drawn_without_scaling_all_of_it() {
+        // The whole picture would be 17,300 pixels a side: 20 pixels of it are the button.
+        let button = RgbaImage::from_pixel(20, 20, Rgba([200, 40, 40, 255]));
+        let image = in_a_clear_picture(&button, 2000, (1500, 300));
+        let canvas = (184, 188);
+        for fit in FITS {
+            let mut manifest = suggest_manifest(&image);
+            assert_eq!((manifest.face.w, manifest.face.h), (0.01, 0.01));
+            manifest.fit = fit;
+            manifest.check().expect("a manifest the app suggests");
+            let art = AssetArt::Raster(image.clone());
+            let (layer, face, upscaled) =
+                draw_fitted(&art, &manifest, face_area(canvas, 1.0)).expect("drawn");
+            assert!(upscaled);
+            assert!(
+                layer.image.width() < 300 && layer.image.height() < 300,
+                "{fit:?}: {:?}",
+                layer.image.dimensions()
+            );
+            // The button fills its face, in the middle of the canvas.
+            let (x, y, width, height) = solid_bounds(&layer.image).expect("the button");
+            let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
+            assert!(
+                near(width as f32, face.w) && near(height as f32, face.h),
+                "{fit:?}: {width}x{height} for {face:?}"
+            );
+            let middle = (
+                layer.x as f32 + x as f32 + width as f32 / 2.0,
+                layer.y as f32 + y as f32 + height as f32 / 2.0,
+            );
+            assert!(
+                near(middle.0, 92.0) && near(middle.1, 94.0),
+                "{fit:?}: {middle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_picture_that_reaches_too_far_past_its_face_is_refused() {
+        // The same small button, and a color all around it that is almost clear.
+        let mut image = RgbaImage::from_pixel(2000, 2000, Rgba([0, 0, 0, 9]));
+        let button = RgbaImage::from_pixel(20, 20, Rgba([200, 40, 40, 255]));
+        image::imageops::replace(&mut image, &button, 900, 900);
+        let svg = SvgImage::parse(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000"><rect x="900" y="900" width="20" height="20"/></svg>"##,
+            TEMPLATE_LIMITS,
+        )
+        .expect("svg");
+        let manifest = suggest_manifest(&image);
+        for art in [AssetArt::Raster(image), AssetArt::Vector(Box::new(svg))] {
+            for fit in FITS {
+                let manifest = TemplateManifest {
+                    fit,
+                    ..manifest.clone()
+                };
+                let drawn = draw_fitted(&art, &manifest, face_area((184, 188), 1.0));
+                assert!(matches!(drawn, Err(NotPlaced::TooLarge)), "{fit:?}");
+            }
+        }
+        // Borders far from the face leave a middle that is nearly the whole picture.
+        let image = in_a_clear_picture(&button, 2000, (900, 900));
+        let manifest = TemplateManifest {
+            fit: FitMode::NineSlice,
+            nine_slice: Some(Insets {
+                left: 0.01,
+                top: 0.01,
+                right: 0.01,
+                bottom: 0.01,
+            }),
+            ..suggest_manifest(&image)
+        };
+        let drawn = draw_fitted(
+            &AssetArt::Raster(image),
+            &manifest,
+            face_area((400, 100), 1.0),
+        );
+        assert!(matches!(drawn, Err(NotPlaced::TooLarge)));
+    }
+
+    #[test]
+    fn a_clear_picture_draws_nothing() {
+        let art = AssetArt::Raster(RgbaImage::new(40, 40));
+        let manifest = TemplateManifest::whole(Shape::Circle);
+        let (layer, _, _) = draw_fitted(&art, &manifest, face_area((60, 60), 1.0)).expect("drawn");
+        assert_eq!(visible_bounds(&layer.image), None);
+    }
 }

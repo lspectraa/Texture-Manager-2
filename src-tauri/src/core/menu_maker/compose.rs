@@ -33,7 +33,7 @@ use super::settings::Flip;
 use super::svg::{SvgImage, MAX_RENDER_SIDE, SYMBOL_LIMITS};
 use super::symbols::symbol_library;
 use super::template::{
-    bare_face, catalog_slot, place_template, AlignX, AlignY, SlotUse, TemplateManifest,
+    bare_face, catalog_slot, place_template, AlignX, AlignY, NotPlaced, SlotUse, TemplateManifest,
     TemplateSlot,
 };
 use super::text::{draw_label, Fonts, LabelStyle};
@@ -75,6 +75,8 @@ pub enum NoteCode {
     NoFonts,
     /// A PNG template is smaller than the button and was enlarged.
     TemplateUpscaled,
+    /// What a template draws around its face would be larger than any sheet. The button is kept.
+    TemplateTooLarge,
     /// The chosen symbol set has no symbol for the button's meaning; the preset's set was used.
     SymbolSetFallback,
     /// The Menu FX of a part needs too much memory on this button and was left off.
@@ -452,7 +454,15 @@ pub fn compose(
                     quality,
                     scale,
                 )
-                .map_err(|_| missing(&notes, "template", id))?;
+                .map_err(|why| match why {
+                    NotPlaced::Missing => missing(&notes, "template", id),
+                    NotPlaced::TooLarge => Box::new(notes.make(
+                        NoteCode::TemplateTooLarge,
+                        format!("The template's picture reaches so far past its face that it would be more than {MAX_RENDER_SIDE} pixels wide or high on this button, so the button is kept as it is. Make the face larger, or cut the picture down to the button."),
+                        Some(id),
+                    )),
+                    NotPlaced::Failed(err) => not_drawn(&notes, err),
+                })?;
                 if let Some(record) = context.library.record(id) {
                     notes.credit(&record);
                 }

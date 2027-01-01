@@ -705,6 +705,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Vorlage vergrößert",
       help: "Die Vorlage ist in dieser Qualität kleiner als der Button und kann unscharf aussehen. Nutze ein größeres Bild oder ein SVG.",
     },
+    templateTooLarge: {
+      title: "Vorlage zu groß",
+      help: "Der größte Teil des Bildes liegt außerhalb der Fläche des Buttons und würde viel größer als der Button. Der Button hat seine Originalgrafik behalten. Vergrößere die Fläche oder schneide das Bild zu.",
+    },
     symbolSetFallback: {
       title: "Symbol aus einem anderen Satz",
       help: "Der gewählte Satz hat kein Symbol für diesen Button, deshalb wurde eines aus einem anderen Satz verwendet.",

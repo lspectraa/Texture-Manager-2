@@ -614,6 +614,7 @@ export type MenuMakerNoteCode =
   | "fontNotInstalled"
   | "noFonts"
   | "templateUpscaled"
+  | "templateTooLarge"
   | "symbolSetFallback"
   | "styleTooLarge"
   | "patternMissing"

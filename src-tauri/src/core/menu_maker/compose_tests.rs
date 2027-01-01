@@ -314,6 +314,37 @@ fn a_button_is_drawn_for_each_quality_at_that_qualitys_canvas() {
 }
 
 #[test]
+fn a_template_far_larger_than_its_face_is_drawn_or_says_why_not() {
+    let studio = Studio::new("compose-tiny-face");
+    let button = RgbaImage::from_pixel(20, 20, Rgba([200, 40, 40, 255]));
+    let drawn_with = |around: Rgba<u8>| {
+        let mut art = RgbaImage::from_pixel(1000, 1000, around);
+        image::imageops::replace(&mut art, &button, 700, 200);
+        let id = studio.suggested_template(&png_bytes(&art), "small.png");
+        let project = project_of(json!({
+            "global": { "template": { "id": id }, "symbol": { "ref": { "none": true } } }
+        }));
+        (studio.draw(&project, PLAIN), id)
+    };
+    // Clear all around, as a drawing program saves it.
+    let (drawn, _) = drawn_with(Rgba([0, 0, 0, 0]));
+    let drawn = drawn.expect("drawn");
+    let face = bounds_of_color(&drawn.image, [200, 40, 40]).expect("the button");
+    let side = FACE_OF_CANVAS * canvas_of(PLAIN, Quality::Uhd).0 as f32;
+    // Its edge is soft: one pixel of the picture is nine on the canvas.
+    assert!(
+        close(face.2 as f32, side, 8.0) && close(face.3 as f32, side, 8.0),
+        "{face:?} for {side}"
+    );
+    // A color all around it that reaches thousands of pixels out.
+    let (refused, id) = drawn_with(Rgba([0, 0, 0, 9]));
+    let note = refused.err().expect("refused");
+    assert_eq!(note.code, NoteCode::TemplateTooLarge);
+    assert_eq!(note.subject, Some(id));
+    assert!(note.message.contains("Make the face larger"), "{note:?}");
+}
+
+#[test]
 fn a_template_can_have_art_for_a_state_and_a_picture_for_a_quality() {
     let studio = Studio::new("compose-variants");
     let off = studio.template(

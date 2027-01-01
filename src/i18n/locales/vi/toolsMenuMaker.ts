@@ -705,6 +705,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Mẫu bị phóng to",
       help: "Mẫu nhỏ hơn nút ở chất lượng này và có thể trông bị mờ. Hãy dùng hình lớn hơn hoặc một tệp SVG.",
     },
+    templateTooLarge: {
+      title: "Mẫu quá lớn",
+      help: "Phần lớn hình nằm ngoài mặt nút nên sẽ lớn hơn nút rất nhiều. Nút đã giữ hình gốc. Hãy mở rộng mặt nút hoặc cắt bớt hình.",
+    },
     symbolSetFallback: {
       title: "Ký hiệu từ bộ khác",
       help: "Bộ đã chọn không có ký hiệu cho nút này, nên một ký hiệu của bộ khác đã được dùng.",

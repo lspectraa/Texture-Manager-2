@@ -705,6 +705,10 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
       title: "Modèle agrandi",
       help: "Le modèle est plus petit que le bouton à cette qualité et peut paraître flou. Utilisez une image plus grande ou un SVG.",
     },
+    templateTooLarge: {
+      title: "Modèle trop grand",
+      help: "Presque toute l’image se trouve hors de la face du bouton : elle deviendrait bien plus grande que le bouton. Le bouton a gardé son dessin d’origine. Agrandissez la face ou recadrez l’image.",
+    },
     symbolSetFallback: {
       title: "Symbole d’un autre jeu",
       help: "Le jeu choisi n’a pas de symbole pour ce bouton ; celui d’un autre jeu a donc été utilisé.",

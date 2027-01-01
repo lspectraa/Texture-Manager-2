@@ -4,8 +4,7 @@
 //! around a symbol. Colors are kept with plain alpha, as everywhere in the app, and are multiplied
 //! by their alpha only while they are scaled or mixed, so a clear pixel never darkens an edge.
 
-use image::imageops::FilterType;
-use image::{ImageBuffer, Rgba, RgbaImage};
+use image::RgbaImage;
 use resvg::tiny_skia;
 
 use super::Rgb;
@@ -68,48 +67,155 @@ impl BoxF {
     }
 }
 
-type Premultiplied = ImageBuffer<Rgba<f32>, Vec<f32>>;
-
-fn premultiply(image: &RgbaImage) -> Premultiplied {
-    let mut out = Premultiplied::new(image.width(), image.height());
-    for (to, from) in out.pixels_mut().zip(image.pixels()) {
-        let alpha = f32::from(from[3]) / 255.0;
-        to.0 = [
-            f32::from(from[0]) / 255.0 * alpha,
-            f32::from(from[1]) / 255.0 * alpha,
-            f32::from(from[2]) / 255.0 * alpha,
-            alpha,
-        ];
-    }
-    out
+/// A part of a picture, in whole pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
-fn unpremultiply(image: &Premultiplied) -> RgbaImage {
-    let mut out = RgbaImage::new(image.width(), image.height());
-    for (to, from) in out.pixels_mut().zip(image.pixels()) {
-        let alpha = from[3].clamp(0.0, 1.0);
-        if alpha <= 0.0 {
-            continue;
+/// How far the filter of [`resize`] looks to each side, in pixels of the picture that is scaled
+/// up. One that is scaled down is looked at that much farther.
+const FILTER_REACH: f32 = 3.0;
+
+/// The weight of a pixel `distance` pixels away: Lanczos with three lobes.
+fn filter_weight(distance: f32) -> f32 {
+    let sinc = |t: f32| {
+        let angle = t * std::f32::consts::PI;
+        if t == 0.0 {
+            1.0
+        } else {
+            angle.sin() / angle
         }
-        let channel = |value: f32| ((value / alpha).clamp(0.0, 1.0) * 255.0).round() as u8;
-        to.0 = [
-            channel(from[0]),
-            channel(from[1]),
-            channel(from[2]),
-            (alpha * 255.0).round() as u8,
-        ];
+    };
+    if distance.abs() < FILTER_REACH {
+        sinc(distance) * sinc(distance / FILTER_REACH)
+    } else {
+        0.0
     }
-    out
+}
+
+/// What one row or column of a scaled picture is mixed from: the first one it uses, and the
+/// share of each from there on.
+struct Mix {
+    first: usize,
+    shares: Vec<f32>,
+}
+
+/// The mixes of `length` rows or columns from `from` on, of a picture that goes from `own` to
+/// `scaled` of them.
+fn mixes(own: u32, scaled: u32, from: u32, length: u32) -> Vec<Mix> {
+    let ratio = own as f32 / scaled as f32;
+    let spread = ratio.max(1.0);
+    let reach = FILTER_REACH * spread;
+    (from..from + length)
+        .map(|index| {
+            let middle = (index as f32 + 0.5) * ratio;
+            let first = ((middle - reach).floor() as i64).clamp(0, i64::from(own) - 1);
+            let end = ((middle + reach).ceil() as i64).clamp(first + 1, i64::from(own));
+            let mut shares: Vec<f32> = (first..end)
+                .map(|at| filter_weight((at as f32 - (middle - 0.5)) / spread))
+                .collect();
+            let sum: f32 = shares.iter().sum();
+            shares.iter_mut().for_each(|share| *share /= sum);
+            Mix {
+                first: first as usize,
+                shares,
+            }
+        })
+        .collect()
 }
 
 /// `image` at another size. A picture that is already that size is returned as it is.
 pub fn resize(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
     let (width, height) = (width.max(1), height.max(1));
-    if image.dimensions() == (width, height) {
-        return image.clone();
+    let whole = Part {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    resize_part(image, (width, height), whole)
+}
+
+/// `part` of what `image` is at the size `scaled`, without making the rest: the memory it needs
+/// is that of the part, however large the whole picture would be.
+///
+/// The pixels are those of the Lanczos filter of the `image` crate on colors multiplied by their
+/// alpha. That filter makes the whole picture, twice, with 16 bytes for each pixel.
+pub fn resize_part(image: &RgbaImage, scaled: (u32, u32), part: Part) -> RgbaImage {
+    if image.dimensions() == scaled {
+        return image::imageops::crop_imm(image, part.x, part.y, part.width, part.height)
+            .to_image();
     }
-    let scaled = image::imageops::resize(&premultiply(image), width, height, FilterType::Lanczos3);
-    unpremultiply(&scaled)
+    let mut out = RgbaImage::new(part.width, part.height);
+    let (own_width, own_height) = image.dimensions();
+    let rows = mixes(own_height, scaled.1, part.y, part.height);
+    let columns = mixes(own_width, scaled.0, part.x, part.width);
+    let (Some(leftmost), Some(rightmost)) = (columns.first(), columns.last()) else {
+        return out;
+    };
+    // The columns of the picture that are looked at, as one row mixed from several.
+    let left = leftmost.first;
+    let mut line = vec![[0f32; 4]; rightmost.first + rightmost.shares.len() - left];
+    for (out_row, row) in out.chunks_exact_mut(part.width as usize * 4).zip(&rows) {
+        line.fill([0.0; 4]);
+        for (y, share) in (row.first..).zip(&row.shares) {
+            let start = (y * own_width as usize + left) * 4;
+            let pixels = image.as_raw()[start..start + line.len() * 4].chunks_exact(4);
+            for (sum, pixel) in line.iter_mut().zip(pixels) {
+                let alpha = f32::from(pixel[3]) / 255.0;
+                for channel in 0..3 {
+                    sum[channel] += f32::from(pixel[channel]) / 255.0 * alpha * share;
+                }
+                sum[3] += alpha * share;
+            }
+        }
+        for (to, column) in out_row.chunks_exact_mut(4).zip(&columns) {
+            let mut mixed = [0f32; 4];
+            for (pixel, share) in line[column.first - left..].iter().zip(&column.shares) {
+                for channel in 0..4 {
+                    mixed[channel] += pixel[channel] * share;
+                }
+            }
+            let alpha = mixed[3].clamp(0.0, 1.0);
+            if alpha <= 0.0 {
+                continue;
+            }
+            for channel in 0..3 {
+                let value = mixed[channel].clamp(0.0, 1.0) / alpha;
+                to[channel] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+            to[3] = (alpha * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
+/// The part of `image` at the size `scaled` outside which every pixel is clear. `None` when the
+/// whole picture is.
+pub fn visible_part(image: &RgbaImage, scaled: (u32, u32)) -> Option<Part> {
+    let (left, top, width, height) = visible_bounds(image)?;
+    // Each edge is as far out as the filter spreads a pixel, and one more for rounding.
+    let span = |own: u32, scaled: u32, from: u32, length: u32| {
+        let ratio = own as f32 / scaled as f32;
+        let reach = FILTER_REACH * ratio.max(1.0);
+        let start = ((from as f32 - reach) / ratio).floor() - 1.0;
+        let end = ((from + length) as f32 + reach) / ratio;
+        let start = (start.max(0.0) as u32).min(scaled - 1);
+        let end = ((end.ceil() + 1.0) as u32).clamp(start + 1, scaled);
+        (start, end - start)
+    };
+    let (x, width) = span(image.width(), scaled.0, left, width);
+    let (y, height) = span(image.height(), scaled.1, top, height);
+    Some(Part {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 /// The box around every pixel that is not fully clear: left, top, width, height.
@@ -358,6 +464,9 @@ pub fn rgba_of(pixmap: &tiny_skia::Pixmap) -> RgbaImage {
 
 #[cfg(test)]
 mod tests {
+    use image::imageops::FilterType;
+    use image::{Rgba, Rgba32FImage};
+
     use super::*;
 
     fn solid(width: u32, height: u32, color: [u8; 4]) -> RgbaImage {
@@ -387,6 +496,85 @@ mod tests {
         assert_eq!(small.get_pixel(5, 5).0, [255, 255, 255, 255]);
         // The same size is the same picture.
         assert_eq!(resize(&image, 40, 40), image);
+    }
+
+    /// The whole picture through the filter of the `image` crate.
+    fn scaled_whole(image: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+        let premultiplied = Rgba32FImage::from_fn(image.width(), image.height(), |x, y| {
+            let pixel = image.get_pixel(x, y);
+            let alpha = f32::from(pixel[3]) / 255.0;
+            let channel = |value: u8| f32::from(value) / 255.0 * alpha;
+            Rgba([
+                channel(pixel[0]),
+                channel(pixel[1]),
+                channel(pixel[2]),
+                alpha,
+            ])
+        });
+        let scaled = image::imageops::resize(&premultiplied, width, height, FilterType::Lanczos3);
+        RgbaImage::from_fn(width, height, |x, y| {
+            let pixel = scaled.get_pixel(x, y);
+            let alpha = pixel[3].clamp(0.0, 1.0);
+            if alpha <= 0.0 {
+                return Rgba([0; 4]);
+            }
+            let channel = |value: f32| ((value / alpha).clamp(0.0, 1.0) * 255.0).round() as u8;
+            Rgba([
+                channel(pixel[0]),
+                channel(pixel[1]),
+                channel(pixel[2]),
+                (alpha * 255.0).round() as u8,
+            ])
+        })
+    }
+
+    #[test]
+    fn a_part_of_a_scaled_picture_has_the_pixels_of_the_whole_one() {
+        // Colors and alphas all over the range, in a box with clear pixels around it.
+        let mut image = RgbaImage::new(61, 47);
+        for y in 9..30 {
+            for x in 14..50 {
+                let value = (x * 37 + y * 101) % 256;
+                let pixel = [value, (value * 7) % 256, 255 - value, (x * y * 13) % 256];
+                image.put_pixel(x, y, Rgba(pixel.map(|channel| channel as u8)));
+            }
+        }
+        for scaled in [
+            (61, 47),
+            (20, 15),
+            (61, 90),
+            (300, 47),
+            (233, 181),
+            (7, 400),
+            (1, 1),
+        ] {
+            // At its own size a picture is left as it is.
+            let whole = if scaled == image.dimensions() {
+                image.clone()
+            } else {
+                scaled_whole(&image, scaled.0, scaled.1)
+            };
+            assert_eq!(resize(&image, scaled.0, scaled.1), whole, "{scaled:?}");
+            let part = visible_part(&image, scaled).expect("something to see");
+            let cut = image::imageops::crop_imm(&whole, part.x, part.y, part.width, part.height);
+            assert_eq!(
+                resize_part(&image, scaled, part),
+                cut.to_image(),
+                "{scaled:?} {part:?}"
+            );
+            // Nothing that can be seen is left out, and not much is made that cannot.
+            let (x, y, width, height) = visible_bounds(&whole).expect("something to see");
+            assert!(
+                x >= part.x
+                    && y >= part.y
+                    && x + width <= part.x + part.width
+                    && y + height <= part.y + part.height,
+                "{scaled:?} {part:?}"
+            );
+        }
+        let large = visible_part(&image, (6100, 4700)).expect("something to see");
+        assert!(large.width <= 4300 && large.height <= 2800, "{large:?}");
+        assert_eq!(visible_part(&RgbaImage::new(5, 5), (50, 50)), None);
     }
 
     #[test]
