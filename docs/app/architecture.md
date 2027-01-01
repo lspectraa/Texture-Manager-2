@@ -58,7 +58,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | `operation-progress` | `OperationProgress` | Batch operation progress overlay |
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
-| `menu-maker-progress` | `MenuMakerGenerateProgress` | Sheets done of a Menu Maker run (no listener yet: the engine has no panel) |
+| `menu-maker-progress` | `MenuMakerGenerateProgress` | Sheets done of a Menu Maker run, shown in its Generate window |
 
 `operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
 
@@ -377,11 +377,11 @@ flowchart LR
 
 ---
 
-## 11. Menu Maker Engine (Desktop-Only, no panel yet)
+## 11. Menu Maker (Desktop-Only)
 
-Menu Maker makes a pack's menu buttons: a **template** the user supplies, a **symbol** or a label put on it, and layer effects on each (**Menu FX**). tm2-026 built the engine, its commands and its TypeScript types. There is no panel and no nav id yet; the UI is a later phase.
+Menu Maker makes a pack's menu buttons: a **template** the user supplies, a **symbol** or a label put on it, and layer effects on each (**Menu FX**). tm2-026 built the engine, its commands, its TypeScript types and the screen (nav id `menuMaker`, Design section of the dock, read when it is opened).
 
-- **Files**: `src-tauri/src/core/menu_maker/` (engine), `src-tauri/src/menu_maker_commands.rs` (commands), `src/domain/menuMaker.ts` (types), `src/services/tauriMenuMaker.ts` (one wrapper per command), `src-tauri/resources/menu-maker/` (data built into the program), `scripts/menu-maker/vendor-icons.mjs` (vendors the symbol sets).
+- **Files**: `src-tauri/src/core/menu_maker/` (engine), `src-tauri/src/menu_maker_commands.rs` (commands), `src/domain/menuMaker.ts` (types), `src/services/tauriMenuMaker.ts` (one wrapper per command), `src-tauri/resources/menu-maker/` (data built into the program), `scripts/menu-maker/vendor-icons.mjs` (vendors the symbol sets). The screen: `src/components/tools/MenuMakerToolPanel.tsx`, `src/components/tools/menuMaker/`, `src/domain/menuMakerScopes.ts`, `src/styles/tool-page-menu-maker.css`.
 - **Desktop only** ([[004-menu-maker-desktop-only-engine]]): the module and resvg are compiled for desktop targets. Commands are dedicated invokes ([[003-batch-vs-dedicated-invokes]]).
 - **Words**: what goes on a template is a *symbol*. The sets they come from are third-party icon sets and keep their names and their folder (`resources/menu-maker/icons/<set>/`). The Icon Editor and Icon FX (the player's icons) are another thing. Files written when symbols were still called icons are read: the `icon` key of a layer and of `menuFx`, the `iconOnly` mode, six kind ids, a template's `icon` slots, a library record of kind `icon`.
 
@@ -393,7 +393,7 @@ Menu Maker makes a pack's menu buttons: a **template** the user supplies, a **sy
 | `resources/menu-maker/preset-symbols.json` | What each button means and the symbol of each set for that meaning. Sprite, then kind, then family: every sprite has a preset symbol. `match` says how sure a meaning's symbols are (`strong`, `fair`, `weak`) |
 | `resources/menu-maker/icons/` | Five sets, each SVG and license file unchanged: Phosphor (Fill, MIT), Lucide (ISC), Tabler (MIT), Font Awesome Free (CC BY 4.0), game-icons.net (CC BY 3.0). `manifest.json` has one record per symbol (source, license, author, SHA-256); `sources.json` pins each set by version and archive hash; `extras.json` names symbols to bundle beyond the presets. Written by `node scripts/menu-maker/vendor-icons.mjs` |
 
-`build.rs` puts every file of `icons/` into the program (`ICON_FILES`), so a symbol never depends on a path at run time.
+`build.rs` puts every file of `icons/` into the program (`ICON_FILES`), so a symbol never depends on a path at run time. The About page names the five sets with license and author from the same `sources.json` (`src/config/menuMakerSymbolSets.ts`), on the desktop only.
 
 ### Settings and layers
 
@@ -409,6 +409,18 @@ A project (`project.rs`) is one JSON file with a `schema` number. Every layer ho
 - `source.rs`: a project starts from the game's own sheets (the detected install, or a resources folder the user names) or from a pack folder. `geode.rs` finds the sheets of Geode and its mods the way Geode Sprites does and gives each frame the family `geode` and a kind per base type.
 - `generate.rs`: for every source sheet with a button to generate, split in memory, draw, repack with `merge_plist_from_memory_keeping`, write. Other sprites go back pixel for pixel. The pack goes to `{root}/menu-maker/output/<project id>-<stamp>` or a folder the user names that is new, empty or an earlier output of the same project; the source, the game install, the mods' folders and the app's own Menu Maker folders are refused. A cancelled or failed run removes the folder it made.
 - `credits.rs`: every pack gets `CREDITS.txt` (sets, authors, licenses with full texts, the user's art, notices) and `menu-maker-provenance.json` (one record per generated sprite with its parts and output hashes). Neither holds a local path.
+
+### The screen
+
+One screen, no steps. `studio.tsx` holds the open project, the selection, undo and redo, and the answers of the engine; the other files of `components/tools/menuMaker/` draw parts of it.
+
+- **Scopes** (`ScopeTree.tsx`): All Buttons, the user's groups, then families and their kinds. A row shows how many settings are made at it and how many buttons inside have settings of their own. Buttons picked in the grid (`PreviewPane.tsx`) become the scope the inspector edits.
+- **Where a setting comes from** (`menuMakerScopes.ts`, `Inspector.tsx`): what is set at the scope is read from the project's layer. What the buttons of the scope inherit, from which layer, whether they differ ("Mixed") and how many get the setting from a stronger scope is summed up from `menu_maker_resolve`, asked again 140 ms after the last change. The screen does not work out precedence itself. A setting that is set here is shown at once, before the engine answers.
+- **Menu FX** (`MenuFxSection.tsx`): Template or Symbol, each its own stack, with the effect editors of Mass FX. Ticking an effect sets it here, unticking sets "none" here, Reset removes what is said here, and changing an inherited effect copies it here first.
+- **Windows** over the screen: projects and presets, source and Geode mods, library (templates, the user's symbols, artwork, with who made each), symbol picker, font picker, saved styles, generate (progress, cancel, notes, open folder), credits.
+- **Texts**: `messages.ts` gives an engine note its text by its `code` and an engine refusal by its sentence (`MENU_MAKER_ERROR_KEYS`, checked against the Rust source by `messages.test.ts`). The screen says "symbols", never "icons", in every language; the same test enforces it.
+- **Original art**: `menu_maker_original_sprites` cuts buttons out of the source's sheets for "Compare with original". The engine keeps the last two decoded sheets and lets go of them when the screen sends an empty list (it does when it closes).
+- **In a browser** there is no engine and the screen says so. A development build opened with `?menuMakerMock` reads a stand-in engine (`src/dev/menuMakerMock/`, through `src/services/menuMakerDevMock.ts`): the real catalog and symbol sets, a sample library, pictures drawn in code. It is not in a production build and is never asked for inside the app; `menuMakerDevMock.test.ts` holds both. The Playwright specs in `e2e/` use it ([[run-test-lint]]).
 
 ### Canvas (shared with Splitter, Merger, Porter, Upscaler, Mass FX)
 

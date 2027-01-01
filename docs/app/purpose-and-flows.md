@@ -9,27 +9,27 @@ Stack: Tauri 2 · React 19 · TypeScript · Vite · Rust. Version lives in root 
 - Creators editing GD / Geode texture assets on Windows, macOS, or Android.
 - Devs: see [[run-test-lint]].
 
-## Tools (11 desktop / 9 Android)
+## Tools (14 desktop / 11 Android)
 
 Nav source of truth: `src/config/toolNavigation.ts`.
 
 | Section | Tools |
 | --- | --- |
-| Design | Icon Editor (featured), Glow Maker, Geode Sprites, Menu Recolor, Particle Editor |
+| Design | Icon Editor (featured), Glow Maker, Geode Sprites, Menu Recolor, Menu Maker, Particle Editor |
 | Sheets | Splitter, Merger, Porter, Upscaler |
-| Batch | Randomizer, Converter, Texture Pack Installer |
+| Batch | Randomizer, Mass FX, Converter, Texture Pack Installer |
 
 Display names only: Geode Sprites is tool id `geodeButtons`, Converter is `convertToNewVersion`.
 
-Desktop-only (omitted on mobile shell): **Upscaler** (Vulkan sidecars), **Converter** (game `Resources`). See [[001-desktop-only-tools]].
+Desktop-only (omitted on mobile shell): **Upscaler** (Vulkan sidecars), **Converter** (game `Resources`), **Menu Maker** (its engine is not built for Android). See [[001-desktop-only-tools]] and [[004-menu-maker-desktop-only-engine]].
 
 ## Core user flows
 
 1. **First run** — language, theme, (Android) All files access, Geometry Dash / Geode path. Mobile requires onboarding version 2; desktop version 1.
 2. **Home → tool** — desktop Path home (hover previews, one click enters) or bottom dock; on Android, stacked Path cards (the gear opens Settings). Set folders, then run.
-3. **Self-contained tools** — Icon Editor, Particle Editor, Pack Installer use dedicated Tauri invokes (not the shared operation rail). Geode Sprites is hybrid: panel owns preview/index; generation still uses shared Run → `run_operation`.
+3. **Self-contained tools** — Icon Editor, Particle Editor, Pack Installer, Menu Maker use dedicated Tauri invokes (not the shared operation rail). Geode Sprites is hybrid: panel owns preview/index; generation still uses shared Run → `run_operation`.
 4. **Batch operation** — App builds the request → `run_operation` → progress overlay → report rail (issues CSV; Android can zip-export output). Porter’s operation kind is `porterSplitter`, not `porter`.
-5. **Settings / About** — theme, language, concurrency, GD path, backgrounds, updates. About is a tool page on both shells (Android: Settings → About; PC: Home → About). The PC copyright dialog (Home → copyright) is separate. Both use `AboutContent`.
+5. **Settings / About** — theme, language, concurrency, GD path, backgrounds, updates. About is a tool page on both shells (Android: Settings → About; PC: Home → About). The PC copyright dialog (Home → copyright) is separate. Both use `AboutContent`, which on the desktop also names Menu Maker's five symbol sets and their licenses.
 6. **Updates** — desktop Tauri updater + `latest.json`; Android APK + `android-latest.json`.
 
 ## Platform notes

@@ -24,9 +24,13 @@ We chose option 2. `core::menu_maker` is `#[cfg(desktop)]`, and resvg is a depen
 - `src-tauri/src/lib.rs` (`MenuMakerSession`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src-tauri/Cargo.toml` (`resvg`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src/services/tauriMenuMaker.ts` (`ask`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/config/toolNavigation.ts` (`DESKTOP_ONLY_TOOLS`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/components/tools/MenuMakerToolPanel.tsx` (`MenuMakerToolPanel`) — `ADR-004: desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/services/menuMakerPickers.ts` (file header) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/components/AboutContent.tsx` (the symbol sets section) — `ADR-004: Menu Maker and its symbol sets are in the desktop app only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 
 ## Consequences
 
 - Good: the Android app does not grow by resvg and its text stack, and a phone build cannot reach half an engine.
-- Bad / follow-up: the Android target cannot be compiled on every development machine (it needs the NDK), so the phone path is easy to break unseen. The panel that comes later must hide Menu Maker on Android as ADR 001 does for its two tools, and add `menuMaker` to `DESKTOP_ONLY_TOOLS`.
+- Bad / follow-up: the Android target cannot be compiled on every development machine (it needs the NDK), so the phone path is easy to break unseen. The panel hides Menu Maker on Android as ADR 001 does for its two tools: `menuMaker` is in `DESKTOP_ONLY_TOOLS`, and the About page leaves the symbol sets out there.
 - What the next agent should not redo: do not add a `menu_maker_*` command without its entry in the `desktop_only!` list of `menu_maker_commands.rs`; the Android build fails to find the command otherwise.
