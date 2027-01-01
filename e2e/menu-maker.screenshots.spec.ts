@@ -416,7 +416,7 @@ test.describe("Menu Maker screenshots", () => {
         await scopeRow(page, "family:main").click();
         await tile(page, "GJ_playBtn_001.png").click();
         await typeNumber(page, "template.hue", 120);
-        await setting(page, "template.tint").locator(".tm-mm-link").first().waitFor();
+        await setting(page, "template.hue").and(page.locator('[data-provenance="set"]')).waitFor({ timeout: 5000 });
         await showTemplateColors(page);
         await shot(page, `${number}-${code}-template-colors-1280x800`);
       });
