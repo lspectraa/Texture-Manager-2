@@ -283,13 +283,15 @@ fn mode_word(button: &ResolvedButton) -> String {
         .unwrap_or_default()
 }
 
-/// Generates one sheet into the folder `out`. `Ok(None)` when none of its buttons could be drawn:
-/// the sheet is not written, and the notes say why.
+/// Generates one sheet into the folder of the new pack. `Ok(None)` when none of its buttons could
+/// be drawn: the sheet is not written, and the notes say why. `max_pixels` is the most its drawn
+/// buttons may have together.
 fn generate_sheet(
     context: &ComposeContext,
     job: &Job,
-    out: &Path,
+    staging: &Staging,
     cancel: &AtomicBool,
+    max_pixels: u64,
 ) -> Result<(Option<SheetOutcome>, Vec<Note>), AppError> {
     let split = split_sheet_candidate_memory(
         &job.candidate,
@@ -324,7 +326,7 @@ fn generate_sheet(
     // The drawn buttons are all kept until the sheet is packed, so they are counted while they are
     // drawn: nothing more is drawn once they are more than a sheet may have.
     let pixels = AtomicU64::new(0);
-    let too_many = || pixels.load(Ordering::Relaxed) > MAX_STYLED_SHEET_PIXELS;
+    let too_many = || pixels.load(Ordering::Relaxed) > max_pixels;
     let drawn: Vec<DrawnButton> = targets
         .into_par_iter()
         .map(|(name, button, canvas)| {
@@ -425,7 +427,7 @@ fn generate_sheet(
         return Err(AppError::Cancelled);
     }
     save_sheet(
-        &out.join(&job.folder),
+        &staging.pack_dir_for(&job.files())?.join(&job.folder),
         &job.candidate.stem,
         &plist_root,
         &atlas,
@@ -698,6 +700,16 @@ pub fn generate(
     request: &GenerateRequest,
     on_progress: &(dyn Fn(GenerateProgress) + Sync),
 ) -> Result<GenerateReport, AppError> {
+    generate_within(env, request, on_progress, MAX_STYLED_SHEET_PIXELS)
+}
+
+/// [`generate`] with the most pixels the drawn buttons of a sheet may have together.
+pub(super) fn generate_within(
+    env: &GenerateEnv,
+    request: &GenerateRequest,
+    on_progress: &(dyn Fn(GenerateProgress) + Sync),
+    max_sheet_pixels: u64,
+) -> Result<GenerateReport, AppError> {
     let started = Instant::now();
     let project = &request.project;
     project.check()?;
@@ -722,10 +734,9 @@ pub fn generate(
         .flat_map(|(_, job)| job.files())
         .chain(own_files.clone())
         .collect();
-    earlier.check_room(&out, &planned)?;
+    earlier.check_room(&planned)?;
     // Dropped on every way out of here that is not the end: the folder is as it was then.
     let staging = Staging::begin(&out)?;
-    let pack_dir = staging.pack_dir();
 
     let library = Library::open(env.game_files_root);
     let context = ComposeContext {
@@ -736,7 +747,7 @@ pub fn generate(
     let total = jobs.len();
     let done = std::sync::atomic::AtomicUsize::new(0);
     let results = run_sheet_jobs(jobs, SHEETS_AT_ONCE, env.cancel, |job| {
-        let result = generate_sheet(&context, &job, &pack_dir, env.cancel);
+        let result = generate_sheet(&context, &job, &staging, env.cancel, max_sheet_pixels);
         on_progress(GenerateProgress {
             sheets_done: done.fetch_add(1, Ordering::Relaxed) + 1,
             sheets_total: total,
@@ -812,6 +823,7 @@ pub fn generate(
         kept,
         notes: &notes,
     };
+    let pack_dir = staging.pack_dir_for(&own_files)?;
     write_whole(
         &pack_dir.join(CREDITS_FILE),
         credits_text(&facts, &library).as_bytes(),
@@ -834,9 +846,7 @@ pub fn generate(
     if env.cancel.load(Ordering::Relaxed) {
         return Err(AppError::Cancelled);
     }
-    // Looked at again: a file can have been changed while the sheets were drawn.
-    let earlier = EarlierPack::in_folder(&out, &project.id)?;
-    staging.publish(&earlier, &files)?;
+    staging.publish(&project.id, &files)?;
 
     Ok(GenerateReport {
         output_dir: out.to_string_lossy().to_string(),

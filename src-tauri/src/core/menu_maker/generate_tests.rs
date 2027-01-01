@@ -15,8 +15,8 @@ use super::catalog::{catalog, ButtonState, Shape};
 use super::compose::{Note, NoteCode, NoteLevel};
 use super::credits::{CREDITS_FILE, PROVENANCE_FILE};
 use super::generate::{
-    credits_preview, generate, CreditsPreview, GenerateEnv, GenerateReport, GenerateRequest,
-    OUTPUT_DIR,
+    credits_preview, generate, generate_within, CreditsPreview, GenerateEnv, GenerateReport,
+    GenerateRequest, OUTPUT_DIR,
 };
 use super::library::{AssetKind, AssetOrigin};
 use super::project::{Project, MENU_MAKER_DIR};
@@ -29,6 +29,7 @@ use super::test_support::{
 use super::text::system_fonts;
 use super::Quality;
 use crate::core::errors::AppError;
+use crate::core::mass_fx::memory::STYLE_TOO_LARGE_MESSAGE;
 
 const INFO: &str = "GJ_infoBtn_001.png";
 const DELETE: &str = "GJ_deleteBtn_001.png";
@@ -812,6 +813,127 @@ fn a_file_of_the_users_is_never_replaced_by_a_new_pack() {
     let message = message_of(result);
     assert!(message.contains("were added or changed"), "{message}");
     assert_eq!(snapshot(&out), before);
+}
+
+#[test]
+fn an_earlier_pack_in_the_folder_of_an_interrupted_run_is_kept() {
+    let studio = Studio::new("generate-recovery");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let out = studio.dir.path().join("chosen");
+    let mut request = request(disc_project(&studio, &dir, json!({})));
+    request.output_dir = Some(out.to_string_lossy().to_string());
+    run(&studio, &request).expect("the earlier pack");
+
+    // A swap that stopped, or could not be undone: one sheet is in the hidden folder, and the
+    // provenance file is in its place.
+    let sheet = format!("{SHEET}-hd.png");
+    let hidden = out.join(".tm2-menu-maker-1-0.partial");
+    fs::create_dir_all(hidden.join("new")).unwrap();
+    fs::create_dir_all(hidden.join("replaced")).unwrap();
+    fs::write(hidden.join("lock"), "").unwrap();
+    let kept = hidden.join("replaced").join(&sheet);
+    fs::rename(out.join(&sheet), &kept).unwrap();
+    let before = snapshot(&out);
+    let message = message_of(run(&studio, &request));
+    assert!(message.contains("files of your earlier pack"), "{message}");
+    let named = hidden.join("replaced").to_string_lossy().to_string();
+    assert!(message.contains(&named), "{message}");
+    assert_eq!(snapshot(&out), before);
+
+    // Put back by hand, it is the earlier pack again, and the next run replaces it.
+    fs::rename(&kept, out.join(&sheet)).unwrap();
+    run(&studio, &request).expect("the next run");
+    assert!(!hidden.exists());
+    assert!(out.join(&sheet).is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_becomes_a_link_while_the_sheets_are_drawn_is_not_followed() {
+    let studio = Studio::new("generate-late-link");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let mods = geode_source(&studio);
+    let out = studio.dir.path().join("chosen");
+    let theirs = studio.dir.path().join("theirs");
+    let mut request = request(disc_project(
+        &studio,
+        &dir,
+        json!({ "geode": { "enabled": true, "dir": mods.to_string_lossy() } }),
+    ));
+    request.output_dir = Some(out.to_string_lossy().to_string());
+
+    let mut without_mods = request.clone();
+    without_mods.project.geode.enabled = false;
+
+    // Once where the earlier pack has no such folder, and once with its own folder moved away and
+    // put behind the link, so that every file in it is as it was written.
+    for moved in [false, true] {
+        let folder = out.join("geode.loader");
+        if moved {
+            fs::remove_file(&folder).unwrap();
+            fs::remove_dir_all(&theirs).unwrap();
+            run(&studio, &request).expect("with the mods");
+        } else {
+            run(&studio, &without_mods).expect("without the mods");
+            fs::create_dir_all(&theirs).unwrap();
+            fs::write(theirs.join("mine.png"), "mine").unwrap();
+        }
+        let before: Vec<Vec<u8>> = [&out, &theirs]
+            .into_iter()
+            .filter(|dir| dir.exists())
+            .flat_map(|dir| snapshot(dir).into_values())
+            .collect();
+        let once = std::sync::Once::new();
+        let go_on = AtomicBool::new(false);
+        let result = run_with(&studio, &request, &go_on, &|| {
+            once.call_once(|| {
+                if moved {
+                    fs::rename(&folder, &theirs).expect("moved away");
+                }
+                std::os::unix::fs::symlink(&theirs, &folder).expect("link");
+            });
+        });
+        let message = message_of(result);
+        assert!(message.contains("a link is in the way"), "{message}");
+        assert!(folder.is_symlink());
+        let theirs_now = if moved {
+            vec!["BlankSheet-uhd.plist", "BlankSheet-uhd.png"]
+        } else {
+            vec!["mine.png"]
+        };
+        assert_eq!(files_in(&theirs), theirs_now);
+        // Every file is as it was, in one of the two folders.
+        fs::remove_file(&folder).unwrap();
+        let mut now: Vec<Vec<u8>> = [&out, &theirs]
+            .into_iter()
+            .flat_map(|dir| snapshot(dir).into_values())
+            .collect();
+        let mut before = before;
+        before.sort();
+        now.sort();
+        assert!(now == before, "a file is gone, new or changed");
+        std::os::unix::fs::symlink(&theirs, &folder).unwrap();
+    }
+}
+
+#[test]
+fn a_sheet_with_too_many_drawn_pixels_stops_the_run_and_says_why() {
+    let studio = Studio::new("generate-too-large");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let out = studio.dir.path().join("chosen");
+    let mut request = request(disc_project(&studio, &dir, json!({})));
+    request.output_dir = Some(out.to_string_lossy().to_string());
+    let cancel = AtomicBool::new(false);
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel: &cancel,
+    };
+    let message = message_of(generate_within(&env, &request, &|_| {}, 1));
+    assert!(message.contains(STYLE_TOO_LARGE_MESSAGE), "{message}");
+    assert!(!message.contains("Cancelled"), "{message}");
+    assert!(!out.exists());
 }
 
 #[test]
