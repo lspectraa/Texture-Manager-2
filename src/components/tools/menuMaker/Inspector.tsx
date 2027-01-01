@@ -33,6 +33,7 @@ import { MenuFxSection } from "./MenuFxSection";
 import {
   ColorField,
   ColorSetting,
+  HueSetting,
   MixedSelect,
   NumberSetting,
   SelectSetting,
@@ -43,6 +44,7 @@ import {
   symbolSetLabel,
 } from "./parts";
 import { useMenuMaker } from "./studio";
+import { templateHueBase, useAssetColor } from "./templateColor";
 import { AssetThumb, BundledSymbol } from "./thumbs";
 
 export type InspectorTab = "template" | "symbol" | "label" | "menuFx";
@@ -63,18 +65,17 @@ const DEFAULTS = {
   labelWeight: 700,
 } as const;
 /**
- * The sliders of a template's colors, in the order the engine applies them after the tint
- * (`raster.rs`). `factor` is what the slider shows for 1 of the engine's unit.
+ * The sliders of a template's colors below its hue, in the order the engine applies them after
+ * the tint (`raster.rs`). `factor` is what the slider shows for 1 of the engine's unit.
  */
 const TEMPLATE_COLOR_SLIDERS: readonly {
-  key: "hue" | "saturation" | "brightness";
+  key: "saturation" | "brightness";
   min: number;
   max: number;
-  unit: "degrees" | "percent";
+  unit: "percent";
   factor: number;
   read: (button: MenuMakerResolvedButton) => MenuMakerResolved<number>;
 }[] = [
-  { key: "hue", min: -180, max: 180, unit: "degrees", factor: 1, read: (button) => button.templateHue },
   {
     key: "saturation",
     min: -100,
@@ -92,6 +93,9 @@ const TEMPLATE_COLOR_SLIDERS: readonly {
     read: (button) => button.templateBrightness,
   },
 ];
+/** The library picture the colors of a template change: the template, or the artwork in its place. */
+const colored = (button: MenuMakerResolvedButton): string | null =>
+  button.mode.value === "customArt" ? button.art.value : button.template.value;
 /** What "Add outline" and "Add shadow" start with, in fractions of the letter height. */
 const NEW_STROKE: MenuMakerLabelStroke = { color: "#000000", width: 0.08 };
 const NEW_SHADOW: MenuMakerLabelShadow = { color: "#000000", opacity: 0.5, offset: [0, 0.06], blur: 0.05 };
@@ -236,6 +240,11 @@ function TemplateTab() {
   const art = provenance<string>(["art"], (button) => button.art);
   const wantsArt = mode.value === "customArt" || art.local.kind !== "inherit" || art.value !== null;
   const tint = provenance<string>(["template", "tint"], (button) => button.templateTint);
+  // The hue's track is painted with the template of the first button that has one.
+  const drawn = members.find((entry) => colored(entry) !== null);
+  const hueBase = templateHueBase(useAssetColor(drawn ? colored(drawn) : null), tint.value);
+  const saturation = provenance<number>(["template", "saturation"], (button) => button.templateSaturation);
+  const brightness = provenance<number>(["template", "brightness"], (button) => button.templateBrightness);
   // A symbol alone has no template to color. At a scope that stronger ones give another mode, its
   // colors still reach their buttons.
   const symbolsAlone = mode.value === "symbolOnly" && mode.overriddenBy.length === 0;
@@ -397,6 +406,14 @@ function TemplateTab() {
             // Offered where there is a tint to take away, not where no scope gives one.
             allowNone={tint.mixed || tint.value !== null}
             noneLabel={t("menuMaker.template.tintNone")}
+          />
+          <HueSetting
+            label={t("menuMaker.template.hue")}
+            path={["template", "hue"]}
+            provenance={provenance<number>(["template", "hue"], (button) => button.templateHue)}
+            base={hueBase}
+            saturation={saturation.value ?? 0}
+            brightness={brightness.value ?? 0}
           />
           {TEMPLATE_COLOR_SLIDERS.map((slider) => (
             <NumberSetting

@@ -78,6 +78,8 @@ type HsvSliderRowProps = {
   value: number;
   trackStyle: CSSProperties;
   disabled?: boolean;
+  /** See `LiveHsvSlider`. */
+  mixed?: string;
   onChange: (value: number) => void;
   onReset: () => void;
 };
@@ -116,6 +118,11 @@ type LiveHsvSliderProps = {
   signed?: boolean;
   trackStyle: CSSProperties;
   disabled?: boolean;
+  /**
+   * Set while the slider stands for several things that have different values (Menu Maker): the
+   * word to show instead of a number. The track then has no thumb.
+   */
+  mixed?: string;
   onChange: (value: number) => void;
   onReset: () => void;
 };
@@ -136,6 +143,7 @@ export function LiveHsvSlider({
   signed = true,
   trackStyle,
   disabled = false,
+  mixed,
   onChange,
   onReset,
 }: LiveHsvSliderProps) {
@@ -149,7 +157,7 @@ export function LiveHsvSlider({
   const roundToStep = (next: number): number => Number((Math.round(next / step) * step).toFixed(decimals));
   const safe = Number.isFinite(value) ? clamp(value) : clamp(0);
   const pct = max > min ? ((safe - min) / (max - min)) * 100 : 50;
-  const readout = formatHsvReadout(safe, scale, unit, signed);
+  const readout = mixed ?? formatHsvReadout(safe, scale, unit, signed);
   const style = { ...trackStyle, "--p": `${pct.toFixed(2)}%` } as CSSProperties;
 
   const commit = () => {
@@ -183,7 +191,10 @@ export function LiveHsvSlider({
   };
 
   return (
-    <div className={`tm-sld-c tm-sld-hsv${disabled ? " is-disabled" : ""}`} style={style}>
+    <div
+      className={`tm-sld-c tm-sld-hsv${disabled ? " is-disabled" : ""}${mixed === undefined ? "" : " is-mixed"}`}
+      style={style}
+    >
       <span className="tm-sld-lab" id={labelId}>
         {label}
       </span>
@@ -193,6 +204,7 @@ export function LiveHsvSlider({
           inputMode="decimal"
           aria-labelledby={labelId}
           value={draft ?? readout}
+          style={mixed === undefined ? undefined : { width: `${mixed.length + 2}ch` }}
           disabled={disabled}
           onFocus={(event) => {
             // Select synchronously: a deferred select() can land after Enter blurred the field and refocus it.
@@ -273,6 +285,7 @@ export function HsvSliderRow(props: HsvSliderRowProps) {
       unit={unit}
       trackStyle={props.trackStyle}
       disabled={props.disabled}
+      mixed={props.mixed}
       onChange={props.onChange}
       onReset={props.onReset}
     />

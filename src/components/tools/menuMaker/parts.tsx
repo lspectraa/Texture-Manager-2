@@ -18,6 +18,13 @@ import {
 import { ColorInspector } from "../../colorPicker/ColorInspector";
 import { ColorTrigger } from "../../colorPicker/ColorTrigger";
 import { useColorPicker } from "../../colorPicker/useColorPicker";
+import {
+  applyHsvDeltaToRgb,
+  buildHsvTrackGradient,
+  HsvSliderRow,
+  sliderTrackStyle,
+  type RgbColor,
+} from "../hsvSlider";
 import { ToolSelectField } from "../layout";
 import { FxSlider, type FxUnit } from "../massFx/FxControls";
 export { MenuMakerDialog } from "./MenuMakerDialog";
@@ -281,6 +288,46 @@ export function NumberSetting({
         unit={unit}
         defaultValue={Math.round(fallback * factor)}
         onChange={(next) => studio.edit(path, next / factor, true)}
+      />
+    </SettingRow>
+  );
+}
+
+/** How far a hue turns each way, in degrees: the whole wheel. */
+const HUE_TURN = 180;
+
+type HueSettingProps = Pick<NumberSettingProps, "label" | "path" | "provenance"> & {
+  /** The color the hue is turned of, and the other changes of it: what the track is painted with. */
+  base: RgbColor;
+  saturation: number;
+  brightness: number;
+};
+
+/**
+ * The hue of a template: the colored slider of Geode Sprites and Menu Recolor. Its track shows
+ * the color each turn gives, by the same change of color the engine makes.
+ */
+export function HueSetting({ label, path, provenance, base, saturation, brightness }: HueSettingProps) {
+  const { t } = useTranslation("tools");
+  const studio = useMenuMaker();
+  const shown = menuMakerWithDefault(provenance, 0);
+  const delta = { hueDeg: shown.value ?? 0, satDelta: saturation, valDelta: brightness };
+  return (
+    <SettingRow label={label} provenance={shown} path={path}>
+      <HsvSliderRow
+        label={label}
+        channel="hueDeg"
+        min={-HUE_TURN}
+        max={HUE_TURN}
+        step={1}
+        value={Math.round(delta.hueDeg)}
+        mixed={shown.mixed ? t("menuMaker.provenance.mixedValue") : undefined}
+        trackStyle={sliderTrackStyle(
+          buildHsvTrackGradient(base, delta, "hueDeg", -HUE_TURN, HUE_TURN),
+          applyHsvDeltaToRgb(base, delta),
+        )}
+        onChange={(next) => studio.edit(path, next, true)}
+        onReset={() => studio.edit(path, 0, true)}
       />
     </SettingRow>
   );

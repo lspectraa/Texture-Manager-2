@@ -108,8 +108,8 @@ test.describe("Menu Maker", () => {
 
     // A turn of the hue, typed beside its slider.
     const hue = setting(page, "template.hue");
-    await hue.locator('input[type="number"]').fill("120");
-    await hue.locator('input[type="number"]').press("Enter");
+    await hue.locator(".tm-sld-val input").fill("120");
+    await hue.locator(".tm-sld-val input").press("Enter");
     await expect(hue).toHaveAttribute("data-provenance", "set");
     await expect.poll(() => drawingOf(picture)).not.toBe(tinted);
 
@@ -129,6 +129,38 @@ test.describe("Menu Maker", () => {
     await bar(page).getByRole("button", { name: /^Undo/ }).click();
     await expect(hue).toHaveAttribute("data-provenance", "set");
     await expect.poll(() => drawingOf(picture)).not.toBe(plain);
+  });
+
+  test("the hue has the colored slider of Geode Sprites, painted with the template's colors", async ({ page }) => {
+    await openMenuMaker(page);
+    const slider = setting(page, "template.hue").locator(".tm-sld-hsv");
+    const range = slider.getByRole("slider", { name: "Hue" });
+    const paint = (name: string): Promise<string> =>
+      slider.evaluate((node, property) => (node as HTMLElement).style.getPropertyValue(property), name);
+    /** The hue of an `rgb(r g b)`, in degrees. */
+    const hueOf = (css: string): number => {
+      const [r, g, b] = (css.match(/\d+/g) ?? []).map(Number);
+      const [top, low] = [Math.max(r, g, b), Math.min(r, g, b)];
+      const turn = top === r ? (g - b) / (top - low) : top === g ? 2 + (b - r) / (top - low) : 4 + (r - g) / (top - low);
+      return (turn * 60 + 360) % 360;
+    };
+    // The templates of the sample menu are aqua.
+    await expect.poll(async () => hueOf(await paint("--hsv-thumb"))).toBeGreaterThan(165);
+    expect(hueOf(await paint("--hsv-thumb"))).toBeLessThan(200);
+    await expect(slider.locator(".tm-meter")).toHaveCSS("background-image", /^linear-gradient\(90deg, rgb/);
+
+    // By the keyboard, one degree at a time.
+    await range.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(range).toHaveAttribute("aria-valuetext", "+2°");
+    await expect(setting(page, "template.hue")).toHaveAttribute("data-provenance", "set");
+    await range.dblclick();
+    await expect(range).toHaveAttribute("aria-valuetext", "0°");
+
+    // The red circle one group uses paints the track of that group.
+    await scopeRow(page, "group:group-1").click();
+    await expect.poll(async () => hueOf(await paint("--hsv-thumb"))).toBeLessThan(45);
   });
 
   test("Menu FX keeps a stack for the template and one for the symbol, each effect on its own", async ({

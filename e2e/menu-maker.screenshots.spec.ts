@@ -199,7 +199,7 @@ test.describe("Menu Maker screenshots", () => {
 
   /** Types a number into the field beside a slider of the inspector. */
   const typeNumber = async (page: Page, path: string, value: number): Promise<void> => {
-    const field = setting(page, path).locator('input[type="number"]');
+    const field = setting(page, path).locator(".tm-sld-val input");
     await field.fill(String(value));
     await field.press("Enter");
   };
@@ -257,6 +257,31 @@ test.describe("Menu Maker screenshots", () => {
     await inspectorTab(page, "Symbol").click();
     await typeHex(page, "tint", "#ffe45c");
     await shot(page, "59-symbol-color-picker");
+  });
+
+  test("the colored slider of a template's hue", async ({ page }) => {
+    await openMenuMaker(page);
+    await showTemplateColors(page);
+    await shot(page, "89-hue-slider-global");
+    await typeNumber(page, "template.hue", 120);
+    await shot(page, "90-hue-slider-turned");
+
+    await scopeRow(page, "group:group-1").click();
+    await showTemplateColors(page);
+    await shot(page, "91-hue-slider-of-a-red-template");
+
+    await tile(page, "GJ_deleteBtn_001.png").click();
+    await typeNumber(page, "template.hue", -60);
+    await tile(page, "GJ_trashBtn_001.png").click({ modifiers: ["Control"] });
+    await page.locator('[data-setting="template.hue"][data-provenance="mixed"]').waitFor();
+    await showTemplateColors(page);
+    await shot(page, "92-hue-slider-mixed");
+
+    await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+    await shot(page, "93-hue-slider-mixed-light-theme");
+    await page.getByRole("button", { name: "Clear Selection" }).click();
+    await showTemplateColors(page);
+    await shot(page, "94-hue-slider-light-theme");
   });
 
   /** Two buttons that differ in most of what the inspector shows. */

@@ -971,6 +971,19 @@
   gap: 8px;
   min-width: 0;
 }
+/* The hue's colored slider: its field looks like those of the sliders below it. */
+[data-shell] .tm-mm-set .tm-sld-c.tm-sld-hsv .tm-sld-val {
+  font-size: 12px;
+  letter-spacing: normal;
+}
+[data-shell] .tm-mm-set .tm-sld-hsv .tm-sld-val input {
+  width: 7ch;
+  padding: 1px 3px;
+  border-radius: 5px;
+}
+[data-shell] .tm-mm-set .tm-sld-hsv .tm-sld-val input:not(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--hair-soft);
+}
 [data-shell] .tm-mm-set-meta {
   display: flex;
   flex-wrap: wrap;

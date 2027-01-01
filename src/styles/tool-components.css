@@ -413,6 +413,21 @@
   pointer-events: none;
   z-index: 2;
 }
+/* Several things that differ: a word as the readout, and a hatched track without a thumb. */
+[data-shell] .tm-sld-hsv.is-mixed .tm-sld-val input {
+  color: var(--purple-ink);
+}
+[data-shell] .tm-sld-hsv.is-mixed .tm-meter-thumb {
+  display: none;
+}
+[data-shell] .tm-sld-hsv.is-mixed .tm-meter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(-45deg, rgba(7, 10, 23, 0.62) 0 4px, rgba(7, 10, 23, 0.28) 4px 9px);
+  pointer-events: none;
+}
 [data-shell] .tm-hsv-preview {
   display: flex;
   align-items: center;

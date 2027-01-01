@@ -194,19 +194,16 @@ async function pickButton(family: string, name: string): Promise<void> {
   await until(`${name} in the inspector`, () => scopeTitle() === name.replace(/\.png$/, ""));
 }
 
-/** The number field of the slider in a setting's row. */
-function sliderField(path: string): HTMLInputElement {
-  const caption = one<HTMLLabelElement>("label.tm-sld-lab", setting(path));
-  const field = document.getElementById(caption.htmlFor);
-  if (!(field instanceof HTMLInputElement)) {
-    throw new Error(`${path} has no number field`);
-  }
-  return field;
-}
+/** The field with the value of the slider in a setting's row. */
+const sliderField = (path: string): HTMLInputElement =>
+  one<HTMLInputElement>(".tm-sld-val input", setting(path));
 
 /** Types a number into the slider of a setting, as the user does in the field beside it. */
 async function slide(path: string, value: number): Promise<void> {
   const field = sliderField(path);
+  await act(async () => {
+    field.focus();
+  });
   await type(field, String(value));
   await act(async () => {
     field.blur();
@@ -1017,7 +1014,7 @@ describe("Menu Maker: colors", () => {
       expect(text(setting(path))).toContain("From Default");
     }
     expect(swatchHex("template.tint")).toBe("#FFFFFF");
-    expect(sliderField("template.hue").value).toBe("0");
+    expect(sliderField("template.hue").value).toBe("0°");
 
     await pickColor("template.tint", "#3a7bff");
     expect(provenance("template.tint")).toBe("set");
@@ -1047,10 +1044,71 @@ describe("Menu Maker: colors", () => {
     await click(button("Hue: Reset", setting("template.hue")));
     expect(provenance("template.hue")).toBe("inherit");
     const after = await projectSent();
-    await until("no hue", () => sliderField("template.hue").value === "0");
+    await until("no hue", () => sliderField("template.hue").value === "0°");
     expect(text(setting("template.hue"))).toContain("From Default");
     expect(after.global.template?.hue).toBeUndefined();
     expect(after.global.template).toMatchObject({ tint: "#3a7bff", saturation: 0.25, brightness: -0.1 });
+  });
+
+  describe("the hue, on the colored slider of the other tools", () => {
+    const slider = (): HTMLElement => one(".tm-sld-hsv", setting("template.hue"));
+    const range = (): HTMLInputElement => one<HTMLInputElement>('input[type="range"]', slider());
+    /** The colors along the track, and the one of the thumb. */
+    const track = (): string[] => slider().style.getPropertyValue("--hsv-track").match(/rgb\([^)]*\)/g) ?? [];
+    const thumb = (): string => slider().style.getPropertyValue("--hsv-thumb");
+
+    it("goes around the whole color wheel, and shows the color the other changes leave", async () => {
+      await render();
+      expect([range().min, range().max, range().value]).toEqual(["-180", "180", "0"]);
+      const wheel = track();
+      expect(wheel).toHaveLength(13);
+      // Half a turn either way is the same color; between the two no color comes twice.
+      expect(wheel[0]).toBe(wheel[12]);
+      expect(new Set(wheel).size).toBe(12);
+      expect(thumb()).toBe(wheel[6]);
+
+      await slide("template.hue", 30);
+      expect(thumb()).toBe(wheel[7]);
+      // Without saturation every turn gives the same gray.
+      await slide("template.saturation", -100);
+      expect(new Set(track()).size).toBe(1);
+    });
+
+    it("says its value to a screen reader, and keeps to its range", async () => {
+      await render();
+      expect(text(document.getElementById(range().getAttribute("aria-labelledby") ?? ""))).toBe("Hue");
+      await slide("template.hue", -400);
+      expect(range().getAttribute("aria-valuetext")).toBe("-180°");
+      expect((await projectSent()).global.template?.hue).toBe(-180);
+      await act(async () => {
+        range().dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+      });
+      expect((await projectSent()).global.template?.hue).toBe(0);
+    });
+
+    it("shows no value for buttons with different hues, and gives all of them the one typed", async () => {
+      await render();
+      const names = ["GJ_playBtn_001.png", "GJ_garageBtn_001.png"];
+      await pickButton("main", names[0]);
+      await slide("template.hue", 90);
+      await projectSent();
+      await click(tile(names[1]), { ctrlKey: true });
+      await until("the two together", () => provenance("template.hue") === "mixed");
+      expect(slider().classList).toContain("is-mixed");
+      expect(sliderField("template.hue").value).toBe("Mixed");
+      expect(range().getAttribute("aria-valuetext")).toBe("Mixed");
+      expect(track()).toHaveLength(13);
+
+      await slide("template.hue", -45);
+      expect(slider().classList).not.toContain("is-mixed");
+      expect(sliderField("template.hue").value).toBe("-45°");
+      const sent = await projectSent();
+      expect(names.map((name) => sent.buttons[name]?.template?.hue)).toEqual([-45, -45]);
+
+      await click(button("Hue: Reset", setting("template.hue")));
+      const reset = await projectSent();
+      expect(names.map((name) => reset.buttons[name]?.template)).toEqual([undefined, undefined]);
+    });
   });
 
   it("offers No Tint only where there is a tint to take away", async () => {
@@ -1097,7 +1155,7 @@ describe("Menu Maker: colors", () => {
 
     await pickButton("main", "GJ_playBtn_001.png");
     // The button takes both from the whole menu, and says so.
-    await until("the menu's hue", () => sliderField("template.hue").value === "30");
+    await until("the menu's hue", () => sliderField("template.hue").value === "+30°");
     expect(provenance("template.hue")).toBe("inherit");
     expect(text(setting("template.hue"))).toContain("From All Buttons");
     expect(provenance("template.tint")).toBe("inherit");
@@ -1128,7 +1186,7 @@ describe("Menu Maker: colors", () => {
     expect(provenance("template.tint")).toBe("inherit");
     sent = await projectSent();
     expect(sent.buttons["GJ_playBtn_001.png"]?.template).toBeUndefined();
-    await until("the menu's hue again", () => sliderField("template.hue").value === "30");
+    await until("the menu's hue again", () => sliderField("template.hue").value === "+30°");
     expect(swatchHex("template.tint")).toBe("#FF8000");
   });
 
