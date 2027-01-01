@@ -88,6 +88,11 @@ const common: AppLocaleResources["common"] = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause. Copyright (C) 2017 Tencent.",
     thirdPartyLink: "Xem thông báo bên thứ ba",
     thirdPartyHint: "Mở NOTICE trên GitHub",
+    symbolSetsHeading: "Các bộ ký hiệu của Menu Maker",
+    symbolSetsSummary:
+      "Menu Maker đi kèm các bộ ký hiệu này dành cho nút. Mỗi bộ giữ giấy phép riêng. Các gói làm bằng Menu Maker có phần ghi công, và mục Ghi công trong Menu Maker hiển thị toàn văn giấy phép.",
+    symbolSetsItem: "{{name}} — {{license}}, của {{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}, của {{author}} (bắt buộc ghi công)",
     linksHeading: "Liên kết",
     linksSubtitle: "Mã nguồn, video và cộng đồng",
     version: "Phiên bản",

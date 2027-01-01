@@ -86,6 +86,11 @@ const common = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause。Copyright (C) 2017 Tencent。",
     thirdPartyLink: "サードパーティの告知を表示",
     thirdPartyHint: "GitHub で NOTICE を開きます",
+    symbolSetsHeading: "Menu Maker のシンボルセット",
+    symbolSetsSummary:
+      "Menu Maker にはボタン用のシンボルセットが付属しています。それぞれのライセンスはそのまま残ります。Menu Maker で作ったパックにはクレジットが入り、Menu Maker の「クレジット」でライセンス全文を確認できます。",
+    symbolSetsItem: "{{name}} — {{license}}、作者: {{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}、作者: {{author}}（クレジット表記が必要）",
     linksHeading: "リンク",
     linksSubtitle: "ソース、動画、コミュニティ",
     version: "バージョン",

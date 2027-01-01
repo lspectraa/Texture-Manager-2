@@ -86,6 +86,11 @@ const common = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause. Copyright (C) 2017 Tencent.",
     thirdPartyLink: "Voir les mentions tierces",
     thirdPartyHint: "Ouvre NOTICE sur GitHub",
+    symbolSetsHeading: "Jeux de symboles de Menu Maker",
+    symbolSetsSummary:
+      "Menu Maker est fourni avec ces jeux de symboles pour les boutons. Chacun garde sa propre licence. Les packs faits avec Menu Maker portent les crédits, et Crédits dans Menu Maker affiche le texte complet des licences.",
+    symbolSetsItem: "{{name}} — {{license}}, par {{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}, par {{author}} (mention obligatoire)",
     linksHeading: "Liens",
     linksSubtitle: "Code source, vidéos et communauté",
     version: "Version",

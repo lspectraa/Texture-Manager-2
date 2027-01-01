@@ -86,6 +86,11 @@ const common = {
     thirdPartyNcnn: "ncnn — BSD-3-Clause。Copyright (C) 2017 Tencent。",
     thirdPartyLink: "查看第三方声明",
     thirdPartyHint: "在 GitHub 上打开 NOTICE",
+    symbolSetsHeading: "Menu Maker 符号集",
+    symbolSetsSummary:
+      "Menu Maker 附带这些用于按钮的符号集。它们各自保留自己的许可。用 Menu Maker 制作的材质包带有署名，Menu Maker 的“署名”中可以查看完整的许可文本。",
+    symbolSetsItem: "{{name}} — {{license}}，作者：{{author}}",
+    symbolSetsItemCredit: "{{name}} — {{license}}，作者：{{author}}（必须署名）",
     linksHeading: "链接",
     linksSubtitle: "源码、视频与社区",
     version: "版本",

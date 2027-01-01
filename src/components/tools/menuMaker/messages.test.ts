@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import fs from "node:fs";
 import path from "node:path";
-import type { TFunction } from "i18next";
+import i18next, { type TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import de from "../../../i18n/locales/de";
 import en from "../../../i18n/locales/en";
@@ -164,7 +164,8 @@ describe("Menu Maker texts", () => {
     const offenders: string[] = [];
     for (const [language, locale] of Object.entries(locales)) {
       for (const [key, text] of leaves(locale.tools.menuMaker)) {
-        const wanted = placeholders(english.get(key) ?? "");
+        // A form English does not have (`_few`, `_many`) is held against the English `_other` text.
+        const wanted = placeholders(english.get(key) ?? english.get(key.replace(/_(few|many)$/, "_other")) ?? "");
         // A language that has one form for every count may leave the count out of the `_one` text.
         const got = placeholders(text);
         const missing = wanted.filter((name) => !got.includes(name) && !(name === "count" && key.endsWith("_one")));
@@ -175,6 +176,49 @@ describe("Menu Maker texts", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("has every form of a counted text that the language needs", () => {
+    // i18next asks for `_few` in Russian for 3 and does not go on to `_other`: without the form the
+    // text comes out in English. Counts on this screen stay far below a million.
+    const locales = { en, es, fr, de, pt, ru, ja, ko, vi, zh };
+    // A counted text is one that English has a form for one of (`kinds.geode_other` is a kind's name).
+    const counted = leaves(en.tools.menuMaker)
+      .map(([key]) => key)
+      .filter((key) => key.endsWith("_one"))
+      .map((key) => key.slice(0, -"_one".length));
+    const offenders: string[] = [];
+    for (const [language, locale] of Object.entries(locales)) {
+      const rules = new Intl.PluralRules(language);
+      const forms = new Set<string>();
+      for (let count = 0; count <= 1000; count += 1) {
+        forms.add(rules.select(count));
+      }
+      const all = new Map(leaves(locale.tools.menuMaker));
+      for (const base of counted) {
+        for (const form of forms) {
+          if (!all.has(`${base}_${form}`)) {
+            offenders.push(`${language}: ${base}_${form}`);
+          }
+        }
+      }
+    }
+    expect(counted.length).toBeGreaterThan(15);
+    expect(new Intl.PluralRules("ru").select(3)).toBe("few");
+    expect(offenders).toEqual([]);
+  });
+
+  it("says a Russian count in Russian, whatever the number", async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({
+      lng: "ru",
+      fallbackLng: "en",
+      ns: ["tools"],
+      resources: { en: { tools: en.tools }, ru: { tools: ru.tools } },
+      interpolation: { escapeValue: false },
+    });
+    const said = [1, 3, 5, 21, 112].map((count) => i18n.t("tools:menuMaker.scope.buttons", { count }));
+    expect(said).toEqual(["1 кнопка", "3 кнопки", "5 кнопок", "21 кнопка", "112 кнопок"]);
   });
 });
 
