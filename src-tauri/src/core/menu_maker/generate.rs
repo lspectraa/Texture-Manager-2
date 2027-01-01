@@ -11,9 +11,12 @@
 //! under `{game files}/menu-maker/output`, or a folder the user names, which must be empty, not
 //! exist yet, or hold an earlier output of the same project. A folder that is, holds or is inside
 //! the source, the game install or the library is refused.
+//!
+//! **A pack is written as a whole or not at all** ([`super::staging`]). It takes the place of the
+//! project's earlier one in the folder, so no sheet of that is left over, and files the app did
+//! not write stay. A run that is cancelled or fails leaves the folder as it was.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
@@ -33,6 +36,7 @@ use super::library::Library;
 use super::project::{write_whole, Project, MENU_MAKER_DIR};
 use super::resolver::{resolve, resolve_catalog, ResolvedButton};
 use super::source::{discover_source, source_dir, vanilla_dir};
+use super::staging::{file_hash, EarlierPack, Staging};
 use super::text::Fonts;
 use super::{now_rfc3339, Quality};
 use crate::core::contracts::{MergerOptions, SplitterOptions};
@@ -129,6 +133,16 @@ struct Job {
     buttons: HashMap<String, ResolvedButton>,
 }
 
+impl Job {
+    /// The files the sheet becomes, relative to the pack's root.
+    fn files(&self) -> [PathBuf; 2] {
+        ["plist", "png"].map(|ending| {
+            self.folder
+                .join(format!("{}.{ending}", self.candidate.stem))
+        })
+    }
+}
+
 struct Drawn {
     name: String,
     kind: String,
@@ -158,6 +172,7 @@ struct Plan {
 
 struct SheetOutcome {
     sheet: String,
+    files: [PathBuf; 2],
     base: String,
     quality: Quality,
     drawn: Vec<Drawn>,
@@ -186,6 +201,11 @@ fn overlaps(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
+/// A path in the pack as it is written in a file, on every system.
+fn with_slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// A folder name from a date: `20261231-190400`.
 fn stamp(rfc3339: &str) -> String {
     rfc3339
@@ -196,24 +216,14 @@ fn stamp(rfc3339: &str) -> String {
         .collect()
 }
 
-/// The earlier output of this project in `dir`, when that is what the folder holds.
-fn is_own_output(dir: &Path, project: &Project) -> bool {
-    let Ok(text) = fs::read_to_string(dir.join(PROVENANCE_FILE)) else {
-        return false;
-    };
-    serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|value| value["project"]["id"].as_str().map(|id| id == project.id))
-        .unwrap_or(false)
-}
-
-/// Decides where the pack goes, and refuses a folder where it could damage something.
+/// Decides where the pack goes, and refuses a folder where it could damage something. Gives the
+/// folder and the project's earlier pack in it.
 fn output_folder(
     env: &GenerateEnv,
     request: &GenerateRequest,
     protected: &[PathBuf],
     created_at: &str,
-) -> Result<PathBuf, AppError> {
+) -> Result<(PathBuf, EarlierPack), AppError> {
     let dir = match &request.output_dir {
         Some(dir) => parse_user_absolute_path(dir)?,
         None => {
@@ -244,18 +254,8 @@ fn output_folder(
             "the pack cannot be written into the source, the game, or the app's own folders; choose another folder",
         ));
     }
-    if dir.exists() {
-        if !dir.is_dir() {
-            return Err(AppError::InvalidPath("the output is not a folder"));
-        }
-        let empty = fs::read_dir(&dir)?.next().is_none();
-        if !empty && !is_own_output(&dir, &request.project) {
-            return Err(AppError::InvalidPath(
-                "the output folder already has files in it; choose an empty folder or a new one",
-            ));
-        }
-    }
-    Ok(dir)
+    let earlier = EarlierPack::in_folder(&dir, &request.project.id)?;
+    Ok((dir, earlier))
 }
 
 fn frame_dict_mut<'a>(plist_root: &'a mut Value, name: &str) -> Option<&'a mut plist::Dictionary> {
@@ -283,8 +283,8 @@ fn mode_word(button: &ResolvedButton) -> String {
         .unwrap_or_default()
 }
 
-/// Generates one sheet into `out`. `Ok(None)` when none of its buttons could be drawn: the sheet
-/// is not written, and the notes say why.
+/// Generates one sheet into the folder `out`. `Ok(None)` when none of its buttons could be drawn:
+/// the sheet is not written, and the notes say why.
 fn generate_sheet(
     context: &ComposeContext,
     job: &Job,
@@ -432,14 +432,10 @@ fn generate_sheet(
     )?;
 
     made.sort_by(|a, b| a.name.cmp(&b.name));
-    let sheet = job
-        .folder
-        .join(&job.candidate.stem)
-        .to_string_lossy()
-        .replace('\\', "/");
     Ok((
         Some(SheetOutcome {
-            sheet,
+            sheet: with_slashes(&job.folder.join(&job.candidate.stem)),
+            files: job.files(),
             base: job.base.clone(),
             quality: job.quality,
             kept: total - made.len(),
@@ -718,9 +714,18 @@ pub fn generate(
     if jobs.is_empty() {
         return Err(AppError::InvalidOperation(NOTHING_TO_GENERATE_MESSAGE));
     }
-    let out = output_folder(env, request, &protected, &created_at)?;
-    let existed = out.exists();
-    fs::create_dir_all(&out)?;
+    let (out, earlier) = output_folder(env, request, &protected, &created_at)?;
+    // Said before the work and not after it.
+    let own_files = [CREDITS_FILE, PROVENANCE_FILE].map(PathBuf::from);
+    let planned: Vec<PathBuf> = jobs
+        .iter()
+        .flat_map(|(_, job)| job.files())
+        .chain(own_files.clone())
+        .collect();
+    earlier.check_room(&out, &planned)?;
+    // Dropped on every way out of here that is not the end: the folder is as it was then.
+    let staging = Staging::begin(&out)?;
+    let pack_dir = staging.pack_dir();
 
     let library = Library::open(env.game_files_root);
     let context = ComposeContext {
@@ -731,7 +736,7 @@ pub fn generate(
     let total = jobs.len();
     let done = std::sync::atomic::AtomicUsize::new(0);
     let results = run_sheet_jobs(jobs, SHEETS_AT_ONCE, env.cancel, |job| {
-        let result = generate_sheet(&context, &job, &out, env.cancel);
+        let result = generate_sheet(&context, &job, &pack_dir, env.cancel);
         on_progress(GenerateProgress {
             sheets_done: done.fetch_add(1, Ordering::Relaxed) + 1,
             sheets_total: total,
@@ -739,18 +744,7 @@ pub fn generate(
         });
         result
     });
-    let finished: Result<Vec<_>, AppError> =
-        results.and_then(|results| results.into_iter().collect());
-    let finished = match finished {
-        Ok(finished) => finished,
-        Err(err) => {
-            // A folder this run made holds half a pack: take it away again.
-            if !existed {
-                let _ = fs::remove_dir_all(&out);
-            }
-            return Err(err);
-        }
-    };
+    let finished: Vec<_> = results?.into_iter().collect::<Result<_, AppError>>()?;
 
     let mut outcomes: Vec<SheetOutcome> = Vec::new();
     let mut seen: HashSet<(super::compose::NoteCode, String, Option<String>)> = HashSet::new();
@@ -764,9 +758,6 @@ pub fn generate(
         outcomes.extend(outcome);
     }
     if outcomes.is_empty() {
-        if !existed {
-            let _ = fs::remove_dir_all(&out);
-        }
         // Every button failed: the first reason is the most useful thing to say.
         return Err(match notes.first() {
             Some(note) => AppError::ParseError(format!("nothing was generated. {}", note.message)),
@@ -822,13 +813,30 @@ pub fn generate(
         notes: &notes,
     };
     write_whole(
-        &out.join(CREDITS_FILE),
+        &pack_dir.join(CREDITS_FILE),
         credits_text(&facts, &library).as_bytes(),
     )?;
-    let mut record = serde_json::to_vec_pretty(&provenance(&facts, &library))
+    // The provenance file lists the others, and is the last to be moved in.
+    let files: Vec<PathBuf> = outcomes
+        .iter()
+        .flat_map(|outcome| outcome.files.clone())
+        .chain(own_files)
+        .collect();
+    let hashes: BTreeMap<String, String> = files[..files.len() - 1]
+        .par_iter()
+        .map(|file| Ok((with_slashes(file), file_hash(&pack_dir.join(file))?)))
+        .collect::<Result<_, AppError>>()?;
+    let mut record = serde_json::to_vec_pretty(&provenance(&facts, &library, &hashes))
         .map_err(|err| AppError::ParseError(format!("the provenance cannot be written: {err}")))?;
     record.push(b'\n');
-    write_whole(&out.join(PROVENANCE_FILE), &record)?;
+    write_whole(&pack_dir.join(PROVENANCE_FILE), &record)?;
+
+    if env.cancel.load(Ordering::Relaxed) {
+        return Err(AppError::Cancelled);
+    }
+    // Looked at again: a file can have been changed while the sheets were drawn.
+    let earlier = EarlierPack::in_folder(&out, &project.id)?;
+    staging.publish(&earlier, &files)?;
 
     Ok(GenerateReport {
         output_dir: out.to_string_lossy().to_string(),

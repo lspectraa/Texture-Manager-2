@@ -650,7 +650,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "새 폴더",
     outputNewHint: "앱의 Menu Maker 전용 출력 폴더에 만들어집니다.",
     outputChosen: "내가 고르는 폴더",
-    outputChosenHint: "새 폴더이거나 빈 폴더여야 합니다.",
+    outputChosenHint: "새 폴더이거나 빈 폴더, 또는 이 프로젝트의 이전 팩이 든 폴더여야 합니다. 이전 팩은 새 팩으로 바뀝니다.",
     pickFolder: "폴더 선택…",
     safe: "원본과 게임은 절대 바뀌지 않습니다. 마음에 들면 폴더를 팩으로 설치하세요.",
     start: "생성",
@@ -790,6 +790,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "문제가 발생했습니다.",
     alreadyGenerating: "Menu Maker가 이미 팩을 생성하고 있습니다.",
     outputNotEmpty: "출력 폴더에 이미 파일이 있습니다. 빈 폴더나 새 폴더를 선택하세요.",
+    outputChanged:
+      "출력 폴더의 팩을 생성한 뒤 추가되거나 변경된 파일이 있으며, 새 팩이 그 파일을 덮어쓰게 됩니다. 파일을 다른 곳으로 옮기거나 다른 폴더를 선택하세요.",
     outputProtected:
       "팩은 원본, 게임, 앱 자체의 폴더에는 기록할 수 없습니다. 다른 폴더를 선택하세요.",
     outputNotFolder: "출력 위치가 폴더가 아닙니다.",

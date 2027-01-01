@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{json, Value};
 
@@ -20,6 +20,7 @@ use super::generate::{
 };
 use super::library::{AssetKind, AssetOrigin};
 use super::project::{Project, MENU_MAKER_DIR};
+use super::staging::is_staging;
 use super::template::TemplateManifest;
 use super::test_support::{
     bounds_of_color, canvas_in, open_sheet, png_bytes, project_of, round_button, same_picture,
@@ -568,6 +569,249 @@ fn a_cancelled_run_stops_and_takes_its_folder_away() {
     let result = generate(&env, &request, &|_| {});
     assert!(matches!(result, Err(AppError::Cancelled)), "{result:?}");
     assert!(!out.exists());
+}
+
+/// Runs `request` with `on_sheet` called after each sheet that is finished.
+fn run_with(
+    studio: &Studio,
+    request: &GenerateRequest,
+    cancel: &AtomicBool,
+    on_sheet: &(dyn Fn() + Sync),
+) -> Result<GenerateReport, AppError> {
+    let env = GenerateEnv {
+        game_files_root: studio.dir.path(),
+        layout: None,
+        fonts: system_fonts(),
+        cancel,
+    };
+    generate(&env, request, &|_| on_sheet())
+}
+
+/// The folder a run that is going on writes its files into.
+fn staging_in(out: &Path) -> PathBuf {
+    let entries = fs::read_dir(out).expect("the output folder").flatten();
+    let hidden = entries
+        .map(|entry| entry.path())
+        .find(|path| is_staging(path));
+    hidden.expect("the run's own folder").join("new")
+}
+
+/// Stops a run into `out` once after its first sheet, and once with a file that cannot be
+/// written after its sheets. Each time `out` has to be as `before`.
+fn stop_and_fail(studio: &Studio, request: &GenerateRequest, out: &Path) {
+    let before = snapshot(out);
+    let cancel = AtomicBool::new(false);
+    let result = run_with(studio, request, &cancel, &|| {
+        let half = staging_in(out);
+        assert!(!snapshot(&half).is_empty(), "no sheet is written yet");
+        cancel.store(true, Ordering::Relaxed);
+    });
+    assert!(matches!(result, Err(AppError::Cancelled)), "{result:?}");
+    assert_eq!(snapshot(out), before, "after a run that was cancelled");
+
+    // A folder with a file in it is where the credits go.
+    let go_on = AtomicBool::new(false);
+    let result = run_with(studio, request, &go_on, &|| {
+        let in_the_way = staging_in(out).join(CREDITS_FILE);
+        fs::create_dir_all(&in_the_way).expect("folder");
+        fs::write(in_the_way.join("file"), "x").expect("file");
+    });
+    assert!(matches!(result, Err(AppError::IoError(_))), "{result:?}");
+    assert_eq!(snapshot(out), before, "after a run that failed");
+    let hidden = fs::read_dir(out).unwrap().flatten();
+    assert_eq!(hidden.filter(|entry| is_staging(&entry.path())).count(), 0);
+}
+
+#[test]
+fn a_run_that_is_stopped_leaves_an_empty_folder_empty() {
+    let studio = Studio::new("generate-stop-empty");
+    let dir = source(&studio, &Quality::ALL);
+    let out = studio.dir.path().join("chosen");
+    fs::create_dir_all(&out).unwrap();
+    let mut request = request(disc_project(&studio, &dir, json!({})));
+    request.output_dir = Some(out.to_string_lossy().to_string());
+    stop_and_fail(&studio, &request, &out);
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    // The folder is still one a pack can go into.
+    let report = run(&studio, &request).expect("the next run");
+    assert_eq!(report.sheets.len(), 3);
+    assert!(out.join(CREDITS_FILE).is_file());
+}
+
+#[test]
+fn a_run_that_is_stopped_leaves_the_earlier_pack_as_it_was() {
+    let studio = Studio::new("generate-stop-earlier");
+    let dir = source(&studio, &Quality::ALL);
+    let out = studio.dir.path().join("chosen");
+    let with_color = |color: &str| {
+        let mut request = request(disc_project(
+            &studio,
+            &dir,
+            json!({ "families": { "round": { "template": { "tint": color } } } }),
+        ));
+        request.output_dir = Some(out.to_string_lossy().to_string());
+        request
+    };
+    run(&studio, &with_color("#FFFFFF")).expect("the earlier pack");
+    fs::write(out.join("notes.txt"), "mine").unwrap();
+    let earlier = snapshot(&out);
+    let other = with_color("#FF8000");
+    stop_and_fail(&studio, &other, &out);
+
+    // A sheet that cannot be read stops the run too.
+    let broken = dir.join(format!("{SHEET}-hd.png"));
+    let sheet = fs::read(&broken).unwrap();
+    fs::write(&broken, &sheet[..sheet.len() / 2]).unwrap();
+    run(&studio, &other).expect_err("a broken sheet");
+    assert_eq!(snapshot(&out), earlier);
+
+    // The same run to its end does change the pack.
+    fs::write(&broken, &sheet).unwrap();
+    run(&studio, &other).expect("generated");
+    let now = snapshot(&out);
+    assert_eq!(
+        now.keys().collect::<Vec<_>>(),
+        earlier.keys().collect::<Vec<_>>()
+    );
+    for quality in Quality::ALL {
+        let png = out.join(format!("{SHEET}{}.png", quality.suffix()));
+        assert_ne!(now[&png], earlier[&png]);
+    }
+    assert_eq!(now[&out.join("notes.txt")], b"mine");
+}
+
+/// The files of a pack by their path in it.
+fn files_in(out: &Path) -> Vec<String> {
+    snapshot(out)
+        .keys()
+        .map(|path| {
+            let inner = path.strip_prefix(out).expect("inside");
+            inner.to_string_lossy().replace('\\', "/")
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_pack_leaves_nothing_of_the_earlier_one_and_everything_else() {
+    let studio = Studio::new("generate-replace");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let mods = geode_source(&studio);
+    let out = studio.dir.path().join("chosen");
+    let mut with_mods = request(disc_project(
+        &studio,
+        &dir,
+        json!({ "geode": { "enabled": true, "dir": mods.to_string_lossy() } }),
+    ));
+    with_mods.output_dir = Some(out.to_string_lossy().to_string());
+    let report = run(&studio, &with_mods).expect("with the mods");
+    let all = [
+        "CREDITS.txt",
+        "GJ_GameSheet03-hd.plist",
+        "GJ_GameSheet03-hd.png",
+        "GJ_GameSheet03-uhd.plist",
+        "GJ_GameSheet03-uhd.png",
+        "geode.loader/BlankSheet-uhd.plist",
+        "geode.loader/BlankSheet-uhd.png",
+        "menu-maker-provenance.json",
+    ];
+    assert_eq!(files_in(&out), all);
+    // The record lists every other file, with the hash of what is in it.
+    let listed = provenance_of(&report)["files"].clone();
+    let expected: serde_json::Map<String, Value> = all[..7]
+        .iter()
+        .map(|file| {
+            let bytes = fs::read(out.join(file)).unwrap();
+            let hash = super::sha256_hex(&bytes);
+            (file.to_string(), json!(format!("sha256:{hash}")))
+        })
+        .collect();
+    assert_eq!(listed, Value::Object(expected));
+
+    // Without the mods and the HD sheets, neither is in the folder any more.
+    let mut smaller = with_mods.clone();
+    smaller.project.geode.enabled = false;
+    smaller.qualities = vec![Quality::Uhd];
+    run(&studio, &smaller).expect("only UHD");
+    assert_eq!(
+        files_in(&out),
+        [
+            "CREDITS.txt",
+            "GJ_GameSheet03-uhd.plist",
+            "GJ_GameSheet03-uhd.png",
+            "menu-maker-provenance.json",
+        ]
+    );
+    assert!(
+        !out.join("geode.loader").exists(),
+        "an empty folder is left"
+    );
+
+    // What the user put into the folder stays, and the mod's folder with it.
+    run(&studio, &with_mods).expect("with the mods again");
+    fs::write(out.join("pack.json"), "mine").unwrap();
+    fs::write(out.join("geode.loader").join("mine.png"), "mine too").unwrap();
+    run(&studio, &smaller).expect("only UHD again");
+    assert_eq!(
+        files_in(&out),
+        [
+            "CREDITS.txt",
+            "GJ_GameSheet03-uhd.plist",
+            "GJ_GameSheet03-uhd.png",
+            "geode.loader/mine.png",
+            "menu-maker-provenance.json",
+            "pack.json",
+        ]
+    );
+    assert_eq!(fs::read(out.join("pack.json")).unwrap(), b"mine");
+    assert_eq!(
+        fs::read(out.join("geode.loader").join("mine.png")).unwrap(),
+        b"mine too"
+    );
+}
+
+#[test]
+fn a_file_of_the_users_is_never_replaced_by_a_new_pack() {
+    let studio = Studio::new("generate-changed");
+    let dir = source(&studio, &[Quality::Uhd, Quality::Hd]);
+    let out = studio.dir.path().join("chosen");
+    let mut only_uhd = request(disc_project(&studio, &dir, json!({})));
+    only_uhd.output_dir = Some(out.to_string_lossy().to_string());
+    let mut both = only_uhd.clone();
+    only_uhd.qualities = vec![Quality::Uhd];
+    both.qualities = Vec::new();
+    run(&studio, &only_uhd).expect("only UHD");
+
+    // An HD sheet of their own, where the next run writes one.
+    let theirs = out.join(format!("{SHEET}-hd.png"));
+    fs::write(&theirs, "mine").unwrap();
+    let before = snapshot(&out);
+    let message = message_of(run(&studio, &both));
+    assert!(message.contains("were added or changed"), "{message}");
+    assert_eq!(snapshot(&out), before);
+    // A run that does not write there goes through.
+    run(&studio, &only_uhd).expect("only UHD again");
+    assert_eq!(fs::read(&theirs).unwrap(), b"mine");
+    fs::remove_file(&theirs).unwrap();
+
+    // A sheet of the pack they painted on.
+    let painted = out.join(format!("{SHEET}-uhd.png"));
+    let mut bytes = fs::read(&painted).unwrap();
+    bytes.push(0);
+    fs::write(&painted, &bytes).unwrap();
+    let before = snapshot(&out);
+    let message = message_of(run(&studio, &only_uhd));
+    assert!(message.contains("were added or changed"), "{message}");
+    assert_eq!(snapshot(&out), before);
+
+    // One that is changed while the sheets are drawn.
+    fs::write(&painted, &bytes[..bytes.len() - 1]).unwrap();
+    let go_on = AtomicBool::new(false);
+    let result = run_with(&studio, &only_uhd, &go_on, &|| {
+        fs::write(&painted, &bytes).expect("changed");
+    });
+    let message = message_of(result);
+    assert!(message.contains("were added or changed"), "{message}");
+    assert_eq!(snapshot(&out), before);
 }
 
 #[test]

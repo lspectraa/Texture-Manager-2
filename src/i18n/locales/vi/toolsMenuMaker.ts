@@ -651,7 +651,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "Một thư mục mới",
     outputNewHint: "Được tạo trong thư mục đầu ra riêng của Menu Maker trong ứng dụng.",
     outputChosen: "Một thư mục tôi chọn",
-    outputChosenHint: "Thư mục phải mới hoặc trống.",
+    outputChosenHint: "Thư mục phải mới, trống hoặc chứa gói trước đó của dự án này; gói đó sẽ được thay thế.",
     pickFolder: "Chọn thư mục…",
     safe: "Nguồn và game không bao giờ bị thay đổi. Khi ưng ý, hãy cài thư mục đó như một gói.",
     start: "Tạo",
@@ -791,6 +791,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "Đã xảy ra lỗi.",
     alreadyGenerating: "Menu Maker đang tạo một gói rồi.",
     outputNotEmpty: "Thư mục đầu ra đã có tệp. Hãy chọn một thư mục trống hoặc một thư mục mới.",
+    outputChanged:
+      "Trong thư mục đầu ra có tệp được thêm hoặc sửa sau khi gói của nó được tạo, và gói mới sẽ thay thế chúng. Hãy chuyển chúng đi hoặc chọn thư mục khác.",
     outputProtected:
       "Không thể ghi gói vào nguồn, vào game hoặc vào các thư mục riêng của ứng dụng. Hãy chọn thư mục khác.",
     outputNotFolder: "Đầu ra không phải là một thư mục.",

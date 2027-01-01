@@ -651,7 +651,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "Uma pasta nova",
     outputNewHint: "Criada na pasta de saída própria do Menu Maker no aplicativo.",
     outputChosen: "Uma pasta que eu escolher",
-    outputChosenHint: "Ela precisa ser nova ou estar vazia.",
+    outputChosenHint: "Ela precisa ser nova, estar vazia ou ter um pack anterior deste projeto, que é substituído.",
     pickFolder: "Escolher pasta…",
     safe: "A origem e o jogo nunca são alterados. Instale a pasta como pack quando gostar do resultado.",
     start: "Gerar",
@@ -791,6 +791,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "Algo deu errado.",
     alreadyGenerating: "O Menu Maker já está gerando um pack.",
     outputNotEmpty: "A pasta de saída já tem arquivos. Escolha uma pasta vazia ou uma nova.",
+    outputChanged:
+      "Arquivos da pasta de saída foram adicionados ou alterados desde que o pack dela foi gerado, e um novo pack os substituiria. Mova-os ou escolha outra pasta.",
     outputProtected:
       "O pack não pode ser gravado na origem, no jogo nem nas pastas próprias do aplicativo. Escolha outra pasta.",
     outputNotFolder: "A saída não é uma pasta.",

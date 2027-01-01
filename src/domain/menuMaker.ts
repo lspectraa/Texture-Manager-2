@@ -725,7 +725,10 @@ export interface MenuMakerGenerateRequest {
   project: MenuMakerProject;
   /** Empty or left out: every quality the source has. */
   qualities?: MenuMakerQuality[];
-  /** Left out: a new folder in the app's data. A folder with other files in it is refused. */
+  /**
+   * Left out: a new folder in the app's data. An earlier pack of the same project in the folder
+   * is replaced. Files the app did not write stay, and stop the run when they are in its way.
+   */
   outputDir?: string;
 }
 

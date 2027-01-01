@@ -650,7 +650,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "新しいフォルダ",
     outputNewHint: "アプリ内の Menu Maker 専用の出力フォルダに作成します。",
     outputChosen: "自分で選ぶフォルダ",
-    outputChosenHint: "新しいフォルダか空のフォルダである必要があります。",
+    outputChosenHint: "新しいフォルダ、空のフォルダ、またはこのプロジェクトの以前のパックが入ったフォルダ（パックは置き換えられます）である必要があります。",
     pickFolder: "フォルダを選択…",
     safe: "取得元とゲームは決して変更されません。気に入ったら、フォルダをパックとしてインストールしてください。",
     start: "生成",
@@ -790,6 +790,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "問題が発生しました。",
     alreadyGenerating: "Menu Maker はすでにパックを生成中です。",
     outputNotEmpty: "出力フォルダにはすでにファイルがあります。空のフォルダか新しいフォルダを選んでください。",
+    outputChanged:
+      "出力フォルダのパックを生成した後に追加または変更されたファイルがあり、新しいパックで置き換えられてしまいます。ファイルを別の場所に移すか、別のフォルダを選んでください。",
     outputProtected:
       "パックは、取得元・ゲーム・アプリ自身のフォルダには書き出せません。別のフォルダを選んでください。",
     outputNotFolder: "出力先がフォルダではありません。",

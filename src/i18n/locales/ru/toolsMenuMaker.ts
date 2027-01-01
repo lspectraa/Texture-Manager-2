@@ -692,7 +692,7 @@ const menuMaker: WithPluralForms<AppLocaleResources["tools"]["menuMaker"], "few"
     outputNew: "Новая папка",
     outputNewHint: "Создаётся в собственной папке вывода Menu Maker в приложении.",
     outputChosen: "Папка, которую выберу я",
-    outputChosenHint: "Она должна быть новой или пустой.",
+    outputChosenHint: "Она должна быть новой, пустой или содержать прежний пак этого проекта, который будет заменён.",
     pickFolder: "Выбрать папку…",
     safe: "Источник и игра никогда не меняются. Установите папку как пак, когда результат вам понравится.",
     start: "Сгенерировать",
@@ -836,6 +836,8 @@ const menuMaker: WithPluralForms<AppLocaleResources["tools"]["menuMaker"], "few"
     unknown: "Что-то пошло не так.",
     alreadyGenerating: "Menu Maker уже генерирует пак.",
     outputNotEmpty: "В папке вывода уже есть файлы. Выберите пустую или новую папку.",
+    outputChanged:
+      "В папке вывода есть файлы, добавленные или изменённые после создания её пака, и новый пак заменил бы их. Переместите их или выберите другую папку.",
     outputProtected:
       "Пак нельзя записать в источник, в игру или в собственные папки приложения. Выберите другую папку.",
     outputNotFolder: "Место вывода — не папка.",

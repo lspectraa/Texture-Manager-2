@@ -481,7 +481,7 @@ mod desktop {
         .await
     }
 
-    /// Asks the run that is generating to stop. It takes its new folder away again.
+    /// Asks the run that is generating to stop. It leaves the output folder as it was before.
     #[tauri::command]
     pub fn menu_maker_cancel(session: tauri::State<'_, MenuMakerSession>) {
         session.cancel.store(true, Ordering::Relaxed);

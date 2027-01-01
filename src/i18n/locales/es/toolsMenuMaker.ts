@@ -651,7 +651,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "Una carpeta nueva",
     outputNewHint: "Se crea en la carpeta de salida propia de Menu Maker en la aplicación.",
     outputChosen: "Una carpeta que yo elija",
-    outputChosenHint: "Tiene que ser nueva o estar vacía.",
+    outputChosenHint: "Tiene que ser nueva, estar vacía o contener un pack anterior de este proyecto, que se reemplaza.",
     pickFolder: "Elegir carpeta…",
     safe: "El origen y el juego nunca se cambian. Instala la carpeta como pack cuando te guste.",
     start: "Generar",
@@ -791,6 +791,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "Algo salió mal.",
     alreadyGenerating: "Menu Maker ya está generando un pack.",
     outputNotEmpty: "La carpeta de salida ya tiene archivos. Elige una carpeta vacía o una nueva.",
+    outputChanged:
+      "En la carpeta de salida hay archivos añadidos o modificados desde que se generó su pack, y un pack nuevo los reemplazaría. Muévelos a otro lugar o elige otra carpeta.",
     outputProtected:
       "El pack no se puede escribir en el origen, en el juego ni en las carpetas propias de la aplicación. Elige otra carpeta.",
     outputNotFolder: "La salida no es una carpeta.",

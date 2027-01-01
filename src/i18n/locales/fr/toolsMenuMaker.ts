@@ -651,7 +651,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "Un nouveau dossier",
     outputNewHint: "Créé dans le dossier de sortie de Menu Maker, dans l’application.",
     outputChosen: "Un dossier que je choisis",
-    outputChosenHint: "Il doit être nouveau ou vide.",
+    outputChosenHint: "Il doit être nouveau, vide ou contenir un pack précédent de ce projet, qui est alors remplacé.",
     pickFolder: "Choisir un dossier…",
     safe: "La source et le jeu ne sont jamais modifiés. Installez le dossier comme pack quand il vous plaît.",
     start: "Générer",
@@ -791,6 +791,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "Une erreur s’est produite.",
     alreadyGenerating: "Menu Maker génère déjà un pack.",
     outputNotEmpty: "Le dossier de sortie contient déjà des fichiers. Choisissez un dossier vide ou un nouveau.",
+    outputChanged:
+      "Des fichiers du dossier de sortie ont été ajoutés ou modifiés depuis la génération de son pack, et un nouveau pack les remplacerait. Déplacez-les ou choisissez un autre dossier.",
     outputProtected:
       "Le pack ne peut pas être écrit dans la source, dans le jeu ni dans les dossiers de l’application. Choisissez un autre dossier.",
     outputNotFolder: "La sortie n’est pas un dossier.",

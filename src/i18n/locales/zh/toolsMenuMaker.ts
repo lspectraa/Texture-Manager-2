@@ -649,7 +649,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "一个新文件夹",
     outputNewHint: "创建在应用自身的 Menu Maker 输出文件夹中。",
     outputChosen: "我选择的文件夹",
-    outputChosenHint: "它必须是新的或空的文件夹。",
+    outputChosenHint: "它必须是新的或空的文件夹，或者是存有此项目先前材质包的文件夹，先前的材质包会被替换。",
     pickFolder: "选择文件夹…",
     safe: "来源和游戏永远不会被改动。满意之后，把这个文件夹作为材质包安装即可。",
     start: "生成",
@@ -788,6 +788,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "出了点问题。",
     alreadyGenerating: "Menu Maker 已经在生成材质包了。",
     outputNotEmpty: "输出文件夹里已经有文件。请选择一个空文件夹或新文件夹。",
+    outputChanged:
+      "输出文件夹中的材质包生成后，有文件被添加或修改，新的材质包会替换它们。请移走这些文件或选择其他文件夹。",
     outputProtected: "材质包不能写入来源、游戏或应用自身的文件夹。请选择其他文件夹。",
     outputNotFolder: "输出位置不是文件夹。",
     nothingToGenerate: "不会生成任何内容。请至少为一种按钮形状选择模板，或启用某个种类的按钮。",

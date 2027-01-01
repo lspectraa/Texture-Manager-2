@@ -9,6 +9,8 @@ import type { MenuMakerNote, MenuMakerNoteCode } from "../../../domain/menuMaker
 export const MENU_MAKER_ERROR_KEYS: Readonly<Record<string, string>> = {
   "Menu Maker is already generating a pack": "alreadyGenerating",
   "the output folder already has files in it; choose an empty folder or a new one": "outputNotEmpty",
+  "files in the output folder were added or changed since its pack was generated, and a new pack would replace them; move them away or choose another folder":
+    "outputChanged",
   "the pack cannot be written into the source, the game, or the app's own folders; choose another folder":
     "outputProtected",
   "the output is not a folder": "outputNotFolder",

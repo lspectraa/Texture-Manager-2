@@ -12,7 +12,8 @@
 //! - [`project`]: a menu's settings as a file.
 //! - [`library`]: the templates, symbols and art a user added.
 //! - [`svg`], [`template`], [`text`], [`compose`]: drawing one button.
-//! - [`source`], [`geode`], [`generate`], [`credits`]: reading sheets and writing a pack folder.
+//! - [`source`], [`geode`], [`generate`], [`credits`], `staging`: reading sheets and writing a
+//!   pack folder, as a whole or not at all.
 //!
 //! The data files are in `src-tauri/resources/menu-maker` and are part of the program.
 
@@ -29,6 +30,7 @@ pub mod raster;
 pub mod resolver;
 pub mod settings;
 pub mod source;
+mod staging;
 pub mod styles;
 pub mod svg;
 mod svg_limits;

@@ -651,7 +651,7 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     outputNew: "Ein neuer Ordner",
     outputNewHint: "Wird im eigenen Menu-Maker-Ausgabeordner der App angelegt.",
     outputChosen: "Ein Ordner, den ich wähle",
-    outputChosenHint: "Er muss neu oder leer sein.",
+    outputChosenHint: "Er muss neu oder leer sein oder ein früheres Paket dieses Projekts enthalten, das ersetzt wird.",
     pickFolder: "Ordner wählen…",
     safe: "Die Quelle und das Spiel werden nie verändert. Installiere den Ordner als Paket, wenn er dir gefällt.",
     start: "Erzeugen",
@@ -791,6 +791,8 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     unknown: "Etwas ist schiefgelaufen.",
     alreadyGenerating: "Menu Maker erzeugt bereits ein Paket.",
     outputNotEmpty: "Im Ausgabeordner liegen bereits Dateien. Wähle einen leeren oder einen neuen Ordner.",
+    outputChanged:
+      "Im Ausgabeordner wurden Dateien hinzugefügt oder geändert, seit sein Paket erstellt wurde, und ein neues Paket würde sie ersetzen. Verschiebe sie oder wähle einen anderen Ordner.",
     outputProtected:
       "Das Paket kann nicht in die Quelle, ins Spiel oder in die eigenen Ordner der App geschrieben werden. Wähle einen anderen Ordner.",
     outputNotFolder: "Die Ausgabe ist kein Ordner.",

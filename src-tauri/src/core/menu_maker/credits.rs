@@ -6,7 +6,8 @@
 //!
 //! `menu-maker-provenance.json` is for programs: one record per generated sprite with what it
 //! was made of, and a hash of what was drawn, so a later look can tell a generated sprite from
-//! one that was edited by hand.
+//! one that was edited by hand. It also lists the files of the pack with their hashes: a later
+//! run into the same folder replaces those and no others.
 //!
 //! Neither holds a file path or an account name: a pack is shared in public. An author is only
 //! ever what the user typed.
@@ -337,8 +338,9 @@ fn asset_value(record: &AssetRecord) -> Value {
     })
 }
 
-/// The content of `menu-maker-provenance.json`.
-pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
+/// The content of `menu-maker-provenance.json`. `files` are the other files of the pack, by
+/// their path in it, each with the hash of its content.
+pub fn provenance(facts: &PackFacts, library: &Library, files: &BTreeMap<String, String>) -> Value {
     let bundled = symbol_library();
     let things = used_things(facts, library);
 
@@ -448,6 +450,7 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
         "symbolSets": symbol_sets,
         "assets": assets,
         "sprites": sprites,
+        "files": files,
         "notes": facts.notes,
     })
 }

@@ -235,5 +235,5 @@ export const generateMenuMakerPack = async (
   }
 };
 
-/** Asks the run that is generating to stop. It removes the folder it made. */
+/** Asks the run that is generating to stop. It leaves the output folder as it was before the run. */
 export const cancelMenuMakerRun = () => ask<null>("menu_maker_cancel");

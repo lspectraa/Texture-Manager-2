@@ -649,7 +649,7 @@ const menuMaker = {
     outputNew: "A new folder",
     outputNewHint: "Made in the app's own Menu Maker output folder.",
     outputChosen: "A folder I choose",
-    outputChosenHint: "It has to be new or empty.",
+    outputChosenHint: "It has to be new or empty, or hold an earlier pack of this project, which is replaced.",
     pickFolder: "Choose Folder…",
     safe: "The source and the game are never changed. Install the folder as a pack when you like it.",
     start: "Generate",
@@ -789,6 +789,8 @@ const menuMaker = {
     unknown: "Something went wrong.",
     alreadyGenerating: "Menu Maker is already generating a pack.",
     outputNotEmpty: "The output folder already has files in it. Choose an empty folder or a new one.",
+    outputChanged:
+      "Files in the output folder were added or changed since its pack was generated, and a new pack would replace them. Move them away or choose another folder.",
     outputProtected:
       "The pack cannot be written into the source, the game or the app's own folders. Choose another folder.",
     outputNotFolder: "The output is not a folder.",
