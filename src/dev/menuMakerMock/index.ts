@@ -524,15 +524,24 @@ export function createMenuMakerMock(): MenuMakerDevMock {
     subject,
   });
 
-  /** The id of the picture a template has for the state of a button, when it has one. */
-  const statePictureOf = (resolved: MenuMakerResolvedButton): string | undefined => {
+  /**
+   * The ids of the pictures a template has for a button at `qualities`, each once. A picture for the
+   * state of the button is used at every quality, before one for the quality.
+   */
+  const templatePicturesOf = (
+    resolved: MenuMakerResolvedButton,
+    qualities: readonly MenuMakerQuality[],
+  ): string[] => {
     const mode = resolved.mode.value;
-    const template = mode === "compose" || mode === "baseOnly" ? asset(resolved.template.value) : undefined;
-    return template?.record.template?.variants?.[resolved.templateVariant.value ?? resolved.button.state];
+    const template =
+      mode === "compose" || mode === "baseOnly" ? asset(resolved.template.value)?.record.template : undefined;
+    const ofState = template?.variants?.[resolved.templateVariant.value ?? resolved.button.state];
+    const ids = qualities.map((quality) => ofState ?? template?.qualities?.[quality]);
+    return [...new Set(ids.filter((id) => id !== undefined))];
   };
 
   /** The notes the engine would give for a button that is generated. */
-  const notesOf = (resolved: MenuMakerResolvedButton): MenuMakerNote[] => {
+  const notesOf = (resolved: MenuMakerResolvedButton, qualities: readonly MenuMakerQuality[]): MenuMakerNote[] => {
     const notes: MenuMakerNote[] = [];
     const name = resolved.button.name;
     const mode = resolved.mode.value;
@@ -552,13 +561,13 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       }
     }
     const template = mode === "customArt" || mode === "symbolOnly" ? undefined : asset(resolved.template.value);
-    const statePicture = statePictureOf(resolved);
-    if (template && statePicture) {
-      const entry = asset(statePicture);
-      if (!entry) {
-        notes.push(noteOf("templatePictureMissing", "warning", name, template.record.id));
-      } else if (entry.record.credit.origin === "unknown") {
-        notes.push(noteOf("unknownSource", "warning", name, statePicture));
+    const pictures = templatePicturesOf(resolved, qualities);
+    if (template && pictures.some((id) => !asset(id))) {
+      notes.push(noteOf("templatePictureMissing", "warning", name, template.record.id));
+    }
+    for (const id of pictures) {
+      if (asset(id)?.record.credit.origin === "unknown") {
+        notes.push(noteOf("unknownSource", "warning", name, id));
       }
     }
     if (template?.record.template && template.record.template.shape !== resolved.button.shape) {
@@ -611,7 +620,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
         continue;
       }
       const mode = resolved.mode.value ?? "keepOriginal";
-      const notes = notesOf(resolved);
+      const notes = notesOf(resolved, [request.quality]);
       const template = mode === "compose" || mode === "baseOnly" ? asset(resolved.template.value) : undefined;
       const art = mode === "customArt" ? asset(resolved.art.value) : undefined;
       const variant = resolved.templateVariant.value ?? info.state;
@@ -682,7 +691,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
         padding: [drawing.reach, drawing.reach, drawing.reach, drawing.reach],
         used: {
           template: template?.record.id ?? null,
-          templatePictures: [statePictureOf(resolved)].flatMap((id) => (id && asset(id) ? [id] : [])),
+          templatePictures: templatePicturesOf(resolved, [request.quality]).filter((id) => asset(id)),
           symbol:
             pick.kind === "bundled"
               ? { kind: "bundled", id: pick.id, fromPreset: pick.fromPreset }
@@ -729,7 +738,8 @@ export function createMenuMakerMock(): MenuMakerDevMock {
   const creditsOf = (project: MenuMakerProject): MenuMakerCreditsPreview => {
     const buttons = allButtons(project);
     const made = buttons.filter((entry) => entry.outcome.kind === "generate");
-    const notes = made.flatMap(notesOf);
+    const qualities = qualitiesOf(project.source);
+    const notes = made.flatMap((entry) => notesOf(entry, qualities));
     const bySet = new Map<string, Set<string>>();
     const assets = new Set<string>();
     const fonts = new Set<string>();
@@ -745,9 +755,8 @@ export function createMenuMakerMock(): MenuMakerDevMock {
       }
       if (entry.template.value && (mode === "compose" || mode === "baseOnly")) {
         assets.add(entry.template.value);
-        const statePicture = statePictureOf(entry);
-        if (statePicture) {
-          assets.add(statePicture);
+        for (const id of templatePicturesOf(entry, qualities)) {
+          assets.add(id);
         }
       }
       if ((entry.labelText.value ?? "").trim() && (mode === "compose" || mode === "symbolOnly")) {
@@ -893,7 +902,7 @@ export function createMenuMakerMock(): MenuMakerDevMock {
         sheets,
         generated: made.length,
         kept: buttons.length - made.length,
-        notes: made.flatMap(notesOf),
+        notes: made.flatMap((entry) => notesOf(entry, qualities)),
         creditsFile: "CREDITS.txt",
         provenanceFile: "menu-maker-provenance.json",
         elapsedMs: Math.round(performance.now() - started) + 3800,
