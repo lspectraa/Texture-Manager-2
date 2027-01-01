@@ -1,7 +1,8 @@
 //! Draws one button from its resolved settings.
 //!
 //! 1. The template, with its face in the middle of the canvas (or the user's custom art in its
-//!    place), and on it the template's Menu FX.
+//!    place), in the colors the button's settings give it ([`super::raster::recolor`]), and on it
+//!    the template's Menu FX.
 //! 2. The symbol, scaled so that what it draws fills the template's symbol box. Symbol sets leave
 //!    different margins around their drawings, so fitting the whole file would make symbols of
 //!    different sets different sizes. Then the tint.
@@ -26,7 +27,7 @@ use serde::Serialize;
 use super::catalog::ButtonMode;
 use super::library::{AssetArt, AssetKind, AssetOrigin, AssetRecord, Library};
 use super::menu_fx::FxTarget;
-use super::raster::{flatten, merged, resize, tint, turned, visible_bounds, BoxF, Layer};
+use super::raster::{flatten, merged, recolor, resize, tint, turned, visible_bounds, BoxF, Layer};
 use super::resolver::{ResolvedButton, SymbolPick};
 use super::settings::Flip;
 use super::svg::{SvgImage, MAX_RENDER_SIDE, SYMBOL_LIMITS};
@@ -119,6 +120,8 @@ pub struct Used {
     /// The font family of the label.
     pub font: Option<String>,
     pub label: Option<String>,
+    /// Whether the colors of the template, or of the custom art, were changed.
+    pub template_recolored: bool,
     /// Whether the template's Menu FX drew anything.
     pub menu_fx_template: bool,
     /// Whether the symbol's Menu FX drew anything.
@@ -645,6 +648,16 @@ pub fn compose(
                 None => {}
             }
         }
+    }
+
+    // The colors of the template come before its Menu FX, so a shadow or an outline keeps the
+    // color its effect gives it.
+    let base_color = button.base_color();
+    if !base_color.is_identity() {
+        for layer in &mut base {
+            recolor(&mut layer.image, &base_color);
+        }
+        used.template_recolored = !base.is_empty();
     }
 
     let (base, fx_on_template) = with_menu_fx(

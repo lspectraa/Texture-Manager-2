@@ -32,6 +32,7 @@ use super::catalog::{
 };
 use super::menu_fx::{EffectSlot, FxTarget, ResolvedEffect, ResolvedFx};
 use super::project::Project;
+use super::raster::{BaseColor, MAX_HUE_TURN};
 use super::settings::{Flip, LabelShadow, LabelStroke, LayerSettings, Setting, SymbolChoice};
 use super::symbols::{preset_symbols, symbol_library, PresetLevel, PresetSymbol};
 use super::Rgb;
@@ -200,6 +201,14 @@ pub struct ResolvedButton {
     pub template: Resolved<String>,
     pub template_variant: Resolved<ButtonState>,
     pub template_scale: Resolved<f32>,
+    /// The color the template is multiplied by. No value: no tint.
+    pub template_tint: Resolved<Rgb>,
+    /// Degrees the template's colors are turned, -180 to 180.
+    pub template_hue: Resolved<f32>,
+    /// -1 to 1.
+    pub template_saturation: Resolved<f32>,
+    /// -1 to 1.
+    pub template_brightness: Resolved<f32>,
     pub symbol_set: Resolved<String>,
     pub symbol: Resolved<SymbolChoice>,
     pub symbol_scale: Resolved<f32>,
@@ -241,6 +250,16 @@ impl ResolvedButton {
 
     pub fn template_scale(&self) -> f32 {
         self.template_scale.value.unwrap_or(1.0)
+    }
+
+    /// What is done to the colors of the template, or of the custom art in its place.
+    pub fn base_color(&self) -> BaseColor {
+        BaseColor {
+            tint: self.template_tint.value,
+            hue: self.template_hue.value.unwrap_or(0.0),
+            saturation: self.template_saturation.value.unwrap_or(0.0),
+            brightness: self.template_brightness.value.unwrap_or(0.0),
+        }
     }
 
     pub fn symbol_scale(&self) -> f32 {
@@ -530,6 +549,11 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         )
     };
     let template_scale = number(|layer| &layer.template.scale, 0.1, 2.0);
+    let template_tint =
+        pick(layers, state, |layer| layer.template.tint.stated()).unwrap_or_else(|| built_in(None));
+    let template_hue = number(|layer| &layer.template.hue, -MAX_HUE_TURN, MAX_HUE_TURN);
+    let template_saturation = number(|layer| &layer.template.saturation, -1.0, 1.0);
+    let template_brightness = number(|layer| &layer.template.brightness, -1.0, 1.0);
     let symbol_scale = number(|layer| &layer.symbol.scale, 0.1, 4.0);
     let symbol_padding = number(|layer| &layer.symbol.padding, 0.0, 0.45);
     let symbol_rotation = number(|layer| &layer.symbol.rotation, -360.0, 360.0);
@@ -614,6 +638,10 @@ pub fn resolve(project: &Project, button: &ButtonInfo) -> ResolvedButton {
         template,
         template_variant,
         template_scale,
+        template_tint,
+        template_hue,
+        template_saturation,
+        template_brightness,
         symbol_set,
         symbol,
         symbol_scale,

@@ -471,7 +471,8 @@ mod tests {
     use crate::core::menu_maker::resolver::KeepReason;
     use crate::core::menu_maker::source::discover_source;
     use crate::core::menu_maker::test_support::{
-        open_sheet, project_of, same_picture, write_sheet, SheetFrame, Studio, DISC_SVG,
+        bounds_of_color, open_sheet, project_of, same_picture, write_sheet, SheetFrame, Studio,
+        DISC_SVG,
     };
 
     const INFO: &str = "GJ_infoBtn_001.png";
@@ -524,6 +525,34 @@ mod tests {
         assert_eq!(info.width, 92 + info.padding[0] + info.padding[2]);
         assert_eq!(info.outcome, Outcome::Generate);
         assert!(info.used.as_ref().is_some_and(|used| used.menu_fx_template));
+
+        assert!(info
+            .used
+            .as_ref()
+            .is_some_and(|used| !used.template_recolored));
+
+        // The colors of the template are in the preview: the disc, #00A050, a third of the color
+        // wheel on.
+        let mut turned = project.clone();
+        turned.global.template.hue = crate::core::menu_maker::settings::Setting::Set(120.0);
+        let recolored =
+            &preview_buttons(&studio.context(), &turned, &request).expect("previews")[0];
+        let drawn = studio.draw_at(&turned, INFO, Quality::Hd).expect("drawn");
+        assert_eq!(
+            recolored.png.as_deref(),
+            Some(rgba_png_data_url(&drawn.image).unwrap().as_str())
+        );
+        assert_ne!(recolored.png, info.png);
+        assert!(bounds_of_color(&drawn.image, [80, 0, 160]).is_some());
+        assert!(bounds_of_color(&drawn.image, [0, 160, 80]).is_none());
+        assert_eq!(
+            (recolored.width, recolored.height),
+            (info.width, info.height)
+        );
+        assert!(recolored
+            .used
+            .as_ref()
+            .is_some_and(|used| used.template_recolored));
 
         // A button that is kept has no picture and says why.
         let long = &previews[1];

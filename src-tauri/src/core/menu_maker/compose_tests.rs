@@ -834,6 +834,138 @@ fn the_two_stacks_draw_on_their_own_part_and_the_symbols_covers_the_label() {
     assert!(custom.used.menu_fx_template && !custom.used.menu_fx_symbol);
 }
 
+/// The pixel in the middle of a drawn button that has nothing on its template: the template's
+/// own color there.
+fn middle_of(drawn: &super::compose::Composed) -> [u8; 4] {
+    let (width, height) = drawn.image.dimensions();
+    drawn.image.get_pixel(width / 2, height / 2).0
+}
+
+#[test]
+fn the_colors_of_the_template_are_changed_and_nothing_else() {
+    let studio = Studio::new("compose-template-color");
+    // The disc is #00A050. Every round button gets the colors in `template`.
+    let with = |template: Value| {
+        disc_project(
+            &studio,
+            json!({ "families": { "round": { "template": template } } }),
+        )
+    };
+    let plain = studio.draw(&with(json!({})), PLAIN).expect("drawn");
+    assert_eq!(middle_of(&plain), [0, 160, 80, 255]);
+    assert!(!plain.used.template_recolored);
+
+    for (template, color) in [
+        // A third of the color wheel.
+        (json!({ "hue": 120 }), [80, 0, 160]),
+        // Multiplied by orange: no red in the disc to keep, half of its green, none of its blue.
+        (json!({ "tint": "#FF8000" }), [0, 80, 0]),
+        (json!({ "saturation": -1 }), [160, 160, 160]),
+        // Halfway to black.
+        (json!({ "brightness": -0.5 }), [0, 80, 40]),
+        // The tint first, then the turn: orange times the disc is a dark green, turned to blue.
+        (json!({ "tint": "#FF8000", "hue": 120 }), [0, 0, 80]),
+    ] {
+        let drawn = studio.draw(&with(template.clone()), PLAIN).expect("drawn");
+        let [red, green, blue, alpha] = middle_of(&drawn);
+        assert_eq!(([red, green, blue], alpha), (color, 255), "{template}");
+        assert!(drawn.used.template_recolored, "{template}");
+        // The template is where it was, and as large.
+        assert_eq!(drawn.image.dimensions(), plain.image.dimensions());
+        assert_eq!(
+            visible_bounds(&drawn.image),
+            visible_bounds(&plain.image),
+            "{template}"
+        );
+    }
+
+    // The symbol on the template keeps its own color, and its place.
+    let before = studio.draw(&with(json!({})), INFO).expect("drawn");
+    let after = studio
+        .draw(&with(json!({ "hue": 120 })), INFO)
+        .expect("drawn");
+    assert!(bounds_of_color(&after.image, GREEN).is_none());
+    assert!(bounds_of_color(&after.image, [80, 0, 160]).is_some());
+    // Exactly red: the edge of the symbol is mixed with the template, whose color changed.
+    let red_pixels = |image: &RgbaImage| -> Vec<(u32, u32)> {
+        image
+            .enumerate_pixels()
+            .filter(|(_, _, pixel)| pixel.0 == [255, 0, 0, 255])
+            .map(|(x, y, _)| (x, y))
+            .collect()
+    };
+    assert!(!red_pixels(&before.image).is_empty());
+    assert_eq!(red_pixels(&after.image), red_pixels(&before.image));
+
+    // Colors that change nothing leave every pixel as it was, and nothing is reported.
+    let same = studio
+        .draw(
+            &with(json!({ "tint": "#FFFFFF", "hue": 0, "saturation": 0, "brightness": 0 })),
+            INFO,
+        )
+        .expect("drawn");
+    assert_eq!(same.image, before.image);
+    assert!(!same.used.template_recolored);
+
+    // "None" at a button switches the family's tint off for it.
+    let mut own = with(json!({ "tint": "#FF8000" }));
+    own.buttons.insert(
+        PLAIN.to_string(),
+        serde_json::from_value(json!({ "template": { "tint": { "none": true } } })).expect("layer"),
+    );
+    let kept = studio.draw(&own, PLAIN).expect("drawn");
+    assert_eq!(kept.image, plain.image);
+    assert!(!kept.used.template_recolored);
+}
+
+#[test]
+fn the_colors_of_the_template_come_before_its_menu_fx_and_reach_custom_art() {
+    let studio = Studio::new("compose-template-color-fx");
+    const BLUE: [u8; 3] = [0, 0, 255];
+    let has = |image: &RgbaImage, color: [u8; 3]| bounds_of_color(image, color).is_some();
+
+    // A blue line around the disc stays blue under an orange tint: the tint is on the template's
+    // picture, and the line is drawn after it. Tinted, that blue would be black.
+    let stroke = json!({ "effects": { "stroke": { "size": 8, "color": BLUE } } });
+    let project = disc_project(
+        &studio,
+        json!({ "families": { "round": {
+            "template": { "tint": "#FF8000" },
+            "menuFx": { "template": stroke }
+        } } }),
+    );
+    let drawn = studio.draw(&project, PLAIN).expect("drawn");
+    let (width, height) = drawn.image.dimensions();
+    assert_eq!(
+        drawn.image.get_pixel(width / 2, height / 2).0,
+        [0, 80, 0, 255]
+    );
+    assert!(has(&drawn.image, BLUE));
+    assert!(drawn.used.template_recolored && drawn.used.menu_fx_template);
+
+    // Custom art is in the template's place, so it takes the colors too: magenta, a third of the
+    // wheel on, is yellow.
+    let art = studio.asset(
+        &png_bytes(&RgbaImage::from_pixel(60, 30, Rgba([255, 0, 255, 255]))),
+        "art.png",
+        AssetKind::Art,
+        AssetOrigin::OwnWork,
+    );
+    let custom = |template: Value| {
+        let mut project = disc_project(&studio, json!({ "global": { "template": template } }));
+        project.buttons.insert(
+            DISCORD.to_string(),
+            serde_json::from_value(json!({ "mode": "customArt", "art": art })).expect("layer"),
+        );
+        studio.draw(&project, DISCORD).expect("drawn")
+    };
+    let own = custom(json!({}));
+    assert!(has(&own.image, [255, 0, 255]) && !own.used.template_recolored);
+    let turned = custom(json!({ "hue": 120 }));
+    assert!(has(&turned.image, [255, 255, 0]) && !has(&turned.image, [255, 0, 255]));
+    assert!(turned.used.template_recolored);
+}
+
 #[test]
 fn the_mode_decides_what_is_drawn() {
     let studio = Studio::new("compose-modes");

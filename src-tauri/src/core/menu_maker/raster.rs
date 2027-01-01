@@ -9,7 +9,10 @@ use image::{ImageBuffer, Rgba, RgbaImage};
 use resvg::tiny_skia;
 
 use super::Rgb;
+use crate::core::color::apply_hsv_delta;
+use crate::core::mass_fx::blend::{blend, rgb_from_u8};
 use crate::core::mass_fx::render::Padding;
+use crate::core::mass_fx::style::BlendMode;
 
 /// A picture and where its top left corner is on the canvas. The canvas's own corner is (0, 0).
 #[derive(Debug, Clone)]
@@ -132,6 +135,61 @@ pub fn tint(image: &mut RgbaImage, tint: Rgb) {
             pixel.0 = [tint.0[0], tint.0[1], tint.0[2], pixel[3]];
         }
     }
+}
+
+/// The most a hue is turned, in degrees each way: half the color wheel.
+pub const MAX_HUE_TURN: f32 = 180.0;
+/// Below this a turn, or a share of saturation or brightness, changes no pixel.
+const NO_COLOR_CHANGE: f32 = 1e-6;
+
+/// What is done to the colors of a template: a tint, then a turn of the hue, then more or less
+/// saturation and brightness. The tint comes first so that the three numbers also work on a
+/// white template, which has no color of its own until it is tinted.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BaseColor {
+    /// Multiplied into the picture's colors. `None`: no tint.
+    pub tint: Option<Rgb>,
+    /// Degrees around the color wheel, -180 to 180.
+    pub hue: f32,
+    /// -1 to 1.
+    pub saturation: f32,
+    /// -1 to 1.
+    pub brightness: f32,
+}
+
+impl BaseColor {
+    /// True when the picture stays exactly as it is. White as a tint multiplies by one.
+    pub fn is_identity(&self) -> bool {
+        self.tint.is_none_or(|tint| tint == Rgb::WHITE)
+            && self.hue.abs() < NO_COLOR_CHANGE
+            && self.saturation.abs() < NO_COLOR_CHANGE
+            && self.brightness.abs() < NO_COLOR_CHANGE
+    }
+}
+
+/// Changes the colors of a picture and leaves its alpha.
+///
+/// The tint is the Multiply mode of Menu FX, which is also how the game tints a sprite. Hue,
+/// saturation and brightness are the whole-picture change of Create Geode Buttons
+/// ([`apply_hsv_delta`]): gray stays gray, and brightness goes toward white or toward black.
+pub fn recolor(image: &mut RgbaImage, color: &BaseColor) {
+    if color.is_identity() {
+        return;
+    }
+    if let Some(tint) = color.tint.filter(|tint| *tint != Rgb::WHITE) {
+        let tint = rgb_from_u8(tint.0);
+        for pixel in image.pixels_mut() {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let own = rgb_from_u8([pixel[0], pixel[1], pixel[2]]);
+            let mixed = blend(BlendMode::Multiply, own, tint);
+            for (channel, value) in pixel.0.iter_mut().zip(mixed) {
+                *channel = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+    }
+    apply_hsv_delta(image, color.hue, color.saturation, color.brightness);
 }
 
 /// Multiplies the alpha of every pixel by `opacity`.
@@ -425,6 +483,128 @@ mod tests {
         assert_eq!(image.get_pixel(1, 0)[3], 0);
         fade(&mut image, 0.5);
         assert_eq!(image.get_pixel(0, 0)[3], 39);
+    }
+
+    const NO_COLOR: BaseColor = BaseColor {
+        tint: None,
+        hue: 0.0,
+        saturation: 0.0,
+        brightness: 0.0,
+    };
+
+    #[test]
+    fn a_picture_with_no_color_change_is_not_touched() {
+        let mut image = solid(3, 1, [10, 200, 30, 77]);
+        image.put_pixel(1, 0, Rgba([255, 255, 255, 255]));
+        image.put_pixel(2, 0, Rgba([9, 8, 7, 0]));
+        let before = image.clone();
+        recolor(&mut image, &NO_COLOR);
+        assert_eq!(image, before);
+        // White multiplies by one.
+        let white = BaseColor {
+            tint: Some(Rgb::WHITE),
+            ..NO_COLOR
+        };
+        assert!(white.is_identity());
+        recolor(&mut image, &white);
+        assert_eq!(image, before);
+    }
+
+    #[test]
+    fn a_tint_multiplies_the_colors_of_a_picture() {
+        // White, a gray, a green, black, and a clear pixel.
+        let mut image = solid(5, 1, [255, 255, 255, 255]);
+        image.put_pixel(1, 0, Rgba([128, 128, 128, 200]));
+        image.put_pixel(2, 0, Rgba([0, 255, 0, 255]));
+        image.put_pixel(3, 0, Rgba([0, 0, 0, 255]));
+        image.put_pixel(4, 0, Rgba([50, 60, 70, 0]));
+        let tinted = BaseColor {
+            tint: Some(Rgb([255, 128, 0])),
+            ..NO_COLOR
+        };
+        assert!(!tinted.is_identity());
+        recolor(&mut image, &tinted);
+        // White takes the color exactly; a gray is a darker shade of it, with its own alpha.
+        assert_eq!(image.get_pixel(0, 0).0, [255, 128, 0, 255]);
+        assert_eq!(image.get_pixel(1, 0).0, [128, 64, 0, 200]);
+        // Green has no red and no blue to keep.
+        assert_eq!(image.get_pixel(2, 0).0, [0, 128, 0, 255]);
+        assert_eq!(image.get_pixel(3, 0).0, [0, 0, 0, 255]);
+        // A clear pixel is left alone.
+        assert_eq!(image.get_pixel(4, 0).0, [50, 60, 70, 0]);
+    }
+
+    #[test]
+    fn hue_saturation_and_brightness_change_a_picture() {
+        let red = || solid(1, 1, [255, 0, 0, 128]);
+        let with = |change: BaseColor| {
+            let mut image = red();
+            recolor(&mut image, &change);
+            image.get_pixel(0, 0).0
+        };
+        // A third of the wheel from red is green, and the other way is blue.
+        assert_eq!(
+            with(BaseColor {
+                hue: 120.0,
+                ..NO_COLOR
+            }),
+            [0, 255, 0, 128]
+        );
+        assert_eq!(
+            with(BaseColor {
+                hue: -120.0,
+                ..NO_COLOR
+            }),
+            [0, 0, 255, 128]
+        );
+        assert_eq!(
+            with(BaseColor {
+                saturation: -1.0,
+                ..NO_COLOR
+            }),
+            [255, 255, 255, 128]
+        );
+        assert_eq!(
+            with(BaseColor {
+                brightness: -1.0,
+                ..NO_COLOR
+            }),
+            [0, 0, 0, 128]
+        );
+        assert_eq!(
+            with(BaseColor {
+                brightness: 1.0,
+                ..NO_COLOR
+            }),
+            [255, 255, 255, 128]
+        );
+
+        // Gray has no hue to turn and takes on no color from more saturation.
+        let mut gray = solid(1, 1, [128, 128, 128, 255]);
+        recolor(
+            &mut gray,
+            &BaseColor {
+                hue: 90.0,
+                saturation: 1.0,
+                ..NO_COLOR
+            },
+        );
+        assert_eq!(gray.get_pixel(0, 0).0, [128, 128, 128, 255]);
+    }
+
+    #[test]
+    fn the_tint_comes_before_the_hue() {
+        // A white picture has no hue until it is tinted: red, then a third of the wheel.
+        let mut image = solid(1, 1, [255, 255, 255, 255]);
+        recolor(
+            &mut image,
+            &BaseColor {
+                tint: Some(Rgb([255, 0, 0])),
+                hue: 120.0,
+                ..NO_COLOR
+            },
+        );
+        assert_eq!(image.get_pixel(0, 0).0, [0, 255, 0, 255]);
     }
 
     #[test]

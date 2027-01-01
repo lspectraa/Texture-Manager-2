@@ -368,6 +368,10 @@ pub fn provenance(facts: &PackFacts, library: &Library) -> Value {
                 "menuFx": { "template": sprite.used.menu_fx_template, "symbol": sprite.used.menu_fx_symbol },
                 "outputHash": sprite.output_hash,
             });
+            // Only where it happened, so a pack without color changes has the record it had.
+            if sprite.used.template_recolored {
+                record["templateRecolored"] = json!(true);
+            }
             match &sprite.used.symbol {
                 Some(UsedSymbol::Bundled { id, from_preset }) => {
                     if let Some(symbol) = bundled.symbol(id) {

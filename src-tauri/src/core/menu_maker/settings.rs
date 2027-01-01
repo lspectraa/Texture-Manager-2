@@ -194,6 +194,19 @@ pub struct TemplateSettings {
     /// have. 0.1 to 2.
     #[serde(skip_serializing_if = "Setting::is_inherit")]
     pub scale: Setting<f32>,
+    /// The color the template's own colors are multiplied by, the way the game tints a sprite:
+    /// what is white takes the color, what is black stays black. None: no tint.
+    #[serde(skip_serializing_if = "Setting::is_inherit")]
+    pub tint: Setting<Rgb>,
+    /// Degrees the template's colors are turned around the color wheel. -180 to 180.
+    #[serde(skip_serializing_if = "Setting::is_inherit")]
+    pub hue: Setting<f32>,
+    /// More or less saturation: -1 is gray, 1 the most there is. Gray stays gray.
+    #[serde(skip_serializing_if = "Setting::is_inherit")]
+    pub saturation: Setting<f32>,
+    /// Toward white or toward black: -1 is black, 1 white.
+    #[serde(skip_serializing_if = "Setting::is_inherit")]
+    pub brightness: Setting<f32>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -365,6 +378,9 @@ impl LayerSettings {
             }
         }
         check_number("the template scale", &self.template.scale)?;
+        check_number("the template hue", &self.template.hue)?;
+        check_number("the template saturation", &self.template.saturation)?;
+        check_number("the template brightness", &self.template.brightness)?;
         check_number("the symbol scale", &self.symbol.scale)?;
         check_number("the symbol padding", &self.symbol.padding)?;
         check_number("the symbol rotation", &self.symbol.rotation)?;
@@ -447,6 +463,52 @@ mod tests {
             json!({})
         );
         assert!(LayerSettings::default().is_empty());
+    }
+
+    #[test]
+    fn the_colors_of_a_template_are_settings_like_the_others() {
+        let layer: LayerSettings = serde_json::from_value(json!({
+            "template": {
+                "tint": "#3A7BFF",
+                "hue": -120,
+                "saturation": { "none": true },
+                "brightness": 0.25
+            }
+        }))
+        .expect("layer");
+        assert_eq!(layer.template.tint, Setting::Set(Rgb([58, 123, 255])));
+        assert_eq!(layer.template.hue, Setting::Set(-120.0));
+        assert_eq!(layer.template.saturation, Setting::Clear);
+        assert_eq!(layer.template.brightness, Setting::Set(0.25));
+        assert_eq!(layer.check(), Ok(()));
+        assert_eq!(
+            serde_json::to_value(&layer).expect("json"),
+            json!({
+                "template": {
+                    "tint": "#3A7BFF",
+                    "hue": -120.0,
+                    "saturation": { "none": true },
+                    "brightness": 0.25
+                }
+            })
+        );
+
+        // A project from before the colors has none of them, and is written back as it was.
+        let before: LayerSettings =
+            serde_json::from_value(json!({ "template": { "scale": 0.5 } })).expect("layer");
+        assert!(before.template.tint.is_inherit());
+        assert!(before.template.hue.is_inherit());
+        assert!(before.template.saturation.is_inherit());
+        assert!(before.template.brightness.is_inherit());
+        assert_eq!(
+            serde_json::to_value(&before).expect("json"),
+            json!({ "template": { "scale": 0.5 } })
+        );
+
+        assert!(
+            serde_json::from_value::<LayerSettings>(json!({ "template": { "tint": "blue" } }))
+                .is_err()
+        );
     }
 
     #[test]

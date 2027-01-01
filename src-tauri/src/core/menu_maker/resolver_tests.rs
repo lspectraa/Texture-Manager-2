@@ -138,6 +138,30 @@ fn cases() -> Vec<Case> {
             read: read!(template_scale),
         },
         Case {
+            name: "template.tint",
+            set: || json!({ "template": { "tint": "#3A7BFF" } }),
+            none: || json!({ "template": { "tint": none_marker() } }),
+            read: read!(template_tint),
+        },
+        Case {
+            name: "template.hue",
+            set: || json!({ "template": { "hue": 40 } }),
+            none: || json!({ "template": { "hue": none_marker() } }),
+            read: read!(template_hue),
+        },
+        Case {
+            name: "template.saturation",
+            set: || json!({ "template": { "saturation": -0.5 } }),
+            none: || json!({ "template": { "saturation": none_marker() } }),
+            read: read!(template_saturation),
+        },
+        Case {
+            name: "template.brightness",
+            set: || json!({ "template": { "brightness": 0.25 } }),
+            none: || json!({ "template": { "brightness": none_marker() } }),
+            read: read!(template_brightness),
+        },
+        Case {
             name: "symbol.set",
             set: || json!({ "symbol": { "set": "lucide" } }),
             none: || json!({ "symbol": { "set": none_marker() } }),
@@ -929,6 +953,104 @@ fn a_template_for_every_shape_beats_a_template_for_one_shape_in_the_same_layer_o
     assert_eq!(
         of(&by_state, AUDIO_ON).template.value.as_deref(),
         Some(one.as_str())
+    );
+}
+
+#[test]
+fn the_colors_of_the_template_are_decided_one_by_one_and_kept_in_their_range() {
+    use super::raster::BaseColor;
+
+    // No layer says anything: nothing is done to the template's colors.
+    let plain = of(&project(json!({})), INFO);
+    assert!(plain.base_color().is_identity());
+    for (value, source) in [
+        (plain.template_hue.value, &plain.template_hue.source),
+        (
+            plain.template_saturation.value,
+            &plain.template_saturation.source,
+        ),
+        (
+            plain.template_brightness.value,
+            &plain.template_brightness.source,
+        ),
+    ] {
+        assert_eq!((value, source), (None, &Source::BuiltIn));
+    }
+    assert_eq!(
+        (&plain.template_tint.value, &plain.template_tint.source),
+        (&None, &Source::BuiltIn)
+    );
+
+    // The tint from the whole menu, the hue from the kind, the brightness from the button: each
+    // on its own. A value past its range is brought into it.
+    let mixed = project(json!({
+        "global": { "template": { "tint": "#FF8000", "hue": 10, "saturation": 3 } },
+        "kinds": { "round.symbol": { "template": { "hue": 400 } } },
+        "buttons": { INFO: { "template": { "brightness": -7 } } }
+    }));
+    let button = of(&mixed, INFO);
+    assert_eq!(
+        (&button.template_tint.value, &button.template_tint.source),
+        (&Some(Rgb([255, 128, 0])), &Source::Global)
+    );
+    assert_eq!(
+        (button.template_hue.value, &button.template_hue.source),
+        (Some(180.0), &kind_source("round.symbol"))
+    );
+    assert_eq!(
+        (
+            button.template_saturation.value,
+            &button.template_saturation.source
+        ),
+        (Some(1.0), &Source::Global)
+    );
+    assert_eq!(
+        (
+            button.template_brightness.value,
+            &button.template_brightness.source
+        ),
+        (Some(-1.0), &Source::Button)
+    );
+    assert_eq!(
+        button.base_color(),
+        BaseColor {
+            tint: Some(Rgb([255, 128, 0])),
+            hue: 180.0,
+            saturation: 1.0,
+            brightness: -1.0,
+        }
+    );
+
+    // "None" for the tint at the button: no tint, whatever the whole menu says. The numbers of
+    // the whole menu still reach it.
+    let cleared = project(json!({
+        "global": { "template": { "tint": "#FF8000", "hue": 10 } },
+        "buttons": { INFO: { "template": { "tint": { "none": true } } } }
+    }));
+    let button = of(&cleared, INFO);
+    assert_eq!(
+        (button.template_tint.value, button.template_tint.cleared),
+        (None, true)
+    );
+    assert_eq!(button.base_color().tint, None);
+    assert_eq!(button.base_color().hue, 10.0);
+
+    // A state's colors beat the layer's own, for the buttons in that state only.
+    let states = project(json!({
+        "kinds": { "round.toggle": {
+            "template": { "brightness": 0.1 },
+            "states": { "off": { "template": { "brightness": -0.4 } } }
+        } }
+    }));
+    let off = of(&states, AUDIO_OFF);
+    assert_eq!(
+        (off.template_brightness.value, off.template_brightness.state),
+        (Some(-0.4), Some(ButtonState::Off))
+    );
+    let on = of(&states, AUDIO_ON);
+    assert_eq!(
+        (on.template_brightness.value, on.template_brightness.state),
+        (Some(0.1), None)
     );
 }
 

@@ -339,6 +339,114 @@ fn what_a_style_draws_past_the_canvas_does_not_move_the_button() {
 }
 
 #[test]
+fn the_colors_of_the_template_are_in_the_pack_and_no_colors_leave_the_pack_as_it_was() {
+    let studio = Studio::new("generate-template-color");
+    let dir = source(&studio, &[Quality::Uhd]);
+    let stem = format!("{SHEET}-uhd");
+    // The three circles are in the family `round`. The disc is #00A050.
+    let with = |template: Value| {
+        disc_project(
+            &studio,
+            &dir,
+            json!({ "families": { "round": { "template": template } } }),
+        )
+    };
+    let files_of = |report: &GenerateReport| {
+        let out = Path::new(&report.output_dir);
+        ["png", "plist"].map(|ending| fs::read(out.join(format!("{stem}.{ending}"))).expect(ending))
+    };
+
+    let plain = run(&studio, &request(with(json!({})))).expect("generated");
+    let plain_sheet = open_sheet(Path::new(&plain.output_dir), &stem);
+    assert!(bounds_of_color(&plain_sheet.sprites[PLAIN], GREEN).is_some());
+
+    // Colors that change nothing give the same sheet, byte for byte, and the same record.
+    let neutral = with(json!({ "tint": "#FFFFFF", "hue": 0, "saturation": 0, "brightness": 0 }));
+    let same = run(&studio, &request(neutral)).expect("generated");
+    assert_eq!(files_of(&same), files_of(&plain));
+    assert_eq!(
+        provenance_of(&same)["sprites"],
+        provenance_of(&plain)["sprites"]
+    );
+    assert_eq!(
+        provenance_of(&plain)["sprites"][PLAIN].get("templateRecolored"),
+        None
+    );
+
+    // A third of the color wheel: the disc of every circle is purple in the pack, and the
+    // sprites that are kept are the source's.
+    let project = with(json!({ "hue": 120 }));
+    let turned = run(&studio, &request(project.clone())).expect("generated");
+    assert_eq!(
+        (turned.generated, turned.kept),
+        (plain.generated, plain.kept)
+    );
+    let sheet = open_sheet(Path::new(&turned.output_dir), &stem);
+    for name in [INFO, DELETE, PLAIN] {
+        let sprite = &sheet.sprites[name];
+        assert!(bounds_of_color(sprite, GREEN).is_none(), "{name}");
+        assert!(bounds_of_color(sprite, [80, 0, 160]).is_some(), "{name}");
+        assert_eq!(
+            canvas_in(&sheet, name),
+            canvas_in(&plain_sheet, name),
+            "{name}"
+        );
+        // The pack has the color the preview shows, on as many pixels. A sprite is trimmed in
+        // its sheet, so the two pictures are not the same size.
+        let drawn = studio.draw(&project, name).expect("drawn");
+        let purple = |image: &image::RgbaImage| {
+            image
+                .pixels()
+                .filter(|pixel| pixel.0 == [80, 0, 160, 255])
+                .count()
+        };
+        assert!(purple(sprite) > 1000, "{name}");
+        assert_eq!(purple(sprite), purple(&drawn.image), "{name}");
+        assert_eq!(
+            provenance_of(&turned)["sprites"][name]["templateRecolored"],
+            json!(true),
+            "{name}"
+        );
+    }
+    let (width, height) = sheet.sprites[PLAIN].dimensions();
+    assert_eq!(
+        sheet.sprites[PLAIN].get_pixel(width / 2, height / 2).0,
+        [80, 0, 160, 255]
+    );
+    let source_sheet = open_sheet(&dir, &stem);
+    for name in [LONG, YOUTUBE, OTHER] {
+        assert!(
+            same_picture(&sheet.sprites[name], &source_sheet.sprites[name]),
+            "{name} changed"
+        );
+        assert_eq!(
+            provenance_of(&turned)["sprites"][name].get("templateRecolored"),
+            None,
+            "{name}"
+        );
+    }
+
+    // A tint at one button reaches that button only.
+    let mut one = with(json!({}));
+    one.buttons.insert(
+        DELETE.to_string(),
+        serde_json::from_value(json!({ "template": { "tint": "#FF8000" } })).expect("layer"),
+    );
+    let tinted = run(&studio, &request(one)).expect("generated");
+    let sheet = open_sheet(Path::new(&tinted.output_dir), &stem);
+    assert!(bounds_of_color(&sheet.sprites[DELETE], [0, 80, 0]).is_some());
+    assert!(bounds_of_color(&sheet.sprites[DELETE], GREEN).is_none());
+    assert!(same_picture(
+        &sheet.sprites[INFO],
+        &plain_sheet.sprites[INFO]
+    ));
+    assert!(same_picture(
+        &sheet.sprites[PLAIN],
+        &plain_sheet.sprites[PLAIN]
+    ));
+}
+
+#[test]
 fn every_quality_of_the_source_is_generated_at_its_own_size() {
     let studio = Studio::new("generate-qualities");
     let dir = source(&studio, &Quality::ALL);
