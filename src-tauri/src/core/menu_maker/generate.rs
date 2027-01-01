@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::catalog::catalog;
-use super::compose::{compose, ComposeContext, Composed, Note, NoteLevel, Used};
+use super::compose::{compose, ComposeContext, Composed, Note, Used};
 use super::credits::{
     credits_text, provenance, GeneratedSprite, PackFacts, CREDITS_FILE, PROVENANCE_FILE,
 };
@@ -152,12 +152,12 @@ struct Drawn {
 }
 
 /// A button of a sheet after drawing: its frame name, its settings, its canvas and the picture,
-/// or the note that says why it is kept.
+/// or the note that says why it is kept. `None`: the run was stopped before it was drawn.
 type DrawnButton<'a> = (
     &'a String,
     &'a ResolvedButton,
     (u32, u32),
-    Result<Composed, Box<Note>>,
+    Option<Result<Composed, Box<Note>>>,
 );
 
 /// What a run will do.
@@ -330,18 +330,9 @@ fn generate_sheet(
     let drawn: Vec<DrawnButton> = targets
         .into_par_iter()
         .map(|(name, button, canvas)| {
-            let result = if cancel.load(Ordering::Relaxed) || too_many() {
-                Err(Box::new(Note {
-                    code: super::compose::NoteCode::NotDrawn,
-                    level: NoteLevel::Warning,
-                    sprite: name.clone(),
-                    message: "Cancelled.".to_string(),
-                    subject: None,
-                }))
-            } else {
-                compose(context, button, canvas, job.quality)
-            };
-            if let Ok(composed) = &result {
+            let stopped = cancel.load(Ordering::Relaxed) || too_many();
+            let result = (!stopped).then(|| compose(context, button, canvas, job.quality));
+            if let Some(Ok(composed)) = &result {
                 let (width, height) = composed.image.dimensions();
                 pixels.fetch_add(u64::from(width) * u64::from(height), Ordering::Relaxed);
             }
@@ -359,6 +350,9 @@ fn generate_sheet(
     let mut made: Vec<Drawn> = Vec::new();
     let mut generated: HashSet<String> = HashSet::new();
     for (name, button, canvas, result) in drawn {
+        let Some(result) = result else {
+            continue;
+        };
         let composed = match result {
             Ok(composed) => composed,
             Err(note) => {
