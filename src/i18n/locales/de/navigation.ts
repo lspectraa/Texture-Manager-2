@@ -116,6 +116,10 @@ const navigation = {
       label: "Mass FX",
       description: "Photoshop-artige Ebeneneffekte auf alle Icons eines Packs anwenden.",
     },
+    audio: {
+      label: "Audio",
+      description: "Musik und Sounds des Spiels in einem Pack ersetzen.",
+    },
     convertToNewVersion: {
       label: "Konverter",
       shortLabel: "Konverter",

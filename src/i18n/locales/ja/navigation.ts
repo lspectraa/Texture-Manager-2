@@ -116,6 +116,10 @@ const navigation = {
       label: "Mass FX",
       description: "パック内のすべてのアイコンに Photoshop 風のレイヤー効果を追加します。",
     },
+    audio: {
+      label: "オーディオ",
+      description: "パック内でゲームの音楽と効果音を差し替えます。",
+    },
     convertToNewVersion: {
       label: "コンバーター",
       shortLabel: "コンバーター",

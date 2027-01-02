@@ -16,13 +16,14 @@ function columnsOf(slot: string): string[] {
 }
 
 describe("the Pack tools card of the home screen", () => {
-  it("shows its tools in two columns and two rows", () => {
-    expect(columnsOf("packs")).toEqual(["repeat(2, minmax(0, 1fr))"]);
+  it("shows its tools in three columns and two rows", () => {
+    expect(columnsOf("packs")).toEqual(["repeat(3, minmax(0, 1fr))"]);
     const packs = TOOL_NAV_SECTIONS.find((section) => pathSectionKey(section) === "packs");
-    // All of them stay on the card, and four are exactly two rows of two.
+    // All of them stay on the card, which has room for two rows.
     expect(packs?.tools.map((tool) => tool.id)).toEqual([
       "randomizer",
       "massFx",
+      "audio",
       "convertToNewVersion",
       "texturePackInstaller",
     ]);

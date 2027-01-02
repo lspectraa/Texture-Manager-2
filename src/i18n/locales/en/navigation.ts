@@ -156,6 +156,10 @@ const navigation = {
       label: "Mass FX",
       description: "Add Photoshop-style layer effects to every icon in a pack.",
     },
+    audio: {
+      label: "Audio",
+      description: "Replace the game’s music and sounds in a pack.",
+    },
     convertToNewVersion: {
       label: "Converter",
       shortLabel: "Converter",

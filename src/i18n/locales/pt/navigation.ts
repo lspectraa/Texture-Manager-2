@@ -117,6 +117,10 @@ const navigation = {
       description:
         "Adicione efeitos de camada no estilo do Photoshop a todos os ícones de um pacote.",
     },
+    audio: {
+      label: "Áudio",
+      description: "Substitua a música e os sons do jogo em um pack.",
+    },
     convertToNewVersion: {
       label: "Conversor de versão",
       shortLabel: "Conversor de versão",

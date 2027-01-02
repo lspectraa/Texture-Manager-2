@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  AudioLines,
   FileOutput,
   GitBranch,
   Image,
@@ -26,6 +27,7 @@ export type AppToolId =
   | "porter"
   | "randomizer"
   | "massFx"
+  | "audio"
   | "glowMaker"
   | "convertToNewVersion"
   | "geodeButtons"
@@ -168,6 +170,12 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         label: "tools.massFx.label",
         description: "tools.massFx.description",
         icon: Layers2,
+      },
+      {
+        id: "audio",
+        label: "tools.audio.label",
+        description: "tools.audio.description",
+        icon: AudioLines,
       },
       {
         id: "convertToNewVersion",
