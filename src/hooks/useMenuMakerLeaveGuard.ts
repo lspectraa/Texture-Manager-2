@@ -34,6 +34,16 @@ export type MenuMakerLeaveGuard = {
 type Question = { keepsMenu: boolean; answer: (goOn: boolean) => void };
 
 /**
+ * Unsaved work of another tool that the app keeps while its screen is closed (Font Maker's
+ * session). The window is held open for it too, and it is asked about after Menu Maker's own.
+ */
+export type OtherUnsavedWork = {
+  unsaved: boolean;
+  /** Asks what happens to the work, and answers whether to go on. */
+  confirmLeave: () => Promise<boolean>;
+};
+
+/**
  * Asks before the app is left with unsaved changes of Menu Maker: when the window is closed from
  * any tool, when an update restarts the app, and when the page is loaded again.
  */
@@ -41,13 +51,17 @@ export function useMenuMakerLeaveGuard(
   session: MenuMakerSession,
   /** The window. `null` in a browser, where there is none to hold open. */
   appWindow: WindowClose | null | undefined = undefined,
+  /** Left out: only Menu Maker's own changes hold the window open, as before there was another. */
+  other: OtherUnsavedWork | undefined = undefined,
 ): MenuMakerLeaveGuard {
   const { t } = useTranslation("tools");
   const { history, draft, dispatch, setDraft } = session;
   const menuUnsaved = menuMakerHasUnsavedChanges(history);
   const unsaved = menuUnsaved || draft !== null;
-  const now = useRef({ history, draft, menuUnsaved });
-  now.current = { history, draft, menuUnsaved };
+  const now = useRef({ history, draft, menuUnsaved, other });
+  now.current = { history, draft, menuUnsaved, other };
+  /** Something would be lost with the window: of Menu Maker, or of the other tool. */
+  const holdsWindow = unsaved || other?.unsaved === true;
 
   const [question, setQuestion] = useState<Question | null>(null);
   const [saving, setSaving] = useState(false);
@@ -132,17 +146,22 @@ export function useMenuMakerLeaveGuard(
   // the page before it closes, so without one it always closes, whatever the page is doing.
   useEffect(() => {
     const target = appWindow === undefined ? tauriWindowClose() : appWindow;
-    if (!unsaved || !target) {
+    if (!holdsWindow || !target) {
       return;
     }
     let gone = false;
     let unlisten: (() => void) | null = null;
+    const finish = (goOn: boolean): Promise<void> | undefined => {
+      closing.current = goOn;
+      return goOn ? target.destroy() : undefined;
+    };
     target
       .onCloseRequested(() => {
         void confirmLeave()
           .then((goOn) => {
-            closing.current = goOn;
-            return goOn ? target.destroy() : undefined;
+            // Menu Maker's question first, then the other tool's, each only when it has one.
+            const next = goOn ? now.current.other : undefined;
+            return next ? next.confirmLeave().then(finish) : finish(goOn);
           })
           .catch((reason: unknown) => {
             closing.current = false;
@@ -163,11 +182,11 @@ export function useMenuMakerLeaveGuard(
       gone = true;
       unlisten?.();
     };
-  }, [unsaved, appWindow, confirmLeave]);
+  }, [holdsWindow, appWindow, confirmLeave]);
 
   // Loading the page again (F5 in the WebView, a browser tab that is closed): the browser asks.
   useEffect(() => {
-    if (!unsaved) {
+    if (!holdsWindow) {
       return;
     }
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -177,7 +196,7 @@ export function useMenuMakerLeaveGuard(
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [unsaved]);
+  }, [holdsWindow]);
 
   const names: string[] = [];
   if (question && !question.keepsMenu && menuUnsaved && history.present) {
