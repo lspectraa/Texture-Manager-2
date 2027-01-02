@@ -16,7 +16,7 @@ When the output folder is in a library pack, `run_operation` saves the pack firs
 | --- | --- | --- |
 | `tauriSettings.ts` | Settings, GD dir, backgrounds, sprite index, `open_path_in_os` | [[architecture]] |
 | `tauriPackInstaller.ts` | Discover/install, library (list, export zip, duplicate, delete), applied order, pack ops, restore previous version | [[architecture]] |
-| `tauriPackSprites.ts` | Sprite browser of a library pack: `browse_pack_sprites`, `pack_sprite_thumbs`, `close_pack_browser`, `refresh_pack_browser` (the listing when a file changed since the last one, otherwise `null`). Read-only | [[architecture]] |
+| `tauriPackSprites.ts` | Sprite browser of a library pack: `browse_pack_sprites`, `pack_sprite_thumbs`, `save_pack_sprite` (one sprite to the PNG the user picked), `close_pack_browser`, `refresh_pack_browser` (the listing when a file changed since the last one, otherwise `null`). The pack is only read | [[architecture]] |
 | `tauriImageEditors.ts` | "Open in…" of the sprite browser, desktop only, commands in `src-tauri/src/image_editor_commands.rs`: `list_image_editors` (found ones and the picked one, id and name only), `open_pack_image` (pack, sprite, editor id; `default` is the system's app), `choose_image_editor` (native dialog, saved as `imageEditorApp`) | [[architecture]] |
 | `tauriLibraryPacks.ts` | `library_pack_of_folder`: the library pack a folder is or lies in, which is what `run_operation` backs up | [[architecture]] |
 | `tauriIconEditor.ts` | Icon sheet edit | [[architecture]] |

@@ -6,7 +6,8 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { ImageOff } from "lucide-react";
+import { Download, ImageOff } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { PackSpriteTile } from "../../../domain/packSprites";
 import { usePackSpriteThumbs } from "../../../hooks/usePackSpriteThumbs";
 import { useSpriteGridWindow } from "../../../hooks/useSpriteGridWindow";
@@ -25,7 +26,8 @@ type PackSpriteGridProps = {
   /** Names the search and sheet that `tiles` are for. Another one starts at its first match. */
   viewKey: string;
   label: string;
-  /** Without it the sprites can only be looked at. */
+  onSave: (tile: PackSpriteTile) => void;
+  /** Without it, as on a phone, the save button is all a sprite has. */
   onOpenMenu?: (tile: PackSpriteTile, anchor: ContextMenuAnchor) => void;
 };
 
@@ -35,8 +37,10 @@ export function PackSpriteGrid({
   tiles,
   viewKey,
   label,
+  onSave,
   onOpenMenu,
 }: PackSpriteGridProps) {
+  const { t } = useTranslation("tools");
   const {
     scrollerRef,
     onScroll,
@@ -82,13 +86,11 @@ export function PackSpriteGrid({
   const tabStop =
     activeIndex >= startIndex && activeIndex < endIndex ? activeIndex : firstVisibleIndex;
 
-  const onTileKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ): void => {
+  /** Keys on a tile or on its save button. */
+  const onCellKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>, index: number): void => {
     if (isContextMenuKey(event)) {
       event.preventDefault();
-      onOpenMenu?.(tiles[index], contextMenuAtElement(event.currentTarget));
+      onOpenMenu?.(tiles[index], contextMenuAtElement(event.target as HTMLElement));
       return;
     }
     const last = tiles.length - 1;
@@ -146,40 +148,61 @@ export function PackSpriteGrid({
                 <span className="tm-pack-sprite-source">{tile.source}</span>
               </>
             );
-            if (!onOpenMenu) {
-              return (
-                <div key={tile.id} className={tileClass} role="listitem" title={title}>
-                  {content}
-                </div>
-              );
-            }
             return (
-              <div key={tile.id} role="listitem" className="tm-pack-sprite-cell">
+              <div
+                key={tile.id}
+                role="listitem"
+                className="tm-pack-sprite-cell"
+                onKeyDown={onOpenMenu ? (event) => onCellKeyDown(event, index) : undefined}
+                onContextMenu={
+                  onOpenMenu
+                    ? (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        // Also for a right-click on the save button, which hides again.
+                        const opener = event.currentTarget.querySelector("button");
+                        opener?.focus({ preventScroll: true });
+                        onOpenMenu(tile, { ...contextMenuAtPointer(event), opener });
+                      }
+                    : undefined
+                }
+              >
+                {onOpenMenu ? (
+                  <button
+                    type="button"
+                    className={tileClass}
+                    title={title}
+                    tabIndex={index === tabStop ? 0 : -1}
+                    data-tile-index={index}
+                    aria-haspopup="menu"
+                    onFocus={() => setActiveIndex(index)}
+                    onClick={(event) => {
+                      // A mouse click selects the sprite, like a file in a file manager. A click
+                      // without a pointer comes from Enter, Space or a screen reader.
+                      event.currentTarget.focus({ preventScroll: true });
+                      if (event.detail === 0) {
+                        onOpenMenu(tile, contextMenuAtElement(event.currentTarget));
+                      }
+                    }}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div className={tileClass} title={title}>
+                    {content}
+                  </div>
+                )}
                 <button
                   type="button"
-                  className={tileClass}
-                  title={title}
-                  tabIndex={index === tabStop ? 0 : -1}
-                  data-tile-index={index}
-                  aria-haspopup="menu"
+                  className="tm-pack-sprite-save"
+                  title={t("packInstaller.spriteSaveAction")}
+                  aria-label={t("packInstaller.spriteSaveAria", { name: tile.label })}
+                  // With a menu, Tab goes from the active tile to its own save button only.
+                  tabIndex={onOpenMenu && index !== tabStop ? -1 : 0}
                   onFocus={() => setActiveIndex(index)}
-                  onKeyDown={(event) => onTileKeyDown(event, index)}
-                  onClick={(event) => {
-                    // A mouse click selects the sprite, like a file in a file manager. A click
-                    // without a pointer comes from Enter, Space or a screen reader.
-                    event.currentTarget.focus({ preventScroll: true });
-                    if (event.detail === 0) {
-                      onOpenMenu(tile, contextMenuAtElement(event.currentTarget));
-                    }
-                  }}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    event.currentTarget.focus({ preventScroll: true });
-                    onOpenMenu(tile, contextMenuAtPointer(event));
-                  }}
+                  onClick={() => onSave(tile)}
                 >
-                  {content}
+                  <Download size={15} aria-hidden />
                 </button>
               </div>
             );

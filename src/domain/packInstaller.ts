@@ -261,6 +261,26 @@ export const DEFAULT_PACK_INSTALLER_BRIDGE: PackInstallerBridge = {
   appliedSupported: true,
 };
 
+/** Name of a pack in the library: from `pack.json`, or else its folder. */
+export function installedPackTitle(pack: InstalledPack): string {
+  return pack.metadata?.name?.trim() || pack.folderName;
+}
+
+/** Packs whose name, author or folder contains the search text, in the same order. */
+export function filterInstalledPacks(packs: InstalledPack[], search: string): InstalledPack[] {
+  // Folder names from macOS can spell accents as separate characters.
+  const searchable = (text: string): string => text.normalize("NFC").toLowerCase();
+  const query = searchable(search.trim());
+  if (!query) {
+    return packs;
+  }
+  return packs.filter((pack) =>
+    [installedPackTitle(pack), pack.metadata?.author ?? "", pack.folderName].some((text) =>
+      searchable(text).includes(query),
+    ),
+  );
+}
+
 export function slugifyPackIdSegment(value: string): string {
   return value
     .trim()

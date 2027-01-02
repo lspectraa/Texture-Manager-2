@@ -10,6 +10,7 @@ const PACKS_DIR = "/fixture/packs";
 const PACK_NAMES = ["Neon Night", "Paper Cut", "Ocean Glass"];
 const PACK_DIR = `${PACKS_DIR}/Ocean Glass`;
 const SHEET = { path: "GJ_GameSheet03-uhd.plist", image: "GJ_GameSheet03-uhd.png" };
+const SAVED = "/home/player/sprites/picked.png";
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
 
 type Call = { command: string; args: Record<string, unknown> };
@@ -19,7 +20,9 @@ type TestWindow = Window & {
 };
 
 /** The commands that the stand-in engine does not have, and a list of every call. */
-function addCommands({ packsDir, sheet }: { packsDir: string; sheet: typeof SHEET }): void {
+type StandInData = { packsDir: string; sheet: typeof SHEET; saved: string };
+
+function addCommands({ packsDir, sheet, saved }: StandInData): void {
   const page = window as unknown as TestWindow;
   const engine = page.__TAURI_INTERNALS__;
   const invoke = engine.invoke.bind(engine);
@@ -41,6 +44,10 @@ function addCommands({ packsDir, sheet }: { packsDir: string; sheet: typeof SHEE
       ],
       custom: null,
     }),
+    "plugin:dialog|save": () => saved,
+    save_pack_sprite: ({ outputPath }) => outputPath,
+    android_save_file: () => ({ path: saved, needsCommit: true }),
+    android_commit_save: () => null,
     android_check_all_files_access: () => true,
   };
   page.__calls = [];
@@ -61,7 +68,7 @@ async function openLibrary(page: Page): Promise<void> {
     metadata: { ...sample.metadata, id: `demo.pack-${index}`, name },
   }));
   await page.addInitScript(installMock, data);
-  await page.addInitScript(addCommands, { packsDir: PACKS_DIR, sheet: SHEET });
+  await page.addInitScript(addCommands, { packsDir: PACKS_DIR, sheet: SHEET, saved: SAVED });
   await page.goto("/");
   const phone = page.getByText("Texture Pack Installer", { exact: true }).first();
   await page.locator('[data-tool-id="texturePackInstaller"]').or(phone).first().click();
@@ -71,6 +78,8 @@ async function openLibrary(page: Page): Promise<void> {
 
 const card = (page: Page, name: string): Locator =>
   page.locator(".tm-pack-library-card", { hasText: name }).locator(".tm-pack-library-card-main");
+const sprite = (page: Page, name: string): Locator =>
+  page.locator(".tm-pack-sprite-cell", { hasText: name });
 const item = (page: Page, name: string): Locator => page.getByRole("menuitem", { name, exact: true });
 const callsTo = (page: Page, command: string): Promise<Record<string, unknown>[]> =>
   page.evaluate(
@@ -143,6 +152,60 @@ test("a sprite's sheet opens in a chosen editor, and the page names no file or p
   await expect(item(page, "Open in GIMP")).toBeFocused();
 });
 
+test("one menu opens a sprite in an editor or saves it, and the button on it saves too", async ({ page }) => {
+  await openLibrary(page);
+  await card(page, "Ocean Glass").click({ button: "right" });
+  await item(page, "Browse sprites").click();
+  const play = sprite(page, "GJ_playBtn_001.png");
+  await play.click({ button: "right" });
+  await expect(page.getByRole("menu")).toHaveCount(1);
+  await expect(page.getByRole("menuitem")).toHaveText(["Open in Photoshop", "Open in…", "Save as PNG…"]);
+  await item(page, "Save as PNG…").click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByText("Saved picked.png")).toBeVisible();
+
+  const lock = sprite(page, "GJ_lock_001.png");
+  const button = lock.getByRole("button", { name: "Save GJ_lock_001.png as PNG…" });
+  await expect(button).toHaveCSS("opacity", "0");
+  await lock.hover();
+  await expect(button).toHaveCSS("opacity", "1");
+  await button.click();
+  await expect.poll(async () => (await callsTo(page, "save_pack_sprite")).length).toBe(2);
+
+  // With the keyboard: the arrows choose the sprite, and Tab goes on to its button.
+  await play.locator(".tm-pack-sprite-tile").focus();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await callsTo(page, "save_pack_sprite")).length).toBe(3);
+  await page.keyboard.press("Shift+F10");
+  await page.keyboard.press("End");
+  await expect(item(page, "Save as PNG…")).toBeFocused();
+
+  const args = (name: string) => ({ packDir: PACK_DIR, sprite: { sheet: SHEET.path, name }, outputPath: SAVED });
+  expect(await callsTo(page, "save_pack_sprite")).toEqual(
+    ["GJ_playBtn_001.png", "GJ_lock_001.png", "GJ_lock_001.png"].map(args),
+  );
+  expect(await callsTo(page, "open_pack_image")).toEqual([]);
+});
+
+test("a pack found by its name has the whole menu, and is the one that is sent", async ({ page }) => {
+  await openLibrary(page);
+  await card(page, "Neon Night").click();
+  await page.getByLabel("Search packs").fill("ocean");
+  await expect(page.locator(".tm-pack-library-card")).toHaveCount(1);
+  await card(page, "Ocean Glass").click({ button: "right" });
+  await expectInsideWindow(page, page.getByRole("menu").first());
+  await item(page, "Send to tool").hover();
+  await item(page, "Porter").click();
+  const paths = page.locator(".tm-tool-main .tm-fld-path input");
+  await expect(paths.nth(0)).toHaveValue(PACK_DIR);
+  await expect(paths.nth(1)).toHaveValue(PACK_DIR);
+});
+
 test("a menu opened with a key keeps the focus where a mouse rests on it", async ({ page }) => {
   await openLibrary(page);
   const box = await card(page, "Neon Night").boundingBox();
@@ -188,5 +251,20 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("radiogroup", { name: "Back up the pack first" })).toBeVisible();
     await expect.poll(async () => (await callsTo(page, "library_pack_of_folder")).pop()).toEqual({ dir: PACK_DIR });
     expect(await callsTo(page, "list_image_editors")).toEqual([]);
+  });
+
+  test("a sprite has a save button that is always there, and no menu", async ({ page }) => {
+    await openLibrary(page);
+    await page.locator(".tm-pack-library-card-more").last().tap();
+    await item(page, "Browse sprites").tap();
+    const button = page.getByRole("button", { name: "Save GJ_lock_001.png as PNG…" });
+    await expect(button).toHaveCSS("opacity", "1");
+    await sprite(page, "GJ_lock_001.png").dispatchEvent("contextmenu");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await button.tap();
+    await expect(page.getByText("Saved picked.png")).toBeVisible();
+    expect(await callsTo(page, "save_pack_sprite")).toEqual([
+      { packDir: PACK_DIR, sprite: { sheet: SHEET.path, name: "GJ_lock_001.png" }, outputPath: SAVED },
+    ]);
   });
 });

@@ -12,6 +12,7 @@ import {
 } from "../../../domain/packSprites";
 import { useImageEditors } from "../../../hooks/useImageEditors";
 import { useMobileBackLayer } from "../../../hooks/useMobileBackLayer";
+import { useSavePackSprite } from "../../../hooks/useSavePackSprite";
 import { useWindowReturn } from "../../../hooks/useWindowReturn";
 import { DEFAULT_IMAGE_APP_ID, openPackImage } from "../../../services/tauriImageEditors";
 import {
@@ -38,7 +39,10 @@ type PackSpriteBrowserProps = {
 /** How the last "Open in…" or refresh went. */
 type OpenStatus = { tone: "info" | "error"; text: string };
 
-/** The sprites in an installed pack. On a computer they can be opened in an image editor. */
+/**
+ * The sprites in an installed pack. Each can be saved as a PNG outside the pack, and on a computer
+ * its image can be opened in an image editor.
+ */
 export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBrowserProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const [sprites, setSprites] = useState<PackSprites | null>(null);
@@ -57,6 +61,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
   const [status, setStatus] = useState<OpenStatus | null>(null);
   const openRequest = useRef(0);
   const { editors, preferredId, used, choose } = useImageEditors(!mobileShell);
+  const { notice, clearNotice, saveSprite } = useSavePackSprite(packDir);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,6 +117,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
   const refresh = async (): Promise<void> => {
     setRefreshing(true);
     setStatus(null);
+    clearNotice();
     try {
       setSprites(await browsePackSprites(packDir));
       setVersion((current) => current + 1);
@@ -126,6 +132,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
   const openIn = async (tile: PackSpriteTile, editorId: string, appName: string): Promise<void> => {
     const request = ++openRequest.current;
     const values = { file: basenameForDisplay(tile.file), app: appName };
+    clearNotice();
     setStatus({ tone: "info", text: t("packInstaller.openInWorking", values) });
     let result: OpenStatus;
     try {
@@ -156,11 +163,18 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
       }
     } catch (err: unknown) {
       const reason = redactAbsolutePathsInText(invokeErrorMessage(err, ""));
+      clearNotice();
       setStatus({
         tone: "error",
         text: `${t("errors:packInstaller.openInChooseFailed")} ${reason}`.trim(),
       });
     }
+  };
+
+  /** Only the last action has a message, so saving removes the one of "Open in…". */
+  const save = (tile: PackSpriteTile): void => {
+    setStatus(null);
+    void saveSprite(tile);
   };
 
   const openMenu = useCallback((tile: PackSpriteTile, anchor: ContextMenuAnchor): void => {
@@ -229,6 +243,18 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
             {t("packInstaller.libraryRefresh")}
           </button>
         </div>
+        <div className="tm-pack-sprites-notice" role="status">
+          {notice ? (
+            <div className={`tm-pack-status tm-pack-status-${notice.tone}`}>
+              <div>
+                <p>{notice.message}</p>
+                {notice.tone === "error" && notice.reason ? (
+                  <p className="tm-pack-status-detail">{notice.reason}</p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </div>
         {sprites ? (
           <span className="tm-pack-sprites-count" role="status">
             {shown.length === tiles.length
@@ -290,6 +316,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
               tiles={shown}
               viewKey={`${shownFilter}\n${search}`}
               label={t("packInstaller.spritesGridAria", { name: packTitle })}
+              onSave={save}
               onOpenMenu={mobileShell ? undefined : openMenu}
             />
           )}
@@ -315,6 +342,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
               )
             }
             onChooseApp={() => void openInOther(menu.tile)}
+            onSave={() => save(menu.tile)}
             onClose={() => setMenu(null)}
           />
         </OverlayPortal>

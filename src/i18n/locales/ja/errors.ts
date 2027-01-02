@@ -80,6 +80,7 @@ const errors = {
     browseSpritesFailed: "このパックのスプライトを読み込めませんでした。",
     openInFailed: "「{{file}}」を「{{app}}」で開けませんでした。",
     openInChooseFailed: "このアプリは使えません。",
+    saveSpriteFailed: "スプライトを保存できませんでした。",
     exportZipFailed: "パックを書き出せませんでした。",
     duplicateFailed: "パックを複製できませんでした。",
     restoreFailed: "以前のバージョンに戻せませんでした。",

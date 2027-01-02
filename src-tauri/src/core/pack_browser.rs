@@ -1,20 +1,24 @@
-//! Sprite browser for an installed pack: lists its sheets and sprites and renders thumbnails.
+//! Sprite browser for an installed pack: lists its sheets and sprites, renders thumbnails, saves a
+//! single sprite and finds the file that an image editor opens.
 //!
-//! Read-only: sheets are decoded in memory and nothing is written, in the pack or elsewhere.
+//! The pack is only read: sheets are decoded in memory. The one file that is ever written is the
+//! PNG of [`save_pack_sprite`], at the place the user picked outside the pack.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
-use image::RgbaImage;
+use image::{ImageFormat, RgbaImage};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
+use crate::core::export_file::{export_destination, PartialFile};
 use crate::core::game_files::GameFilesLayout;
-use crate::core::image_io::rgba_png_data_url;
+use crate::core::image_io::{encode_rgba_png, rgba_png_data_url};
 use crate::core::menu_recolor::{
     downscale_thumb, frame_names_in_plist, open_loose_png, open_sheets, THUMB_BATCH_LIMIT,
     THUMB_DECODED_SHEETS_MAX,
@@ -173,15 +177,45 @@ fn with_session<T>(
 fn file_stamps(files: &[PackFile]) -> Vec<FileStamp> {
     files
         .iter()
-        .map(|file| {
-            let meta = file.path.symlink_metadata().ok();
-            FileStamp {
-                relative: file.relative.clone(),
-                size: meta.as_ref().map_or(0, |meta| meta.len()),
-                modified: meta.and_then(|meta| meta.modified().ok()),
-            }
-        })
+        .map(|file| file_stamp(&file.path, &file.relative))
         .collect()
+}
+
+fn file_stamp(path: &Path, relative: &Path) -> FileStamp {
+    let meta = path.symlink_metadata().ok();
+    FileStamp {
+        relative: relative.to_path_buf(),
+        size: meta.as_ref().map_or(0, |meta| meta.len()),
+        modified: meta.and_then(|meta| meta.modified().ok()),
+    }
+}
+
+/// Writes one sprite as a PNG to `output_path` and returns the path of the file, which can differ
+/// by an added `.png`.
+///
+/// A frame of a sheet is saved as Split writes it: full size, upright when the sheet stores it
+/// rotated, and padded so that it keeps its trim offset. An image without a sheet is copied as it
+/// is. The pack is not changed.
+pub fn save_pack_sprite(
+    pack_dir: &str,
+    sprite: &PackSpriteRef,
+    output_path: &str,
+    layout: &GameFilesLayout,
+) -> Result<PathBuf, AppError> {
+    let dir = resolve_unlinked_pack_dir(pack_dir, layout)?;
+    let dest = export_destination(output_path, "png", &dir)?;
+    let png = match session_lock().as_mut() {
+        Some(session) if session.pack_dir == dir && session.has_current_sheet(sprite) => {
+            session.sprite_png(sprite)?
+        }
+        // The browser was closed while the save dialog was open, and stays closed. Or an image
+        // editor has saved the sheet, and the browser notices that itself.
+        _ => open_pack(dir)?.1.sprite_png(sprite)?,
+    };
+    let partial = PartialFile::beside(&dest)?;
+    fs::write(&partial.path, png)?;
+    partial.finish(&dest)?;
+    Ok(dest)
 }
 
 fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError> {
@@ -263,6 +297,54 @@ impl BrowseSession {
         }
     }
 
+    /// Whether the files of the sprite's sheet are still as they were listed, so that its decoded
+    /// pixels can be used. An image without a sheet is read from its file every time.
+    fn has_current_sheet(&self, sprite: &PackSpriteRef) -> bool {
+        let Some(&index) = sprite
+            .sheet
+            .as_ref()
+            .and_then(|sheet| self.sheet_by_path.get(sheet))
+        else {
+            return true;
+        };
+        let sheet = &self.sheets[index];
+        [&sheet.plist_path, &sheet.png_path].iter().all(|path| {
+            path.strip_prefix(&self.pack_dir)
+                .is_ok_and(|relative| self.stamps.contains(&file_stamp(path, relative)))
+        })
+    }
+
+    /// PNG file of a sprite at its full size.
+    fn sprite_png(&mut self, sprite: &PackSpriteRef) -> Result<Vec<u8>, AppError> {
+        const NOT_IN_PACK: AppError = AppError::InvalidOperation("this sprite is not in the pack");
+        let Some(sheet) = &sprite.sheet else {
+            let path = self.image_by_path.get(&sprite.name).ok_or(NOT_IN_PACK)?;
+            let png = fs::read(path)?;
+            // Only checked. Encoding it again could lose color depth or a color profile.
+            image::load_from_memory_with_format(&png, ImageFormat::Png)
+                .map_err(|err| AppError::ParseError(format!("failed to open png: {err}")))?;
+            return Ok(png);
+        };
+        let index = *self.sheet_by_path.get(sheet).ok_or(NOT_IN_PACK)?;
+        let mut failed = open_sheets(
+            &[index],
+            &self.sheets,
+            &mut self.decoded,
+            &mut self.decoded_order,
+        );
+        if let Some(err) = failed.remove(&index) {
+            return Err(err);
+        }
+        let image = self
+            .decoded
+            .get(&index)
+            .and_then(|sheet| sheet.sprite(&sprite.name))
+            .ok_or(AppError::InvalidOperation(
+                "this sprite cannot be read from its sheet",
+            ))?;
+        encode_rgba_png(&image)
+    }
+
     fn thumbs(&mut self, sprites: &[PackSpriteRef]) -> Vec<Option<String>> {
         let mut thumbs = vec![None; sprites.len()];
         let mut images = Vec::new();
@@ -331,8 +413,6 @@ fn relative_name(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
     use crate::core::pack_test_support::{tree_bytes, write_sheet, TestLibrary};
 
@@ -476,6 +556,295 @@ mod tests {
         let guard = session_lock();
         let session = guard.as_ref().expect("session");
         assert_eq!(session.decoded.len(), THUMB_DECODED_SHEETS_MAX);
+    }
+
+    fn save(
+        library: &TestLibrary,
+        pack: &Path,
+        sprite: &PackSpriteRef,
+        output: &Path,
+    ) -> Result<PathBuf, AppError> {
+        save_pack_sprite(
+            &pack.to_string_lossy(),
+            sprite,
+            &output.to_string_lossy(),
+            &library.layout,
+        )
+    }
+
+    /// Every pixel differs, and one column is half transparent.
+    fn art(width: u32, height: u32) -> RgbaImage {
+        RgbaImage::from_fn(width, height, |x, y| {
+            let alpha = if x == 1 { 128 } else { 255 };
+            image::Rgba([(x * 40 + 5) as u8, (y * 40 + 5) as u8, 90, alpha])
+        })
+    }
+
+    /// One frame as a packer stores it. `offset` is in plist units: y points up.
+    struct Packed<'a> {
+        name: &'a str,
+        at: (u32, u32),
+        art: &'a RgbaImage,
+        rotated: bool,
+        offset: (i32, i32),
+        source_size: (u32, u32),
+    }
+
+    fn write_packed_sheet(folder: &Path, stem: &str, packed: &[Packed]) {
+        let mut atlas = RgbaImage::new(32, 32);
+        let mut frames = String::new();
+        for frame in packed {
+            let stored = if frame.rotated {
+                image::imageops::rotate90(frame.art)
+            } else {
+                frame.art.clone()
+            };
+            let (x, y) = frame.at;
+            image::imageops::replace(&mut atlas, &stored, x.into(), y.into());
+            let (width, height) = frame.art.dimensions();
+            frames.push_str(&format!(
+                "<key>{}</key><dict>\
+                 <key>spriteOffset</key><string>{{{},{}}}</string>\
+                 <key>spriteSize</key><string>{{{width},{height}}}</string>\
+                 <key>spriteSourceSize</key><string>{{{},{}}}</string>\
+                 <key>textureRect</key><string>{{{{{x},{y}}},{{{width},{height}}}}}</string>\
+                 <key>textureRotated</key><{}/></dict>",
+                frame.name,
+                frame.offset.0,
+                frame.offset.1,
+                frame.source_size.0,
+                frame.source_size.1,
+                frame.rotated,
+            ));
+        }
+        fs::create_dir_all(folder).expect("folder");
+        fs::write(
+            folder.join(format!("{stem}.plist")),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>frames</key><dict>{frames}</dict><key>metadata</key><dict>\
+                 <key>format</key><integer>3</integer></dict></dict></plist>"
+            ),
+        )
+        .expect("plist");
+        atlas.save(folder.join(format!("{stem}.png"))).expect("png");
+    }
+
+    fn open_saved(path: &Path) -> RgbaImage {
+        let image = image::open(path).expect("saved png");
+        assert_eq!(image.color(), image::ColorType::Rgba8);
+        image.into_rgba8()
+    }
+
+    #[test]
+    fn saves_plain_rotated_and_trimmed_frames_upright_with_their_pixels() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-frames");
+        let pack = library.add_pack("Frames", "tester.frames");
+        let art = art(5, 3);
+        let frame_of = |name, at, rotated, offset, source_size| Packed {
+            name,
+            at,
+            art: &art,
+            rotated,
+            offset,
+            source_size,
+        };
+        write_packed_sheet(
+            &pack,
+            "GJ_GameSheet03-uhd",
+            &[
+                frame_of("plain.png", (0, 0), false, (0, 0), (5, 3)),
+                frame_of("rotated.png", (8, 0), true, (0, 0), (5, 3)),
+                // The full 9x7 sprite has 4 empty columns on the left and 4 empty rows below.
+                frame_of("trimmed.png", (16, 0), false, (2, 2), (9, 7)),
+                frame_of("both.png", (0, 10), true, (2, 2), (9, 7)),
+                frame_of("other_way.png", (10, 10), false, (-1, -1), (7, 5)),
+            ],
+        );
+        let before = tree_bytes(&pack);
+        browse_pack_sprites(&pack.to_string_lossy(), &library.layout).expect("browse");
+
+        let padded = |width, height, x, y| {
+            let mut sprite = RgbaImage::new(width, height);
+            image::imageops::replace(&mut sprite, &art, x, y);
+            sprite
+        };
+        for (name, expected) in [
+            ("plain.png", art.clone()),
+            ("rotated.png", art.clone()),
+            ("trimmed.png", padded(9, 7, 4, 0)),
+            ("both.png", padded(9, 7, 4, 0)),
+            ("other_way.png", padded(7, 5, 0, 2)),
+        ] {
+            let output = library.base().join(name);
+            let sprite = frame("GJ_GameSheet03-uhd.plist", name);
+            assert_eq!(save(&library, &pack, &sprite, &output).expect(name), output);
+            assert!(open_saved(&output) == expected, "pixels of {name}");
+        }
+        assert_eq!(tree_bytes(&pack), before, "the pack is unchanged");
+    }
+
+    #[test]
+    fn saves_each_quality_from_its_own_sheet_at_full_size() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-quality");
+        let pack = library.add_pack("Quality", "tester.quality");
+        let sizes = [("btns", 4), ("btns-hd", 8), ("btns-uhd", 16)];
+        for (stem, side) in sizes {
+            write_packed_sheet(
+                &pack,
+                stem,
+                &[Packed {
+                    name: "btn.png",
+                    at: (2, 2),
+                    art: &RgbaImage::from_pixel(side, side, image::Rgba([side as u8, 1, 2, 200])),
+                    rotated: false,
+                    offset: (0, 0),
+                    source_size: (side, side),
+                }],
+            );
+        }
+        for (stem, side) in sizes {
+            let output = library.base().join(format!("{stem}.png"));
+            let sprite = frame(&format!("{stem}.plist"), "btn.png");
+            save(&library, &pack, &sprite, &output).expect(stem);
+            let expected = RgbaImage::from_pixel(side, side, image::Rgba([side as u8, 1, 2, 200]));
+            assert!(open_saved(&output) == expected, "pixels of {stem}");
+        }
+    }
+
+    #[test]
+    fn copies_an_image_without_a_sheet_byte_for_byte() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-loose");
+        let pack = library.add_pack("Loose", "tester.loose");
+        fs::create_dir_all(pack.join("extras")).expect("folder");
+        // Larger than a thumbnail, and 16 bits per channel.
+        image::ImageBuffer::from_fn(700, 20, |x, y| {
+            image::Rgba([x as u16 * 90, y as u16 * 3000, 1234, 40_000_u16])
+        })
+        .save(pack.join("extras").join("logo-uhd.png"))
+        .expect("png");
+        let output = library.base().join("logo-uhd.png");
+        save(&library, &pack, &image("extras/logo-uhd.png"), &output).expect("save");
+        assert_eq!(
+            fs::read(&output).expect("saved"),
+            fs::read(pack.join("extras").join("logo-uhd.png")).expect("source")
+        );
+    }
+
+    #[test]
+    fn saving_does_not_reopen_or_replace_the_browsed_pack() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-session");
+        let pack = sample_pack(&library);
+        let other = library.add_pack("Other", "tester.other");
+        let sprite = frame("GJ_GameSheet03-uhd.plist", "a_001.png");
+        let output = library.base().join("a_001.png");
+
+        close_pack_browser();
+        save(&library, &pack, &sprite, &output).expect("save");
+        assert!(session_lock().is_none());
+
+        browse_pack_sprites(&other.to_string_lossy(), &library.layout).expect("browse");
+        save(&library, &pack, &sprite, &output).expect("save");
+        let open = session_lock()
+            .as_ref()
+            .map(|session| session.pack_dir.clone());
+        assert_eq!(open.as_deref(), other.canonicalize().ok().as_deref());
+    }
+
+    #[test]
+    fn saves_what_an_image_editor_left_in_the_sheet() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-edited");
+        let pack = library.add_pack("Edited", "tester.edited");
+        let write = |side: u32, color: [u8; 4]| {
+            let art = RgbaImage::from_pixel(side, side, image::Rgba(color));
+            write_packed_sheet(
+                &pack,
+                "btns",
+                &[Packed {
+                    name: "btn.png",
+                    at: (2, 2),
+                    art: &art,
+                    rotated: false,
+                    offset: (0, 0),
+                    source_size: (side, side),
+                }],
+            );
+            art
+        };
+        let sprite = frame("btns.plist", "btn.png");
+        let output = library.base().join("btn.png");
+        let first = write(4, [200, 10, 20, 255]);
+        browse_pack_sprites(&pack.to_string_lossy(), &library.layout).expect("browse");
+        save(&library, &pack, &sprite, &output).expect("save");
+        assert!(open_saved(&output) == first);
+
+        // The sheet is decoded by now. An editor saves it, and the list was not refreshed yet.
+        let edited = write(6, [10, 200, 20, 255]);
+        save(&library, &pack, &sprite, &output).expect("save");
+        assert!(open_saved(&output) == edited);
+        // The browser still finds the change itself.
+        assert!(
+            refresh_pack_browser(&pack.to_string_lossy(), &library.layout)
+                .expect("refresh")
+                .is_some()
+        );
+        close_pack_browser();
+    }
+
+    #[test]
+    fn a_sprite_that_cannot_be_saved_leaves_every_file_alone() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("save-refuse");
+        let pack = sample_pack(&library);
+        write_sheet(&pack, "damaged", &["part.png"]);
+        fs::write(pack.join("damaged.png"), b"not a png").expect("png");
+        fs::write(pack.join("broken.png"), b"not a png").expect("png");
+        let outside = library.base().join("outside");
+        write_sheet(&outside, "secret", &["secret.png"]);
+        let folder = library.base().join("saved");
+        fs::create_dir_all(&folder).expect("folder");
+        let output = folder.join("sprite.png");
+        fs::write(&output, b"earlier file").expect("file");
+        let before = tree_bytes(library.base());
+
+        let good = frame("GJ_GameSheet03-uhd.plist", "a_001.png");
+        for sprite in [
+            frame("GJ_GameSheet03-uhd.plist", "missing.png"),
+            frame("../outside/secret.plist", "secret.png"),
+            frame("damaged.plist", "part.png"),
+            image("broken.png"),
+            image("../../outside/secret.png"),
+        ] {
+            save(&library, &pack, &sprite, &output).expect_err(&sprite.name);
+        }
+        for inside in ["GJ_GameSheet03-uhd.png", "new.png", "icons/new.png"] {
+            save(&library, &pack, &good, &pack.join(inside)).expect_err("inside the pack");
+        }
+        save(
+            &library,
+            &pack,
+            &good,
+            &folder.join("missing").join("a.png"),
+        )
+        .expect_err("no folder");
+        save(&library, &pack, &good, Path::new("relative.png")).expect_err("relative");
+        save(&library, &outside, &good, &output).expect_err("not a pack");
+        assert_eq!(tree_bytes(library.base()), before);
+
+        // The save dialog has confirmed this name, so the file is replaced.
+        save(&library, &pack, &good, &output).expect("save");
+        assert_eq!(open_saved(&output).dimensions(), (8, 8));
+        // A name without the extension gets one, but never the name of another file.
+        let named = folder.join("v1.2");
+        let added = folder.join("v1.2.png");
+        assert_eq!(save(&library, &pack, &good, &named).expect("save"), added);
+        save(&library, &pack, &good, &named).expect_err("already exists");
+        assert_eq!(fs::read_dir(&folder).expect("read_dir").count(), 2);
     }
 
     #[test]

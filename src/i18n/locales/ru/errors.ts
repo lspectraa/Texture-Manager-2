@@ -95,6 +95,7 @@ const errors: AppLocaleResources["errors"] = {
     browseSpritesFailed: "Не удалось прочитать спрайты этого пака.",
     openInFailed: "Не удалось открыть «{{file}}» в «{{app}}».",
     openInChooseFailed: "Это приложение нельзя использовать.",
+    saveSpriteFailed: "Не удалось сохранить спрайт.",
     exportZipFailed: "Не удалось экспортировать пак.",
     duplicateFailed: "Не удалось дублировать пак.",
     restoreFailed: "Не удалось вернуть прошлую версию.",
