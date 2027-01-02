@@ -436,16 +436,14 @@ fn a_run_that_cannot_finish_leaves_the_folder_as_it_was() {
     assert_eq!(snapshot(&out), before);
 }
 
-/// The game's own fonts, when this computer has them. They are only ever read.
+/// The game's own fonts, when `TM2_GD_VANILLA_FONTS` names the folder they are in. They are
+/// only ever read. Without the variable, or without the fonts in the folder, the tests that
+/// compare with them return at once.
 fn vanilla_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("TM2_GD_VANILLA_FONTS")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/workspace/gd-vanilla-fonts/Resources"));
+    let dir = PathBuf::from(std::env::var_os("TM2_GD_VANILLA_FONTS")?);
     let found = dir.join("bigFont-uhd.fnt").is_file();
     if !found {
-        eprintln!(
-            "the game's own fonts are not on this computer: the comparison with them is skipped"
-        );
+        eprintln!("TM2_GD_VANILLA_FONTS has no bigFont-uhd.fnt: the comparison is skipped");
     }
     found.then_some(dir)
 }
@@ -571,6 +569,50 @@ fn the_presets_come_close_to_the_games_own_fonts() {
     eprintln!("{report}");
     if let Some(out) = std::env::var_os("TM2_FONT_MAKER_COMPARISON") {
         fs::write(out, report).expect("the comparison");
+    }
+}
+
+/// Writes what the engine makes of a new session, for a person to look at. Nothing is written
+/// unless `TM2_FONT_MAKER_SAMPLES_DIR` names a folder: then the fonts of a new session go into
+/// `fonts` in it as a run writes them, and each font's sample text at UHD beside them.
+/// `TM2_FONT_MAKER_SAMPLE_FONT` names the family all of them are set in; without it each slot
+/// has the font a new session gives it.
+///
+/// ```text
+/// TM2_FONT_MAKER_SAMPLES_DIR=/some/folder cargo test --lib font_maker::generate_tests::samples
+/// ```
+#[test]
+fn samples_of_a_new_session_are_written_where_asked() {
+    let Some(out) = std::env::var_os("TM2_FONT_MAKER_SAMPLES_DIR").map(PathBuf::from) else {
+        return;
+    };
+    let list = super::face::font_list();
+    let Some(mut config) = super::presets::new_session(list) else {
+        eprintln!("no font is installed on this computer: no samples");
+        return;
+    };
+    if let Some(family) = std::env::var_os("TM2_FONT_MAKER_SAMPLE_FONT") {
+        let family = family.to_string_lossy().to_string();
+        assert!(list.is_installed(&family), "{family} is not installed");
+        for font in &mut config.fonts {
+            font.font.family = family.clone();
+        }
+    }
+    let root = TempDir::new("font-samples");
+    let fonts = out.join("fonts");
+    let report = run(root.path(), &config, Some(&fonts)).expect("generated");
+    assert_eq!(report.files, EIGHTEEN);
+    for entry in &config.fonts {
+        let prepared = super::build::prepare(entry, &no_patterns()).expect("prepared");
+        let sample = prepared
+            .sample(Quality::Uhd, &entry.sample_text, &NOT_CANCELLED)
+            .expect("sample");
+        let png = crate::core::image_io::encode_rgba_png(&sample).expect("png");
+        fs::write(out.join(format!("{}-sample-uhd.png", entry.slot)), png).expect("written");
+        eprintln!(
+            "{}: {} {}",
+            entry.slot, prepared.face.family, prepared.face.weight
+        );
     }
 }
 
