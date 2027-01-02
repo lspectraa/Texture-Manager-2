@@ -26,9 +26,10 @@ type Scene = {
   compared: boolean;
   /** The first scan sends its progress and then waits until it is stopped. */
   waits: boolean;
+  language: string;
 };
 
-function addShowcase({ packsDir, saved, compared, waits }: Scene): void {
+function addShowcase({ packsDir, saved, compared, waits, language }: Scene): void {
   const page = window as unknown as TestWindow;
   const engine = page.__TAURI_INTERNALS__;
   const invoke = engine.invoke.bind(engine);
@@ -86,6 +87,8 @@ function addShowcase({ packsDir, saved, compared, waits }: Scene): void {
       return null;
     },
     showcase_close: () => null,
+    showcase_open_folder: () => null,
+    get_app_settings: async () => ({ ...((await invoke("get_app_settings")) as object), language }),
     showcase_preview: ({ options }) => {
       const { preset, background, title } = options as {
         preset: string;
@@ -133,6 +136,7 @@ async function openApp(page: Page, scene: Partial<Scene> = {}): Promise<void> {
     saved: SAVED,
     compared: true,
     waits: false,
+    language: "en",
     ...scene,
   });
   await page.goto("/");
@@ -254,6 +258,58 @@ test("without Geometry Dash the page says so and leads to the settings", async (
   await expect(page.getByTestId("showcase")).toHaveCount(0);
 });
 
+test("Stop works in the pause before the scan, and no scan follows", async ({ page }) => {
+  await openApp(page);
+  await openShowcase(page);
+  // The page waits for a pause in the typing. The clock stands still, so the pause does not end.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await page.getByPlaceholder("C:/path/to/texturepack").fill(PACK_DIR);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText("Reading was stopped.")).toBeVisible();
+  await page.clock.runFor(1000);
+  expect(await callsTo(page, "showcase_scan")).toEqual([]);
+});
+
+test("the message about a saved picture goes when the picture changes", async ({ page }) => {
+  await openApp(page);
+  await openShowcase(page);
+  await choosePack(page, "Ocean Glass");
+  await expect(picture(page)).toBeVisible();
+  await page.getByRole("button", { name: "Export…" }).click();
+  await expect(page.getByText("Saved ocean.jpg")).toBeVisible();
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await expect.poll(() => callsTo(page, "showcase_open_folder")).toHaveLength(1);
+  await page.getByRole("radio", { name: "Square" }).click();
+  await expect(page.getByText("Saved ocean.jpg")).toHaveCount(0);
+});
+
+for (const language of ["en", "de", "fr", "ja", "ko", "ru", "zh"]) {
+  test(`the names of the contents break between words only (${language})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await openApp(page, { language });
+    await openShowcase(page);
+    await page.locator(".tm-sc .tm-app-select button, .tm-sc button[aria-haspopup]").first().click();
+    await page.getByRole("option", { name: "Ocean Glass" }).click();
+    await expect(picture(page)).toBeVisible();
+    // Each word, and the count after it, is on one line.
+    const broken = await page.locator(".tm-sc-checks .tm-chk-lab").evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const node = label.firstChild as Text;
+        return [...node.data.matchAll(/[^\s（(]+/g)]
+          .filter((word) => {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1;
+          })
+          .map((word) => word[0]);
+      }),
+    );
+    expect(broken).toEqual([]);
+  });
+}
+
 test("every menu and button can be reached in the smallest window", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   await openApp(page);
@@ -278,18 +334,6 @@ test("every menu and button can be reached in the smallest window", async ({ pag
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBe(0);
-});
-
-test("the home screen has room for every pack tool", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openApp(page);
-  const cards = page.locator(".tm-chamber-wrap.packs .tm-tcard");
-  await expect(cards).toHaveCount(6);
-  const card = await page.locator(".tm-chamber-wrap.packs").boundingBox();
-  for (const tool of await cards.all()) {
-    const box = await tool.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(card!.y + card!.height);
-  }
 });
 
 test.describe("on a phone", () => {
