@@ -88,7 +88,7 @@ fn open(source: Box<dyn MediaSource>) -> Result<OpenSound, AppError> {
         .codec_params
         .as_ref()
         .and_then(|params| params.audio())
-        .ok_or_else(|| unreadable("its sound is in an unknown format"))?;
+        .ok_or_else(|| unreadable("its sound is in a format that cannot be read"))?;
     let rate = params.sample_rate.unwrap_or(0);
     let seconds = track
         .num_frames
