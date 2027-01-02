@@ -46,6 +46,6 @@ Not chosen:
 
 - Good: one engine on every platform; `cargo build` needs nothing new; `npm run check:deps` watches all of it.
 - Bad / follow-up: `vorbis-enc` is young and has one maintainer. Every written file is decoded again and measured before it goes into a pack, and the tests decode what the encoders write, so a bad release would be noticed. If it is given up, `vorbis_rs` can take its place in `encode.rs`, which is the only file that knows the encoders.
-- Bad / follow-up: `symphonia` still uses `bitflags` 1, which is in `src-tauri/allowed-duplicate-crates.txt` until it does not.
+- Bad / follow-up: `ebur128` 0.1.11 still uses `bitflags` 1, which is in `src-tauri/allowed-duplicate-crates.txt` until it does not. Nothing else here needs it.
 - HE-AAC and Opus cannot be decoded. Such a file is refused with a message.
 - What the next agent should not redo: do not add ffmpeg or a C codec for one more input format without measuring what it costs on all four platforms.
