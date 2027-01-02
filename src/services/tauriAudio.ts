@@ -48,9 +48,12 @@ export const measureAudioFile = (path: string) => ask<AudioMeasured>("audio_meas
 export const analyzeAudio = (path: string, slot: string, recipe: AudioRecipe) =>
   ask<AudioAnalysis>("audio_analyze", { path, slot, recipe });
 
-/** The picture of a part of the sound: the lowest and highest sample in each of `columns`. */
-export const getAudioWaveform = (path: string, edits: readonly AudioEdit[], range: AudioRange, columns: number) =>
-  ask<AudioWaveform>("audio_waveform", { path, edits, ...range, columns });
+/**
+ * The picture of a part of the sound: the lowest and highest sample in each of `columns`. `null` is
+ * the whole sound, whose length is not known before the first answer.
+ */
+export const getAudioWaveform = (path: string, edits: readonly AudioEdit[], range: AudioRange | null, columns: number) =>
+  ask<AudioWaveform>("audio_waveform", { path, edits, ...(range ?? { start: 0, end: null }), columns });
 
 /**
  * Part of the sound as interleaved 16-bit samples, `gainDb` louder.

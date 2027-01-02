@@ -257,7 +257,7 @@ beforeEach(async () => {
       rate: 44100,
       channels: 2,
       start,
-      end: Math.min(Number(end), FRAMES),
+      end: end === null ? FRAMES : Math.min(Number(end), FRAMES),
       peaks: [-500, 500],
     }),
   };
@@ -508,6 +508,26 @@ describe("the editor", () => {
   });
 
   it("does not edit the original", async () => {
+  it("asks for nothing that a phone with 32 bits cannot count", async () => {
+    await open("menuLoop");
+    await settle(20);
+    await click(button("Zoom in"));
+    await drag(0.5, 1);
+    await click(button("Delete selection"));
+    await measured();
+    await click(one("[data-audio-play]"));
+    await lastPlayed().read({ start: 0, end: 88_200 });
+    const numbers = (value: unknown): number[] =>
+      typeof value === "number" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(numbers) : [];
+    for (const command of ["audio_waveform", "audio_analyze", "audio_pcm"]) {
+      const sent = numbers(callsTo(command));
+      expect(sent.length, command).toBeGreaterThan(0);
+      expect(Math.max(...sent), command).toBeLessThanOrEqual(0xffff_ffff);
+    }
+    // The whole sound has no end to send.
+    expect(callsTo("audio_waveform")[0]).toMatchObject({ start: 0, end: null });
+  });
+
     await open("menuLoop");
     await click(button("Original"));
     await drag(0.2, 0.4);

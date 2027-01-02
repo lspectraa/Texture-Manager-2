@@ -99,7 +99,7 @@ A file that already has the right format and needs no change is **copied byte fo
 
 Positions are samples. An edit is a step of a list (`Edit` in `edit.rs`) that is applied to the decoded sound each time; the files stay as they are until the pack is written. Keep or delete the selection (a cut is joined over 2 ms, so that it does not click), fade in and out, volume, and **Trim silence** (below a level the user sets; 5 ms before and 30 ms after the sound are kept). Undo and redo are kept for each sound, and for as long as the app runs.
 
-`audio_waveform` answers with the lowest and highest sample of each column of the picture, for the part that is shown, so a song of ten minutes costs the screen as much as a click.
+`audio_waveform` answers with the lowest and highest sample of each column of the picture, for the part that is shown, so a song of ten minutes costs the screen as much as a click. The whole sound is asked for without an `end`. Positions are `usize` in the engine, 32 bits on a 32-bit phone: never send a larger number, and multiply two of them in `u64` (`column_start`).
 
 ### 2.4 Loudness
 

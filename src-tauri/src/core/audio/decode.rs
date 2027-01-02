@@ -23,7 +23,7 @@ use crate::core::safe_fs::{ensure_existing_user_file, shorten_path_for_display};
 /// A sound is held in memory while it is edited, about 20 MB for each minute of stereo.
 pub const MAX_SECONDS: usize = 10 * 60;
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_RATE: u32 = 384_000;
+pub const MAX_RATE: u32 = 384_000;
 
 /// What a file really is, whatever its name says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -22,17 +22,26 @@ pub struct Waveform {
     pub peaks: Vec<i16>,
 }
 
-pub fn waveform(clip: &Clip, start: usize, end: usize, columns: usize) -> Waveform {
+/// Where a column starts in a range of `length` frames. A length fits into 32 bits (a sound has at
+/// most ten minutes), but not its product with a column, and `usize` is no larger than that on a
+/// 32-bit phone.
+pub fn column_start(column: u32, columns: u32, length: u32) -> u32 {
+    (u64::from(column) * u64::from(length) / u64::from(columns)) as u32
+}
+
+/// `end` is `None` for the end of the sound, which the screen does not know before it asks.
+pub fn waveform(clip: &Clip, start: usize, end: Option<usize>, columns: usize) -> Waveform {
     let frames = clip.frames();
-    let end = end.clamp(1, frames);
+    let end = end.unwrap_or(frames).clamp(1, frames);
     let start = start.min(end - 1);
     let columns = columns.clamp(1, MAX_COLUMNS);
-    let length = end - start;
+    let length = (end - start) as u32;
+    let frame_of = |column| start + column_start(column as u32, columns as u32, length) as usize;
     let mut peaks = Vec::with_capacity(columns * 2);
     for column in 0..columns {
-        let from = start + column * length / columns;
+        let from = frame_of(column);
         // Zoomed in far enough, several columns show the same sample.
-        let to = (start + (column + 1) * length / columns).max(from + 1);
+        let to = frame_of(column + 1).max(from + 1);
         let part = &clip.samples[from * clip.channels..to * clip.channels];
         let (low, high) = part
             .iter()

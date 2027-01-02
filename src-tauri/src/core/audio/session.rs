@@ -226,7 +226,7 @@ impl SoundStore {
         &self,
         path: &str,
         edits: &[Edit],
-        range: (usize, usize),
+        range: (usize, Option<usize>),
         columns: usize,
     ) -> Result<Waveform, AppError> {
         let sound = self.open_user_file(path, edits)?;

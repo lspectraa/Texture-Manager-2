@@ -74,11 +74,10 @@ export function useAudioWaveform(
   range: AudioRange | null,
   columns: number,
 ): AudioWaveform | null {
-  const wanted = range ?? { start: 0, end: Number.MAX_SAFE_INTEGER };
   const { value } = useLoaded(
-    columns > 0 ? JSON.stringify([source, edits, wanted, columns]) : null,
+    columns > 0 ? JSON.stringify([source, edits, range, columns]) : null,
     source,
-    () => getAudioWaveform(source, edits, wanted, columns),
+    () => getAudioWaveform(source, edits, range, columns),
     0,
   );
   return value;

@@ -53,13 +53,14 @@ pub async fn audio_analyze(
     run_blocking(move || sounds.analyze(&path, &slot, &recipe).map_err(text)).await
 }
 
-/// The lowest and the highest sample in each of `columns` equal parts of a range.
+/// The lowest and the highest sample in each of `columns` equal parts of a range. Without `end` it
+/// goes to the end of the sound.
 #[tauri::command]
 pub async fn audio_waveform(
     path: String,
     edits: Vec<Edit>,
     start: usize,
-    end: usize,
+    end: Option<usize>,
     columns: usize,
     session: State<'_, AudioSession>,
 ) -> Answer<Waveform> {

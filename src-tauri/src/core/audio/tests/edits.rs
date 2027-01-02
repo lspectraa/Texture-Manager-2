@@ -1,11 +1,12 @@
 //! The editor: edits, the picture of the sound, and what is kept between two questions.
 
 use crate::core::audio::clip::Clip;
+use crate::core::audio::decode::{MAX_RATE, MAX_SECONDS};
 use crate::core::audio::edit::{apply_edits, Edit, MAX_EDITS};
 use crate::core::audio::render::Recipe;
 use crate::core::audio::session::AudioSession;
 use crate::core::audio::test_support::*;
-use crate::core::audio::waveform::waveform;
+use crate::core::audio::waveform::{column_start, waveform, MAX_COLUMNS};
 
 /// 1000 frames at 1000 Hz, so that a frame is a millisecond. Each sample says where it was.
 fn ramp() -> Clip {
@@ -175,23 +176,41 @@ fn edits_have_the_names_the_screen_sends() {
 #[test]
 fn the_waveform_has_the_lowest_and_highest_sample_of_each_column() {
     let clip = ramp();
-    let whole = waveform(&clip, 0, 1000, 4);
+    let whole = waveform(&clip, 0, None, 4);
     assert_eq!((whole.frames, whole.start, whole.end), (1000, 0, 1000));
     // The right channel is the left one upside down, and both are in the picture.
     assert_eq!(whole.peaks, [-249, 249, -499, 499, -749, 749, -999, 999]);
 
-    let part = waveform(&clip, 500, 600, 2);
+    let part = waveform(&clip, 500, Some(600), 2);
     assert_eq!(part.peaks, [-549, 549, -599, 599]);
     // More columns than samples: each still has one.
-    let close = waveform(&clip, 10, 12, 4);
+    let close = waveform(&clip, 10, Some(12), 4);
     assert_eq!(close.peaks, [-10, 10, -10, 10, -11, 11, -11, 11]);
     // A range outside the sound still gives a picture.
-    let outside = waveform(&clip, 5000, 9000, 1);
+    let outside = waveform(&clip, 5000, Some(9000), 1);
     assert_eq!((outside.start, outside.end), (999, 1000));
-    assert_eq!(waveform(&clip, 0, 1000, usize::MAX).peaks.len(), 2 * 4096);
+    assert_eq!(
+        waveform(&clip, 0, Some(1000), usize::MAX).peaks.len(),
+        2 * 4096
+    );
     // Louder than full scale stays inside the picture.
     let loud = clip.with_gain(20.0);
-    assert_eq!(waveform(&loud, 0, 1000, 1).peaks, [-1000, 1000]);
+    assert_eq!(waveform(&loud, 0, Some(1000), 1).peaks, [-1000, 1000]);
+}
+
+/// The numbers are 32 bits wide here on every computer, so a product that does not fit stops the
+/// test as it would stop a 32-bit phone.
+#[test]
+fn the_columns_of_the_longest_sound_are_counted_in_32_bits() {
+    let columns = MAX_COLUMNS as u32;
+    let length = MAX_SECONDS as u32 * MAX_RATE;
+    assert_eq!(column_start(0, columns, length), 0);
+    assert_eq!(column_start(1, columns, length), 56_250);
+    assert_eq!(column_start(columns / 2, columns, length), length / 2);
+    assert_eq!(column_start(columns, columns, length), length);
+    // A song of three minutes on a phone 1000 pixels wide is too much for 32 bits as well.
+    let song = 180 * 44_100;
+    assert_eq!(column_start(999, 1000, song), song / 1000 * 999);
 }
 
 #[test]
