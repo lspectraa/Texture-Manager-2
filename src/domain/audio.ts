@@ -236,15 +236,29 @@ function tidied(state: AudioState, slot: string, draft: AudioWriteAction | null)
   return untouched ? null : draft;
 }
 
+/** The same plain data, whatever the order of its fields. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return Object.is(a, b);
+  }
+  const [left, right] = [a, b] as Record<string, unknown>[];
+  const names = Object.keys(left);
+  return (
+    names.length === Object.keys(right).length &&
+    names.every((name) => name in right && sameData(left[name], right[name]))
+  );
+}
+
+/** The state itself when the change is the one the sound has already: there is nothing to undo. */
 function withDraft(state: AudioState, slot: string, next: AudioWriteAction | null, key: string | null = null): AudioState {
   const work = audioWork(state, slot);
   const action = tidied(state, slot, next);
-  if (action === null && work.present === null) {
-    return state;
-  }
   // A new change is for the file that is listed now. One that goes on stays with the file it has.
   const seen = work.present ? work.present.seen : stampOf(audioReplacement(state, slot));
   const present = action && { ...action, seen };
+  if (sameData(present, work.present)) {
+    return state;
+  }
   const merges = key !== null && work.key === key;
   return withWork(state, slot, {
     past: merges ? work.past : [...work.past, work.present].slice(-MAX_STEPS),

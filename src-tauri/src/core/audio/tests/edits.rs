@@ -115,6 +115,12 @@ fn an_edit_that_makes_no_sense_is_refused() {
             start: 500,
             end: 500,
         },
+        Edit::TrimSilence {
+            threshold: f64::NAN,
+        },
+        Edit::TrimSilence {
+            threshold: f64::NEG_INFINITY,
+        },
         Edit::Cut {
             start: 2000,
             end: 3000,

@@ -138,6 +138,19 @@ fn links_are_listed_but_not_followed() {
     let linked = TestFolder::new("linked-resources");
     std::os::unix::fs::symlink(outside.path(), linked.path().join("Resources")).expect("link");
     assert!(game_folder(linked.path()).is_err());
+
+    // The same below a folder that was unpacked with the pack in it.
+    let nested = TestFolder::new("linked-resources-nested");
+    nested.add("readme.txt", b"");
+    nested.add("My pack/readme.txt", b"");
+    let link = nested.path().join("My pack/Resources");
+    std::os::unix::fs::symlink(outside.path(), &link).expect("link");
+    let err = scan_pack(nested.path().to_str().expect("path")).expect_err("linked");
+    assert!(err.to_string().contains("is a link"), "{err}");
+    // With a pack.json the game looks in the folder itself, and the link does not matter.
+    nested.add("My pack/pack.json", b"{}");
+    let found = game_folder(nested.path()).expect("game folder");
+    assert_eq!(found, nested.path().join("My pack"));
 }
 
 #[cfg(target_os = "linux")]

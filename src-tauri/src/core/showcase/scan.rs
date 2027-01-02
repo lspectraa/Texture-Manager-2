@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::art::{Art, MenuArt, Picture, SceneArt};
 use super::compare::same_picture;
 use super::fonts::{FntFile, FontSlot, PackFont};
-use super::game::{Found, Game};
+use super::game::{sheet_names, Found, Game};
 use super::icons::{is_drawn, IconArt, Layers};
 use super::names::{
     icon_frame, menu_place, scene_name, IconFrame, IconId, IconKind, IconLayer, MenuGroup,
@@ -29,7 +29,7 @@ use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::menu_maker::raster::{draw_over, resize};
 use crate::core::menu_maker::Quality;
-use crate::core::menu_recolor::{frame_names_in_plist, open_loose_png};
+use crate::core::menu_recolor::open_loose_png;
 use crate::core::pack_installer::read_pack_metadata;
 use crate::core::pack_tree::{is_link, slash_path};
 use crate::core::splitter::OpenSheet;
@@ -40,7 +40,6 @@ const MAX_ENTRIES: usize = 60_000;
 const MAX_DEPTH: usize = 24;
 /// The game's largest sheet is 4096 x 4096. One four times that still opens.
 const MAX_SHEET_PIXELS: u64 = 8192 * 8192;
-const MAX_PLIST_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_PACK_JSON_BYTES: u64 = 1024 * 1024;
 const MAX_SPRITE_SIDE: u32 = 4096;
 /// Pieces of each sort that are looked at. All icons of the game are about 1,200, and all its
@@ -54,13 +53,28 @@ const KEPT_MENU_PIXELS: u32 = 32_000_000;
 const KEPT_SCENE_PIXELS: u32 = 20_000_000;
 /// The best known menu sprites are drawn large when there are few, so they are kept larger.
 const WELL_KNOWN_RANK: u16 = 100;
+/// The least and the most pixels that are kept of one menu piece.
+const LEAST_MENU_AREA: u32 = 64 * 64;
+const MOST_MENU_AREA: u32 = 320 * 320;
+const _: () = assert!(MAX_MENU as u32 * LEAST_MENU_AREA <= KEPT_MENU_PIXELS);
 const PACK_IMAGE_SIDE: u32 = 512;
 /// Names of files that could not be read, for the UI.
 const MAX_UNREADABLE: usize = 50;
 
+/// Each stage counts from 0 to a total of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScanStage {
+    /// Reads the names in the sheets, of the pack and of the game.
+    Planning,
+    /// Reads the pictures that were chosen.
+    Reading,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanProgress {
+    pub stage: ScanStage,
     pub done: usize,
     pub total: usize,
 }
@@ -113,23 +127,23 @@ pub fn scan(
     on_progress: &(dyn Fn(ScanProgress) + Sync),
 ) -> Result<Scan, AppError> {
     let files = list_files(pack, cancelled)?;
-    let (plan, game) = plan(pack, files, layout)?;
+    let (plan, game) = plan(pack, files, layout, cancelled, on_progress)?;
     let total = plan.jobs.len();
-    on_progress(ScanProgress { done: 0, total });
+    let steps = Steps::new(ScanStage::Reading, total, on_progress);
 
-    let weights: Vec<u64> = plan.jobs.iter().map(Job::weight).collect();
-    let done = AtomicUsize::new(0);
+    let mut weights = Vec::with_capacity(total);
+    for job in &plan.jobs {
+        ensure_running(cancelled)?;
+        weights.push(job.weight());
+    }
     let mut parts = Vec::with_capacity(total);
     for window in weighted_windows(&weights, SHEET_BATCH_MAX_PIXELS) {
         let read: Vec<Result<Part, AppError>> = plan.jobs[window]
             .par_iter()
             .map(|job| {
-                if cancelled() {
-                    return Err(AppError::Cancelled);
-                }
+                ensure_running(cancelled)?;
                 let part = job.read(game.as_ref(), &plan.limits);
-                let done = done.fetch_add(1, Ordering::Relaxed) + 1;
-                on_progress(ScanProgress { done, total });
+                steps.one_done();
                 Ok(part.unwrap_or_else(|_| Part::unreadable(job.name())))
             })
             .collect();
@@ -204,6 +218,46 @@ pub fn scan(
     })
 }
 
+fn ensure_running(cancelled: &(dyn Fn() -> bool + Sync)) -> Result<(), AppError> {
+    if cancelled() {
+        Err(AppError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Counts what is done of one stage, from several threads, and tells it.
+struct Steps<'a> {
+    stage: ScanStage,
+    done: AtomicUsize,
+    total: usize,
+    on_progress: &'a (dyn Fn(ScanProgress) + Sync),
+}
+
+impl<'a> Steps<'a> {
+    fn new(stage: ScanStage, total: usize, on_progress: &'a (dyn Fn(ScanProgress) + Sync)) -> Self {
+        on_progress(ScanProgress {
+            stage,
+            done: 0,
+            total,
+        });
+        Self {
+            stage,
+            done: AtomicUsize::new(0),
+            total,
+            on_progress,
+        }
+    }
+
+    fn one_done(&self) {
+        (self.on_progress)(ScanProgress {
+            stage: self.stage,
+            done: self.done.fetch_add(1, Ordering::Relaxed) + 1,
+            total: self.total,
+        });
+    }
+}
+
 /// Every regular file below `root`, sorted. Links are not followed.
 fn list_files(
     root: &Path,
@@ -213,9 +267,7 @@ fn list_files(
     let mut folders = vec![(root.to_path_buf(), 0)];
     let mut entries = 0;
     while let Some((folder, depth)) = folders.pop() {
-        if cancelled() {
-            return Err(AppError::Cancelled);
-        }
+        ensure_running(cancelled)?;
         let listed = match fs::read_dir(&folder) {
             Ok(listed) => listed,
             Err(err) if depth == 0 => return Err(err.into()),
@@ -252,7 +304,18 @@ struct Plan {
 struct Limits {
     icon: u32,
     menu: u32,
+    well_known_menu: u32,
     scene: u32,
+}
+
+/// How many pixels are kept of a menu piece: of a well known one, and of any other. All together
+/// they never have more than [`KEPT_MENU_PIXELS`], for up to [`MAX_MENU`] pieces.
+fn menu_shares(well_known: usize, others: usize) -> (u32, u32) {
+    let (well_known, others) = (well_known as u32, others as u32);
+    let share =
+        |pixels: u32, count: u32| (pixels / count.max(1)).clamp(LEAST_MENU_AREA, MOST_MENU_AREA);
+    let large = share(KEPT_MENU_PIXELS - others * LEAST_MENU_AREA, well_known);
+    (large, share(KEPT_MENU_PIXELS - well_known * large, others))
 }
 
 /// A frame of the pack, and the game's sheet with the same one.
@@ -275,6 +338,45 @@ struct ImageFile {
     path: PathBuf,
     quality: Quality,
     game: Found<PathBuf>,
+}
+
+impl ImageFile {
+    /// The game's own file, to put the pack's layer on or under it.
+    fn of_the_game(path: PathBuf) -> Self {
+        Self {
+            quality: quality_of(&path),
+            game: Found::At(path.clone()),
+            path,
+        }
+    }
+
+    fn is_of_the_game(&self) -> bool {
+        matches!(&self.game, Found::At(path) if *path == self.path)
+    }
+
+    /// True when `image`, which is this file, looks as in the game. In two qualities, the larger
+    /// one is compared at the size of the smaller one.
+    fn looks_the_same(&self, image: &RgbaImage) -> bool {
+        let Found::At(path) = &self.game else {
+            return false;
+        };
+        let Ok(game) = open_image(path) else {
+            return false;
+        };
+        if quality_of(path) == self.quality {
+            return same_picture(image, &game);
+        }
+        let (width, height) = (
+            image.width().min(game.width()),
+            image.height().min(game.height()),
+        );
+        same_picture(&resize(image, width, height), &resize(&game, width, height))
+    }
+}
+
+fn quality_of(path: &Path) -> Quality {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    Quality::of_stem(&stem.to_lowercase()).1
 }
 
 enum Job {
@@ -381,6 +483,8 @@ fn plan(
     pack: &Path,
     files: Vec<PathBuf>,
     layout: Option<&GameFilesLayout>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    on_progress: &(dyn Fn(ScanProgress) + Sync),
 ) -> Result<(Plan, Option<Game>), AppError> {
     let relative = |path: &Path| path.strip_prefix(pack).unwrap_or(path).to_path_buf();
     let listing = FileListing::from_files(pack, files);
@@ -401,6 +505,7 @@ fn plan(
     let mut sheets = pairs;
     let mut images = Vec::new();
     for image in loose {
+        ensure_running(cancelled)?;
         let of_mod = mod_folder(&image.relative_dir);
         let own = game.as_ref().and_then(|game| {
             let at = game.sheet_named(&image.stem, of_mod.as_deref())?;
@@ -436,47 +541,44 @@ fn plan(
         let key = (!own_icon, of_mod.clone(), base.to_string());
         (key, quality, relative(&sheet.png_path), (sheet, of_mod))
     }));
-    let named: Vec<NamedSheet> = sheets
-        .into_values()
-        .collect::<Vec<_>>()
-        .into_par_iter()
-        .map(|(quality, (sheet, of_mod))| {
-            let small =
-                fs::metadata(&sheet.plist_path).is_ok_and(|meta| meta.len() <= MAX_PLIST_BYTES);
-            let names = if small {
-                // A plist without frames is not a sheet.
-                frame_names_in_plist(&sheet.plist_path)
-                    .ok()
-                    .map(Option::unwrap_or_default)
-            } else {
-                None
-            };
-            (sheet, quality, of_mod, names)
-        })
-        .collect();
-
+    let sheets: Vec<_> = sheets.into_values().collect();
     // Most frames are in the game's sheet of the same name. Those are read at once, and any
     // other when a frame asks for it.
-    if let Some(game) = &game {
-        let same: Vec<usize> = named
+    let same: Vec<usize> = game.as_ref().map_or_else(Vec::new, |game| {
+        sheets
             .iter()
-            .filter_map(|(sheet, _, of_mod, _)| game.sheet_named(&sheet.stem, of_mod.as_deref()))
-            .collect();
-        game.read_names(&same);
+            .filter_map(|(_, (sheet, of_mod))| game.sheet_named(&sheet.stem, of_mod.as_deref()))
+            .collect()
+    });
+    let steps = Steps::new(ScanStage::Planning, sheets.len() + same.len(), on_progress);
+    let named: Vec<NamedSheet> = sheets
+        .into_par_iter()
+        .map(|(quality, (sheet, of_mod))| {
+            ensure_running(cancelled)?;
+            let names = sheet_names(&sheet.plist_path);
+            steps.one_done();
+            Ok((sheet, quality, of_mod, names))
+        })
+        .collect::<Result<_, AppError>>()?;
+    let running = || ensure_running(cancelled);
+    if let Some(game) = &game {
+        game.read_names(&same, &running, || steps.one_done())?;
     }
 
     let mut jobs = Vec::new();
     let mut seen_icons: HashSet<IconId> = HashSet::new();
     let mut seen_menu: HashSet<String> = HashSet::new();
+    let mut well_known = 0;
     for (sheet, quality, of_mod, names) in named {
+        ensure_running(cancelled)?;
         let name = slash_path(&relative(&sheet.png_path));
         let Some(names) = names else {
             unreadable.push(slash_path(&relative(&sheet.plist_path)));
             continue;
         };
         let locate = |frame: &str| match &game {
-            Some(game) => game.find_sprite(frame, &sheet.stem, of_mod.as_deref()),
-            None => Found::Unknown,
+            Some(game) => game.find_sprite(frame, &sheet.stem, of_mod.as_deref(), &running),
+            None => Ok(Found::Unknown),
         };
         let mut icons: BTreeMap<IconId, Vec<FrameJob<IconFrame>>> = BTreeMap::new();
         let mut menu = Vec::new();
@@ -484,7 +586,7 @@ fn plan(
             if let Some(icon) = icon_frame(&frame).filter(|icon| is_drawn(icon) && of_mod.is_none())
             {
                 icons.entry(icon.icon).or_default().push(FrameJob {
-                    game: locate(&frame),
+                    game: locate(&frame)?,
                     name: frame,
                     what: icon,
                 });
@@ -493,29 +595,39 @@ fn plan(
                     Some(id) if !frame.contains('/') => format!("{id}/{frame}"),
                     _ => frame.clone(),
                 };
-                let game = locate(&frame);
-                if game == Found::Missing
-                    || seen_menu.len() >= MAX_MENU
-                    || !seen_menu.insert(key.to_lowercase())
-                {
-                    continue;
+                let game = locate(&frame)?;
+                if game != Found::Missing {
+                    let job = FrameJob {
+                        name: frame,
+                        what: place,
+                        game,
+                    };
+                    menu.push((key.to_lowercase(), job));
                 }
-                menu.push(FrameJob {
-                    name: frame,
-                    what: place,
-                    game,
-                });
             }
         }
+        if icons.is_empty() && menu.is_empty() {
+            continue;
+        }
+        // Before its pieces are counted: another sheet can have the same ones.
+        if atlas_pixels(&sheet.png_path) > MAX_SHEET_PIXELS {
+            unreadable.push(name);
+            continue;
+        }
+        let menu: Vec<_> = menu
+            .into_iter()
+            .filter(|(key, _)| seen_menu.len() < MAX_MENU && seen_menu.insert(key.clone()))
+            .map(|(_, job)| job)
+            .collect();
+        well_known += menu
+            .iter()
+            .filter(|job| job.what.rank < WELL_KNOWN_RANK)
+            .count();
         let icons: Vec<_> = icons
             .into_iter()
             .filter(|(id, _)| seen_icons.len() < MAX_ICONS && seen_icons.insert(*id))
             .collect();
         if icons.is_empty() && menu.is_empty() {
-            continue;
-        }
-        if atlas_pixels(&sheet.png_path) > MAX_SHEET_PIXELS {
-            unreadable.push(name);
             continue;
         }
         jobs.push(Job::Sheet(SheetJob {
@@ -528,7 +640,7 @@ fn plan(
     }
 
     let locate_file = |path: &Path, of_mod: Option<&str>| match (&game, path.file_name()) {
-        (Some(game), Some(name)) => game.find_file(&name.to_string_lossy(), of_mod),
+        (Some(game), Some(name)) => game.find_image(&name.to_string_lossy(), of_mod),
         _ => Found::Unknown,
     };
     let mut menu_images = Vec::new();
@@ -544,13 +656,17 @@ fn plan(
         }
     }
     let menu_images = best_of(menu_images);
-    let mut loose_menu = 0;
     for ((of_mod, base), (quality, (path, place, _))) in menu_images {
         let game = locate_file(&path, of_mod.as_deref());
-        if game == Found::Missing || loose_menu >= MAX_MENU {
+        // By the same key as a sprite of a sheet, which comes first.
+        let key = match &of_mod {
+            Some(id) => format!("{}/{base}.png", id.to_lowercase()),
+            None => format!("{base}.png"),
+        };
+        if game == Found::Missing || seen_menu.len() >= MAX_MENU || !seen_menu.insert(key) {
             continue;
         }
-        loose_menu += 1;
+        well_known += usize::from(place.rank < WELL_KNOWN_RANK);
         jobs.push(Job::Menu {
             name: base,
             place,
@@ -561,42 +677,66 @@ fn plan(
             },
         });
     }
-    let mut scenes: BTreeMap<SceneName, Vec<ImageFile>> = BTreeMap::new();
+    // Both layers of a ground are one piece. They come in order: the first is the lower one.
+    let mut scenes: BTreeMap<SceneName, BTreeMap<bool, ImageFile>> = BTreeMap::new();
     for (scene, (quality, path)) in best_of(scene_images) {
         let game = locate_file(&path, None);
         if game == Found::Missing {
             continue;
         }
-        // Both layers of a ground are one piece. They come in order: the first is the lower one.
-        let piece = match scene {
-            SceneName::Ground(number, _) => SceneName::Ground(number, false),
-            background => background,
+        let (piece, second) = match scene {
+            SceneName::Ground(number, second) => (SceneName::Ground(number, false), second),
+            background => (background, false),
         };
-        scenes.entry(piece).or_default().push(ImageFile {
+        let file = ImageFile {
             path,
             quality,
             game,
-        });
+        };
+        scenes.entry(piece).or_default().insert(second, file);
+    }
+    // A layer that the pack leaves out is the game's own, as it is when the pack is used.
+    for (scene, layers) in &mut scenes {
+        let (Some(game), SceneName::Ground(number, _)) = (&game, scene) else {
+            continue;
+        };
+        for (second, layer) in [(false, ""), (true, "_2")] {
+            let name = format!("groundSquare_{number:02}{layer}_001-uhd.png");
+            if let (false, Found::At(path)) =
+                (layers.contains_key(&second), game.find_image(&name, None))
+            {
+                layers.insert(second, ImageFile::of_the_game(path));
+            }
+        }
     }
     let scene_count = scenes.len().min(MAX_SCENES);
-    for (scene, files) in scenes.into_iter().take(MAX_SCENES) {
+    for (scene, layers) in scenes.into_iter().take(MAX_SCENES) {
+        let files: Vec<ImageFile> = layers.into_values().collect();
         jobs.push(Job::Scene {
             name: files
-                .first()
+                .iter()
+                .find(|file| !file.is_of_the_game())
                 .map(|file| slash_path(&relative(&file.path)))
                 .unwrap_or_default(),
             scene,
             files,
         });
     }
-    jobs.extend(font_jobs(&listing, game.as_ref(), &relative));
+    jobs.extend(font_jobs(
+        &listing,
+        game.as_ref(),
+        &relative,
+        &mut unreadable,
+    ));
 
     let share = |kept: u32, count: usize, least: u32, most: u32| {
         (kept / count.max(1) as u32).clamp(least * least, most * most)
     };
+    let (well_known_menu, menu) = menu_shares(well_known, seen_menu.len() - well_known);
     let limits = Limits {
         icon: share(KEPT_ICON_PIXELS, seen_icons.len(), 48, 256),
-        menu: share(KEPT_MENU_PIXELS, seen_menu.len() + loose_menu, 64, 320),
+        menu,
+        well_known_menu,
         scene: share(KEPT_SCENE_PIXELS, scene_count, 256, 800),
     };
     Ok((
@@ -609,11 +749,14 @@ fn plan(
     ))
 }
 
-/// The pack's three fonts. One that comes as a picture alone is read with the game's `.fnt`.
+/// The pack's three fonts. One that comes as a picture alone is read with the game's `.fnt`. A
+/// `.fnt` of the pack that makes no sense, or whose picture is not there, is added to
+/// `unreadable`.
 fn font_jobs(
     listing: &FileListing,
     game: Option<&Game>,
     relative: &dyn Fn(&Path) -> PathBuf,
+    unreadable: &mut Vec<String>,
 ) -> Vec<Job> {
     let slot_of = |path: &Path| {
         let stem = path.file_stem()?.to_str()?;
@@ -645,7 +788,11 @@ fn font_jobs(
         .filter_map(|slot| {
             let (fnt, page) = match (fnts.get(&slot), pages.get(&slot)) {
                 (Some((_, fnt)), _) => {
-                    let page = FntFile::read(fnt).ok()?.page_beside(fnt)?;
+                    let font = FntFile::read(fnt).ok();
+                    let Some(page) = font.and_then(|font| font.page_beside(fnt)) else {
+                        unreadable.push(slash_path(&relative(fnt)));
+                        return None;
+                    };
                     (fnt.clone(), page)
                 }
                 (None, Some((_, page))) => (game_file(&page.with_extension("fnt"))?, page.clone()),
@@ -695,7 +842,7 @@ impl Job {
             Job::Sheet(job) => read_sheet(job, game, limits),
             Job::Menu { name, file, place } => {
                 let image = open_image(&file.path)?;
-                if same_file(&image, &file.game) {
+                if file.looks_the_same(&image) {
                     return Ok(Part::unchanged());
                 }
                 let picture = menu_picture(&image, file.quality, place, limits);
@@ -746,13 +893,6 @@ fn open_image(path: &Path) -> Result<RgbaImage, AppError> {
     open_loose_png(path)
 }
 
-fn same_file(image: &RgbaImage, game: &Found<PathBuf>) -> bool {
-    match game {
-        Found::At(path) => open_image(path).is_ok_and(|game| same_picture(image, &game)),
-        _ => false,
-    }
-}
-
 fn menu_picture(
     image: &RgbaImage,
     quality: Quality,
@@ -760,7 +900,7 @@ fn menu_picture(
     limits: &Limits,
 ) -> Option<Picture> {
     let area = if place.rank < WELL_KNOWN_RANK {
-        limits.menu.max(320 * 320)
+        limits.well_known_menu
     } else {
         limits.menu
     };
@@ -872,12 +1012,22 @@ fn read_scene(scene: SceneName, files: &[ImageFile], limits: &Limits) -> Result<
     let mut whole: Option<(RgbaImage, f32)> = None;
     let mut changed = false;
     for file in files {
-        let image = open_image(&file.path)?;
-        changed = changed || !same_file(&image, &file.game);
+        let image = match open_image(&file.path) {
+            Ok(image) => image,
+            // The pack's own layer can still be shown.
+            Err(_) if file.is_of_the_game() => continue,
+            Err(err) => return Err(err),
+        };
+        changed = changed || !(file.is_of_the_game() || file.looks_the_same(&image));
         let scale = 1.0 / file.quality.scale();
         match &mut whole {
             None => whole = Some((image, scale)),
-            Some((lower, _)) => {
+            Some((lower, lower_scale)) => {
+                // In two qualities, the better one says how large the picture is.
+                if image.width() > lower.width() {
+                    *lower = resize(lower, image.width(), image.height());
+                    *lower_scale = scale;
+                }
                 let (width, height) = lower.dimensions();
                 draw_over(lower, &resize(&image, width, height), 0, 0);
             }
@@ -1007,6 +1157,26 @@ mod unit {
             pick(vec![file(hd, "b/a-hd.png"), file(hd, "a/a-hd.png")]).as_deref(),
             Some("a/a-hd.png")
         );
+    }
+
+    #[test]
+    fn all_menu_pieces_together_stay_in_their_share_of_the_memory() {
+        for well_known in [0, 1, 99, 312, 3_000, MAX_MENU] {
+            for others in [0, 1, 1_000, 5_999] {
+                if well_known + others > MAX_MENU {
+                    continue;
+                }
+                let (large, small) = menu_shares(well_known, others);
+                let kept = well_known as u64 * u64::from(large) + others as u64 * u64::from(small);
+                assert!(
+                    kept <= u64::from(KEPT_MENU_PIXELS),
+                    "{well_known} and {others}: {kept}"
+                );
+                assert!(large >= small && small >= LEAST_MENU_AREA);
+            }
+        }
+        // A pack of a usual size loses nothing.
+        assert_eq!(menu_shares(60, 200), (MOST_MENU_AREA, MOST_MENU_AREA));
     }
 
     #[test]

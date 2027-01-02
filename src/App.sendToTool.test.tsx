@@ -230,6 +230,7 @@ describe("Send to tool", () => {
   });
 
   it("opens showcase with the pack read and drawn", async () => {
+    backend.commands.showcase_begin = () => callsTo("showcase_begin").length;
     backend.commands.showcase_scan = ({ packDir }) => ({
       packDir,
       name: "Demo",
@@ -255,7 +256,7 @@ describe("Send to tool", () => {
       document.querySelector<HTMLImageElement>('[data-testid="showcase"] img'),
     );
     expect(picture.alt).toBe("Showcase of Demo");
-    expect(callsTo("showcase_scan")).toEqual([{ packDir: PACK_DIR }]);
+    expect(callsTo("showcase_scan")).toEqual([{ turn: 1, packDir: PACK_DIR }]);
     expect(folderFields()).toContain(PACK_DIR);
     expect(callsTo("showcase_preview").pop()).toMatchObject({
       options: { title: "Demo", byline: "by Tester", preset: "fullSheet" },
@@ -271,7 +272,7 @@ describe("Send to tool", () => {
       document.querySelector<HTMLElement>('[data-tool-id="showcase"]'),
     );
     await until("second read", () => callsTo("showcase_scan")[1]);
-    expect(callsTo("showcase_scan")[1]).toEqual({ packDir: PACK_DIR });
+    expect(callsTo("showcase_scan")[1]).toEqual({ turn: 2, packDir: PACK_DIR });
   });
 
   it("keeps the pack when Menu Recolor and Geode Sprites are opened again", async () => {

@@ -147,6 +147,19 @@ describe("AudioPlayer", () => {
     player.stop();
   });
 
+  it("has a position in a part without a sample, and does not repeat it", async () => {
+    const player = new AudioPlayer();
+    const sound = request({ start: 1000, end: 1000, from: 1000, loop: true, read: async () => new Int16Array(8) });
+    player.play(sound);
+    await settle();
+    const { scheduled } = context();
+    expect(scheduled).toHaveLength(1);
+    context().currentTime = scheduled[0].at + 0.5;
+    expect(player.position()).toBe(1000);
+    scheduled[0].end();
+    expect(sound.onEnd).toHaveBeenCalledOnce();
+  });
+
   it("stops at once and says nothing about it", async () => {
     const player = new AudioPlayer();
     const sound = request();

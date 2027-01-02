@@ -10,14 +10,21 @@ vi.mock("@tauri-apps/api/event", () => ({ listen }));
 vi.mock("../utils/platform", () => ({ isTauriRuntime: () => runtime.tauri }));
 
 import {
+  SHOWCASE_CANCELLED,
   SHOWCASE_DESKTOP_ONLY,
   SHOWCASE_PROGRESS_EVENT,
-  cancelShowcaseScan,
   closeShowcase,
   exportShowcase,
+  openShowcaseFolder,
   previewShowcase,
   scanShowcasePack,
 } from "./tauriShowcase";
+
+/** The engine's turns, and `scan` for what a scan answers. */
+const engineWith = (scan: () => unknown) => async (command: string) =>
+  command === "showcase_begin" ? 7 : command === "showcase_scan" ? scan() : null;
+const commands = (): string[] => invoke.mock.calls.map(([command]) => command as string);
+const SCAN = ["showcase_begin", "showcase_scan"];
 
 const options = defaultShowcaseState().options as ShowcaseRequestOptions;
 
@@ -34,8 +41,8 @@ describe("Showcase commands", () => {
     const request = { dest: "/out/a.png", format: "png" as const, scale: 200, options };
     await exportShowcase(request);
     expect(invoke).toHaveBeenLastCalledWith("showcase_export", { request });
-    await cancelShowcaseScan();
-    expect(invoke).toHaveBeenLastCalledWith("showcase_cancel", undefined);
+    await openShowcaseFolder();
+    expect(invoke).toHaveBeenLastCalledWith("showcase_open_folder", undefined);
     await closeShowcase();
     expect(invoke).toHaveBeenLastCalledWith("showcase_close", undefined);
   });
@@ -44,18 +51,21 @@ describe("Showcase commands", () => {
     const unlisten = vi.fn();
     const progress = vi.fn();
     listen.mockResolvedValue(unlisten);
-    invoke.mockImplementation(async () => {
-      const [, handler] = listen.mock.calls[0];
-      handler({ payload: { done: 3, total: 9 } });
-      return { name: "Demo" };
-    });
+    const payload = { stage: "planning", done: 3, total: 9 };
+    invoke.mockImplementation(
+      engineWith(() => {
+        const [, handler] = listen.mock.calls[0];
+        handler({ payload });
+        return { name: "Demo" };
+      }),
+    );
     await expect(scanShowcasePack("/packs/Demo", progress)).resolves.toEqual({
       ok: true,
       value: { name: "Demo" },
     });
     expect(listen).toHaveBeenCalledWith(SHOWCASE_PROGRESS_EVENT, expect.any(Function));
-    expect(invoke).toHaveBeenCalledWith("showcase_scan", { packDir: "/packs/Demo" });
-    expect(progress).toHaveBeenCalledWith({ done: 3, total: 9 });
+    expect(invoke).toHaveBeenCalledWith("showcase_scan", { turn: 7, packDir: "/packs/Demo" });
+    expect(progress).toHaveBeenCalledWith(payload);
     expect(unlisten).toHaveBeenCalledOnce();
 
     invoke.mockRejectedValue("operation cancelled");
@@ -69,10 +79,56 @@ describe("Showcase commands", () => {
     void closeShowcase();
     const scan = scanShowcasePack("/packs/Demo");
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(invoke.mock.calls.map(([command]) => command)).toEqual(["showcase_close"]);
+    expect(commands()).toEqual(["showcase_close"]);
     closed();
     await scan;
-    expect(invoke.mock.calls.map(([command]) => command)).toEqual(["showcase_close", "showcase_scan"]);
+    expect(commands()).toEqual(["showcase_close", ...SCAN]);
+  });
+
+  it("does not start a scan that was given up before the engine was asked", async () => {
+    const stopped = { ok: false, error: SHOWCASE_CANCELLED };
+    const early = new AbortController();
+    early.abort();
+    await expect(scanShowcasePack("/packs/Demo", undefined, early.signal)).resolves.toEqual(stopped);
+    expect(commands()).toEqual([]);
+
+    // The page closes while the engine gives the scan its turn.
+    const unlisten = vi.fn();
+    listen.mockResolvedValue(unlisten);
+    const late = new AbortController();
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "showcase_begin") {
+        late.abort();
+        void closeShowcase();
+      }
+      return 1;
+    });
+    await expect(scanShowcasePack("/packs/Demo", undefined, late.signal)).resolves.toEqual(stopped);
+    expect(commands()).toEqual(["showcase_begin", "showcase_close"]);
+    expect(unlisten).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a running scan that is given up, and the next one waits for that", async () => {
+    let refuse = (_: string): void => undefined;
+    invoke.mockImplementation(engineWith(() => new Promise((_, reject) => (refuse = reject))));
+    const reading = new AbortController();
+    const scan = scanShowcasePack("/packs/Demo", undefined, reading.signal);
+    await vi.waitFor(() => expect(commands()).toEqual(SCAN));
+
+    let cancelled = (): void => undefined;
+    invoke.mockImplementationOnce(() => new Promise<void>((resolve) => (cancelled = resolve)));
+    reading.abort();
+    invoke.mockImplementation(engineWith(() => ({ name: "Next" })));
+    const next = scanShowcasePack("/packs/Next");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(commands()).toEqual([...SCAN, "showcase_cancel"]);
+    refuse(SHOWCASE_CANCELLED);
+    await expect(scan).resolves.toEqual({ ok: false, error: SHOWCASE_CANCELLED });
+    cancelled();
+    await expect(next).resolves.toEqual({ ok: true, value: { name: "Next" } });
+    // A signal that is aborted after its scan ended cancels nothing.
+    reading.abort();
+    expect(commands()).toEqual([...SCAN, "showcase_cancel", ...SCAN]);
   });
 
   it("answers with the engine's refusal instead of throwing", async () => {

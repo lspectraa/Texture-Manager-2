@@ -88,13 +88,11 @@ pub fn destination(chosen: &str, format: ExportFormat, pack: &Path) -> Result<Pa
     export_destination(chosen, extension, pack)
 }
 
-/// The file's bytes. The picture is opaque, so it has no alpha in the file either.
-pub fn encode(image: &RgbaImage, format: ExportFormat) -> Result<Vec<u8>, AppError> {
+/// The file's bytes. The picture is opaque, so it has no alpha in the file either. It is taken
+/// and not copied: the largest one is 256 MB.
+pub fn encode(image: RgbaImage, format: ExportFormat) -> Result<Vec<u8>, AppError> {
     let (width, height) = image.dimensions();
-    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-    for pixel in image.pixels() {
-        rgb.extend_from_slice(&pixel.0[..3]);
-    }
+    let rgb = without_alpha(image);
     let mut bytes = Vec::new();
     let written =
         match format {
@@ -111,9 +109,41 @@ pub fn encode(image: &RgbaImage, format: ExportFormat) -> Result<Vec<u8>, AppErr
     Ok(bytes)
 }
 
+/// The colors of `image`, moved together in its own memory.
+fn without_alpha(image: RgbaImage) -> Vec<u8> {
+    let mut bytes = image.into_raw();
+    let pixels = bytes.len() / 4;
+    for at in 0..pixels {
+        bytes.copy_within(at * 4..at * 4 + 3, at * 3);
+    }
+    bytes.truncate(pixels * 3);
+    bytes
+}
+
 /// Writes the file as a whole or not at all.
 pub fn save(bytes: &[u8], dest: &Path) -> Result<(), AppError> {
     let partial = PartialFile::beside(dest)?;
     fs::write(&partial.path, bytes)?;
     partial.finish(dest)
+}
+
+#[cfg(test)]
+mod unit {
+    use image::Rgba;
+
+    use super::*;
+
+    #[test]
+    fn the_alpha_is_taken_out_in_place() {
+        let image = RgbaImage::from_fn(7, 5, |x, y| Rgba([x as u8, y as u8, (x * y) as u8, 255]));
+        let expected: Vec<u8> = image
+            .pixels()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect();
+        let at = image.as_raw().as_ptr();
+        let rgb = without_alpha(image);
+        assert_eq!(rgb, expected);
+        assert_eq!(rgb.as_ptr(), at, "no second picture in memory");
+        assert!(without_alpha(RgbaImage::new(0, 0)).is_empty());
+    }
 }

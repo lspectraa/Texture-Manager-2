@@ -69,6 +69,15 @@
   gap: 10px 14px;
   min-width: 0;
 }
+/* A name breaks between words, which Japanese has no spaces for, and the longer ones get the room. */
+[data-shell] .tm-sc-checks {
+  grid-template-columns: fit-content(64%) minmax(0, 1fr);
+}
+[data-shell] .tm-sc-checks .tm-chk-lab {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
 /* The open color picker takes the whole width, below both fields. */
 [data-shell] .tm-sc-colors > :not(.tm-fld) {
   grid-column: 1 / -1;
@@ -278,6 +287,10 @@
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
+[data-shell] .tm-sc-saved-error {
+  flex-basis: 100%;
+}
+[data-shell] .tm-sc-saved-error,
 [data-shell] .tm-sc-saved.is-error {
   color: var(--amber-ink);
 }

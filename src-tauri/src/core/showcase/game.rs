@@ -17,6 +17,20 @@ use crate::core::menu_maker::Quality;
 use crate::core::menu_recolor::frame_names_in_plist;
 use crate::core::safe_fs::is_safe_path_segment;
 
+/// Plists come from packs, and the game's own folder is one that anybody can write to.
+const MAX_PLIST_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The names of the frames in a sheet's plist, none for a plist of something else. `None` when it
+/// cannot be read or is too large.
+pub fn sheet_names(plist: &Path) -> Option<Vec<String>> {
+    if fs::metadata(plist).ok()?.len() > MAX_PLIST_BYTES {
+        return None;
+    }
+    frame_names_in_plist(plist)
+        .ok()
+        .map(Option::unwrap_or_default)
+}
+
 /// Where the game has a sprite or a file of the pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found<T> {
@@ -104,82 +118,112 @@ impl Game {
         .copied()
     }
 
-    /// Reads the names in several sheets at once. They are read when needed otherwise.
-    pub fn read_names(&self, sheets: &[usize]) {
-        sheets.par_iter().for_each(|at| {
-            self.names(*at);
-        });
+    /// Reads the names in several sheets at once. They are read when needed otherwise. `after` is
+    /// called for each sheet, from several threads. Ends with the error of `running`, which is
+    /// asked before each plist that is read.
+    pub fn read_names<E: Send>(
+        &self,
+        sheets: &[usize],
+        running: &(impl Fn() -> Result<(), E> + Sync),
+        after: impl Fn() + Sync,
+    ) -> Result<(), E> {
+        sheets.par_iter().try_for_each(|at| {
+            self.names(*at, running)?;
+            after();
+            Ok(())
+        })
     }
 
-    fn names(&self, at: usize) -> &HashSet<String> {
+    fn names<E>(
+        &self,
+        at: usize,
+        running: &impl Fn() -> Result<(), E>,
+    ) -> Result<&HashSet<String>, E> {
         let sheet = &self.sheets[at];
-        sheet.names.get_or_init(|| {
-            frame_names_in_plist(&sheet.candidate.plist_path)
-                .ok()
-                .flatten()
+        if let Some(names) = sheet.names.get() {
+            return Ok(names);
+        }
+        running()?;
+        Ok(sheet.names.get_or_init(|| {
+            sheet_names(&sheet.candidate.plist_path)
                 .unwrap_or_default()
                 .into_iter()
                 .collect()
-        })
+        }))
     }
 
-    fn by_name(&self, quality: Quality) -> &HashMap<String, usize> {
-        self.by_name[quality as usize].get_or_init(|| {
-            let of_quality: Vec<usize> = self
-                .root
-                .sheets
-                .values()
-                .copied()
-                .filter(|at| self.sheets[*at].quality == quality)
-                .collect();
-            self.read_names(&of_quality);
-            let mut index = HashMap::new();
-            for at in of_quality {
-                for name in self.names(at) {
-                    index.entry(name.clone()).or_insert(at);
-                }
+    fn by_name<E: Send>(
+        &self,
+        quality: Quality,
+        running: &(impl Fn() -> Result<(), E> + Sync),
+    ) -> Result<&HashMap<String, usize>, E> {
+        let cell = &self.by_name[quality as usize];
+        if let Some(index) = cell.get() {
+            return Ok(index);
+        }
+        let of_quality: Vec<usize> = self
+            .root
+            .sheets
+            .values()
+            .copied()
+            .filter(|at| self.sheets[*at].quality == quality)
+            .collect();
+        self.read_names(&of_quality, running, || ())?;
+        let mut index = HashMap::new();
+        for at in of_quality {
+            for name in self.names(at, running)? {
+                index.entry(name.clone()).or_insert(at);
             }
-            index
-        })
+        }
+        Ok(cell.get_or_init(|| index))
     }
 
     /// The sheet the game has the sprite `name` in, for a pack's sheet `stem`: the one of the same
     /// name, else the icon's own, else any. A pack made for an older version of the game has
-    /// sprites in sheets they have since left.
-    pub fn find_sprite(&self, name: &str, stem: &str, of_mod: Option<&str>) -> Found<usize> {
+    /// sprites in sheets they have since left. This can read many plists, so `running` can end it.
+    pub fn find_sprite<E: Send>(
+        &self,
+        name: &str,
+        stem: &str,
+        of_mod: Option<&str>,
+        running: &(impl Fn() -> Result<(), E> + Sync),
+    ) -> Result<Found<usize>, E> {
         let quality = Quality::of_stem(&stem.to_lowercase()).1;
-        let has = |at: &usize| self.names(*at).contains(name);
-        if let Some(at) = self.sheet_named(stem, of_mod).filter(has) {
-            return Found::At(at);
+        let has = |at: usize| Ok(self.names(at, running)?.contains(name));
+        if let Some(at) = self.sheet_named(stem, of_mod) {
+            if has(at)? {
+                return Ok(Found::At(at));
+            }
         }
         if let Some(id) = of_mod {
             let Some(folder) = self.mods.get(id) else {
-                return Found::Unknown;
+                return Ok(Found::Unknown);
             };
-            let mut same_quality = folder
-                .sheets
-                .values()
-                .filter(|at| self.sheets[**at].quality == quality)
-                .peekable();
-            if same_quality.peek().is_none() {
-                return Found::Unknown;
+            let mut found = Found::Unknown;
+            for at in folder.sheets.values().copied() {
+                if self.sheets[at].quality == quality {
+                    if has(at)? {
+                        return Ok(Found::At(at));
+                    }
+                    found = Found::Missing;
+                }
             }
-            return same_quality
-                .find(|at| has(at))
-                .map_or(Found::Missing, |at| Found::At(*at));
+            return Ok(found);
         }
         if let Some(frame) = icon_frame(name) {
             let own = format!("{}{}", frame.icon.sheet_base(), quality.suffix());
-            if let Some(at) = self.sheet_named(&own, None).filter(has) {
-                return Found::At(at);
+            if let Some(at) = self.sheet_named(&own, None) {
+                if has(at)? {
+                    return Ok(Found::At(at));
+                }
             }
         }
-        let index = self.by_name(quality);
-        match index.get(name) {
+        let index = self.by_name(quality, running)?;
+        Ok(match index.get(name) {
             Some(at) => Found::At(*at),
             None if index.is_empty() => Found::Unknown,
             None => Found::Missing,
-        }
+        })
     }
 
     /// The game's file of the same name.
@@ -195,6 +239,19 @@ impl Game {
             Some(path) => Found::At(path.clone()),
             None => Found::Missing,
         }
+    }
+
+    /// The game's image of the same name, else the same image in its best other quality. A pack
+    /// can have an image in a quality that this install does not.
+    pub fn find_image(&self, file_name: &str, of_mod: Option<&str>) -> Found<PathBuf> {
+        let name = file_name.to_lowercase();
+        let base = Quality::of_stem(name.trim_end_matches(".png")).0;
+        let others = Quality::ALL.into_iter().rev().map(Quality::suffix);
+        std::iter::once(name.clone())
+            .chain(others.map(|suffix| format!("{base}{suffix}.png")))
+            .map(|name| self.find_file(&name, of_mod))
+            .find(|found| *found != Found::Missing)
+            .unwrap_or(Found::Missing)
     }
 }
 
@@ -256,8 +313,18 @@ fn lowercase_name(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod unit {
+    use std::convert::Infallible;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
     use crate::core::pack_test_support::{write_sheet, TestLibrary};
+
+    fn find(game: &Game, name: &str, stem: &str, of_mod: Option<&str>) -> Found<usize> {
+        match game.find_sprite(name, stem, of_mod, &|| Ok::<_, Infallible>(())) {
+            Ok(found) => found,
+            Err(never) => match never {},
+        }
+    }
 
     fn stem_of(game: &Game, found: Found<usize>) -> String {
         match found {
@@ -285,35 +352,38 @@ mod unit {
             &["geode.loader/blank.png"],
         );
         let game = Game::open(&library.layout, &mods).expect("game");
-        let find = |name: &str, stem: &str, of_mod: Option<&str>| {
-            stem_of(&game, game.find_sprite(name, stem, of_mod))
+        let find_stem = |name: &str, stem: &str, of_mod: Option<&str>| {
+            stem_of(&game, find(&game, name, stem, of_mod))
         };
         assert_eq!(
-            find("GJ_playBtn_001.png", "gj_gamesheet03-uhd", None),
+            find_stem("GJ_playBtn_001.png", "gj_gamesheet03-uhd", None),
             "GJ_GameSheet03-uhd"
         );
         // In another sheet of the game than in the pack.
         assert_eq!(
-            find("GJ_newBtn_001.png", "GJ_GameSheet03-uhd", None),
+            find_stem("GJ_newBtn_001.png", "GJ_GameSheet03-uhd", None),
             "GJ_GameSheet04-uhd"
         );
         assert_eq!(
-            find("player_01_001.png", "GJ_GameSheet02-uhd", None),
+            find_stem("player_01_001.png", "GJ_GameSheet02-uhd", None),
             "player_01-uhd"
         );
         // Not in this quality, not in the game at all, and no sheet of the quality.
         assert_eq!(
-            find("GJ_newBtn_001.png", "GJ_GameSheet04-hd", None),
+            find_stem("GJ_newBtn_001.png", "GJ_GameSheet04-hd", None),
             "Missing"
         );
         assert_eq!(
-            find("GJ_old_001.png", "GJ_GameSheet03-uhd", None),
+            find_stem("GJ_old_001.png", "GJ_GameSheet03-uhd", None),
             "Missing"
         );
-        assert_eq!(find("GJ_newBtn_001.png", "GJ_GameSheet04", None), "Unknown");
+        assert_eq!(
+            find_stem("GJ_newBtn_001.png", "GJ_GameSheet04", None),
+            "Unknown"
+        );
         // A mod that is installed, and one that is not.
         assert_eq!(
-            find(
+            find_stem(
                 "geode.loader/blank.png",
                 "BlankSheet-uhd",
                 Some("geode.loader")
@@ -321,7 +391,7 @@ mod unit {
             "BlankSheet-uhd"
         );
         assert_eq!(
-            find(
+            find_stem(
                 "geode.loader/gone.png",
                 "BlankSheet-uhd",
                 Some("geode.loader")
@@ -329,7 +399,7 @@ mod unit {
             "Missing"
         );
         assert_eq!(
-            find("some.mod/a.png", "Sheet-uhd", Some("some.mod")),
+            find_stem("some.mod/a.png", "Sheet-uhd", Some("some.mod")),
             "Unknown"
         );
         assert!(matches!(
@@ -338,6 +408,84 @@ mod unit {
         ));
         assert_eq!(game.find_file("game_bg_01_001.png", None), Found::Missing);
         assert_eq!(game.find_file("a.png", Some("some.mod")), Found::Unknown);
+    }
+
+    #[test]
+    fn looking_through_every_sheet_can_be_stopped() {
+        let library = TestLibrary::new("showcase-game-stop");
+        let resources = &library.layout.resources;
+        for number in 1..=6 {
+            let frame = format!("GJ_{number}Btn_001.png");
+            write_sheet(
+                resources,
+                &format!("GJ_GameSheet{number:02}-uhd"),
+                &[frame.as_str()],
+            );
+        }
+        let game = Game::open(&library.layout, &BTreeSet::new()).expect("game");
+        let was_read = || {
+            let sheets = game.sheets.iter();
+            sheets.filter(|sheet| sheet.names.get().is_some()).count()
+        };
+        // One plist for the sheet of the same name, two of the search for any other, then a stop.
+        for (allowed, read) in [(0, 0), (1, 1), (2, 3)] {
+            let asked = AtomicUsize::new(0);
+            let stopped = game.find_sprite("GJ_6Btn_001.png", "GJ_GameSheet01-uhd", None, &|| {
+                if asked.fetch_add(1, Ordering::SeqCst) < allowed {
+                    Ok(())
+                } else {
+                    Err("stopped")
+                }
+            });
+            assert_eq!(stopped, Err("stopped"), "{allowed}");
+            assert_eq!(was_read(), read, "{allowed}");
+        }
+        // What was read until then is no answer to anything.
+        let found = find(&game, "GJ_6Btn_001.png", "GJ_GameSheet01-uhd", None);
+        assert_eq!(stem_of(&game, found), "GJ_GameSheet06-uhd");
+        assert_eq!(was_read(), 6);
+    }
+
+    #[test]
+    fn an_image_is_found_in_another_quality() {
+        let library = TestLibrary::new("showcase-qualities");
+        let resources = &library.layout.resources;
+        write_sheet(resources, "GJ_GameSheet03-uhd", &["a.png"]);
+        for name in ["game_bg_01_001.png", "game_bg_01_001-hd.png"] {
+            fs::write(resources.join(name), b"").expect("image");
+        }
+        let game = Game::open(&library.layout, &BTreeSet::new()).expect("game");
+        for (asked, expected) in [
+            ("game_bg_01_001.png", "game_bg_01_001.png"),
+            ("game_bg_01_001-hd.png", "game_bg_01_001-hd.png"),
+            ("Game_BG_01_001-uhd.png", "game_bg_01_001-hd.png"),
+        ] {
+            let found = game.find_image(asked, None);
+            assert_eq!(found, Found::At(resources.join(expected)), "{asked}");
+        }
+        assert_eq!(game.find_image("game_bg_02_001.png", None), Found::Missing);
+        assert_eq!(game.find_image("a.png", Some("some.mod")), Found::Unknown);
+    }
+
+    #[test]
+    fn a_plist_of_the_game_that_is_too_large_is_not_read() {
+        let library = TestLibrary::new("showcase-large-plist");
+        let resources = &library.layout.resources;
+        write_sheet(resources, "GJ_GameSheet03-uhd", &["a.png"]);
+        let found = || {
+            let game = Game::open(&library.layout, &BTreeSet::new()).expect("game");
+            find(&game, "a.png", "GJ_GameSheet03-uhd", None)
+        };
+        assert!(matches!(found(), Found::At(_)));
+        // Still a plist that can be read: there is only space after its end.
+        let plist = resources.join("GJ_GameSheet03-uhd.plist");
+        let mut text = fs::read(&plist).expect("plist");
+        text.resize(MAX_PLIST_BYTES as usize, b' ');
+        fs::write(&plist, &text).expect("plist");
+        assert!(matches!(found(), Found::At(_)));
+        text.push(b' ');
+        fs::write(&plist, &text).expect("plist");
+        assert_eq!(found(), Found::Unknown);
     }
 
     #[test]

@@ -289,7 +289,7 @@ fn prepare(
     let done = report(
         Outcome::Written,
         Some(encoded.loudness),
-        change.peak_limited,
+        encoded.peak_limited,
     );
     Ok((Some(step), done))
 }

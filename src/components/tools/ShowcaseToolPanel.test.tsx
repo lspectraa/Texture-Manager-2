@@ -30,7 +30,6 @@ const engine = vi.hoisted(() => ({
   /** What the save dialog was asked, and its answer. */
   saveDialogs: [] as Record<string, unknown>[],
   saveTo: null as string | null,
-  opened: [] as string[],
 }));
 
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -53,10 +52,6 @@ vi.mock("../../services/tauriPicker", async (original) => ({
     engine.saveDialogs.push(options);
     return engine.saveTo === null ? null : { path: engine.saveTo, needsCommit: false };
   },
-}));
-vi.mock("../../services/tauriSettings", async (original) => ({
-  ...(await original<typeof import("../../services/tauriSettings")>()),
-  openPathInOs: async (path: string) => void engine.opened.push(path),
 }));
 
 const NEBULA = "/gd/packs/Nebula";
@@ -204,13 +199,14 @@ beforeEach(async () => {
   );
   (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
   settingsOpened = 0;
-  Object.assign(engine, { calls: [], saveDialogs: [], saveTo: null, opened: [] });
+  Object.assign(engine, { calls: [], saveDialogs: [], saveTo: null });
   engine.listeners.clear();
   engine.commands = {
     list_installed_packs: () => [
       { id: "a", folderName: "Paper Cut", path: PAPER, metadata: null },
       { id: "b", folderName: "nebula", path: NEBULA, metadata: { name: "Nebula", author: "Tester" } },
     ],
+    showcase_begin: () => calls("showcase_begin").length,
     showcase_scan: ({ packDir }) => summaryOf(String(packDir)),
     showcase_preview: ({ options }): ShowcasePreview => {
       const { preset } = options as ShowcaseRequestOptions;
@@ -256,7 +252,7 @@ describe("choosing a pack", () => {
     expect(entries).toEqual(["Choose a pack…", "NebulaTester", "Paper Cut"]);
     await click(all('[role="option"]')[1]);
     await until("the picture", picture);
-    expect(calls("showcase_scan")).toEqual([{ packDir: NEBULA }]);
+    expect(calls("showcase_scan")).toEqual([{ turn: 1, packDir: NEBULA }]);
     expect(folder().value).toBe(NEBULA);
   });
 
@@ -264,13 +260,16 @@ describe("choosing a pack", () => {
     await open("");
     await click(button("Browse"));
     await until("the picture", picture);
-    expect(calls("showcase_scan")).toEqual([{ packDir: PAPER }]);
+    expect(calls("showcase_scan")).toEqual([{ turn: 1, packDir: PAPER }]);
     for (const typed of ["/gd/packs/N", "/gd/packs/Ne", NEBULA]) {
       await type(folder(), typed);
     }
     await until("the second pack", () => calls("showcase_scan").length > 1);
     await until("its picture", picture);
-    expect(calls("showcase_scan")).toEqual([{ packDir: PAPER }, { packDir: NEBULA }]);
+    expect(calls("showcase_scan")).toEqual([
+      { turn: 1, packDir: PAPER },
+      { turn: 2, packDir: NEBULA },
+    ]);
   });
 
   it("lets the pack go when the page closes", async () => {
@@ -291,9 +290,14 @@ describe("reading a pack", () => {
     await open(NEBULA);
     await until("the scan", () => engine.listeners.has("showcase-progress") && calls("showcase_scan")[0]);
     await act(async () => {
-      engine.listeners.get("showcase-progress")?.({ payload: { done: 30, total: 120 } });
+      engine.listeners.get("showcase-progress")?.({ payload: { stage: "planning", done: 5, total: 20 } });
     });
     const bar = document.querySelector("progress");
+    expect(text(page())).toContain("Looking through the pack: 5 of 20");
+    expect([bar?.value, bar?.max]).toEqual([5, 20]);
+    await act(async () => {
+      engine.listeners.get("showcase-progress")?.({ payload: { stage: "reading", done: 30, total: 120 } });
+    });
     expect(text(page())).toContain("Reading the pack: 30 of 120");
     expect([bar?.value, bar?.max]).toEqual([30, 120]);
 
@@ -305,6 +309,34 @@ describe("reading a pack", () => {
     engine.commands.showcase_scan = () => summaryOf(NEBULA);
     await click(button("Read again"));
     await until("the picture", picture);
+  });
+
+  it("can be stopped in the pause before it starts", async () => {
+    await open("");
+    await type(folder(), NEBULA);
+    await click(button("Stop"));
+    expect(page().dataset.pack).toBe("failed");
+    expect(text(page())).toContain("Reading was stopped.");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(calls("showcase_scan")).toEqual([]);
+    await click(button("Read again"));
+    await until("the picture", picture);
+    expect(calls("showcase_scan")).toHaveLength(1);
+  });
+
+  it("asks for no scan when the page closes while one is starting", async () => {
+    let begin = (_: number): void => undefined;
+    engine.commands.showcase_begin = () => new Promise((resolve) => (begin = resolve));
+    await open(NEBULA);
+    await until("the turn", () => calls("showcase_begin")[0]);
+    await act(async () => {
+      root?.render(null);
+    });
+    await act(async () => begin(1));
+    expect(calls("showcase_close").length).toBeGreaterThan(0);
+    expect(calls("showcase_scan")).toEqual([]);
   });
 
   it("drops the answer about a pack that is no longer chosen", async () => {
@@ -488,7 +520,68 @@ describe("the export", () => {
     ]);
     expect(text(page())).toContain("Saved Nebula showcase 3840x2800.jpg (3840 × 2800, 2.5 MB)");
     await click(button("Open folder"));
-    expect(engine.opened).toEqual(["/home/me/Pictures"]);
+    // The engine knows where the file went. It is asked without a path.
+    expect(calls("showcase_open_folder")).toEqual([{}]);
+    expect(text(page())).not.toContain("The folder could not be opened.");
+    engine.commands.showcase_open_folder = () => {
+      throw "invalid path: the folder to save in does not exist";
+    };
+    await click(button("Open folder"));
+    expect(text(page())).toContain("The folder could not be opened. The folder to save in does not exist.");
+  });
+
+  it("no longer says what was saved once the picture, its format or its size is another", async () => {
+    await openDrawn();
+    engine.saveTo = "/home/me/Pictures/a.png";
+    const exported = async (): Promise<void> => {
+      await click(button("Export…"));
+      await until("the file", () => text(page()).includes("Saved a.png"));
+    };
+    const gone = (): Promise<void> => until("the end of the message", () => !text(page()).includes("Saved a.png"));
+
+    await exported();
+    await click(checkbox("Watermark"));
+    await gone();
+    await exported();
+    await click(named('[role="radio"]', "JPG"));
+    await gone();
+    await exported();
+    await click(named("button", "Size in pixels"));
+    await click(all('[role="option"]')[1]);
+    await gone();
+    await exported();
+    await click(button("Browse"));
+    await gone();
+    expect(text(page())).toContain("Only the picture is saved.");
+  });
+
+  it("does not say that an earlier picture was saved when its export ends late, but that it failed", async () => {
+    await openDrawn();
+    engine.saveTo = "/home/me/Pictures/a.png";
+    const write = engine.commands.showcase_export;
+    let finish = (): void => undefined;
+    let fail = (_: string): void => undefined;
+    engine.commands.showcase_export = (args) =>
+      new Promise((resolve, reject) => {
+        finish = () => resolve(write(args));
+        fail = reject;
+      });
+    const changedMeanwhile = async (count: number): Promise<void> => {
+      await click(button("Export…"));
+      await until("the export", () => calls("showcase_export").length === count);
+      expect(button("Saving…").disabled).toBe(true);
+      await click(checkbox("Watermark"));
+    };
+
+    await changedMeanwhile(1);
+    await act(async () => finish());
+    await until("the end of the export", () => !text(page()).includes("Saving…"));
+    expect(text(page())).not.toContain("Saved a.png");
+    expect(text(page())).toContain("Only the picture is saved.");
+
+    await changedMeanwhile(2);
+    await act(async () => fail("a folder already has this name"));
+    await until("the refusal", () => text(page()).includes("The picture was not saved."));
   });
 
   it("goes back to the plain size for a layout that has no such size", async () => {

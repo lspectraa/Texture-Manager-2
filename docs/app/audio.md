@@ -80,7 +80,7 @@ Packs in the wild have files with a wrong case, AAC files named `.mp3`, MP3 file
 
 ### 2.1 Reading a pack
 
-`audio_scan_pack` finds the folder of 1.3 (`pack.rs`) and answers with the sounds it has and with every other audio file, with the reason why the game does not use it: unknown name, other extension, other folder, a second file with the same name, or a link. Names are compared without regard to case; a different case (`caseDiffers`) and a file whose content is another format than its name says (`formatDiffers`) are shown with **Fix the file**. The format is always read from the content.
+`audio_scan_pack` finds the folder of 1.3 (`pack.rs`) and answers with the sounds it has and with every other audio file, with the reason why the game does not use it: unknown name, other extension, other folder, a second file with the same name, or a link. A `Resources` folder that is a link, in the pack folder or in a folder below it, is an error, because its sounds would be missing from the list. Names are compared without regard to case; a different case (`caseDiffers`) and a file whose content is another format than its name says (`formatDiffers`) are shown with **Fix the file**. The format is always read from the content.
 
 ### 2.2 The format that is written
 
@@ -103,10 +103,10 @@ Positions are samples. An edit is a step of a list (`Edit` in `edit.rs`) that is
 
 ### 2.4 Loudness
 
-- Measured by EBU R128 (`ebur128`). Sounds under one second are measured as if they repeated, because R128 needs 400 ms and would call them silent.
+- Measured by EBU R128 (`ebur128`). Sounds under one second are measured as if they repeated, because R128 needs 400 ms and would call them silent. The written file is decoded and measured in pieces, so a long one is never in memory as a whole.
 - Default: **-14 LUFS with a peak limit of -1 dBTP**. -14 is what streaming services use and near what most packs have; -1 dBTP leaves room for what MP3 and Vorbis add to peaks.
 - One gain for the whole sound, no limiter. If the peak limit is reached first the sound stays quieter, and the screen says by how much. At most +30 dB.
-- After encoding, the file is decoded and its peak measured. Where the codec went over the limit it is encoded again, a little quieter.
+- After encoding, the file is decoded and its peak measured. Where the codec went over the limit it is encoded again, a little quieter, and the report says that the peak limit was reached.
 - On for each new file, off for a sound that is in the pack already, and a switch for each sound. **All sounds** sets the values for new files and applies them to every sound of the pack.
 
 ### 2.5 Preview

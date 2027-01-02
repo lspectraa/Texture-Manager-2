@@ -272,6 +272,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  /* In one row below the lead text, also where that text leaves the heading little width. */
+  width: max-content;
+  max-width: calc(100vw - 64px);
   margin-top: 12px;
   position: relative;
   z-index: 2;
@@ -464,6 +467,8 @@
   inset: 0;
   clip-path: var(--cut);
   background: transparent;
+  /* What is in a card depends on the height of the card: see "Low home cards". */
+  container: tm-ch / size;
 }
 
 .tm-chamber-rim {
@@ -587,6 +592,13 @@
 .tm-chamber-wrap.packs .tm-ch-orn {
   -webkit-mask-image: linear-gradient(180deg, transparent 0 10%, #000 32%, #000 68%, transparent 94%);
   mask-image: linear-gradient(180deg, transparent 0 10%, #000 32%, #000 68%, transparent 94%);
+}
+
+/* The dial of the pack tools stands beside the name and the description, not behind them. */
+.tm-chamber-wrap.packs .tm-ch-orn svg {
+  transform: translateX(27%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 27%, #000 42%);
+  mask-image: linear-gradient(90deg, transparent 27%, #000 42%);
 }
 
 .tm-chamber-wrap:not(.is-live) .tm-ch-orn { opacity: 0.42; }
@@ -1402,6 +1414,73 @@
 
 @media (max-width: 1100px) {
   .tm-dock-scroller > .tm-dock-tip { flex-basis: 96px; width: 96px; }
+}
+
+/* A low window has less room around the home cards. */
+@media (max-height: 760px) {
+  .tm-chamber-wrap.design { top: 4%; height: 80%; }
+  .tm-chamber-wrap.packs { bottom: 5%; height: 44%; }
+  .tm-path-act { height: 32px; padding: 0 11px; font-size: 12.5px; }
+  .tm-path-actions { gap: 6px; margin-top: 10px; }
+}
+
+@media (max-height: 700px) {
+  .tm-path-mast { padding-bottom: 2px; }
+  .tm-path-act { height: 30px; }
+  .tm-path-actions { margin-top: 6px; }
+}
+
+/* ---------- Low home cards -------------------------------------------------
+   A card keeps all its tools in view. The less height it has, the less goes to
+   its edge, its tools and its texts. Widths and languages change the height too
+   (a longer row of buttons above the cards), so the card is asked, not the window. */
+@container tm-ch (max-height: 262px) {
+  .tm-chamber { padding-top: 24px; padding-bottom: 20px; }
+}
+
+@container tm-ch (max-height: 240px) {
+  .tm-ch-body { margin-top: 4px; }
+  .tm-ch-lead-desc { margin-top: 2px; }
+  .tm-tcards { padding-top: 10px; gap: 6px; }
+  .tm-tcard { height: 40px; min-height: 40px; }
+}
+
+@container tm-ch (max-height: 215px) {
+  .tm-chamber { padding-top: 18px; padding-bottom: 16px; }
+  .tm-ch-body { margin-top: 2px; }
+  .tm-tcards { padding-top: 8px; }
+  .tm-tcard { height: 36px; min-height: 36px; }
+}
+
+@container tm-ch (max-height: 197px) {
+  .tm-chamber { padding-top: 15px; padding-bottom: 14px; }
+  .tm-ch-lead-desc { margin-top: 0; }
+  .tm-tcard { height: 32px; min-height: 32px; }
+}
+
+/* Three rows of tools, and a larger name. */
+@container tm-ch (max-height: 326px) {
+  .tm-chamber-wrap.design .tm-chamber { padding-top: 24px; padding-bottom: 20px; }
+  .tm-chamber-wrap.design .tm-tcards { padding-top: 10px; gap: 6px; }
+  .tm-chamber-wrap.design .tm-tcard { height: 40px; min-height: 40px; }
+}
+
+@container tm-ch (max-height: 274px) {
+  .tm-chamber-wrap.design .tm-chamber { padding-top: 18px; padding-bottom: 16px; }
+  .tm-chamber-wrap.design .tm-tcards { padding-top: 8px; }
+  .tm-chamber-wrap.design .tm-tcard { height: 36px; min-height: 36px; }
+}
+
+/* The name and the description share a line, which leaves no room for the picture. */
+@container tm-ch (max-height: 167px) {
+  .tm-chamber { padding-top: 13px; padding-bottom: 12px; }
+  .tm-ch-ticks,
+  .tm-ch-orn { display: none; }
+  .tm-ch-body { display: flex; align-items: baseline; gap: 10px; margin-top: 0; }
+  .tm-ch-lead-name { flex: 0 0 auto; }
+  .tm-ch-lead-desc { flex: 1 1 0; min-width: 0; }
+  .tm-tcards { padding-top: 6px; gap: 5px; }
+  .tm-tcard { height: 30px; min-height: 30px; }
 }
 
 /* ---------- Reduced motion: hard stop (SPEC §8) --------------------------- */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ShowcaseProgress, ShowcaseSummary } from "../../../domain/showcase";
-import { cancelShowcaseScan, closeShowcase, scanShowcasePack } from "../../../services/tauriShowcase";
+import { SHOWCASE_CANCELLED, closeShowcase, scanShowcasePack } from "../../../services/tauriShowcase";
 
 export type ShowcasePack =
   | { status: "none" }
@@ -26,6 +26,8 @@ export function useShowcasePack(
   onReadRef.current = onRead;
   /** The folder the page opened with is read at once. */
   const openedWith = useRef(dir);
+  /** Gives up the read that is waiting for a pause or running. */
+  const giveUp = useRef((): void => undefined);
 
   useEffect(() => {
     if (!dir) {
@@ -33,15 +35,20 @@ export function useShowcasePack(
       void closeShowcase();
       return;
     }
-    let current = true;
+    const reading = new AbortController();
+    const { signal } = reading;
     setPack({ status: "reading", progress: null });
     const read = async (): Promise<void> => {
-      const answer = await scanShowcasePack(dir, (progress) => {
-        if (current) {
-          setPack({ status: "reading", progress });
-        }
-      });
-      if (!current) {
+      const answer = await scanShowcasePack(
+        dir,
+        (progress) => {
+          if (!signal.aborted) {
+            setPack({ status: "reading", progress });
+          }
+        },
+        signal,
+      );
+      if (signal.aborted) {
         return;
       }
       if (answer.ok) {
@@ -56,15 +63,21 @@ export function useShowcasePack(
       dir === openedWith.current ? 0 : TYPING_PAUSE_MS,
     );
     openedWith.current = "";
-    return () => {
-      current = false;
+    giveUp.current = () => {
       window.clearTimeout(timer);
+      reading.abort();
     };
+    return giveUp.current;
   }, [dir, attempt]);
 
   useEffect(() => () => void closeShowcase(), []);
 
-  const stop = useCallback((): void => void cancelShowcaseScan(), []);
+  const stop = useCallback((): void => {
+    giveUp.current();
+    // Also the pack before this one, which is still open when nothing was read yet.
+    void closeShowcase();
+    setPack({ status: "failed", error: SHOWCASE_CANCELLED });
+  }, []);
   const readAgain = useCallback((): void => setAttempt((count) => count + 1), []);
   return { pack, stop, readAgain };
 }

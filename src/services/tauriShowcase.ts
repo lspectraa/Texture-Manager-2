@@ -41,27 +41,51 @@ const ask = async <T>(command: string, args?: Record<string, unknown>): Promise<
   }
 };
 
-/** A close that is still on its way. A scan waits for it, or the close would end the scan. */
-let closing: Promise<unknown> = Promise.resolve();
+/** What the engine says about a scan that was stopped. */
+export const SHOWCASE_CANCELLED = "operation cancelled";
+
+/** Every cancel and close that is still on its way. A scan waits for them, or they would end it. */
+let ending: Promise<unknown> = Promise.resolve();
+
+const end = (command: "showcase_cancel" | "showcase_close"): Promise<unknown> => {
+  ending = Promise.all([ending, ask<null>(command)]);
+  return ending;
+};
 
 /**
  * Reads the pack and compares it with the game on this computer. The pack that was open is let
- * go, and a scan that is still running is given up.
+ * go, and a scan that is still running is given up. `signal` gives this one up, at any moment: one
+ * that is aborted before the engine was asked never reaches it.
  */
 export const scanShowcasePack = async (
   packDir: string,
   onProgress?: (progress: ShowcaseProgress) => void,
+  signal?: AbortSignal,
 ): Promise<ShowcaseAnswer<ShowcaseSummary>> => {
-  await closing;
   if (!isTauriRuntime()) {
     return ask("showcase_scan");
   }
+  const stopped = { ok: false, error: SHOWCASE_CANCELLED } as const;
+  const cancel = (): void => void end("showcase_cancel");
   const unlisten = await listen<ShowcaseProgress>(SHOWCASE_PROGRESS_EVENT, (event) => {
     onProgress?.(event.payload);
   });
   try {
-    return await ask<ShowcaseSummary>("showcase_scan", { packDir });
+    await ending;
+    if (signal?.aborted) {
+      return stopped;
+    }
+    const turn = await ask<number>("showcase_begin");
+    if (!turn.ok) {
+      return turn;
+    }
+    if (signal?.aborted) {
+      return stopped;
+    }
+    signal?.addEventListener("abort", cancel);
+    return await ask<ShowcaseSummary>("showcase_scan", { turn: turn.value, packDir });
   } finally {
+    signal?.removeEventListener("abort", cancel);
     unlisten();
   }
 };
@@ -74,11 +98,8 @@ export const previewShowcase = (options: ShowcaseRequestOptions) =>
 export const exportShowcase = (request: ShowcaseExportRequest) =>
   ask<ShowcaseExported>("showcase_export", { request });
 
-/** Asks a running scan to stop. */
-export const cancelShowcaseScan = () => ask<null>("showcase_cancel");
+/** Opens the folder of the picture that was exported last. */
+export const openShowcaseFolder = () => ask<null>("showcase_open_folder");
 
 /** Gives up a running scan and lets the pack's art go. */
-export const closeShowcase = (): Promise<unknown> => {
-  closing = ask<null>("showcase_close");
-  return closing;
-};
+export const closeShowcase = (): Promise<unknown> => end("showcase_close");

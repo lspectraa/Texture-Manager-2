@@ -91,11 +91,11 @@ pub fn wav_of(clip: &Clip) -> Vec<u8> {
 }
 
 pub fn mp3_of(clip: &Clip) -> Vec<u8> {
-    encode(clip, SlotFormat::Mp3).expect("mp3")
+    encode(clip, 0.0, SlotFormat::Mp3).expect("mp3")
 }
 
 pub fn ogg_of(clip: &Clip) -> Vec<u8> {
-    encode(clip, SlotFormat::Ogg).expect("ogg")
+    encode(clip, 0.0, SlotFormat::Ogg).expect("ogg")
 }
 
 /// How much of the sound is a sine of this pitch, from 0 to 1.
