@@ -270,7 +270,22 @@
   color: var(--muted);
 }
 
-/* Sprite browser: Menu Recolor's virtual grid (its JS sizes) with read-only tiles. */
+[data-shell] .tm-pack-library-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+[data-shell] .tm-pack-library-search .tm-fld {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-shell] .tm-pack-library-search button {
+  flex-shrink: 0;
+  margin-bottom: 3px;
+}
+
+/* Sprite browser: Menu Recolor's virtual grid (its JS sizes). */
 [data-shell] .tm-pack-sprites .tm-pack-library-toolbar {
   align-items: center;
 }
@@ -278,6 +293,19 @@
   font-family: var(--f-mono);
   font-size: 11.5px;
   color: var(--muted);
+}
+[data-shell] .tm-pack-sprites-notice {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+/* Stays in the page while it is empty, so that screen readers announce the first message. */
+[data-shell] .tm-pack-sprites-notice:empty {
+  flex: 0 0 0;
+}
+[data-shell] .tm-pack-sprites-notice .tm-pack-status {
+  margin: 0;
+  padding: 7px 12px;
+  overflow-wrap: anywhere;
 }
 [data-shell] .tm-pack-sprites-filters {
   display: grid;
@@ -334,7 +362,12 @@
   font-size: 11px;
   color: var(--dim);
 }
-/* On a computer a sprite is a button with a menu. A click only selects it. */
+/* The cell holds the tile and its save button. On a computer the tile is a button with a menu, and
+   a click only selects it. */
+[data-shell] .tm-pack-sprite-cell {
+  position: relative;
+  min-width: 0;
+}
 [data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile {
   width: 100%;
   font: inherit;
@@ -345,6 +378,39 @@
 [data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile:focus {
   outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
   outline-offset: -2px;
+}
+[data-shell] .tm-pack-sprite-save {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(10, 18, 40, 0.88);
+  box-shadow: inset 0 0 0 1px var(--rim-strong);
+  color: #e8f1ff;
+  cursor: pointer;
+}
+[data-shell] .tm-pack-sprite-save:hover {
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--acc);
+}
+[data-shell] .tm-pack-sprite-save:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: 1px;
+}
+/* With a mouse the button shows on the tile it is over. Without one it always shows. */
+@media (hover: hover) {
+  [data-shell="desktop"] .tm-pack-sprite-save:not(:focus-visible) {
+    opacity: 0;
+  }
+  [data-shell="desktop"] .tm-pack-sprite-cell:hover .tm-pack-sprite-save {
+    opacity: 1;
+  }
 }
 [data-shell="mobile"] .tm-pack-sprites-filters {
   grid-template-columns: minmax(0, 1fr);
@@ -363,6 +429,18 @@
 [data-shell="mobile"] .tm-pack-sprite-tile .tm-menu-recolor-thumb {
   width: 48px;
   height: 48px;
+}
+/* The small tile has no room for a plate: an icon in the corner with a larger tap area. */
+[data-shell="mobile"] .tm-pack-sprite-save {
+  top: 0;
+  right: 0;
+  place-items: start end;
+  width: 40px;
+  height: 40px;
+  padding: 7px;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
 }
 
 /* ContextMenu. Full label width, so the menu measures its real size before it moves off the

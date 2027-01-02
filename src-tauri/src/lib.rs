@@ -64,7 +64,8 @@ use crate::core::pack_backup::{
 use crate::core::pack_browser::{
     browse_pack_sprites as browse_pack_sprites_core, close_pack_browser as close_pack_browser_core,
     pack_sprite_thumbs as pack_sprite_thumbs_core,
-    refresh_pack_browser as refresh_pack_browser_core, PackSpriteRef, PackSprites,
+    refresh_pack_browser as refresh_pack_browser_core, save_pack_sprite as save_pack_sprite_core,
+    PackSpriteRef, PackSprites,
 };
 use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
 use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
@@ -946,6 +947,23 @@ async fn library_pack_of_folder(
     .await
 }
 
+/// Returns the path of the PNG, which can differ from `output_path` by an added `.png`.
+#[tauri::command]
+async fn save_pack_sprite(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+    sprite: PackSpriteRef,
+    output_path: String,
+) -> Result<String, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        save_pack_sprite_core(&pack_dir, &sprite, &output_path, &layout)
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|err| err.to_string())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn close_pack_browser() -> Result<(), String> {
     run_blocking(|| {
@@ -1394,6 +1412,7 @@ pub fn run() {
             browse_pack_sprites,
             pack_sprite_thumbs,
             refresh_pack_browser,
+            save_pack_sprite,
             close_pack_browser,
             library_pack_of_folder,
             #[cfg(desktop)]

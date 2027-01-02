@@ -18,7 +18,10 @@ import {
   type SaveAppSettingsRequest,
 } from "../../domain/settings";
 import { initAppI18n } from "../../i18n";
-import { TexturePackInstallerToolPanel } from "./TexturePackInstallerToolPanel";
+import {
+  TexturePackInstallerToolPanel,
+  type PackInstallerSidebarActions,
+} from "./TexturePackInstallerToolPanel";
 
 type InvokeArgs = Record<string, unknown>;
 
@@ -97,6 +100,11 @@ const demoPack: InstalledPack = {
 
 /** What "Send to tool" asked the app to open. */
 const sentTo: { tool: string; packDir: string }[] = [];
+/** What the panel offers the metadata sidebar, which is not rendered here. */
+const sidebar: { actions: PackInstallerSidebarActions | null } = { actions: null };
+const keepSidebarActions = (actions: PackInstallerSidebarActions): void => {
+  sidebar.actions = actions;
+};
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -113,6 +121,7 @@ function Harness(): ReactElement {
       bridge={bridge}
       onBridgeChange={setBridge}
       onSendToTool={(tool, packDir) => sentTo.push({ tool, packDir })}
+      onSidebarActionsChange={keepSidebarActions}
       packBackupSettings={settings}
       onAppSettingsUpdated={setSettings}
     />
@@ -480,7 +489,7 @@ describe("Open in an image editor", () => {
     const menu = document.querySelector('[role="menu"]');
     expect(menu?.textContent).toContain("player_01-uhd.png");
     expect(menu?.textContent).toContain("Opens the whole sheet this sprite is in.");
-    expect(menuLabels()).toEqual(["Open in Photoshop", "Open in…"]);
+    expect(menuLabels()).toEqual(["Open in Photoshop", "Open in…", "Save as PNG…"]);
 
     await click("Open in…");
     expect(menuLabels(1)).toEqual([
@@ -499,7 +508,7 @@ describe("Open in an image editor", () => {
 
     // The one used last comes first, also in a file of its own, which has no note.
     await rightClick(tile("GJ_gradientBG-uhd.png")!);
-    expect(menuLabels()).toEqual(["Open in GIMP", "Open in…"]);
+    expect(menuLabels()).toEqual(["Open in GIMP", "Open in…", "Save as PNG…"]);
     expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("whole sheet");
     await click("Open in GIMP");
     expect(openCalls()[1]).toEqual({
@@ -513,7 +522,7 @@ describe("Open in an image editor", () => {
     editors = { detected: [], custom: null };
     await openBrowser();
     await rightClick(tile("a_001.png")!);
-    expect(menuLabels()).toEqual(["Open in the default app", "Open in…"]);
+    expect(menuLabels()).toEqual(["Open in the default app", "Open in…", "Save as PNG…"]);
     await click("Open in the default app");
     expect(openCalls()[0]).toMatchObject({ editor: "default" });
   });
@@ -529,7 +538,7 @@ describe("Open in an image editor", () => {
     await click("Choose another app…");
     expect(openCalls()[0]).toMatchObject({ editor: "custom" });
     await rightClick(tile("a_001.png")!);
-    expect(menuLabels()).toEqual(["Open in Aseprite", "Open in…"]);
+    expect(menuLabels()).toEqual(["Open in Aseprite", "Open in…", "Save as PNG…"]);
 
     // No app was picked.
     backend.commands.choose_image_editor = () => null;
@@ -659,6 +668,354 @@ describe("Open in an image editor", () => {
     expect(callsTo("list_image_editors")).toEqual([]);
     window.dispatchEvent(new Event("focus"));
     expect(callsTo("refresh_pack_browser")).toEqual([]);
+  });
+});
+
+describe("Save one sprite", () => {
+  const savedPath = "/home/user/sprites/GJ_playBtn_001-uhd.png";
+
+  /** A sprite with its save button. */
+  function cell(name: string): HTMLElement {
+    const found = [...document.querySelectorAll<HTMLElement>(".tm-pack-sprite-cell")].find(
+      (node) => node.querySelector(".tm-pack-sprite-name")?.textContent === name,
+    );
+    if (!found) {
+      throw new Error(`missing sprite: ${name}`);
+    }
+    return found;
+  }
+
+  const tile = (name: string): HTMLElement =>
+    cell(name).querySelector<HTMLElement>(".tm-pack-sprite-tile")!;
+  const saveButton = (name: string): HTMLButtonElement =>
+    cell(name).querySelector<HTMLButtonElement>(`button[aria-label="Save ${name} as PNG…"]`)!;
+
+  async function pressSave(name: string): Promise<void> {
+    await act(async () => saveButton(name).click());
+    await flush();
+  }
+
+  async function browse(): Promise<void> {
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+  }
+
+  function notice(): string {
+    return document.querySelector(".tm-pack-sprites-notice")?.textContent ?? "";
+  }
+
+  beforeEach(async () => {
+    backend.commands.browse_pack_sprites = (): PackSprites => ({
+      sheets: [
+        {
+          path: "GJ_GameSheet03-uhd.plist",
+          image: "GJ_GameSheet03-uhd.png",
+          name: "GJ_GameSheet03-uhd",
+          folder: "",
+          spriteNames: ["GJ_playBtn_001.png"],
+        },
+      ],
+      images: ["extras/logo-hd.png"],
+      unreadable: [],
+    });
+    backend.commands.pack_sprite_thumbs = ({ sprites }) =>
+      (sprites as PackSpriteRef[]).map(() => "data:image/png;base64,");
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    backend.commands.list_image_editors = () => ({
+      detected: [{ id: "gimp", name: "GIMP" }],
+      custom: null,
+    });
+    await browse();
+  });
+
+  it("saves a frame of a sheet to the picked file and says so", async () => {
+    saveDialog.answer = savedPath;
+    await pressSave("GJ_playBtn_001.png");
+
+    expect(saveDialog.options).toEqual([
+      expect.objectContaining({
+        defaultPath: "GJ_playBtn_001-uhd.png",
+        filters: [{ name: "PNG image", extensions: ["png"] }],
+      }),
+    ]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      {
+        packDir: demoPack.path,
+        sprite: { sheet: "GJ_GameSheet03-uhd.plist", name: "GJ_playBtn_001.png" },
+        outputPath: savedPath,
+      },
+    ]);
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+
+  it("saves an image without a sheet from the right-click menu", async () => {
+    saveDialog.answer = "/home/user/sprites/logo-hd.png";
+    await rightClick(tile("logo-hd.png"));
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(menuLabels()).toEqual(["Open in GIMP", "Open in…", "Save as PNG…"]);
+    await click("Save as PNG…");
+
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(saveDialog.options).toEqual([expect.objectContaining({ defaultPath: "logo-hd.png" })]);
+    expect(callsTo("save_pack_sprite")).toEqual([
+      expect.objectContaining({ sprite: { sheet: null, name: "extras/logo-hd.png" } }),
+    ]);
+  });
+
+  it("closes the menu on Escape and puts the focus back", async () => {
+    for (const target of [tile("logo-hd.png"), saveButton("logo-hd.png")]) {
+      await rightClick(target);
+      expect(menuLabels()).toContain("Save as PNG…");
+      await press("Escape");
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(tile("logo-hd.png"));
+    }
+    expect(saveDialog.options).toEqual([]);
+  });
+
+  it("saves the sprite and not its sheet with the keyboard alone", async () => {
+    saveDialog.answer = savedPath;
+    tile("GJ_playBtn_001.png").focus();
+    await press("F10", { shiftKey: true });
+    expect(document.activeElement?.textContent).toBe("Open in GIMP");
+    await press("End");
+    expect(document.activeElement?.textContent).toBe("Save as PNG…");
+    await press("Enter");
+    expect(callsTo("save_pack_sprite")).toEqual([
+      expect.objectContaining({
+        sprite: { sheet: "GJ_GameSheet03-uhd.plist", name: "GJ_playBtn_001.png" },
+      }),
+    ]);
+    expect(callsTo("open_pack_image")).toEqual([]);
+    expect(document.activeElement).toBe(tile("GJ_playBtn_001.png"));
+  });
+
+  it("has one save button in the Tab order, beside the tile the arrow keys chose", async () => {
+    const reachable = (): (string | null)[] =>
+      [...document.querySelectorAll('.tm-pack-sprite-save[tabindex="0"]')].map((node) =>
+        node.getAttribute("aria-label"),
+      );
+    expect(reachable()).toEqual(["Save GJ_playBtn_001.png as PNG…"]);
+    tile("GJ_playBtn_001.png").focus();
+    await press("ArrowRight");
+    expect(reachable()).toEqual(["Save logo-hd.png as PNG…"]);
+
+    // The arrow and menu keys work on the save button too.
+    saveButton("logo-hd.png").focus();
+    await press("ContextMenu");
+    expect(menuLabels()).toEqual(["Open in GIMP", "Open in…", "Save as PNG…"]);
+    await press("Escape");
+    expect(document.activeElement).toBe(saveButton("logo-hd.png"));
+    await press("ArrowLeft");
+    expect(document.activeElement).toBe(tile("GJ_playBtn_001.png"));
+  });
+
+  it("shows only what the last action did", async () => {
+    saveDialog.answer = savedPath;
+    await pressSave("GJ_playBtn_001.png");
+    await rightClick(tile("GJ_playBtn_001.png"));
+    await click("Open in GIMP");
+    expect(notice()).toBe("");
+    expect(document.body.textContent).toContain("Opened “GJ_GameSheet03-uhd.png” in “GIMP”.");
+
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+    expect(document.body.textContent).not.toContain("Opened “");
+  });
+
+  it("is a button on every sprite on a phone, which has no menu", async () => {
+    await click("Back to library");
+    shell.mobile = true;
+    await renderLibrary();
+    await act(async () => {
+      document.querySelector<HTMLElement>(".tm-pack-library-card-more")?.click();
+    });
+    await click("Browse sprites");
+    expect(document.querySelectorAll('.tm-pack-sprite-save[tabindex="0"]')).toHaveLength(2);
+    await rightClick(tile("logo-hd.png"));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+
+    // jsdom is not Android, so the dialog of the computer stands in for its file picker.
+    saveDialog.answer = "/home/user/sprites/logo-hd.png";
+    await pressSave("logo-hd.png");
+    expect(callsTo("save_pack_sprite")).toEqual([
+      expect.objectContaining({ sprite: { sheet: null, name: "extras/logo-hd.png" } }),
+    ]);
+  });
+
+  it("does nothing when the save dialog is canceled", async () => {
+    await pressSave("GJ_playBtn_001.png");
+    expect(saveDialog.options).toHaveLength(1);
+    expect(callsTo("save_pack_sprite")).toEqual([]);
+    expect(notice()).toBe("");
+  });
+
+  it("says why a sprite was not saved, and can save again", async () => {
+    saveDialog.answer = savedPath;
+    backend.commands.save_pack_sprite = () => {
+      throw "io error: No space left on device";
+    };
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Could not save the sprite.No space left on device");
+
+    backend.commands.save_pack_sprite = ({ outputPath }) => outputPath;
+    await pressSave("GJ_playBtn_001.png");
+    expect(notice()).toBe("Saved GJ_playBtn_001-uhd.png");
+  });
+});
+
+describe("Search the library", () => {
+  const pack = (folderName: string, name: string, author: string): InstalledPack => ({
+    id: `library:${folderName}`,
+    folderName,
+    path: `/gd/packs/${folderName}`,
+    metadata: { ...demoPack.metadata!, name, author, id: `tester.${folderName}` },
+  });
+  const aurora = pack("aurora", "Aurora", "Mira");
+  const auroraCopy = pack("aurora-copy", "Aurora copy", "Mira");
+  const zenith = pack("old-folder", "Zenith", "Tom");
+  let packs: InstalledPack[];
+
+  function shown(): (string | null)[] {
+    return [...document.querySelectorAll(".tm-pack-library-title")].map((node) => node.textContent);
+  }
+
+  function searchField(): HTMLInputElement {
+    return document.querySelector<HTMLInputElement>(".tm-pack-library-search input")!;
+  }
+
+  beforeEach(async () => {
+    packs = [aurora, auroraCopy, zenith];
+    backend.commands.list_installed_packs = () => packs;
+    backend.commands.read_pack_metadata = () => null;
+    await renderLibrary();
+  });
+
+  it("filters while typing by name, author or folder, and clears", async () => {
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    await type(searchField(), "AURORA");
+    expect(shown()).toEqual(["Aurora", "Aurora copy"]);
+    await type(searchField(), "tom");
+    expect(shown()).toEqual(["Zenith"]);
+    await type(searchField(), "old-folder");
+    expect(shown()).toEqual(["Zenith"]);
+
+    await type(searchField(), "nebula");
+    expect(shown()).toEqual([]);
+    expect(document.querySelector(".tm-pack-library-empty")?.textContent).toBe(
+      "No packs match “nebula”.",
+    );
+
+    await click("Clear");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Zenith"]);
+    expect(document.activeElement).toBe(searchField());
+    expect(buttons("Clear")).toHaveLength(0);
+  });
+
+  it("has no search field while the library is empty", async () => {
+    packs = [];
+    await click("Refresh");
+    expect(searchField()).toBeNull();
+    expect(document.body.textContent).toContain("No packs found");
+  });
+
+  it("acts on the pack that is shown, and never on one the search hides", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "copy");
+    expect(buttons("Export zip…")).toHaveLength(0);
+
+    await selectPack("Aurora copy");
+    saveDialog.answer = "/home/user/copy.zip";
+    backend.commands.export_installed_pack_zip = ({ zipPath }) => zipPath;
+    await click("Export zip…");
+    expect(callsTo("export_installed_pack_zip")).toEqual([
+      { packDir: auroraCopy.path, zipPath: "/home/user/copy.zip" },
+    ]);
+    expect(shown()).toEqual(["Aurora copy"]);
+  });
+
+  it("opens the menu of a found pack, and sends that pack to a tool", async () => {
+    const card = (): HTMLElement =>
+      document.querySelector<HTMLElement>(".tm-pack-library-card-main")!;
+    // Another pack is selected, and the search hides it.
+    await selectPack("Zenith");
+    await type(searchField(), "copy");
+    await rightClick(card());
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+    expect(menuLabels()).toContain("Browse sprites");
+    await click("Send to tool");
+    await click("Porter");
+
+    card().focus();
+    await press("F10", { shiftKey: true });
+    await press("s");
+    await press("ArrowRight");
+    await press("m");
+    await press("m");
+    expect(document.activeElement?.textContent).toBe("Merger");
+    await press("Enter");
+    expect(sentTo).toEqual([
+      { tool: "porter", packDir: auroraCopy.path },
+      { tool: "merger", packDir: auroraCopy.path },
+    ]);
+
+    // The pack of the menu is the selected one now, so its options show.
+    await rightClick(card());
+    await click("Port…");
+    expect(document.querySelector('.tm-pack-library-action-panel[role="region"]')).not.toBeNull();
+    expect(searchField().value).toBe("copy");
+    expect(shown()).toEqual(["Aurora copy"]);
+  });
+
+  it("keeps the selection while the search hides it", async () => {
+    await selectPack("Zenith");
+    await type(searchField(), "aurora");
+    await type(searchField(), "");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Zenith");
+    expect(buttons("Export zip…")).toHaveLength(1);
+  });
+
+  it("keeps the search after browsing sprites", async () => {
+    backend.commands.browse_pack_sprites = () => ({ sheets: [], images: [], unreadable: [] });
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Browse sprites");
+    await click("Back to library");
+    expect(searchField().value).toBe("zen");
+    expect(shown()).toEqual(["Zenith"]);
+  });
+
+  it("shows a duplicate also when its name does not match", async () => {
+    const other = pack("nebula", "Nebula", "Mira");
+    backend.commands.duplicate_installed_pack = () => {
+      packs = [aurora, auroraCopy, other, zenith];
+      return other;
+    };
+    await type(searchField(), "zen");
+    await selectPack("Zenith");
+    await click("Duplicate…");
+    await click("Duplicate");
+    expect(searchField().value).toBe("");
+    expect(document.querySelector(".tm-pack-library-card.selected")?.textContent).toContain("Nebula");
+  });
+
+  it("does not drop a pack from the list while its name is edited", async () => {
+    await type(searchField(), "zenith");
+    await selectPack("Zenith");
+    act(() => sidebar.actions?.updateLibraryPackMetadata({ ...zenith.metadata!, name: "Neb" }));
+    expect(shown()).toEqual(["Neb"]);
+
+    backend.commands.update_installed_pack_metadata = ({ metadata }) => ({
+      metadata,
+      packPngPath: null,
+    });
+    await act(async () => sidebar.actions?.saveLibraryMetadata());
+    await flush();
+    expect(searchField().value).toBe("");
+    expect(shown()).toEqual(["Aurora", "Aurora copy", "Neb"]);
+    await type(searchField(), "neb");
+    expect(shown()).toEqual(["Neb"]);
   });
 });
 

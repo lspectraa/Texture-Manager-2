@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
@@ -43,7 +44,9 @@ import type {
 } from "../../domain/packInstaller";
 import type { AppSettingsView } from "../../domain/settings";
 import {
+  filterInstalledPacks,
   folderNameFromPackName,
+  installedPackTitle,
   PACK_INSTALL_RESELECT_ARCHIVE_CODE,
   packInstallIssueMessage,
   relocatedPackPngPath,
@@ -167,11 +170,6 @@ type LibraryContextMenuState = {
   /** Only the tools of "Send to tool". */
   toolsOnly?: boolean;
 };
-
-function libraryPackTitle(pack: InstalledPack): string {
-  const name = pack.metadata?.name?.trim();
-  return name || pack.folderName;
-}
 
 function unitKindLabel(kind: InstallUnitKind, t: (key: string) => string): string {
   switch (kind) {
@@ -382,6 +380,13 @@ export function TexturePackInstallerToolPanel({
   const [portPacks, setPortPacks] = useState(false);
   const [portLowGraphics, setPortLowGraphics] = useState(false);
   const [libraryPacks, setLibraryPacks] = useState<InstalledPack[]>([]);
+  /**
+   * The same packs without unsaved edits. The search looks at these, so a card does not leave
+   * the list while its name is typed.
+   */
+  const [savedLibraryPacks, setSavedLibraryPacks] = useState<InstalledPack[]>([]);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const librarySearchRef = useRef<HTMLDivElement | null>(null);
   const [libraryPacksPath, setLibraryPacksPath] = useState<string | null>(null);
   const [libraryPreviews, setLibraryPreviews] = useState<Record<string, string | null>>(
     {},
@@ -716,6 +721,7 @@ export function TexturePackInstallerToolPanel({
         getGameFilesLayout().catch(() => null),
       ]);
       setLibraryPacks(packs);
+      setSavedLibraryPacks(packs);
       if (layout?.textureLoaderPacksDir) {
         setLibraryPacksPath(layout.textureLoaderPacksDir);
       }
@@ -836,7 +842,7 @@ export function TexturePackInstallerToolPanel({
       const nextEntry: AppliedPackEntry = {
         folderName: pack.folderName,
         path: pack.path,
-        displayName: libraryPackTitle(pack),
+        displayName: installedPackTitle(pack),
         packPngPath: pack.packPngPath,
         missing: false,
       };
@@ -1055,6 +1061,11 @@ export function TexturePackInstallerToolPanel({
     [setBridge],
   );
 
+  /** A pack that was just created or renamed is shown, also when the search does not match it. */
+  const keepInLibrarySearch = useCallback((pack: InstalledPack): void => {
+    setLibrarySearch((search) => (filterInstalledPacks([pack], search).length > 0 ? search : ""));
+  }, []);
+
   const updateLibraryPackMetadata = useCallback(
     (metadata: PackMetadata): void => {
       const pack = bridgeRef.current.libraryPack;
@@ -1108,6 +1119,10 @@ export function TexturePackInstallerToolPanel({
       setLibraryPacks((prev) =>
         prev.map((entry) => (entry.id === nextPack.id ? nextPack : entry)),
       );
+      setSavedLibraryPacks((prev) =>
+        prev.map((entry) => (entry.id === nextPack.id ? nextPack : entry)),
+      );
+      keepInLibrarySearch(nextPack);
       if (result.packPngPath) {
         const dataUrl = await getPackPngDataUrl(result.packPngPath);
         setLibraryPreviews((prev) => ({ ...prev, [nextPack.id]: dataUrl }));
@@ -1143,7 +1158,7 @@ export function TexturePackInstallerToolPanel({
     } finally {
       setBusy(null);
     }
-  }, [setBridge, t]);
+  }, [keepInLibrarySearch, setBridge, t]);
 
   const onBackupModeSaved = useCallback(
     (view: AppSettingsView): void => onAppSettingsUpdated?.(view),
@@ -1206,7 +1221,7 @@ export function TexturePackInstallerToolPanel({
       setOverlay({
         state: "working",
         title: t("packInstaller.libraryWorking"),
-        detail: libraryPackTitle(pack),
+        detail: installedPackTitle(pack),
         completed: 0,
         total: 0,
       });
@@ -1416,7 +1431,7 @@ export function TexturePackInstallerToolPanel({
       setOverlay({
         state: "working",
         title: labels.working,
-        detail: libraryPackTitle(pack),
+        detail: installedPackTitle(pack),
         completed: 0,
         total: 0,
       });
@@ -1477,7 +1492,7 @@ export function TexturePackInstallerToolPanel({
             await finalizeUserSave(zipPath);
           }
           return t("packInstaller.libraryExportSuccess", {
-            name: libraryPackTitle(pack),
+            name: installedPackTitle(pack),
             file: basenameForDisplay(zipPath),
           });
         },
@@ -1498,12 +1513,13 @@ export function TexturePackInstallerToolPanel({
         async () => {
           const copy = await duplicateInstalledPack(pack.path, name);
           await refreshLibrary();
+          keepInLibrarySearch(copy);
           await selectLibraryPack(copy);
-          return t("packInstaller.libraryDuplicateSuccess", { name: libraryPackTitle(copy) });
+          return t("packInstaller.libraryDuplicateSuccess", { name: installedPackTitle(copy) });
         },
       );
     },
-    [refreshLibrary, runLibraryTask, selectLibraryPack, t],
+    [keepInLibrarySearch, refreshLibrary, runLibraryTask, selectLibraryPack, t],
   );
 
   const restoreLibraryPack = useCallback(
@@ -1518,12 +1534,23 @@ export function TexturePackInstallerToolPanel({
         async () => {
           await restorePreviousPackVersion(pack.path);
           await refreshLibrary();
-          return t("packInstaller.libraryRestoreSuccess", { name: libraryPackTitle(pack) });
+          return t("packInstaller.libraryRestoreSuccess", { name: installedPackTitle(pack) });
         },
       );
     },
     [refreshLibrary, runLibraryTask, t],
   );
+
+  const shownLibraryPacks = useMemo((): InstalledPack[] => {
+    const matches = new Set(
+      filterInstalledPacks(savedLibraryPacks, librarySearch).map((pack) => pack.id),
+    );
+    return libraryPacks.filter((pack) => matches.has(pack.id));
+  }, [libraryPacks, librarySearch, savedLibraryPacks]);
+  /** The search hides the selected pack. It stays selected, but its actions are hidden with it. */
+  const librarySelectionHidden =
+    shownLibraryPacks.length < libraryPacks.length &&
+    !shownLibraryPacks.some((pack) => pack.id === bridge.libraryPack?.id);
 
   const handleLibraryContextAction = useCallback(
     (action: PackLibraryContextAction): void => {
@@ -1610,7 +1637,7 @@ export function TexturePackInstallerToolPanel({
       }
       setStatusTone("success");
       setStatusMessage(
-        t("packInstaller.libraryDeleteSuccess", { name: libraryPackTitle(pack) }),
+        t("packInstaller.libraryDeleteSuccess", { name: installedPackTitle(pack) }),
       );
       await refreshLibrary();
     } catch (err: unknown) {
@@ -2646,7 +2673,7 @@ export function TexturePackInstallerToolPanel({
         <PackSpriteBrowser
           key={browsedPack.path}
           packDir={browsedPack.path}
-          packTitle={libraryPackTitle(browsedPack)}
+          packTitle={installedPackTitle(browsedPack)}
           onClose={() => setBrowsedPack(null)}
         />
       ) : (
@@ -2693,14 +2720,41 @@ export function TexturePackInstallerToolPanel({
               </div>
             </div>
 
+            {libraryPacks.length > 0 ? (
+              <div className="tm-pack-library-search" ref={librarySearchRef}>
+                <ToolTextField
+                  label={t("packInstaller.librarySearch")}
+                  value={librarySearch}
+                  placeholder={t("packInstaller.librarySearchPlaceholder")}
+                  onChange={setLibrarySearch}
+                />
+                {librarySearch ? (
+                  <button
+                    type="button"
+                    className="tm-tool-path-browse"
+                    onClick={() => {
+                      setLibrarySearch("");
+                      librarySearchRef.current?.querySelector("input")?.focus();
+                    }}
+                  >
+                    {t("packInstaller.clear")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
             {libraryPacks.length === 0 ? (
               <div className="tm-pack-library-empty">
                 <p>{t("packInstaller.libraryEmpty")}</p>
                 <p className="tm-tool-section-note">{t("packInstaller.libraryEmptyHint")}</p>
               </div>
+            ) : shownLibraryPacks.length === 0 ? (
+              <div className="tm-pack-library-empty" role="status">
+                <p>{t("packInstaller.libraryNoMatch", { query: librarySearch.trim() })}</p>
+              </div>
             ) : (
               <div className="tm-pack-library-grid">
-                {libraryPacks.map((pack) => {
+                {shownLibraryPacks.map((pack) => {
                   const selected = bridge.libraryPack?.id === pack.id;
                   const preview = libraryPreviews[pack.id];
                   const author = pack.metadata?.author?.trim() || t("packInstaller.libraryNoAuthor");
@@ -2782,7 +2836,7 @@ export function TexturePackInstallerToolPanel({
                             </div>
                           )}
                         </div>
-                        <div className="tm-pack-library-title">{libraryPackTitle(pack)}</div>
+                        <div className="tm-pack-library-title">{installedPackTitle(pack)}</div>
                         <div className="tm-pack-library-meta">
                           {t("packInstaller.libraryVersionAuthor", {
                             author,
@@ -2819,7 +2873,7 @@ export function TexturePackInstallerToolPanel({
               </div>
             )}
 
-            {bridge.libraryPack && !mobileShell ? (
+            {bridge.libraryPack && !librarySelectionHidden && !mobileShell ? (
               <div className="tm-pack-library-selection-actions">
                 <button
                   type="button"
@@ -2915,7 +2969,7 @@ export function TexturePackInstallerToolPanel({
               </div>
             ) : null}
 
-            {libraryActionPanel ? (
+            {libraryActionPanel && !librarySelectionHidden ? (
               <div
                 className="tm-pack-library-action-panel"
                 id={libraryActionPanelId}
@@ -3077,7 +3131,7 @@ export function TexturePackInstallerToolPanel({
 
       {libraryDuplicatePack ? (
         <DuplicatePackDialog
-          packTitle={libraryPackTitle(libraryDuplicatePack)}
+          packTitle={installedPackTitle(libraryDuplicatePack)}
           onDuplicate={(name) => void duplicateLibraryPack(libraryDuplicatePack, name)}
           onCancel={() => setLibraryDuplicatePack(null)}
         />
@@ -3085,7 +3139,7 @@ export function TexturePackInstallerToolPanel({
 
       {libraryRestorePack?.previousVersion ? (
         <RestorePackDialog
-          packTitle={libraryPackTitle(libraryRestorePack)}
+          packTitle={installedPackTitle(libraryRestorePack)}
           version={libraryRestorePack.previousVersion}
           onRestore={() => void restoreLibraryPack(libraryRestorePack)}
           onCancel={() => setLibraryRestorePack(null)}
@@ -3114,7 +3168,7 @@ export function TexturePackInstallerToolPanel({
               <h3>{t("packInstaller.libraryDeleteConfirmTitle")}</h3>
               <p>
                 {t("packInstaller.libraryDeleteConfirmDescription", {
-                  name: libraryPackTitle(libraryDeleteConfirm),
+                  name: installedPackTitle(libraryDeleteConfirm),
                 })}
               </p>
               {libraryDeleteError ? (

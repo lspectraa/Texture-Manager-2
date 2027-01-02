@@ -1,4 +1,4 @@
-import { AppWindow, ExternalLink, FolderSearch, Image } from "lucide-react";
+import { AppWindow, Download, ExternalLink, FolderSearch, Image } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PackSpriteTile } from "../../../domain/packSprites";
 import { DEFAULT_IMAGE_APP_ID, type ImageEditor } from "../../../services/tauriImageEditors";
@@ -12,10 +12,11 @@ type PackSpriteMenuProps = {
   preferredId: string;
   onOpenIn: (editorId: string) => void;
   onChooseApp: () => void;
+  onSave: () => void;
   onClose: () => void;
 };
 
-/** What can be done with the image of a sprite outside the app. */
+/** The right-click menu of a sprite: open its image in another app, or save the sprite alone. */
 export function PackSpriteMenu({
   tile,
   anchor,
@@ -23,6 +24,7 @@ export function PackSpriteMenu({
   preferredId,
   onOpenIn,
   onChooseApp,
+  onSave,
   onClose,
 }: PackSpriteMenuProps) {
   const { t } = useTranslation("tools");
@@ -61,6 +63,13 @@ export function PackSpriteMenu({
           onSelect: onChooseApp,
         },
       ],
+    },
+    {
+      key: "save",
+      label: t("packInstaller.spriteSaveAction"),
+      icon: Download,
+      separatorBefore: true,
+      onSelect: onSave,
     },
   ];
   return (
