@@ -390,6 +390,45 @@ function inkOf(letter: string, face: Face, size: number): Ink {
   return { left: 0, right: size * 0.56, ascent: size * 0.72, descent: size * 0.18 };
 }
 
+/** How far the effects show past the ink of a character on each side, in pixels at `quality`. */
+type Room = { left: number; right: number; top: number; bottom: number };
+
+/**
+ * The room a character needs on the page. The engine cuts each picture to what is not clear, so
+ * a shadow that falls to the lower right takes room there and none on the other side.
+ */
+function roomOf(fx: Fx, quality: FontMakerQuality): Room {
+  const k = QUALITY_FACTOR[quality];
+  const room: Room = { left: 0, right: 0, top: 0, bottom: 0 };
+  const take = (left: number, right: number, top: number, bottom: number): void => {
+    room.left = Math.max(room.left, left);
+    room.right = Math.max(room.right, right);
+    room.top = Math.max(room.top, top);
+    room.bottom = Math.max(room.bottom, bottom);
+  };
+  for (const effect of fx.effects) {
+    if (effect.type === "stroke" && effect.position !== "inside") {
+      const reach = (effect.position === "center" ? effect.size / 2 : effect.size) * k;
+      take(reach, reach, reach, reach);
+    } else if (effect.type === "outerGlow") {
+      const reach = effect.size * k;
+      take(reach, reach, reach, reach);
+    } else if (effect.type === "dropShadow") {
+      const angle = ((effect.useGlobalLight ? (fx.globalLight?.angle ?? 90) : effect.angle) * Math.PI) / 180;
+      const dx = -effect.distance * Math.cos(angle) * k;
+      const dy = effect.distance * Math.sin(angle) * k;
+      const reach = effect.size * k;
+      take(reach - dx, reach + dx, reach - dy, reach + dy);
+    }
+  }
+  return {
+    left: Math.ceil(Math.max(0, room.left)),
+    right: Math.ceil(Math.max(0, room.right)),
+    top: Math.ceil(Math.max(0, room.top)),
+    bottom: Math.ceil(Math.max(0, room.bottom)),
+  };
+}
+
 /**
  * The page with every character of the font on it: each in a box of its own ink with room for
  * the effects, the tallest first, in rows.
@@ -397,7 +436,7 @@ function inkOf(letter: string, face: Face, size: number): Ink {
 function drawPage(entry: FontMakerEntry, face: Face, quality: FontMakerQuality, drawn: string[]): Page {
   const size = fontMakerSizeAt(entry.size, quality);
   const fx = fxOfStyle(entry.style);
-  const reach = fxReach(fx, quality);
+  const room = roomOf(fx, quality);
   const gap = 2;
   const cells = drawn
     .filter((letter) => letter.trim())
@@ -406,8 +445,8 @@ function drawPage(entry: FontMakerEntry, face: Face, quality: FontMakerQuality, 
       return {
         letter,
         ink,
-        width: Math.ceil(ink.left + ink.right) + reach * 2 + gap,
-        height: Math.ceil(ink.ascent + ink.descent) + reach * 2 + gap,
+        width: Math.ceil(ink.left + ink.right) + room.left + room.right + gap,
+        height: Math.ceil(ink.ascent + ink.descent) + room.top + room.bottom + gap,
       };
     })
     .sort((a, b) => b.height - a.height);
@@ -432,20 +471,22 @@ function drawPage(entry: FontMakerEntry, face: Face, quality: FontMakerQuality, 
     }
     return { placed, height: y + row + gap };
   };
-  // The smallest page with sides that are powers of two, as the engine looks for it.
+  // The smallest page with sides that are powers of two, as the engine looks for it: a square,
+  // then twice as wide, then twice as tall.
   for (let power = 6; 2 ** power <= MAX_PAGE; power += 1) {
     for (const [width, height] of [
       [2 ** power, 2 ** power],
+      [2 ** (power + 1), 2 ** power],
       [2 ** power, 2 ** (power + 1)],
     ]) {
-      const fit = height <= MAX_PAGE ? layout(width) : null;
+      const fit = Math.max(width, height) <= MAX_PAGE ? layout(width) : null;
       if (!fit || fit.height > height) {
         continue;
       }
       const markup = fit.placed
         .map(({ letter, ink, x, y }) => {
-          const left = x + reach;
-          const top = y + reach;
+          const left = x + room.left;
+          const top = y + room.top;
           const letters =
             `<text x="${n(left + ink.left)}" y="${n(top + ink.ascent)}" font-family="'${face.family.name}', ${face.family.generic}" ` +
             `font-size="${n(size)}" font-weight="${face.weight}"${face.italic ? ' font-style="italic"' : ""} ` +

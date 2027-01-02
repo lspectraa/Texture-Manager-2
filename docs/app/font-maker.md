@@ -341,7 +341,7 @@ One screen, no steps, after the locked design "F2 Preview Stage".
 - **Left pane, Font** (`FontPane.tsx`), three sections. *Font*: the installed font (a window with a search field and every family set in the sample text), the style (the weights and slants the family has), the size at UHD with the SD and HD sizes beside it, and the game font it becomes with its number of characters. *Starter presets*: each drawn by the engine in the chosen font. *Letters*: color, letter spacing, line height, baseline shift and extra characters; the characters the font lacks are listed here, with a note on the font's license.
 - **Middle, the stage** (`StagePane.tsx`): the session strip with one chip per font (a level font's chip has a remove button) and "Add font slot…", the tabs **Sample** and **Atlas**, the quality switch UHD / HD / SD, and the picture. Sample has the text field under it. Atlas shows the page with its file name and size.
 - **Right pane, Effects** (`EffectsPane.tsx`): the effects of the font being edited. The rows and editors are those of Mass FX (`EffectEditor`, `BlendingEditor`), so the effects are the existing set and nothing else.
-- **Status line**: the font, its size at the quality shown, line height, characters, kerning pairs and page.
+- **Under the picture and the panes**: the Atlas view has the page's number, the character and kerning counts, the line height, and the page's file name and size. The status line says how many fonts the session has and which is being edited.
 
 ### 4.2 State
 
@@ -376,7 +376,7 @@ On Android every command answers that the tool is desktop only, and the tool is 
 - **Add font slot** lists the level fonts that are not in the session yet.
 - **A font that is not installed**: after Open, each such font is named with a replacement to choose. Only the font changes; size, preset, effects and sample text stay as saved. Until it has one the font's chip is marked and its stage says why with a Replace… button. The Generate window then names each such font and its Generate button stays off: a run writes every font of the session or none.
 - **Generate** lists the files before it writes, offers "A new folder" or "A folder I choose", shows progress with Cancel, and ends with the files, the pages' sizes, missing characters and Open Folder.
-- **Unsaved changes** (`useFontMakerLeaveGuard.ts`): New, Open, closing the window and an update that restarts the app ask first, with the buttons of Menu Maker's question. Closing the window asks Menu Maker's question first when both tools have unsaved work (`useMenuMakerLeaveGuard` takes the other tool's guard as an optional third argument; without it it behaves as before).
+- **Unsaved changes** (`useFontMakerLeaveGuard.ts`): New, Open, closing the window and an update that restarts the app ask first: Cancel, Don't Save, Save, in Menu Maker's window and with its way of holding the step back until the answer. The question says which fonts have changes; Save on a session that never had a file opens Save As. Closing the window asks Menu Maker's question first when both tools have unsaved work (`useMenuMakerLeaveGuard` takes the other tool's guard as an optional third argument; without it it behaves as before).
 - **Texts of the engine**: `messages.ts` gives an engine refusal its translated text by its sentence (`FONT_MAKER_ERROR_KEYS`); `messages.test.ts` checks each sentence against the Rust source.
 
 ### 4.5 In a browser
