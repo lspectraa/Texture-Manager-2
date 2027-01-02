@@ -52,6 +52,12 @@ describe("the commands", () => {
     expect(tauri.invoke).toHaveBeenCalledWith("audio_pcm", { path: "/a.wav", edits, gainDb: -3, start: 2, end: 5 });
   });
 
+  it("hand out the same samples when the bytes come as a list of numbers", async () => {
+    const samples = new Int16Array([1, -2, 32767]);
+    tauri.invoke.mockResolvedValue([...new Uint8Array(samples.buffer)]);
+    expect([...(await getAudioPcm("/a.wav", [], 0, { start: 0, end: 3 }))]).toEqual([...samples]);
+  });
+
   it("say how far a write is, and stop listening when it ends or fails", async () => {
     const step: AudioWriteProgress = { stage: "preparing", done: 0, total: 1, slot: "shop" };
     const seen: AudioWriteProgress[] = [];

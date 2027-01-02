@@ -52,13 +52,21 @@ export const analyzeAudio = (path: string, slot: string, recipe: AudioRecipe) =>
 export const getAudioWaveform = (path: string, edits: readonly AudioEdit[], range: AudioRange, columns: number) =>
   ask<AudioWaveform>("audio_waveform", { path, edits, ...range, columns });
 
-/** Part of the sound as interleaved 16-bit samples, `gainDb` louder. */
+/**
+ * Part of the sound as interleaved 16-bit samples, `gainDb` louder.
+ *
+ * The bytes come as a buffer, or as a list of numbers from 0 to 255 where the webview blocks
+ * Tauri's own protocol. Read as samples, that list would be noise.
+ */
 export const getAudioPcm = async (
   path: string,
   edits: readonly AudioEdit[],
   gainDb: number,
   range: AudioRange,
-): Promise<Int16Array> => new Int16Array(await ask<ArrayBuffer>("audio_pcm", { path, edits, gainDb, ...range }));
+): Promise<Int16Array> => {
+  const bytes = await ask<ArrayBuffer | number[]>("audio_pcm", { path, edits, gainDb, ...range });
+  return new Int16Array(Array.isArray(bytes) ? new Uint8Array(bytes).buffer : bytes);
+};
 
 /** Writes the changes into the pack: all of them, or none when one fails. */
 export const writeAudio = async (
