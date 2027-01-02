@@ -6,7 +6,14 @@ import { isToolUnavailableOnMobile, TOOL_NAV_SECTIONS } from "./toolNavigation";
 describe("tools that the library can send a pack to", () => {
   it("are the ones that read a pack folder, in the order of the navigation", () => {
     const inNavigation = TOOL_NAV_SECTIONS.flatMap(({ tools }) => tools.map(({ id }) => id));
-    const notPackTools = ["iconEditor", "particleEditor", "menuMaker", "texturePackInstaller"];
+    // Font Maker (tm2-028) makes a font from its own settings and reads no pack.
+    const notPackTools: string[] = [
+      "iconEditor",
+      "particleEditor",
+      "menuMaker",
+      "fontMaker",
+      "texturePackInstaller",
+    ];
     expect(PACK_TOOLS.map(({ id }) => id)).toEqual(
       inNavigation.filter((id) => !notPackTools.includes(id)),
     );
