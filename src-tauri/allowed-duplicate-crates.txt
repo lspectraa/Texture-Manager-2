@@ -11,6 +11,9 @@
 # accepts windows-registry >=0.3, <0.102, so the pairs can go once the
 # windows-* 0.101 line reaches windows-core.
 base64 0.21.7 0.23.1
+# bitflags 1.3.2 comes only from ebur128 0.1.11 (the Audio tool's loudness
+# meter), whose newest release still asks for version 1.
+bitflags 1.3.2 2.13.2
 getrandom 0.2.17 0.3.4 0.4.4
 hashbrown 0.12.3 0.17.2
 indexmap 1.9.3 2.15.0
