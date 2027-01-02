@@ -334,6 +334,18 @@
   font-size: 11px;
   color: var(--dim);
 }
+/* On a computer a sprite is a button with a menu. A click only selects it. */
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile {
+  width: 100%;
+  font: inherit;
+}
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile:hover {
+  border-color: var(--tm-border-strong);
+}
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile:focus {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: -2px;
+}
 [data-shell="mobile"] .tm-pack-sprites-filters {
   grid-template-columns: minmax(0, 1fr);
 }

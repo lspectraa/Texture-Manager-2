@@ -86,6 +86,8 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "Could not read the sprites in this pack.",
+    openInFailed: "Could not open “{{file}}” in “{{app}}”.",
+    openInChooseFailed: "This app can’t be used.",
     exportZipFailed: "Could not export the pack.",
     duplicateFailed: "Could not duplicate the pack.",
     restoreFailed: "Could not restore the previous version.",

@@ -20,6 +20,8 @@ pub mod icon_editor;
 pub mod image_alpha;
 #[cfg(test)]
 mod image_decode_tests;
+#[cfg(desktop)]
+pub mod image_editors;
 pub mod image_finish;
 pub mod image_io;
 pub mod mass_fx;

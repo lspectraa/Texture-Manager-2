@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Images } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Images, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   ALL_SPRITES_FILTER,
@@ -8,15 +8,26 @@ import {
   packSheetFilters,
   packSpriteTiles,
   type PackSprites,
+  type PackSpriteTile,
 } from "../../../domain/packSprites";
+import { useImageEditors } from "../../../hooks/useImageEditors";
 import { useMobileBackLayer } from "../../../hooks/useMobileBackLayer";
-import { browsePackSprites, closePackBrowser } from "../../../services/tauriPackSprites";
+import { useWindowReturn } from "../../../hooks/useWindowReturn";
+import { DEFAULT_IMAGE_APP_ID, openPackImage } from "../../../services/tauriImageEditors";
+import {
+  browsePackSprites,
+  closePackBrowser,
+  refreshPackBrowser,
+} from "../../../services/tauriPackSprites";
 import { invokeErrorMessage } from "../../../utils/invokeErrorMessage";
-import { redactAbsolutePathsInText } from "../../../utils/pathDisplay";
+import { basenameForDisplay, redactAbsolutePathsInText } from "../../../utils/pathDisplay";
 import { isMobileShell } from "../../../utils/platform";
 import type { AppSelectOption } from "../../AppSelect";
+import type { ContextMenuAnchor } from "../../ContextMenu";
+import { OverlayPortal } from "../../OverlayPortal";
 import { ToolSection, ToolSelectField, ToolTextField } from "../layout";
 import { PackSpriteGrid } from "./PackSpriteGrid";
+import { PackSpriteMenu } from "./PackSpriteMenu";
 
 type PackSpriteBrowserProps = {
   packDir: string;
@@ -24,7 +35,10 @@ type PackSpriteBrowserProps = {
   onClose: () => void;
 };
 
-/** Read-only view of the sprites in an installed pack. */
+/** How the last "Open in…" or refresh went. */
+type OpenStatus = { tone: "info" | "error"; text: string };
+
+/** The sprites in an installed pack. On a computer they can be opened in an image editor. */
 export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBrowserProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const [sprites, setSprites] = useState<PackSprites | null>(null);
@@ -32,7 +46,17 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(ALL_SPRITES_FILTER);
-  const close = useMobileBackLayer(isMobileShell(), onClose);
+  const mobileShell = isMobileShell();
+  const close = useMobileBackLayer(mobileShell, onClose);
+  /** Goes up with every new listing, so that the pictures are loaded again. */
+  const [version, setVersion] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [menu, setMenu] = useState<{ tile: PackSpriteTile; anchor: ContextMenuAnchor } | null>(
+    null,
+  );
+  const [status, setStatus] = useState<OpenStatus | null>(null);
+  const openRequest = useRef(0);
+  const { editors, preferredId, used, choose } = useImageEditors(!mobileShell);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +66,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
       .then((listed) => {
         if (!cancelled) {
           setSprites(listed);
+          setVersion((current) => current + 1);
         }
       })
       .catch((err: unknown) => {
@@ -55,8 +80,94 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
     };
   }, [packDir]);
 
+  // An image editor saves while this window is in the background, so coming back is the moment to
+  // look. Only the sizes and times of the files are compared unless something changed.
+  const checkingRef = useRef(false);
+  const shownDirRef = useRef<string | null>(packDir);
+  useEffect(() => {
+    shownDirRef.current = packDir;
+    return () => {
+      shownDirRef.current = null;
+    };
+  }, [packDir]);
+  useWindowReturn(sprites !== null && !mobileShell, () => {
+    if (checkingRef.current) {
+      return;
+    }
+    checkingRef.current = true;
+    refreshPackBrowser(packDir)
+      .then((changed) => {
+        if (changed && shownDirRef.current === packDir) {
+          setSprites(changed);
+          setVersion((current) => current + 1);
+        }
+      })
+      // The list stays as it is. The Refresh button tells what is wrong.
+      .catch(() => undefined)
+      .finally(() => {
+        checkingRef.current = false;
+      });
+  });
+
+  const refresh = async (): Promise<void> => {
+    setRefreshing(true);
+    setStatus(null);
+    try {
+      setSprites(await browsePackSprites(packDir));
+      setVersion((current) => current + 1);
+      setError(null);
+    } catch (err: unknown) {
+      setError(redactAbsolutePathsInText(invokeErrorMessage(err, "")));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const openIn = async (tile: PackSpriteTile, editorId: string, appName: string): Promise<void> => {
+    const request = ++openRequest.current;
+    const values = { file: basenameForDisplay(tile.file), app: appName };
+    setStatus({ tone: "info", text: t("packInstaller.openInWorking", values) });
+    let result: OpenStatus;
+    try {
+      await openPackImage(packDir, tile, editorId);
+      used(editorId);
+      result = { tone: "info", text: t("packInstaller.openInDone", values) };
+    } catch (err: unknown) {
+      const reason = redactAbsolutePathsInText(invokeErrorMessage(err, ""));
+      result = {
+        tone: "error",
+        text: `${t("errors:packInstaller.openInFailed", values)} ${reason}`.trim(),
+      };
+    }
+    // Another file can have been opened while the app started.
+    if (request === openRequest.current) {
+      setStatus(result);
+    }
+  };
+
+  const appName = (editorId: string): string =>
+    editors.find(({ id }) => id === editorId)?.name ?? t("packInstaller.openInSystemApp");
+
+  const openInOther = async (tile: PackSpriteTile): Promise<void> => {
+    try {
+      const editor = await choose(t("packInstaller.openInChooseTitle"));
+      if (editor) {
+        await openIn(tile, editor.id, editor.name);
+      }
+    } catch (err: unknown) {
+      const reason = redactAbsolutePathsInText(invokeErrorMessage(err, ""));
+      setStatus({
+        tone: "error",
+        text: `${t("errors:packInstaller.openInChooseFailed")} ${reason}`.trim(),
+      });
+    }
+  };
+
+  const openMenu = useCallback((tile: PackSpriteTile, anchor: ContextMenuAnchor): void => {
+    setMenu({ tile, anchor });
+  }, []);
+
   const tiles = useMemo(() => (sprites ? packSpriteTiles(sprites) : []), [sprites]);
-  const shown = useMemo(() => filterPackSprites(tiles, search, filter), [filter, search, tiles]);
   const filterOptions = useMemo((): AppSelectOption[] => {
     const options: AppSelectOption[] = [
       { value: ALL_SPRITES_FILTER, label: t("packInstaller.spritesAllSheets") },
@@ -82,20 +193,42 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
     return options;
   }, [sprites, t]);
 
+  // The chosen sheet can be gone after a refresh.
+  const shownFilter = filterOptions.some(({ value }) => value === filter)
+    ? filter
+    : ALL_SPRITES_FILTER;
+  const shown = useMemo(
+    () => filterPackSprites(tiles, search, shownFilter),
+    [search, shownFilter, tiles],
+  );
+
   const unreadable = sprites?.unreadable ?? [];
 
   return (
     <ToolSection
       className="tm-pack-sprites"
       title={packTitle}
-      subtitle={t("packInstaller.spritesDescription")}
+      subtitle={t(
+        mobileShell ? "packInstaller.spritesDescription" : "packInstaller.spritesDescriptionOpenIn",
+      )}
       icon={Images}
     >
       <div className="tm-pack-library-toolbar">
-        <button type="button" className="tm-tool-path-browse" onClick={close}>
-          <ArrowLeft size={15} />
-          {t("packInstaller.spritesBack")}
-        </button>
+        <div className="tm-pack-library-toolbar-actions">
+          <button type="button" className="tm-tool-path-browse" onClick={close}>
+            <ArrowLeft size={15} />
+            {t("packInstaller.spritesBack")}
+          </button>
+          <button
+            type="button"
+            className="tm-tool-path-browse"
+            onClick={() => void refresh()}
+            disabled={refreshing || (sprites === null && error === null)}
+          >
+            <RefreshCw size={15} />
+            {t("packInstaller.libraryRefresh")}
+          </button>
+        </div>
         {sprites ? (
           <span className="tm-pack-sprites-count" role="status">
             {shown.length === tiles.length
@@ -107,6 +240,15 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
           </span>
         ) : null}
       </div>
+
+      {status ? (
+        <p
+          className={status.tone === "error" ? "tm-tool-inline-error" : "tm-tool-section-note"}
+          role={status.tone === "error" ? "alert" : "status"}
+        >
+          {status.text}
+        </p>
+      ) : null}
 
       {error !== null ? (
         <p className="tm-tool-inline-error" role="alert">
@@ -131,7 +273,7 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
             />
             <ToolSelectField
               label={t("packInstaller.spritesSheet")}
-              value={filter}
+              value={shownFilter}
               options={filterOptions}
               onChange={setFilter}
               menuClassName="tm-menu-recolor-sheet-menu"
@@ -144,8 +286,11 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
           ) : (
             <PackSpriteGrid
               packDir={packDir}
+              packVersion={version}
               tiles={shown}
+              viewKey={`${shownFilter}\n${search}`}
               label={t("packInstaller.spritesGridAria", { name: packTitle })}
+              onOpenMenu={mobileShell ? undefined : openMenu}
             />
           )}
         </>
@@ -154,6 +299,25 @@ export function PackSpriteBrowser({ packDir, packTitle, onClose }: PackSpriteBro
         <p className="tm-tool-section-note" title={unreadable.join("\n")}>
           {t("packInstaller.spritesUnreadable", { count: unreadable.length })}
         </p>
+      ) : null}
+      {menu ? (
+        <OverlayPortal>
+          <PackSpriteMenu
+            tile={menu.tile}
+            anchor={menu.anchor}
+            editors={editors}
+            preferredId={preferredId}
+            onOpenIn={(id) =>
+              void openIn(
+                menu.tile,
+                id,
+                id === DEFAULT_IMAGE_APP_ID ? t("packInstaller.openInSystemApp") : appName(id),
+              )
+            }
+            onChooseApp={() => void openInOther(menu.tile)}
+            onClose={() => setMenu(null)}
+          />
+        </OverlayPortal>
       ) : null}
     </ToolSection>
   );

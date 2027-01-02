@@ -194,6 +194,9 @@ pub struct AppSettings {
     /// Tools that do not follow `backup_before_pack_changes`.
     #[serde(default)]
     pub pack_backup_modes: PackBackupModes,
+    /// The app the user picked for "Open in…" in the sprite browser, see `image_editors`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_editor_app: Option<String>,
 }
 
 fn default_sheet_concurrency() -> u32 {
@@ -232,6 +235,7 @@ impl Default for AppSettings {
             onboarding_version: default_onboarding_version(),
             backup_before_pack_changes: default_backup_before_pack_changes(),
             pack_backup_modes: PackBackupModes::default(),
+            image_editor_app: None,
         }
     }
 }
@@ -348,6 +352,9 @@ pub struct SaveAppSettingsRequest {
     pub backup_before_pack_changes: Option<bool>,
     #[serde(default)]
     pub pack_backup_modes: Option<SavePackBackupModes>,
+    /// Forgets the app picked for "Open in…". Picking one is `choose_image_editor`.
+    #[serde(default)]
+    pub clear_image_editor_app: bool,
 }
 
 pub fn custom_backgrounds_dir(root: &Path) -> PathBuf {
@@ -725,6 +732,10 @@ pub fn apply_save_request(
         modes.apply_to(&mut next.pack_backup_modes);
     }
 
+    if request.clear_image_editor_app {
+        next.image_editor_app = None;
+    }
+
     Ok(next.clamp())
 }
 
@@ -794,6 +805,7 @@ mod tests {
                 onboarding_version: Some(1),
                 backup_before_pack_changes: None,
                 pack_backup_modes: None,
+                clear_image_editor_app: false,
             },
         )
         .expect("apply save");
@@ -915,6 +927,25 @@ mod tests {
     }
 
     #[test]
+    fn the_picked_image_editor_stays_until_the_settings_are_reset() {
+        let picked = AppSettings {
+            image_editor_app: Some("/opt/aseprite".to_string()),
+            ..AppSettings::default()
+        };
+        let save = |json: &str| {
+            let request = serde_json::from_str(json).expect("request");
+            apply_save_request(&picked, request).expect("apply save")
+        };
+        let text = serde_json::to_string(&save(r#"{"theme":"light"}"#)).expect("json");
+        let stored: AppSettings = serde_json::from_str(&text).expect("settings");
+        assert_eq!(stored.image_editor_app, picked.image_editor_app);
+        assert_eq!(
+            save(r#"{"clearImageEditorApp":true}"#).image_editor_app,
+            None
+        );
+    }
+
+    #[test]
     fn clamp_migrates_blank_and_unknown_language_to_english() {
         let blank = AppSettings {
             language: "   ".to_string(),
@@ -957,6 +988,7 @@ mod tests {
                     onboarding_version: None,
                     backup_before_pack_changes: None,
                     pack_backup_modes: None,
+                    clear_image_editor_app: false,
                 },
             )
             .expect("apply language");
@@ -980,6 +1012,7 @@ mod tests {
                 onboarding_version: None,
                 backup_before_pack_changes: None,
                 pack_backup_modes: None,
+                clear_image_editor_app: false,
             },
         )
         .expect_err("unsupported language");

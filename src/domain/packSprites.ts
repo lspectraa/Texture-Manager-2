@@ -3,6 +3,8 @@
 export type PackSpriteSheet = {
   /** Plist path below the pack folder. Identifies the sheet. */
   path: string;
+  /** The image of the sheet, relative to the pack folder. */
+  image: string;
   name: string;
   /** Folder below the pack folder. Empty for the pack folder itself. */
   folder: string;
@@ -28,6 +30,8 @@ export type PackSpriteTile = PackSpriteRef & {
   label: string;
   /** Sheet or file the sprite comes from. */
   source: string;
+  /** The PNG that holds the sprite, relative to the pack folder: a sheet's image or the file. */
+  file: string;
   folder: string;
 };
 
@@ -70,6 +74,7 @@ export function packSpriteTiles({ sheets, images }: PackSprites): PackSpriteTile
         name,
         label: name,
         source: sheet.folder ? `${sheet.folder}/${sheet.name}` : sheet.name,
+        file: sheet.image,
         folder: sheet.folder,
       });
     }
@@ -81,6 +86,7 @@ export function packSpriteTiles({ sheets, images }: PackSprites): PackSpriteTile
       name: path,
       label: baseName(path),
       source: path,
+      file: path,
       folder: folderOf(path),
     });
   }

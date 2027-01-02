@@ -1445,6 +1445,7 @@ function App({ initialSettings }: AppProps) {
                   backupBeforePackChanges:
                     DEFAULT_APP_SETTINGS_VIEW.backupBeforePackChanges,
                   packBackupModes: DEFAULT_APP_SETTINGS_VIEW.packBackupModes,
+                  clearImageEditorApp: true,
                 }),
               ).catch(() => {
                 // Error surfaced via settingsError.

@@ -77,6 +77,8 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "无法读取此纹理包中的精灵图。",
+    openInFailed: "无法用“{{app}}”打开“{{file}}”。",
+    openInChooseFailed: "无法使用此应用。",
     exportZipFailed: "无法导出纹理包。",
     duplicateFailed: "无法复制纹理包。",
     restoreFailed: "无法恢复上一版本。",

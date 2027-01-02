@@ -496,6 +496,19 @@ const tools = {
     libraryExportSuccess: "{{name}} nach {{file}} exportiert",
     spritesDescription:
       "Sheets und Sprites in diesem Pack. Beim Ansehen werden keine Dateien geändert.",
+    spritesDescriptionOpenIn:
+      "Sheets und Sprites in diesem Pack. Mit einem Rechtsklick öffnest du das Bild in einem Bildbearbeitungsprogramm.",
+    spriteMenuAria: "Aktionen für {{name}}",
+    openIn: "Öffnen in…",
+    openInApp: "In {{app}} öffnen",
+    openInDefaultApp: "In der Standard-App öffnen",
+    openInSystemApp: "Standard-App für PNG-Dateien",
+    openInOther: "Andere App wählen…",
+    openInChooseTitle: "App zum Öffnen von Bildern wählen",
+    openInWholeSheet: "Öffnet das ganze Sheet, in dem dieses Sprite liegt.",
+    openInWorking: "„{{file}}“ wird in „{{app}}“ geöffnet…",
+    openInDone:
+      "„{{file}}“ wurde in „{{app}}“ geöffnet. Speichere das Bild dort und komm hierher zurück, um die Änderung zu sehen.",
     spritesBack: "Zurück zur Bibliothek",
     spritesLoading: "Pack wird gelesen…",
     spritesEmpty: "Dieses Pack enthält keine Sheets oder Bilder.",

@@ -1,6 +1,8 @@
 mod android_apk_update;
 mod android_storage;
 mod core;
+#[cfg(desktop)]
+mod image_editor_commands;
 mod menu_maker_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,7 +62,8 @@ use crate::core::pack_backup::{
 };
 use crate::core::pack_browser::{
     browse_pack_sprites as browse_pack_sprites_core, close_pack_browser as close_pack_browser_core,
-    pack_sprite_thumbs as pack_sprite_thumbs_core, PackSpriteRef, PackSprites,
+    pack_sprite_thumbs as pack_sprite_thumbs_core,
+    refresh_pack_browser as refresh_pack_browser_core, PackSpriteRef, PackSprites,
 };
 use crate::core::pack_duplicate::duplicate_installed_pack as duplicate_installed_pack_core;
 use crate::core::pack_export::export_installed_pack_zip as export_installed_pack_zip_core;
@@ -287,6 +290,7 @@ async fn set_geometry_dash_dir(
                 onboarding_version: None,
                 backup_before_pack_changes: None,
                 pack_backup_modes: None,
+                clear_image_editor_app: false,
             },
         )
     })
@@ -312,6 +316,7 @@ async fn clear_geometry_dash_dir(
                 onboarding_version: None,
                 backup_before_pack_changes: None,
                 pack_backup_modes: None,
+                clear_image_editor_app: false,
             },
         )
     })
@@ -441,6 +446,7 @@ async fn redetect_geometry_dash_dir(
                 onboarding_version: None,
                 backup_before_pack_changes: None,
                 pack_backup_modes: None,
+                clear_image_editor_app: false,
             },
         )
     })
@@ -909,6 +915,19 @@ async fn pack_sprite_thumbs(
     .await
 }
 
+/// The listing again when a file of the pack changed since the last one, otherwise `None`.
+#[tauri::command]
+async fn refresh_pack_browser(
+    game_files: tauri::State<'_, GameFilesState>,
+    pack_dir: String,
+) -> Result<Option<PackSprites>, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        refresh_pack_browser_core(&pack_dir, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
 /// The library pack that a folder is, or lies in. `run_operation` asks the same question before
 /// it backs up a pack, so a tool page shows that choice exactly when it counts.
 #[tauri::command]
@@ -1371,8 +1390,15 @@ pub fn run() {
             pack_png_data_url_from_dir,
             browse_pack_sprites,
             pack_sprite_thumbs,
+            refresh_pack_browser,
             close_pack_browser,
             library_pack_of_folder,
+            #[cfg(desktop)]
+            image_editor_commands::list_image_editors,
+            #[cfg(desktop)]
+            image_editor_commands::open_pack_image,
+            #[cfg(desktop)]
+            image_editor_commands::choose_image_editor,
             export_installed_pack_zip,
             duplicate_installed_pack,
             restore_previous_pack_version,

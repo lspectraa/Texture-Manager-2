@@ -78,6 +78,8 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "이 팩의 스프라이트를 읽을 수 없습니다.",
+    openInFailed: "“{{app}}”에서 “{{file}}”을(를) 열 수 없습니다.",
+    openInChooseFailed: "이 앱은 사용할 수 없습니다.",
     exportZipFailed: "팩을 내보낼 수 없습니다.",
     duplicateFailed: "팩을 복제할 수 없습니다.",
     restoreFailed: "이전 버전을 복원할 수 없습니다.",

@@ -95,6 +95,8 @@ export type SaveAppSettingsRequest = {
   backupBeforePackChanges?: boolean;
   /** The tools to change. One that is left out keeps its choice. */
   packBackupModes?: Partial<PackBackupModes>;
+  /** Forgets the app picked for "Open in…" in the sprite browser. */
+  clearImageEditorApp?: boolean;
 };
 
 export const DEFAULT_APP_SETTINGS_VIEW: AppSettingsView = {
