@@ -72,6 +72,14 @@ regex = "1"
 rand = "0.10"
 sha2 = "0.11"
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
+# ADR-005: the Audio tool's engine is pure Rust, on every platform. See docs/adrs/005-audio-engine-pure-rust.md
+# Decoders only for the formats the Audio tool offers: mp3, ogg (Vorbis), wav, flac and m4a (AAC-LC).
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm", "adpcm", "flac", "aac", "isomp4", "id3v1", "id3v2", "ape"] }
+vorbis-enc = "0.1.4"
+rusty_mp3 = "1.9"
+ebur128 = "0.1.11"
+# No default features: they only add the FFT resampler and its crates.
+rubato = { version = "5.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

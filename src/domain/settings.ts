@@ -38,6 +38,7 @@ export const PACK_BACKUP_TOOLS = [
   "upscaler",
   "randomizer",
   "massFx",
+  "audio",
 ] as const;
 export type PackBackupTool = (typeof PACK_BACKUP_TOOLS)[number];
 
@@ -56,6 +57,7 @@ export const DEFAULT_PACK_BACKUP_MODES: PackBackupModes = {
   upscaler: "default",
   randomizer: "default",
   massFx: "default",
+  audio: "default",
 };
 
 export type AppSettingsView = {

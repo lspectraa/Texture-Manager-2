@@ -1,6 +1,7 @@
 import type { AppLocaleResources } from "../../types";
 
 import massFx from "./toolsMassFx";
+import audio from "./toolsAudio";
 import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
 
@@ -771,6 +772,7 @@ const tools: AppLocaleResources["tools"] = {
     noSelection: "Select a sprite to edit its override.",
   },
   massFx,
+  audio,
   menuMaker,
   fontMaker,
 };

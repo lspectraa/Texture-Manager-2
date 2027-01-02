@@ -32,6 +32,7 @@ import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";
 import "./styles/tool-page-menu-maker.css";
 import "./styles/tool-page-font-maker.css";
+import "./styles/tool-page-audio.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
@@ -74,6 +75,7 @@ import { ConvertToNewVersionToolPanel } from "./components/tools/ConvertToNewVer
 import { RandomizerToolPanel } from "./components/tools/RandomizerToolPanel";
 import type { PackInstallerSidebarActions } from "./components/tools/TexturePackInstallerToolPanel";
 import {
+  AudioToolPanel,
   GeodeButtonsToolPanel,
   GlowMakerToolPanel,
   IconEditorToolPanel,
@@ -91,6 +93,7 @@ import {
   OperationProgressOverlay,
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
+import { useAudioSession } from "./hooks/useAudioSession";
 import { useMassFxHistory } from "./hooks/useMassFxHistory";
 import { useFontMakerLeaveGuard } from "./hooks/useFontMakerLeaveGuard";
 import { useFontMakerSession } from "./hooks/useFontMakerSession";
@@ -120,6 +123,7 @@ import { ToolRailSlotContext } from "./components/tools/chrome/ToolRailSlot";
 import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/toolChromeMeta";
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
+import { AudioLeavePrompt } from "./components/tools/audio/AppParts";
 import { MenuMakerLeavePrompt } from "./components/tools/menuMaker/UnsavedChanges";
 import { FontMakerConfigPill, FontMakerLeavePrompt } from "./components/tools/fontMaker/AppParts";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
@@ -355,13 +359,20 @@ function App({ initialSettings }: AppProps) {
   const fontMakerSession = useFontMakerSession();
   const fontMakerGuard = useFontMakerLeaveGuard(fontMakerSession);
   const confirmFontMakerClose = fontMakerGuard.confirmLeave;
-  // The app keeps Font Maker's session too: the window is held open for it, and it is asked
-  // about after Menu Maker's own question.
-  const fontMakerWork = useMemo(
-    () => ({ unsaved: fontMakerGuard.unsaved, confirmLeave: () => confirmFontMakerClose("close") }),
-    [fontMakerGuard.unsaved, confirmFontMakerClose],
+  const audioSession = useAudioSession();
+  const confirmAudioLeave = audioSession.confirmLeave;
+  const audioUnsaved = audioSession.changes > 0;
+  // The app keeps the sessions of Font Maker and Audio too: the window is held open for them, and
+  // they are asked about after Menu Maker's own question.
+  const otherWork = useMemo(
+    () => ({
+      unsaved: fontMakerGuard.unsaved || audioUnsaved,
+      confirmLeave: () =>
+        confirmFontMakerClose("close").then((goOn) => (goOn ? confirmAudioLeave() : false)),
+    }),
+    [fontMakerGuard.unsaved, audioUnsaved, confirmFontMakerClose, confirmAudioLeave],
   );
-  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession, undefined, fontMakerWork);
+  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession, undefined, otherWork);
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -388,6 +399,11 @@ function App({ initialSettings }: AppProps) {
     convertToNewVersion: { setInput: setConvertInputDir, setOutput: setConvertOutputDir },
     randomizer: { setInput: setRandomizerInputDir, setOutput: setRandomizerOutputDir },
     massFx: { setInput: setMassFxInputDir, setOutput: setMassFxOutputDir },
+    audio: {
+      setInput: (dir) => audioSession.dispatch({ type: "folder", packDir: dir }),
+      // It changes the pack it reads.
+      setOutput: () => undefined,
+    },
     glowMaker: { setInput: setGlowInputDir, setOutput: setGlowOutputDir },
     geodeButtons: { setInput: setGeodeButtonsInputDir, setOutput: setGeodeButtonsOutputDir },
     menuRecolor: { setInput: setMenuRecolorInputDir, setOutput: setMenuRecolorOutputDir },
@@ -1149,14 +1165,21 @@ function App({ initialSettings }: AppProps) {
     if (!folders) {
       return;
     }
-    navigateTool(tool, () => {
-      folders.setInput(packDir);
-      folders.setOutput(packDir);
-      setSentPackDirs((current) => ({ ...current, [tool]: packDir }));
-      // The last run was with other folders.
-      setRunError(null);
-      setReport(null);
-    });
+    const open = (): void =>
+      navigateTool(tool, () => {
+        folders.setInput(packDir);
+        folders.setOutput(packDir);
+        setSentPackDirs((current) => ({ ...current, [tool]: packDir }));
+        // The last run was with other folders.
+        setRunError(null);
+        setReport(null);
+      });
+    if (tool === "audio" && audioUnsaved && packDir !== audioSession.state.packDir) {
+      // Its changes are for the pack that is open there.
+      void confirmAudioLeave().then((goOn) => (goOn ? open() : undefined));
+      return;
+    }
+    open();
   };
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
@@ -1192,12 +1215,15 @@ function App({ initialSettings }: AppProps) {
   const isMenuMaker = selectedTool === "menuMaker";
   // So is Font Maker: it generates through its own commands and reports in its own window.
   const isFontMaker = selectedTool === "fontMaker";
+  // And Audio: it edits sounds and writes them through its own commands.
+  const isAudio = selectedTool === "audio";
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
     !isIconEditor &&
     !isParticleEditor &&
     !isMenuMaker &&
     !isFontMaker &&
+    !isAudio &&
     !isHome &&
     !isSettings &&
     !isAbout;
@@ -1210,6 +1236,7 @@ function App({ initialSettings }: AppProps) {
     !isGeodeButtons &&
     !isMenuMaker &&
     !isFontMaker &&
+    !isAudio &&
     !isSettings &&
     !isAbout &&
     !isPackInstaller;
@@ -1656,6 +1683,14 @@ function App({ initialSettings }: AppProps) {
         );
       case "fontMaker":
         return <FontMakerToolPanel session={fontMakerSession} guard={fontMakerGuard} />;
+      case "audio":
+        return (
+          <AudioToolPanel
+            session={audioSession}
+            pickFolder={pickFolder}
+            settingsSaved={toolPackBackupModes.saved}
+          />
+        );
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1738,8 +1773,8 @@ function App({ initialSettings }: AppProps) {
         update={availableUpdate}
         operationRunning={isRunning}
         confirmInstall={() =>
-          // An update restarts the app: both tools are asked, each only when it has changes.
-          menuMakerGuard.confirmLeave().then((goOn) => (goOn ? fontMakerGuard.confirmLeave("close") : false))
+          // An update restarts the app: each tool is asked, when it has changes.
+          menuMakerGuard.confirmLeave().then((goOn) => (goOn ? otherWork.confirmLeave() : false))
         }
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
@@ -2050,6 +2085,7 @@ function App({ initialSettings }: AppProps) {
     isGeodeButtons ||
     isMenuMaker ||
     isFontMaker ||
+    isAudio ||
     selectedTool === "menuRecolor";
   // Plain value (computed after the early returns, so no hook here).
   const lastRunSummary =
@@ -2287,6 +2323,7 @@ function App({ initialSettings }: AppProps) {
       />
       <MenuMakerLeavePrompt guard={menuMakerGuard} />
       <FontMakerLeavePrompt session={fontMakerSession} guard={fontMakerGuard} />
+      <AudioLeavePrompt session={audioSession} />
     </main>
     </ToolRailSlotContext.Provider>
     </ToolLastRunContext.Provider>

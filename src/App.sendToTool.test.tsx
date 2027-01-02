@@ -37,6 +37,10 @@ vi.mock("./services/tauriWindowControls", () => ({
   tauriWindowControls: () => null,
   tauriWindowClose: () => null,
 }));
+vi.mock("./services/tauriPicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./services/tauriPicker")>()),
+  pickUserFile: async () => "/music/theme.wav",
+}));
 vi.mock("./utils/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./utils/platform")>()),
   isTauriRuntime: () => true,
@@ -86,7 +90,7 @@ const callsTo = (command: string): InvokeArgs[] =>
   backend.calls.filter((call) => call.command === command).map(({ args }) => args);
 
 /** Opens the library from whatever page is open, and sends the pack from its menu. */
-async function sendTo(tool: AppToolId): Promise<void> {
+async function sendTo(tool: AppToolId, pack = "Demo"): Promise<void> {
   await click("dock: installer", () =>
     document.querySelector<HTMLElement>('[data-tool-id="texturePackInstaller"]'),
   );
@@ -94,7 +98,9 @@ async function sendTo(tool: AppToolId): Promise<void> {
     await click("tab: library", () => withText('[role="tab"]', "Library"));
   }
   const card = await until("pack", () =>
-    document.querySelector<HTMLElement>(".tm-pack-library-card-main"),
+    [...document.querySelectorAll<HTMLElement>(".tm-pack-library-card-main")].find((node) =>
+      node.textContent?.includes(pack),
+    ),
   );
   await act(async () => {
     card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -102,6 +108,17 @@ async function sendTo(tool: AppToolId): Promise<void> {
   await click("Send to tool", () => withText('[role="menuitem"]', "Send to tool"));
   await click(label(tool), () =>
     withText('[role="menu"] [role="menu"] [role="menuitem"]', label(tool)),
+  );
+}
+
+const SOUNDS = { packDir: PACK_DIR, gameFolder: "", replacements: [], unused: [], incomplete: false };
+
+/** Chooses a file for a sound of the Audio tool, and opens the window that writes it. */
+async function sendASound(): Promise<void> {
+  await click("sound", () => document.querySelector<HTMLElement>('.tm-au-row[data-audio-slot="menuLoop"]'));
+  await click("file", () => withText("button", "Choose file…"));
+  await click("write", () =>
+    document.querySelector<HTMLElement>('[data-audio-write="open"]:not(:disabled)'),
   );
 }
 
@@ -160,6 +177,7 @@ beforeEach(async () => {
     geode_buttons_default_input_dir_cmd: () => "/gd/geode/resources/geode.loader",
     geode_buttons_autoselect_plist_cmd: () => `${PACK_DIR}/geode.loader/BlankSheet-uhd.plist`,
     geode_buttons_target_index_cmd: () => [],
+    audio_scan_pack: () => SOUNDS,
   };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -189,6 +207,11 @@ describe("Send to tool", () => {
       expect(callsTo("geode_buttons_target_index_cmd").pop()).toMatchObject({
         useGameFilesCache: false,
       });
+    } else if (id === "audio") {
+      // It changes the pack it reads, so there is one folder. The backup choice is in the window
+      // that shows the changes before they are written.
+      expect(folderFields().filter((value) => value === PACK_DIR)).toHaveLength(1);
+      await sendASound();
     } else {
       expect(folderFields().slice(0, 2)).toEqual([PACK_DIR, PACK_DIR]);
     }
@@ -216,6 +239,31 @@ describe("Send to tool", () => {
     }
     expect(callsTo("menu_recolor_default_input_cmd")).toEqual([]);
     expect(callsTo("geode_buttons_default_input_dir_cmd")).toEqual([]);
+  });
+
+  it("asks before another pack takes the place of sounds that are not written", async () => {
+    const other = { id: "tester.other", folderName: "Other", path: "/gd/packs/Other", metadata: null };
+    const list = backend.commands.list_installed_packs;
+    backend.commands.list_installed_packs = (args) => [...(list(args) as unknown[]), other];
+    await sendTo("audio");
+    await until("sounds", () => document.querySelector(".tm-au-row"));
+    await sendASound();
+    await click("cancel", () => withText(".tm-mm-dialog button", "Cancel"));
+    const change = (): Element | null => document.querySelector('.tm-au-row[data-audio-state="added"]');
+
+    // The pack that is open there already loses nothing.
+    await sendTo("audio");
+    await until("the change", change);
+    expect(document.querySelector('[data-unsaved="discard"]')).toBeNull();
+
+    await sendTo("audio", "Other");
+    await click("stay", () => withText(".tm-mm-dialog button", "Cancel"));
+    expect(callsTo("audio_scan_pack").map(({ packDir }) => packDir)).not.toContain(other.path);
+    await sendTo("audio", "Other");
+    await click("discard", () => document.querySelector<HTMLElement>('[data-unsaved="discard"]'));
+    await until("the other pack", () => folderFields().includes(other.path));
+    await until("sounds", () => document.querySelector(".tm-au-row"));
+    expect(change()).toBeNull();
   });
 
   it("takes the game's sheet for a pack without Geode buttons, and writes where Geode reads", async () => {

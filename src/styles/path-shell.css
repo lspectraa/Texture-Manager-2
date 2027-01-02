@@ -665,7 +665,7 @@
 
 .tm-chamber-wrap.design .tm-tcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tm-chamber-wrap.sheets .tm-tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tm-chamber-wrap.packs .tm-tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tm-chamber-wrap.packs .tm-tcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .tm-tcard {
   display: flex;

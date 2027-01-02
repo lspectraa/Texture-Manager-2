@@ -125,6 +125,11 @@ pub fn build_operation_plan(request: OperationRequest) -> Result<OperationPlan, 
             None => OperationOptions::MassFx(MassFxOptions::default()),
             Some(_) => return Err(AppError::InvalidOperation("mass fx options mismatch")),
         },
+        OperationKind::Audio => {
+            return Err(AppError::InvalidOperation(
+                "the audio tool writes through its own command",
+            ));
+        }
     };
 
     Ok(OperationPlan {

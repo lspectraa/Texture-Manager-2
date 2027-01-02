@@ -18,6 +18,9 @@ pub enum OperationKind {
     Upscaler,
     MenuRecolor,
     MassFx,
+    /// Writes through its own command, never through an [`OperationPlan`]. It is here for the
+    /// backup choice and for the name of the backup it makes.
+    Audio,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

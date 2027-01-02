@@ -24,6 +24,7 @@ export const PACK_TOOLS: readonly PackTool[] = [
   { id: "upscaler", backup: "upscaler" },
   { id: "randomizer", backup: "randomizer" },
   { id: "massFx", backup: "massFx" },
+  { id: "audio", backup: "audio" },
   { id: "convertToNewVersion", backup: "convertToNewVersion" },
 ];
 

@@ -1,0 +1,558 @@
+/* =============================================================================
+   Audio (tm2-035): one workspace page. The pack on top, then two panes: the
+   sounds of the game (left) and the editor of the selected sound, or the levels
+   for all of them (right), and a line with what is not written yet. The
+   panes, notes, rows and small buttons are Font Maker's (tool-page-font-maker.css);
+   the windows, banners and the progress bar are Menu Maker's
+   (tool-page-menu-maker.css). The write window is portaled to <body>, so every
+   rule is scoped by [data-shell] (on <html>).
+   ============================================================================= */
+
+/* ---------- The pack ---------------------------------------------------------- */
+[data-shell] .tm-au-pack {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
+  gap: 8px var(--sp-3);
+  align-items: end;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+/* Without a library there is only the folder. */
+[data-shell] .tm-au-pack > :only-child {
+  grid-column: 1 / -1;
+}
+
+/* ---------- The two panes ------------------------------------------------------- */
+[data-shell] .tm-au-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+[data-shell] .tm-au .tm-fm-pane-head {
+  flex-wrap: wrap;
+}
+[data-shell] .tm-au-list > .tm-fm-pane-head h3 {
+  flex: 1;
+}
+[data-shell] .tm-au .tm-seg-b > button {
+  height: 26px;
+  font-size: 12px;
+}
+
+/* ---------- The sounds ------------------------------------------------------------ */
+[data-shell] .tm-au-category {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+[data-shell] .tm-au-category h4 {
+  margin: 0;
+  padding: 4px 9px 0;
+}
+[data-shell] .tm-au-category > .tm-fm-note {
+  padding: 0 9px;
+}
+[data-shell] .tm-au-category ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+[data-shell] .tm-au-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 1px 7px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-au-row:hover {
+  background: var(--well);
+}
+[data-shell] .tm-au-row.is-on {
+  background: color-mix(in srgb, var(--acc-fill, var(--amber-fill)) 14%, var(--well));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc-fill, var(--amber-fill)) 60%, transparent);
+}
+/* The sound a file is held over. */
+[data-shell] .tm-au-row.is-drop {
+  background: color-mix(in srgb, var(--cyan-fill) 18%, var(--well));
+  box-shadow: inset 0 0 0 2px var(--cyan-fill);
+}
+[data-shell] .tm-au-row:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: -2px;
+}
+[data-shell] .tm-au-row-name {
+  overflow: hidden;
+  grid-column: 1;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-au-row > svg {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+}
+[data-shell] .tm-au-row > .tm-au-tag {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: end;
+}
+[data-shell] .tm-au-row-file,
+[data-shell] .tm-au-row-facts {
+  overflow: hidden;
+  grid-row: 2;
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell] .tm-au-row-file {
+  grid-column: 1;
+}
+[data-shell] .tm-au-row-facts {
+  grid-column: 2 / -1;
+  text-align: right;
+}
+[data-shell] .tm-au-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--muted);
+}
+[data-shell] .tm-au-tag:is(.is-added, .is-replaced, .is-changed, .is-written, .is-copied) {
+  background: color-mix(in srgb, var(--cyan-fill) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan-fill) 45%, transparent);
+  color: var(--cyan-ink);
+}
+[data-shell] .tm-au-tag.is-removed {
+  background: color-mix(in srgb, #ff5d73 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ff5d73 50%, transparent);
+  color: var(--head);
+}
+[data-shell] .tm-au-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 6px 9px;
+  color: var(--dim);
+}
+[data-shell] .tm-au-other > svg {
+  flex: 0 0 auto;
+}
+[data-shell] .tm-au-other > div {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  min-width: 0;
+}
+[data-shell] .tm-au-other-name {
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--head);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-au-other > .tm-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- The editor --------------------------------------------------------------- */
+[data-shell] .tm-au-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+[data-shell] .tm-au-empty {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: var(--sp-5) var(--sp-4);
+  font-size: 13.5px;
+  text-align: center;
+  color: var(--muted);
+}
+[data-shell] .tm-au-empty > .tm-fm-note {
+  max-width: 52ch;
+}
+[data-shell] .tm-au-source {
+  flex: 0 0 auto;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+[data-shell] .tm-au-transport {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+[data-shell] .tm-au-push {
+  margin-left: auto;
+}
+[data-shell] .tm-au .tm-fm-icon-btn.is-on {
+  color: var(--ink);
+  background: var(--acc-fill, var(--amber-fill));
+}
+
+[data-shell] .tm-au-wave {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+[data-shell] .tm-au-stage {
+  position: relative;
+  height: clamp(110px, 18vh, 260px);
+  overflow: hidden;
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--hair-soft), var(--hair-soft)) center / 100% 1px no-repeat,
+    var(--console);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  cursor: text;
+  /* A finger selects. The page is scrolled from everywhere else. */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-shell] .tm-au-stage:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-au-stage > canvas,
+[data-shell] .tm-au-overview > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The colour the waveform is drawn in. */
+  color: var(--amber-ink);
+}
+[data-shell] .tm-au-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--sky-fill) 26%, transparent);
+  box-shadow:
+    inset 1px 0 0 var(--sky-fill),
+    inset -1px 0 0 var(--sky-fill);
+  pointer-events: none;
+}
+[data-shell] .tm-au-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--head);
+  pointer-events: none;
+}
+[data-shell] .tm-au-selection[hidden],
+[data-shell] .tm-au-playhead[hidden] {
+  display: none;
+}
+[data-shell] .tm-au-times {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  color: var(--dim);
+}
+[data-shell] .tm-au-overview {
+  position: relative;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--console);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-au-overview > canvas {
+  opacity: 0.55;
+  cursor: grab;
+  touch-action: none;
+}
+[data-shell] .tm-au-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--head);
+  pointer-events: none;
+}
+
+/* The tools, and next to them how loud the sound will be. */
+[data-shell] .tm-au-lower {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: var(--sp-3) var(--sp-5);
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-au-tools,
+[data-shell] .tm-au-levels,
+[data-shell] .tm-au-normalize {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-au-tool {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-au-tool > .tm-sld-c {
+  flex: 1;
+  min-width: 90px;
+}
+[data-shell] .tm-au-buttons {
+  flex-wrap: wrap;
+}
+[data-shell] .tm-au-lead {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+/* The value is beside the label, as in Mass FX. In the track a long one ("−14.0 LUFS") would lie
+   on the fill. */
+[data-shell] .tm-au .tm-sld-c:not(.tm-sld-hsv) .tm-sld-val {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+[data-shell] .tm-au .tm-meter > .tm-meter-badge {
+  display: none;
+}
+[data-shell] .tm-au-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px var(--sp-4);
+  min-width: 0;
+}
+[data-shell] .tm-au-readings {
+  flex: 0 0 auto;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--muted);
+}
+[data-shell] .tm-au-readings :is(th, td) {
+  padding: 5px 8px;
+  border-top: 1px solid var(--hair-soft);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+[data-shell] .tm-au-readings thead :is(th, td) {
+  border-top: 0;
+  font-size: 11px;
+  white-space: normal;
+  color: var(--dim);
+}
+[data-shell] .tm-au-readings tbody td {
+  font-family: var(--f-mono);
+  color: var(--head);
+}
+/* What is wrong with the file of the pack, and the button that fixes it. */
+[data-shell] .tm-au-editor .tm-fm-warn {
+  align-items: center;
+}
+[data-shell] .tm-au-editor .tm-fm-warn > div {
+  flex: 1;
+}
+/* The same box for a change whose file is another one by now, also in the write window. */
+[data-shell] .tm-au-conflict {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+[data-shell] .tm-au-conflict > p {
+  flex: 1;
+  margin: 0;
+}
+[data-shell] .tm-au-conflict > .tm-btn {
+  flex: 0 0 auto;
+}
+
+/* ---------- What is not written yet ------------------------------------------------------ */
+[data-shell] .tm-au-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 8px 7px 14px;
+  border-radius: 12px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-au-foot > [role="status"] {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ---------- The write window ---------------------------------------------------------------- */
+[data-shell] .tm-au-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell] .tm-au-changes > li {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-au-changes > li > .tm-au-tag {
+  justify-self: start;
+}
+[data-shell] .tm-au-changes > li > b {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--head);
+}
+[data-shell] .tm-au-changes > li > .tm-fld-hint {
+  grid-column: 2 / -1;
+}
+
+/* ---------- Narrow windows and phones ---------------------------------------------------------- */
+@media (max-width: 980px) {
+  [data-shell] .tm-au-body {
+    grid-template-columns: minmax(240px, 290px) minmax(0, 1fr);
+  }
+}
+/* One column that the page scrolls: the editor first, since a tap in the list opens it. */
+[data-shell="mobile"] .tm-au-pack {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell="mobile"] .tm-au-body {
+  display: flex;
+  flex-direction: column;
+}
+[data-shell="mobile"] .tm-au-editor {
+  order: -1;
+}
+[data-shell="mobile"] .tm-au .tm-fm-pane,
+[data-shell="mobile"] .tm-au .tm-fm-pane-body {
+  overflow: visible;
+}
+[data-shell="mobile"] .tm-au-editor .tm-fm-warn,
+[data-shell="mobile"] .tm-au-conflict {
+  flex-wrap: wrap;
+}
+[data-shell="mobile"] .tm-au-conflict > p {
+  flex-basis: 70%;
+}
+[data-shell="mobile"] .tm-au .tm-btn--sm {
+  min-height: 40px;
+}
+[data-shell="mobile"] .tm-au .tm-fm-icon-btn {
+  width: 40px;
+}
+[data-shell="mobile"] .tm-au .tm-seg-b > button {
+  height: 36px;
+}
+[data-shell="mobile"] .tm-au-row {
+  padding: 9px 10px;
+}
+[data-shell="mobile"] .tm-au-stage {
+  height: 150px;
+}
+[data-shell="mobile"] .tm-au-overview {
+  height: 40px;
+}
+[data-shell="mobile"] .tm-au-lower {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell="mobile"] .tm-au-tool {
+  flex-wrap: wrap;
+}
+[data-shell="mobile"] .tm-au-tool > .tm-sld-c {
+  flex: 1 1 100%;
+}
+[data-shell="mobile"] .tm-au-readings :is(th, td) {
+  padding: 5px 4px;
+  white-space: normal;
+}
+[data-shell="mobile"] .tm-au-changes > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell="mobile"] .tm-au-changes > li > .tm-fld-hint {
+  grid-column: 1;
+}
+/* The button that writes stays in reach of a page that is several screens long. */
+[data-shell="mobile"] .tm-au-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--picker-bg);
+}
+[data-shell="mobile"] .tm-au-foot > [role="status"] {
+  flex-basis: 100%;
+}
+[data-shell="mobile"] .tm-au-foot > .tm-btn {
+  flex: 1;
+}
