@@ -507,6 +507,9 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     export: "“{{name}}” 내보내기",
     delete: "“{{name}}” 삭제",
     deleteConfirm: "삭제",
+    sameName: "“{{name}}” 스타일이 이미 있습니다.",
+    replace: "바꾸기",
+    keepBoth: "둘 다 유지",
   },
   groups: {
     newTitle: "선택한 버튼을 그룹으로 묶기",

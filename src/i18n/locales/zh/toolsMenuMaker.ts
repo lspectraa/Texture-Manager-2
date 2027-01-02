@@ -506,6 +506,9 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     export: "导出“{{name}}”",
     delete: "删除“{{name}}”",
     deleteConfirm: "删除",
+    sameName: "已有名为“{{name}}”的样式。",
+    replace: "替换",
+    keepBoth: "两者都保留",
   },
   groups: {
     newTitle: "为所选按钮分组",

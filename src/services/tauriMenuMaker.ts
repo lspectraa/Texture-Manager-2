@@ -164,7 +164,8 @@ export const removeMenuMakerAsset = (id: string) => ask<null>("menu_maker_librar
 export const getMenuMakerAssetPreview = (id: string, maxSide = 256) =>
   ask<string>("menu_maker_library_preview", { id, maxSide });
 
-// ---- Saved Menu FX styles -------------------------------------------------------------------
+// ---- Saved styles: Menu FX, Mass FX and Icon FX -----------------------------------------------
+// Except for `menuFxStackOfStyle`, these work on a phone too.
 
 export const listMenuFxStyles = () => ask<MenuFxSavedStyle[]>("menu_maker_styles_list");
 

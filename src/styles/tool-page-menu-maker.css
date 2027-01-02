@@ -1929,6 +1929,25 @@
   flex: 1 0 100%;
   margin: 0;
 }
+/* Hints are larger on a phone, and would be larger than the name here. */
+[data-shell="mobile"] .tm-mm-style-text > .tm-fld-hint {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+/* It gets the focus by itself when the button that had it is gone. */
+[data-shell] .tm-mm-styles:focus {
+  outline: none;
+}
+[data-shell] .tm-mm-style-question {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+[data-shell] .tm-mm-style-question > .tm-mm-style-text {
+  flex: 1 1 200px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 [data-shell] .tm-mm-style-list {
   display: flex;
   flex-direction: column;

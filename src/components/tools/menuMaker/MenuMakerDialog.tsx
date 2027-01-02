@@ -17,6 +17,8 @@ type MenuMakerDialogProps = {
    * all of them, keeps every key from what is below, and gives the focus back there.
    */
   overAll?: boolean;
+  /** The color of the tool that opened it, when that is not Menu Maker. */
+  accent?: "cyan" | "amber";
 };
 
 /** A window over the screen, for a library or a step that needs room. Escape closes it. */
@@ -29,6 +31,7 @@ export function MenuMakerDialog({
   children,
   name,
   overAll = false,
+  accent = "cyan",
 }: MenuMakerDialogProps) {
   const { t } = useTranslation("tools");
   const titleId = useId();
@@ -49,7 +52,7 @@ export function MenuMakerDialog({
       <div className={`tm-mm-backdrop${overAll ? " is-over-all" : ""}`} role="presentation" onMouseDown={onClose}>
         <section
           ref={dialogRef}
-          className={`tm-mm-dialog tm-mm-dialog--${size} tm-acc-cyan`}
+          className={`tm-mm-dialog tm-mm-dialog--${size} tm-acc-${accent}`}
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}

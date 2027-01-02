@@ -507,6 +507,9 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     export: "「{{name}}」をエクスポート",
     delete: "「{{name}}」を削除",
     deleteConfirm: "削除",
+    sameName: "「{{name}}」という名前のスタイルはすでにあります。",
+    replace: "置き換える",
+    keepBoth: "両方残す",
   },
   groups: {
     newTitle: "選択したボタンをグループ化",

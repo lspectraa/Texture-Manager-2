@@ -508,6 +508,9 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     export: "Exportar “{{name}}”",
     delete: "Excluir “{{name}}”",
     deleteConfirm: "Excluir",
+    sameName: "Já existe um estilo chamado “{{name}}”.",
+    replace: "Substituir",
+    keepBoth: "Manter os dois",
   },
   groups: {
     newTitle: "Agrupar os botões selecionados",
