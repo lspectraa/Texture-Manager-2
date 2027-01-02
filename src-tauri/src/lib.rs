@@ -11,7 +11,6 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::contracts::{phase_defaults, GlowMakerOptions, OperationRequest, PhaseDefaults};
-use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::{
     bootstrap_game_files, invalidate_geometry_dash_detection_cache, refresh_game_files_layout,
     GameFilesLayoutDto, GameFilesState,
@@ -56,7 +55,9 @@ use crate::core::mobile_fs::{
     import_user_path as import_user_path_core,
 };
 use crate::core::operations::build_operation_plan;
-use crate::core::pack_backup::restore_previous_pack_version as restore_previous_pack_version_core;
+use crate::core::pack_backup::{
+    restore_previous_pack_version as restore_previous_pack_version_core, run_plan_with_pack_backup,
+};
 use crate::core::pack_browser::{
     browse_pack_sprites as browse_pack_sprites_core, close_pack_browser as close_pack_browser_core,
     pack_sprite_thumbs as pack_sprite_thumbs_core, PackSpriteRef, PackSprites,
@@ -68,7 +69,8 @@ use crate::core::pack_installer::{
     create_texture_pack as create_texture_pack_core,
     delete_installed_pack as delete_installed_pack_core,
     discover_pack_install as discover_pack_install_core,
-    install_pack_plan as install_pack_plan_core, list_installed_packs as list_installed_packs_core,
+    install_pack_plan as install_pack_plan_core, installed_pack_containing,
+    list_installed_packs as list_installed_packs_core,
     pack_png_data_url_from_dir as pack_png_data_url_from_dir_core,
     read_pack_metadata as read_pack_metadata_core, run_pack_operation as run_pack_operation_core,
     update_installed_pack_metadata as update_installed_pack_metadata_core,
@@ -585,7 +587,8 @@ async fn run_operation(
         operation_progress_must_send,
     );
     tauri::async_runtime::spawn_blocking(move || {
-        let result = execute_operation_plan(&plan, &layout, on_progress, cancel_flag);
+        let backup = load_settings().backs_up_before(plan.kind.clone());
+        let result = run_plan_with_pack_backup(&plan, backup, &layout, on_progress, cancel_flag);
         flush_progress();
         result
     })
@@ -902,6 +905,23 @@ async fn pack_sprite_thumbs(
     let layout = game_files.snapshot();
     run_blocking(move || {
         pack_sprite_thumbs_core(&pack_dir, &sprites, &layout).map_err(|err| err.to_string())
+    })
+    .await
+}
+
+/// The library pack that a folder is, or lies in. `run_operation` asks the same question before
+/// it backs up a pack, so a tool page shows that choice exactly when it counts.
+#[tauri::command]
+async fn library_pack_of_folder(
+    game_files: tauri::State<'_, GameFilesState>,
+    dir: String,
+) -> Result<Option<String>, String> {
+    let layout = game_files.snapshot();
+    run_blocking(move || {
+        Ok(
+            installed_pack_containing(std::path::Path::new(dir.trim()), &layout)
+                .map(|pack| pack.to_string_lossy().into_owned()),
+        )
     })
     .await
 }
@@ -1352,6 +1372,7 @@ pub fn run() {
             browse_pack_sprites,
             pack_sprite_thumbs,
             close_pack_browser,
+            library_pack_of_folder,
             export_installed_pack_zip,
             duplicate_installed_pack,
             restore_previous_pack_version,

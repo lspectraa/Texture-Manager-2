@@ -33,6 +33,39 @@ pub fn copy_pack(from: &Path, to: &Path) -> Result<(), AppError> {
     })
 }
 
+/// True when both folders hold the same files with the same bytes. Empty folders do not count:
+/// some tools make their output folder before they know whether there is something to write. A
+/// difference in names or sizes is found without reading a file.
+pub fn same_files(a: &Path, b: &Path) -> Result<bool, AppError> {
+    let (left, right) = (PackTree::read(a)?, PackTree::read(b)?);
+    let names = |tree: &PackTree| -> Vec<PathBuf> {
+        tree.files
+            .iter()
+            .map(|file| file.relative.clone())
+            .collect()
+    };
+    if left.links != right.links || names(&left) != names(&right) {
+        return Ok(false);
+    }
+    let pairs: Vec<(&Path, &Path)> = left
+        .files
+        .iter()
+        .zip(&right.files)
+        .map(|(a, b)| (a.path.as_path(), b.path.as_path()))
+        .collect();
+    for (a, b) in &pairs {
+        if fs::metadata(a)?.len() != fs::metadata(b)?.len() {
+            return Ok(false);
+        }
+    }
+    for (a, b) in pairs {
+        if fs::read(a)? != fs::read(b)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 const STAGING_PREFIX: &str = ".tm2-staging-";
 
 /// A new folder that is removed again unless it is moved to its final place.
@@ -125,6 +158,29 @@ mod tests {
 
         copy_pack(&pack, &to).expect("copy");
         assert_eq!(tree_bytes(&to), tree_bytes(&pack));
+    }
+
+    #[test]
+    fn a_change_of_a_file_is_seen() {
+        let library = TestLibrary::new("same");
+        let pack = library.add_pack("Demo", "tester.demo");
+        fs::write(pack.join("a.txt"), "one").expect("file");
+        let to = library.base().join("copy");
+        fs::create_dir(&to).expect("folder");
+        copy_pack(&pack, &to).expect("copy");
+        let same = || same_files(&pack, &to).expect("compare");
+        assert!(same());
+
+        // Same size, other bytes.
+        fs::write(pack.join("a.txt"), "two").expect("file");
+        assert!(!same());
+        fs::write(pack.join("a.txt"), "one").expect("file");
+        assert!(same());
+        fs::create_dir(pack.join("empty")).expect("folder");
+        assert!(same());
+        fs::rename(pack.join("a.txt"), pack.join("b.txt")).expect("rename");
+        assert!(!same());
+        assert!(same_files(&pack, &library.base().join("gone")).is_err());
     }
 
     #[test]

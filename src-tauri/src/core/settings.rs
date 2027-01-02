@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
+use crate::core::contracts::OperationKind;
 use crate::core::dir_entry::is_file;
 use crate::core::errors::AppError;
 use crate::core::game_files::{
@@ -11,7 +12,6 @@ use crate::core::game_files::{
     resolve_game_files_root, GameFilesLayout,
 };
 use crate::core::image_io::save_dynamic_png_fast;
-use crate::core::pack_installer::PackOperationKind;
 use crate::core::safe_fs::{
     ensure_readable_image_file, ensure_user_absolute_path, is_safe_path_segment,
     png_file_to_data_url, shorten_path_for_display,
@@ -29,7 +29,7 @@ const MIN_APP_BACKGROUND_OPACITY: f32 = 0.1;
 const MAX_APP_BACKGROUND_OPACITY: f32 = 1.0;
 /// `0` = first-run onboarding incomplete; `1` = current onboarding flow completed.
 const DEFAULT_ONBOARDING_VERSION: u32 = 0;
-/// On by default: Convert and Port overwrite files in the user's pack.
+/// On by default: the tools write into the user's pack, and some overwrite its files.
 const DEFAULT_BACKUP_BEFORE_PACK_CHANGES: bool = true;
 const GAME_BG_PREFIX: &str = "game_bg_";
 const GAME_BG_UHD_SUFFIX: &str = "_001-uhd.png";
@@ -94,7 +94,7 @@ impl AppTheme {
     }
 }
 
-/// Whether one library tool saves a copy of the pack before it changes it.
+/// Whether one tool saves a copy of a library pack before it writes into it.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PackBackupMode {
@@ -115,12 +115,20 @@ impl PackBackupMode {
     }
 }
 
-/// The choice for each library tool that changes a pack.
+/// The choice for each tool that can write into a pack of the library, under its name as an
+/// [`OperationKind`].
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PackBackupModes {
     pub convert_to_new_version: PackBackupMode,
     pub porter_splitter: PackBackupMode,
+    pub merger: PackBackupMode,
+    pub upscaler: PackBackupMode,
+    pub randomizer: PackBackupMode,
+    pub mass_fx: PackBackupMode,
+    pub glow_maker: PackBackupMode,
+    pub geode_buttons: PackBackupMode,
+    pub menu_recolor: PackBackupMode,
 }
 
 /// The choices to change. A tool that is left out keeps its own.
@@ -129,6 +137,36 @@ pub struct PackBackupModes {
 pub struct SavePackBackupModes {
     pub convert_to_new_version: Option<PackBackupMode>,
     pub porter_splitter: Option<PackBackupMode>,
+    pub merger: Option<PackBackupMode>,
+    pub upscaler: Option<PackBackupMode>,
+    pub randomizer: Option<PackBackupMode>,
+    pub mass_fx: Option<PackBackupMode>,
+    pub glow_maker: Option<PackBackupMode>,
+    pub geode_buttons: Option<PackBackupMode>,
+    pub menu_recolor: Option<PackBackupMode>,
+}
+
+impl SavePackBackupModes {
+    fn apply_to(self, saved: &mut PackBackupModes) {
+        for (choice, mode) in [
+            (
+                self.convert_to_new_version,
+                &mut saved.convert_to_new_version,
+            ),
+            (self.porter_splitter, &mut saved.porter_splitter),
+            (self.merger, &mut saved.merger),
+            (self.upscaler, &mut saved.upscaler),
+            (self.randomizer, &mut saved.randomizer),
+            (self.mass_fx, &mut saved.mass_fx),
+            (self.glow_maker, &mut saved.glow_maker),
+            (self.geode_buttons, &mut saved.geode_buttons),
+            (self.menu_recolor, &mut saved.menu_recolor),
+        ] {
+            if let Some(choice) = choice {
+                *mode = choice;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -150,7 +188,7 @@ pub struct AppSettings {
     /// Completed first-run onboarding revision. `0` means incomplete.
     #[serde(default = "default_onboarding_version")]
     pub onboarding_version: u32,
-    /// Save a copy of a library pack before Convert or Port changes it.
+    /// Save a copy of a library pack before a tool writes into it.
     #[serde(default = "default_backup_before_pack_changes")]
     pub backup_before_pack_changes: bool,
     /// Tools that do not follow `backup_before_pack_changes`.
@@ -201,12 +239,20 @@ impl Default for AppSettings {
 impl AppSettings {
     /// True when `kind` saves a copy of the pack before it changes it. Every operation that
     /// writes to a pack asks here, so that the choice for one tool holds wherever it runs.
-    pub fn backs_up_before(&self, kind: PackOperationKind) -> bool {
-        let mode = match kind {
-            PackOperationKind::ConvertToNewVersion => self.pack_backup_modes.convert_to_new_version,
-            PackOperationKind::PorterSplitter => self.pack_backup_modes.porter_splitter,
+    pub fn backs_up_before(&self, kind: impl Into<OperationKind>) -> bool {
+        let modes = &self.pack_backup_modes;
+        let mode = match kind.into() {
+            OperationKind::ConvertToNewVersion => modes.convert_to_new_version,
+            OperationKind::PorterSplitter => modes.porter_splitter,
+            OperationKind::Merger => modes.merger,
+            OperationKind::Upscaler => modes.upscaler,
+            OperationKind::Randomizer => modes.randomizer,
+            OperationKind::MassFx => modes.mass_fx,
+            OperationKind::GlowMaker => modes.glow_maker,
+            OperationKind::GeodeButtons => modes.geode_buttons,
+            OperationKind::MenuRecolor => modes.menu_recolor,
             // Split writes to a folder of its own and leaves the pack as it is.
-            PackOperationKind::Splitter => return false,
+            OperationKind::Splitter => return false,
         };
         mode.backs_up(self.backup_before_pack_changes)
     }
@@ -676,13 +722,7 @@ pub fn apply_save_request(
     }
 
     if let Some(modes) = request.pack_backup_modes {
-        let saved = &mut next.pack_backup_modes;
-        if let Some(mode) = modes.convert_to_new_version {
-            saved.convert_to_new_version = mode;
-        }
-        if let Some(mode) = modes.porter_splitter {
-            saved.porter_splitter = mode;
-        }
+        modes.apply_to(&mut next.pack_backup_modes);
     }
 
     Ok(next.clamp())
@@ -784,7 +824,9 @@ mod tests {
 
     #[test]
     fn a_tool_follows_the_pack_backup_setting_until_it_has_a_choice_of_its_own() {
-        use PackOperationKind::{ConvertToNewVersion, PorterSplitter, Splitter};
+        use crate::core::pack_installer::PackOperationKind::{
+            ConvertToNewVersion, PorterSplitter, Splitter,
+        };
 
         let save = |current: &AppSettings, json: &str| {
             let request = serde_json::from_str(json).expect("request");
@@ -836,6 +878,40 @@ mod tests {
 
         // Split never changes the pack.
         assert!(!port_off.backs_up_before(Splitter));
+    }
+
+    /// A tool that is missing in one of the lists would show a choice that does nothing.
+    #[test]
+    fn every_tool_that_writes_into_a_pack_has_a_backup_choice() {
+        for (key, kind) in [
+            ("convertToNewVersion", OperationKind::ConvertToNewVersion),
+            ("porterSplitter", OperationKind::PorterSplitter),
+            ("merger", OperationKind::Merger),
+            ("upscaler", OperationKind::Upscaler),
+            ("randomizer", OperationKind::Randomizer),
+            ("massFx", OperationKind::MassFx),
+            ("glowMaker", OperationKind::GlowMaker),
+            ("geodeButtons", OperationKind::GeodeButtons),
+            ("menuRecolor", OperationKind::MenuRecolor),
+        ] {
+            // The key is the name of the operation, which the UI relies on.
+            assert_eq!(serde_json::to_value(&kind).expect("kind"), key);
+            assert!(
+                AppSettings::default().backs_up_before(kind.clone()),
+                "{key}"
+            );
+            let request = serde_json::json!({ "packBackupModes": { key: "off" } });
+            let request = serde_json::from_value(request).expect("request");
+            let off = apply_save_request(&AppSettings::default(), request).expect("apply save");
+            assert!(!off.backs_up_before(kind), "{key}");
+            let modes = serde_json::to_value(off.pack_backup_modes).expect("modes");
+            let modes = modes.as_object().expect("object");
+            assert_eq!(modes.len(), 9);
+            for (other, mode) in modes {
+                let expected = if other == key { "off" } else { "default" };
+                assert_eq!(mode, expected, "{key}: {other}");
+            }
+        }
     }
 
     #[test]
