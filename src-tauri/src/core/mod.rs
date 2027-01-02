@@ -29,6 +29,10 @@ pub mod mass_fx;
 // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
 #[cfg(desktop)]
 pub mod menu_maker;
+// The saved styles are on the phone too, for Mass FX and Icon FX.
+#[cfg(not(desktop))]
+#[path = "menu_maker/phone.rs"]
+pub mod menu_maker;
 pub mod menu_recolor;
 pub mod merger;
 pub mod mobile_fs;

@@ -10,9 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +18,9 @@ use serde_json::Value;
 use super::catalog::catalog;
 use super::menu_fx::EffectSlot;
 use super::settings::{LayerSettings, Setting, SymbolChoice};
+pub(super) use super::store::new_id;
+pub(crate) use super::store::write_whole;
+pub use super::store::{is_project_id, MENU_MAKER_DIR};
 use super::symbols::preset_symbols;
 use super::{now_rfc3339, Rgb};
 use crate::core::errors::AppError;
@@ -32,8 +33,6 @@ pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_GROUPS: usize = 500;
 pub const MAX_GROUP_MEMBERS: usize = 5_000;
 pub const MAX_BUTTONS: usize = 20_000;
-
-pub const MENU_MAKER_DIR: &str = "menu-maker";
 
 /// Where the art that is not generated comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,34 +153,6 @@ pub struct ProjectSummary {
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::ParseError(message.into())
-}
-
-/// A project id is a file name: lowercase letters, digits and `-`, up to 64 of them.
-pub fn is_project_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && !id.starts_with('-')
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-}
-
-/// A new id from a name: the name as a file name, and a random end so two of one name differ.
-pub(super) fn new_id(name: &str) -> String {
-    let mut slug = String::new();
-    for character in name.chars() {
-        if character.is_ascii_alphanumeric() {
-            slug.push(character.to_ascii_lowercase());
-        } else if !slug.is_empty() && !slug.ends_with('-') {
-            slug.push('-');
-        }
-        if slug.len() >= 40 {
-            break;
-        }
-    }
-    let slug = slug.trim_matches('-');
-    let slug = if slug.is_empty() { "menu" } else { slug };
-    format!("{slug}-{:08x}", rand::random::<u32>())
 }
 
 /// The look most of the game's own buttons have: a white symbol with a dark line around it. It is
@@ -384,34 +355,6 @@ fn read_limited(path: &Path) -> Result<String, AppError> {
         return Err(invalid("this project file is too large to be one"));
     }
     Ok(fs::read_to_string(path)?)
-}
-
-/// Writes `text` to `path` so that the file is the old one or the new one, never half of one.
-pub(crate) fn write_whole(path: &Path, text: &[u8]) -> Result<(), AppError> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let dir = path
-        .parent()
-        .ok_or(AppError::InvalidPath("the file has no folder"))?;
-    fs::create_dir_all(dir)?;
-    let name = path
-        .file_name()
-        .ok_or(AppError::InvalidPath("the file has no name"))?
-        .to_string_lossy();
-    let partial = dir.join(format!(
-        ".{name}.{}-{}.partial",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&partial)?;
-        file.write_all(text)?;
-        file.sync_all()?;
-        fs::rename(&partial, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
-    Ok(written?)
 }
 
 /// Saves a project under `{root}/menu-maker`. `root` is the game files folder.

@@ -7,6 +7,7 @@ type ToolTextFieldProps = {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  maxLength?: number;
 };
 
 export function ToolTextField({
@@ -16,6 +17,7 @@ export function ToolTextField({
   value,
   onChange,
   placeholder,
+  maxLength,
 }: ToolTextFieldProps) {
   return (
     <ToolField label={label} hint={hint} className={className}>
@@ -25,6 +27,7 @@ export function ToolTextField({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
+          maxLength={maxLength}
         />
       </span>
     </ToolField>

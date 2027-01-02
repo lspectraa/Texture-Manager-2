@@ -539,6 +539,9 @@ const menuMaker: WithPluralForms<AppLocaleResources["tools"]["menuMaker"], "few"
     export: "Экспортировать «{{name}}»",
     delete: "Удалить «{{name}}»",
     deleteConfirm: "Удалить",
+    sameName: "Стиль «{{name}}» уже есть.",
+    replace: "Заменить",
+    keepBoth: "Оставить оба",
   },
   groups: {
     newTitle: "Сгруппировать выделенные кнопки",

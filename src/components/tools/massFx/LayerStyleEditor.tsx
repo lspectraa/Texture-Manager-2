@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Redo2, RotateCcw, Undo2 } from "lucide-react";
+import { Library, Redo2, RotateCcw, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   addMassFxEffect,
@@ -21,6 +21,7 @@ import { useMissingPatterns } from "../../../hooks/useCustomPatterns";
 import { BlendingEditor, EffectEditor } from "./EffectEditor";
 import { EffectList, type MassFxSelection } from "./EffectList";
 import { FxPageContext, FxToolContext } from "./fxTool";
+import { SavedStylesDialog } from "./SavedStylesDialog";
 
 /** Typing in a field has its own undo; everywhere else the shortcuts undo the style. */
 export function isTextEntry(target: EventTarget | null): boolean {
@@ -71,7 +72,7 @@ type LayerStyleEditorProps = {
 };
 
 /**
- * The Layer Style dialog: undo, redo and reset, the list of effects, and the page of the selected
+ * The Layer Style dialog: undo, redo, reset and the saved styles, the list of effects, and the page of the selected
  * one. Mass FX and Icon FX both show it.
  */
 export function LayerStyleEditor({
@@ -83,6 +84,7 @@ export function LayerStyleEditor({
   const options = history.present;
   const style = options.style;
   const [selection, setSelection] = useState<MassFxSelection>(() => initialSelection(style));
+  const [stylesOpen, setStylesOpen] = useState(false);
 
   const setStyle = (next: MassFxStyle, key?: string): void =>
     onHistory({ type: "set", options: { ...options, style: next }, key });
@@ -166,6 +168,16 @@ export function LayerStyleEditor({
         <RotateCcw size={14} strokeWidth={2} aria-hidden />
         {t("massFx.resetStyle")}
       </button>
+      <button
+        type="button"
+        className={toolbarButton}
+        aria-haspopup="dialog"
+        onClick={() => setStylesOpen(true)}
+        title={t("massFx.savedStyles.openHint")}
+      >
+        <Library size={14} strokeWidth={2} aria-hidden />
+        {t("menuMaker.menuFx.styles")}
+      </button>
     </div>
   );
 
@@ -240,6 +252,17 @@ export function LayerStyleEditor({
           {editor}
         </div>
       </div>
+      {stylesOpen ? (
+        <SavedStylesDialog
+          options={options}
+          tool={tool}
+          onApply={(next) => {
+            onHistory({ type: "set", options: next, chosen: true });
+            setSelection(initialSelection(next.style));
+          }}
+          onClose={() => setStylesOpen(false)}
+        />
+      ) : null}
     </FxToolContext.Provider>
   );
 }

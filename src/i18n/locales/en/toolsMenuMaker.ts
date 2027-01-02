@@ -506,6 +506,9 @@ const menuMaker = {
     export: "Export “{{name}}”",
     delete: "Delete “{{name}}”",
     deleteConfirm: "Delete",
+    sameName: "There is already a style named “{{name}}”.",
+    replace: "Replace",
+    keepBoth: "Keep Both",
   },
   groups: {
     newTitle: "Group the Selected Buttons",

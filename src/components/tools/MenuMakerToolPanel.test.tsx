@@ -1576,6 +1576,28 @@ describe("Menu Maker: Menu FX", () => {
     expect(saved.name).toBe("Neon button");
   });
 
+  it("asks before it saves a second style of one name, and can replace the first", async () => {
+    await render();
+    await openTab("menuFx");
+    await click(button("Saved Styles…"));
+    const styles = dialog("styles");
+    await until("the saved styles", () => styles.querySelector('[data-style="style-neon"]'));
+    const name = (): HTMLInputElement => one<HTMLInputElement>('input[placeholder="Style name"]', styles);
+    await type(name(), "neon glow");
+    await click(button("Save Style", styles));
+    expect(callsOf("menu_maker_style_save")).toHaveLength(0);
+    await click(button("Keep Both", styles));
+    await until("the second style", () => all("[data-style]", styles).length === 4);
+
+    await type(name(), "Gold bevel");
+    await click(button("Save Style", styles));
+    await click(button("Replace", styles));
+    await until("the save", () => callsOf("menu_maker_style_save").length === 2);
+    expect(lastCall("menu_maker_style_save").args).toMatchObject({ id: "style-gold", name: "Gold bevel" });
+    await until("the list again", () => name().value === "");
+    expect(all("[data-style]", styles)).toHaveLength(4);
+  });
+
   it("exports a saved style to a file, and deletes one after asking", async () => {
     await render();
     await openTab("menuFx");

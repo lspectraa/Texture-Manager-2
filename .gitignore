@@ -38,10 +38,11 @@ node_modules/*
 /blob-report/
 /playwright/.cache/
 e2e/*
-# Menu Maker's specs are kept; anything else in e2e/ stays local.
+# Menu Maker's specs and the one of the saved styles are kept; anything else in e2e/ stays local.
 !e2e/menuMaker.ts
 !e2e/menu-maker.spec.ts
 !e2e/menu-maker.screenshots.spec.ts
+!e2e/saved-styles.spec.ts
 # So are Font Maker's.
 !e2e/fontMaker.ts
 !e2e/font-maker.spec.ts

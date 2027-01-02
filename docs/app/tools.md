@@ -4,7 +4,7 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 
 | Tool id | Panel | Run path | Architecture section |
 | --- | --- | --- | --- |
-| `iconEditor` | `IconEditorToolPanel.tsx` | Dedicated (`tauriIconEditor`, glow via `tauriIconGlow`, Icon FX via `tauriIconFx`, its patterns via `tauriCustomPatterns`) | [[architecture]] |
+| `iconEditor` | `IconEditorToolPanel.tsx` | Dedicated (`tauriIconEditor`, glow via `tauriIconGlow`, Icon FX via `tauriIconFx`, its patterns via `tauriCustomPatterns`, its saved styles via `tauriMenuMaker`) | [[architecture]] |
 | `glowMaker` | `GlowMakerToolPanel.tsx` | Preview dedicated; **Run** → `glowMaker` | [[architecture]] |
 | `geodeButtons` | `GeodeButtonsToolPanel.tsx` | Displayed as **Geode Sprites**. Preview dedicated; **Run** → `geodeButtons` | [[architecture]] |
 | `menuMaker` | `MenuMakerToolPanel.tsx` | Desktop only. One screen: scopes on the left, the buttons in the middle, the settings of the chosen scope on the right. Dedicated (`tauriMenuMaker`); **Generate** → `menu_maker_generate` + `menu-maker-progress` | [[architecture]] section 11 |
@@ -16,7 +16,7 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `porter` | `PorterToolPanel.tsx` | Batch **`porterSplitter`** | [[architecture]] |
 | `upscaler` | `UpscalerToolPanel.tsx` | Batch `upscaler` (desktop-only) | [[architecture]] |
 | `randomizer` | `RandomizerToolPanel.tsx` | Batch `randomizer` | [[architecture]] |
-| `massFx` | `MassFxToolPanel.tsx` | Photoshop-style layer effects on every icon sheet of a pack, for the sprite types that are switched on. Preview and the user's own patterns dedicated (`tauriMassFx`, `tauriCustomPatterns`); **Run** → `massFx` | [[architecture]] |
+| `massFx` | `MassFxToolPanel.tsx` | Photoshop-style layer effects on every icon sheet of a pack, for the sprite types that are switched on. Preview and the user's own patterns dedicated (`tauriMassFx`, `tauriCustomPatterns`), saved styles shared with Icon FX and Menu Maker (`tauriMenuMaker`); **Run** → `massFx` | [[architecture]] |
 | `convertToNewVersion` | `ConvertToNewVersionToolPanel.tsx` | Displayed as **Converter**. Batch `convertToNewVersion` (desktop-only) | [[architecture]] |
 | `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress` | [[architecture]] |
 

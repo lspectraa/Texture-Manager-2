@@ -42,8 +42,8 @@ export type MobileSheetProps = {
 
 const SHEET_EXIT_MS = 320;
 
-/** The colour picker's sheet opens over this one and has to be closed first. */
-const COVERING_SHEET_SELECTOR = ".tm-cp-sheet-root";
+/** The colour picker's sheet and a window over everything open over this one and are closed first. */
+const COVERING_SHEET_SELECTOR = ".tm-cp-sheet-root, .tm-mm-backdrop.is-over-all";
 
 /**
  * Android bottom sheet (mock `.sheet`, SPEC §5.5): scrim, 24px top radius, glass,

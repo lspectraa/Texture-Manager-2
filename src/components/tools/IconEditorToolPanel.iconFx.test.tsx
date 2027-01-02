@@ -791,6 +791,60 @@ describe("Icon FX in the Icon Editor", () => {
     expect(onStage("player_09_001.png").png).toBe(styled(["W##W"], 7));
   });
 
+  describe("saved styles", () => {
+    /** A style as Menu Maker saved it. */
+    const NEON = {
+      format: "tm2-menu-fx-style",
+      schema: 1,
+      id: "neon-1",
+      name: "Neon",
+      style: {
+        ...defaultMassFxOptions().style,
+        effects: [{ ...defaultMassFxEffect("stroke"), size: 9 }],
+      },
+      createdAt: "",
+      updatedAt: "",
+    };
+    beforeEach(() => {
+      const others = mocks.invoke.getMockImplementation()!;
+      mocks.invoke.mockImplementation((command: string, args: unknown) =>
+        command === "menu_maker_styles_list" ? Promise.resolve([NEON]) : others(command, args ?? {}),
+      );
+    });
+
+    it("puts the one that is chosen on the icon, as one step, and keeps it as the last style", async () => {
+      await openWithStroke();
+      await click("Saved Styles…");
+      await pause();
+      // The list alone changes nothing.
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+      await click("Apply");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 9));
+      expect(keptSize()).toBe(9);
+      expect(window.localStorage.getItem(MASS_FX_STORAGE_KEY)).toBeNull();
+
+      await press(window, { key: "z", ctrlKey: true });
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 3));
+    });
+
+    it("puts a style on the icon that was there already but switched off", async () => {
+      await openWithStroke();
+      await setStrokeSize(9);
+      await pause();
+      await toggle(ON_ICON);
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(bare(SPRITE));
+      await click("Saved Styles…");
+      await pause();
+      await click("Apply");
+      await pause();
+      expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 9));
+      expect(checkbox(ON_ICON).checked).toBe(true);
+    });
+  });
+
   it("remembers its style apart from the one of Mass FX", async () => {
     await openWithStroke();
     expect(window.localStorage.getItem(MASS_FX_STORAGE_KEY)).toBeNull();
@@ -1437,5 +1491,18 @@ describe("Icon FX on Android", () => {
     await pause();
     await answers[0]();
     expect(onStage(PRIMARY).png).toBe(styled(SPRITE, 6));
+  });
+
+  it("closes the saved styles with Escape, and not the sheet below them", async () => {
+    await click("Export");
+    await openSheet(ICON);
+    await click("Icon FX");
+    await click("Saved Styles…");
+    await pause();
+    const styles = (): Element | null => document.querySelector('[data-menu-maker-dialog="styles"]');
+    await press(styles()!, { key: "Escape" });
+    await pause();
+    expect(styles()).toBeNull();
+    expect(document.querySelector(".tm-icon-editor-sheet-fx.is-open")).not.toBeNull();
   });
 });
