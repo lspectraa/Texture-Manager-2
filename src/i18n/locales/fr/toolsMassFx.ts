@@ -35,7 +35,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   removeEffect: "Supprimer l’effet sélectionné",
   moveUp: "Monter l’effet sélectionné",
   moveDown: "Descendre l’effet sélectionné",
-  toolbarAria: "Historique du style",
+  toolbarAria: "Actions du style",
   undo: "Annuler",
   undoHint: "Annuler la dernière modification",
   undoShortcut: "Ctrl+Z",
@@ -45,6 +45,20 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyle: "Réinitialiser le style",
   resetStyleHint:
     "Supprime tous les effets et rétablit la fusion par défaut. Annuler restaure le style.",
+  savedStyles: {
+    openHint: "Enregistrez ce style sous un nom ou appliquez un style enregistré.",
+    subtitle: "Mass FX, Icon FX et Menu Maker partagent ces styles.",
+    subtitlePhone: "Mass FX et Icon FX partagent ces styles.",
+    saveLabel: "Enregistrer ce style sous",
+    saveHint:
+      "Enregistre les effets, les options de fusion et l’éclairage global. Appliquer un style ne change aucun autre réglage.",
+    saveEmpty: "Activez un effet pour enregistrer un style.",
+    empty: "Aucun style enregistré pour l’instant.",
+    apply: "Appliquer",
+    lowered:
+      "Icon FX va jusqu’à {{max}} px : les valeurs plus grandes sont réduites sur l’icône. Le style enregistré ne change pas.",
+    appOnly: "Les styles enregistrés nécessitent l’application de bureau ou Android.",
+  },
   resetToDefault: "Rétablir les paramètres par défaut",
   statEffects: "Effets actifs",
   packOptions: "Options du pack",

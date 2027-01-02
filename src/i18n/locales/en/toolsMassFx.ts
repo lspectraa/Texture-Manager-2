@@ -33,7 +33,7 @@ const massFx = {
   removeEffect: "Delete the selected effect",
   moveUp: "Move the selected effect up",
   moveDown: "Move the selected effect down",
-  toolbarAria: "Style history",
+  toolbarAria: "Style actions",
   undo: "Undo",
   undoHint: "Undo the last change",
   undoShortcut: "Ctrl+Z",
@@ -43,6 +43,20 @@ const massFx = {
   resetStyle: "Reset style",
   resetStyleHint:
     "Remove every effect and go back to the default blending. Undo brings the style back.",
+  savedStyles: {
+    openHint: "Save this style under a name, or apply one you saved.",
+    subtitle: "Mass FX, Icon FX and Menu Maker share these styles.",
+    subtitlePhone: "Mass FX and Icon FX share these styles.",
+    saveLabel: "Save this style as",
+    saveHint:
+      "Saves the effects, the blending options and the global light. Applying a style leaves all other settings as they are.",
+    saveEmpty: "Switch on an effect to save a style.",
+    empty: "No saved styles yet.",
+    apply: "Apply",
+    lowered:
+      "Icon FX allows up to {{max}} px, so larger values are lowered on the icon. The saved style does not change.",
+    appOnly: "Saved styles need the desktop or Android app.",
+  },
   resetToDefault: "Reset to Default",
   statEffects: "Effects on",
   packOptions: "Pack Options",

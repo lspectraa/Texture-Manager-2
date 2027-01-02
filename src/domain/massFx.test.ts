@@ -30,9 +30,11 @@ import {
   massFxGradientCss,
   massFxHexToRgb,
   massFxHistoryReducer,
+  massFxOptionsWithStyle,
   massFxPatternInUse,
   massFxRgbToHex,
   massFxStyleDoesSomething,
+  massFxStyleFits,
   maxMassFxInstances,
   moveMassFxEffect,
   removeMassFxEffect,
@@ -558,6 +560,40 @@ describe("Icon FX options", () => {
     expect(defaultIconFxOptions()).toEqual({ ...defaultMassFxOptions(), scaleWithQuality: false });
     const all = { ...defaultMassFxOptions(), style: styleWith(...MASS_FX_EFFECT_ORDER) };
     expect(fitIconFxOptions(all).style).toEqual(all.style);
+  });
+});
+
+describe("options with a saved style", () => {
+  const wide: MassFxStyle = {
+    ...styleWith("stroke"),
+    globalLight: { angle: 120, altitude: 45 },
+    effects: [{ ...defaultMassFxEffect("stroke"), size: 200 }],
+  };
+
+  it("take the whole style and keep what is not part of one", () => {
+    const options: MassFxOptions = {
+      style: styleWith("satin", "dropShadow"),
+      scaleWithQuality: true,
+      pixelArt: "on",
+      spriteTypes: { primary: false, secondary: true, extra: false, glow: true },
+    };
+    const before = JSON.stringify([options, wide]);
+    const next = massFxOptionsWithStyle(options, wide, "massFx");
+    expect(next).toEqual({ ...options, style: wide });
+    expect(massFxOptionsWithStyle(options, wide, "iconFx")).toEqual({
+      ...options,
+      scaleWithQuality: false,
+      style: { ...wide, effects: [{ ...wide.effects[0], size: 50 }] },
+    });
+    // Neither is changed, and the options share nothing with the saved style.
+    expect(JSON.stringify([options, wide])).toBe(before);
+    expect(next.style.effects[0]).not.toBe(wide.effects[0]);
+  });
+
+  it("tell which styles a tool takes as they are", () => {
+    expect(massFxStyleFits(wide, "massFx")).toBe(true);
+    expect(massFxStyleFits(wide, "iconFx")).toBe(false);
+    expect(massFxStyleFits(styleWith(...MASS_FX_EFFECT_ORDER), "iconFx")).toBe(true);
   });
 });
 
