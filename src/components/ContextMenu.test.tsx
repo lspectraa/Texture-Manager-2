@@ -286,6 +286,26 @@ describe("ContextMenu", () => {
     expect(menus()).toHaveLength(1);
   });
 
+  it("moves into a submenu that hovering has already opened", async () => {
+    vi.useFakeTimers();
+    await open({ byKeyboard: false });
+    for (const key of ["ArrowRight", "Enter", " "]) {
+      // From another item, as the mouse has to leave an item before it opens the submenu again.
+      await hover("Delete", 0);
+      await hover("Send to", 300);
+      expect(menus()).toHaveLength(2);
+      expect(focused()).toBe("Send to");
+      await press(key);
+      expect(focused(), `after "${key}"`).toBe("Glow");
+      await press("ArrowDown");
+      expect(focused()).toBe("Merger");
+      await press("ArrowLeft");
+      expect(menus()).toHaveLength(1);
+      expect(focused()).toBe("Send to");
+    }
+    expect(chosen).toEqual([]);
+  });
+
   it("shows the submenu in place of the menu on a phone", async () => {
     await open({ byKeyboard: false, drillIn: true });
     await act(async () => {

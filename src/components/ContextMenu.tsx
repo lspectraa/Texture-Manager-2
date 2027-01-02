@@ -184,13 +184,27 @@ export function ContextMenu({
     [anchor.opener, clearHoverTimer, onClose],
   );
 
+  const focusSubmenu = useCallback((): void => {
+    const submenu = submenuRef.current ?? rootRef.current;
+    if (submenu) {
+      focusItem(enabledItems(submenu).find((item) => item.dataset.back === undefined));
+    }
+  }, []);
+
   const openSubmenu = useCallback(
     (itemKey: string, moveFocusInside: boolean): void => {
       clearHoverTimer();
+      if (itemKey === openKey) {
+        // Hovering has opened it already, so there is no render that could move the focus.
+        if (moveFocusInside) {
+          focusSubmenu();
+        }
+        return;
+      }
       focusNextRef.current = moveFocusInside ? "submenu" : null;
       setOpenKey(itemKey);
     },
-    [clearHoverTimer],
+    [clearHoverTimer, focusSubmenu, openKey],
   );
 
   const closeSubmenu = useCallback((): void => {
@@ -245,12 +259,11 @@ export function ContextMenu({
       return;
     }
     if (wanted === "submenu") {
-      const submenu = submenuRef.current ?? root;
-      focusItem(enabledItems(submenu).find((item) => item.dataset.back === undefined));
+      focusSubmenu();
     } else {
       focusItem(enabledItems(root).find((item) => item.dataset.itemKey === wanted.itemKey));
     }
-  }, [openKey]);
+  }, [focusSubmenu, openKey]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
