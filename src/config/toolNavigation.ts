@@ -13,6 +13,7 @@ import {
   Shuffle,
   Palette,
   Sparkles,
+  Type,
   Wand2,
   WandSparkles,
   Wind,
@@ -30,6 +31,7 @@ export type AppToolId =
   | "geodeButtons"
   | "menuRecolor"
   | "menuMaker"
+  | "fontMaker"
   | "texturePackInstaller"
   | "particleEditor"
   | "upscaler";
@@ -98,6 +100,13 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         shortLabel: "tools.menuMaker.shortLabel",
         description: "tools.menuMaker.description",
         icon: LayoutGrid,
+      },
+      {
+        id: "fontMaker",
+        label: "tools.fontMaker.label",
+        shortLabel: "tools.fontMaker.shortLabel",
+        description: "tools.fontMaker.description",
+        icon: Type,
       },
       {
         id: "particleEditor",
@@ -220,11 +229,13 @@ export function isUpcomingTool(toolId: AppToolId): boolean {
  * - `upscaler`: desktop Vulkan sidecars
  * - `convertToNewVersion`: needs Geometry Dash `Resources` (not accessible on Android)
  * - `menuMaker`: its engine (SVG and text drawing, system fonts) is not compiled for Android
+ * - `fontMaker`: it draws with the fonts installed on a computer, through that same engine
  */
 const DESKTOP_ONLY_TOOLS: ReadonlySet<AppToolId> = new Set([
   "upscaler",
   "convertToNewVersion",
   "menuMaker",
+  "fontMaker",
 ]);
 
 export function isDesktopOnlyTool(toolId: AppToolId): boolean {

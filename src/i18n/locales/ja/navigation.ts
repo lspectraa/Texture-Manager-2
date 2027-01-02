@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "テンプレートとシンボルからメニューのボタンを作成します。",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "コンピューターにあるフォントから Geometry Dash のフォントファイルを作成します。",
+    },
     particleEditor: {
       label: "パーティクルエディター",
       shortLabel: "パーティクル",

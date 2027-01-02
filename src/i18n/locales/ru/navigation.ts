@@ -84,6 +84,11 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Menu Maker",
       description: "Создавайте кнопки меню из своих шаблонов и символов.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Создавайте файлы шрифтов Geometry Dash из любого шрифта на вашем компьютере.",
+    },
     particleEditor: {
       label: "Редактор частиц",
       shortLabel: "Частицы",

@@ -122,6 +122,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "Make menu buttons from your templates and symbols.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Make Geometry Dash font files from any font on your computer.",
+    },
     particleEditor: {
       label: "Particle Editor",
       shortLabel: "Particles",

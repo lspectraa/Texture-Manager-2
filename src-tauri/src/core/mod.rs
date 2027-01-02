@@ -24,6 +24,9 @@ mod image_decode_tests;
 pub mod image_editors;
 pub mod image_finish;
 pub mod image_io;
+// ADR-004: Font Maker's engine draws with the same desktop-only crates as Menu Maker's. See docs/adrs/004-menu-maker-desktop-only-engine.md
+#[cfg(desktop)]
+pub mod font_maker;
 pub mod mass_fx;
 // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
 #[cfg(desktop)]

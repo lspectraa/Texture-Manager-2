@@ -39,7 +39,8 @@ pub(super) fn new_id(name: &str) -> String {
 }
 
 /// Writes `text` to `path` so that the file is the old one or the new one, never half of one.
-pub(super) fn write_whole(path: &Path, text: &[u8]) -> Result<(), AppError> {
+/// Font Maker writes its config files and its fonts the same way.
+pub(crate) fn write_whole(path: &Path, text: &[u8]) -> Result<(), AppError> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path
         .parent()

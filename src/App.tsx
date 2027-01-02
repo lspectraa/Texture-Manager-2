@@ -31,6 +31,7 @@ import "./styles/tool-page-batch.css";
 import "./styles/tool-page-mass-fx.css";
 import "./styles/tool-page-geode-recolor.css";
 import "./styles/tool-page-menu-maker.css";
+import "./styles/tool-page-font-maker.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
@@ -77,6 +78,7 @@ import {
   GlowMakerToolPanel,
   IconEditorToolPanel,
   MassFxToolPanel,
+  FontMakerToolPanel,
   MenuMakerToolPanel,
   MenuRecolorToolPanel,
   PackInstallerMetadataSidebar,
@@ -90,6 +92,8 @@ import {
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
 import { useMassFxHistory } from "./hooks/useMassFxHistory";
+import { useFontMakerLeaveGuard } from "./hooks/useFontMakerLeaveGuard";
+import { useFontMakerSession } from "./hooks/useFontMakerSession";
 import { usePackBackupModes } from "./hooks/usePackBackupModes";
 import { useMenuMakerLeaveGuard } from "./hooks/useMenuMakerLeaveGuard";
 import { useMenuMakerSession } from "./hooks/useMenuMakerSession";
@@ -117,6 +121,7 @@ import { toolChromeMeta, type ChromePageId } from "./components/tools/chrome/too
 import { OnboardingFlow } from "./components/OnboardingFlow";
 import { AppUpdateBanner } from "./components/AppUpdateBanner";
 import { MenuMakerLeavePrompt } from "./components/tools/menuMaker/UnsavedChanges";
+import { FontMakerConfigPill, FontMakerLeavePrompt } from "./components/tools/fontMaker/AppParts";
 import { AndroidGeodeAccessBanner } from "./components/tools/AndroidGeodeAccessBanner";
 import {
   allAppBackgroundOptions,
@@ -347,7 +352,16 @@ function App({ initialSettings }: AppProps) {
   const [massFxOutputDir, setMassFxOutputDir] = useState("");
   const [massFxHistory, dispatchMassFx] = useMassFxHistory();
   const menuMakerSession = useMenuMakerSession();
-  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession);
+  const fontMakerSession = useFontMakerSession();
+  const fontMakerGuard = useFontMakerLeaveGuard(fontMakerSession);
+  const confirmFontMakerClose = fontMakerGuard.confirmLeave;
+  // The app keeps Font Maker's session too: the window is held open for it, and it is asked
+  // about after Menu Maker's own question.
+  const fontMakerWork = useMemo(
+    () => ({ unsaved: fontMakerGuard.unsaved, confirmLeave: () => confirmFontMakerClose("close") }),
+    [fontMakerGuard.unsaved, confirmFontMakerClose],
+  );
+  const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession, undefined, fontMakerWork);
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -1176,9 +1190,17 @@ function App({ initialSettings }: AppProps) {
   const isGeodeButtons = selectedTool === "geodeButtons";
   // Menu Maker is a workspace of its own: no batch run, no report rail (ADR-003).
   const isMenuMaker = selectedTool === "menuMaker";
+  // So is Font Maker: it generates through its own commands and reports in its own window.
+  const isFontMaker = selectedTool === "fontMaker";
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
-    !isIconEditor && !isParticleEditor && !isMenuMaker && !isHome && !isSettings && !isAbout;
+    !isIconEditor &&
+    !isParticleEditor &&
+    !isMenuMaker &&
+    !isFontMaker &&
+    !isHome &&
+    !isSettings &&
+    !isAbout;
   // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
   const showRunAction = isToolPanel && !isPackInstaller;
   const showOperationAndReport =
@@ -1187,6 +1209,7 @@ function App({ initialSettings }: AppProps) {
     !isHome &&
     !isGeodeButtons &&
     !isMenuMaker &&
+    !isFontMaker &&
     !isSettings &&
     !isAbout &&
     !isPackInstaller;
@@ -1631,6 +1654,8 @@ function App({ initialSettings }: AppProps) {
             geometryDashFound={appSettings.geometryDashFound}
           />
         );
+      case "fontMaker":
+        return <FontMakerToolPanel session={fontMakerSession} guard={fontMakerGuard} />;
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -1712,7 +1737,10 @@ function App({ initialSettings }: AppProps) {
       <AppUpdateBanner
         update={availableUpdate}
         operationRunning={isRunning}
-        confirmInstall={menuMakerGuard.confirmLeave}
+        confirmInstall={() =>
+          // An update restarts the app: both tools are asked, each only when it has changes.
+          menuMakerGuard.confirmLeave().then((goOn) => (goOn ? fontMakerGuard.confirmLeave("close") : false))
+        }
         onDismiss={() => setUpdateBannerDismissed(true)}
       />
     ) : null;
@@ -2017,7 +2045,12 @@ function App({ initialSettings }: AppProps) {
   const chromePage: ChromePageId | null = isHome ? null : (selectedTool as ChromePageId);
   const chromeAccent = chromePage ? toolChromeMeta(chromePage).accent : "sky";
   const pcWorkspace =
-    isIconEditor || isParticleEditor || isGeodeButtons || isMenuMaker || selectedTool === "menuRecolor";
+    isIconEditor ||
+    isParticleEditor ||
+    isGeodeButtons ||
+    isMenuMaker ||
+    isFontMaker ||
+    selectedTool === "menuRecolor";
   // Plain value (computed after the early returns, so no hook here).
   const lastRunSummary =
     report && reportTool === selectedTool
@@ -2045,7 +2078,15 @@ function App({ initialSettings }: AppProps) {
             : ({ "--tm-tool-rail-width": `${activeRailPanel.width}px` } as CSSProperties)
         }
       >
-        <ToolTop page={chromePage} onHome={() => navigateTool("home")} />
+        <ToolTop
+          page={chromePage}
+          onHome={() => navigateTool("home")}
+          aside={
+            isFontMaker && fontMakerSession.history.present && fontMakerSession.info ? (
+              <FontMakerConfigPill session={fontMakerSession} />
+            ) : undefined
+          }
+        />
         <ToolEmblem page={chromePage} />
         <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{withPackBackup(toolPanel)}</div>
         {showRightRail ? (
@@ -2245,6 +2286,7 @@ function App({ initialSettings }: AppProps) {
         onClose={() => setIsCopyrightOpen(false)}
       />
       <MenuMakerLeavePrompt guard={menuMakerGuard} />
+      <FontMakerLeavePrompt session={fontMakerSession} guard={fontMakerGuard} />
     </main>
     </ToolRailSlotContext.Provider>
     </ToolLastRunContext.Provider>

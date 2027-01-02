@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { PathWave } from "../../path/PathWave";
 import { TOOL_HOME_ICON_MARKUP } from "./toolArt";
@@ -6,6 +7,11 @@ import { toolChromeMeta, type ChromePageId } from "./toolChromeMeta";
 type ToolTopProps = {
   page: ChromePageId;
   onHome: () => void;
+  /**
+   * Shown at the right in place of the one-line description: what the page has open (Font
+   * Maker's config file). Left out, the description is shown as for every other page.
+   */
+  aside?: ReactNode;
 };
 
 /**
@@ -13,7 +19,7 @@ type ToolTopProps = {
  * crescent cap, 44px Home pill, mono kicker, Figtree italic title with a bounded
  * wave, one-line description, tick rail on the top rim and a diamond on the right.
  */
-export function ToolTop({ page, onHome }: ToolTopProps) {
+export function ToolTop({ page, onHome, aside }: ToolTopProps) {
   const { t } = useTranslation("navigation");
   const meta = toolChromeMeta(page);
   return (
@@ -36,7 +42,7 @@ export function ToolTop({ page, onHome }: ToolTopProps) {
           <PathWave />
         </h2>
       </div>
-      <p className="tm-tool-top-desc">{t(meta.descriptionKey)}</p>
+      {aside ?? <p className="tm-tool-top-desc">{t(meta.descriptionKey)}</p>}
     </header>
   );
 }

@@ -209,7 +209,7 @@ describe("saved styles in Mass FX", () => {
     await show(<MassFxSession />);
     expect(called("menu_maker_styles_list")).toHaveLength(0);
     await openStyles();
-    expect(dialog()?.textContent).toContain("Mass FX, Icon FX and Menu Maker share these styles.");
+    expect(dialog()?.textContent).toContain("Mass FX, Icon FX, Menu Maker and Font Maker share these styles.");
     expect(names()).toEqual(["Gold bevel", "Neon outline"]);
     expect(row("Neon outline").textContent).toContain("Stroke, Outer Glow");
   });

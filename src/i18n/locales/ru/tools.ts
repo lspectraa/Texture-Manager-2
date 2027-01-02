@@ -1,6 +1,7 @@
 import type { AppLocaleResources } from "../../types";
 
 import massFx from "./toolsMassFx";
+import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
 
 const tools: AppLocaleResources["tools"] = {
@@ -764,6 +765,7 @@ const tools: AppLocaleResources["tools"] = {
   },
   massFx,
   menuMaker,
+  fontMaker,
 };
 
 export default tools;

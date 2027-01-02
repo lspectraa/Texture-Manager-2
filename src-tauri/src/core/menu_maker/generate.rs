@@ -180,7 +180,7 @@ struct SheetOutcome {
 }
 
 /// `path` with every part that exists resolved, so two spellings of one folder compare equal.
-fn real_path(path: &Path) -> PathBuf {
+pub(crate) fn real_path(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
     loop {
@@ -197,17 +197,17 @@ fn real_path(path: &Path) -> PathBuf {
     }
 }
 
-fn overlaps(a: &Path, b: &Path) -> bool {
+pub(crate) fn overlaps(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
 /// A path in the pack as it is written in a file, on every system.
-fn with_slashes(path: &Path) -> String {
+pub(crate) fn with_slashes(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
 /// A folder name from a date: `20261231-190400`.
-fn stamp(rfc3339: &str) -> String {
+pub(crate) fn stamp(rfc3339: &str) -> String {
     rfc3339
         .chars()
         .filter(char::is_ascii_digit)

@@ -121,6 +121,11 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Menu Maker",
       description: "Tạo nút menu từ mẫu và ký hiệu của bạn.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Tạo tệp phông chữ Geometry Dash từ bất kỳ phông chữ nào trên máy tính của bạn.",
+    },
     particleEditor: {
       label: "Chỉnh sửa hạt",
       shortLabel: "Hạt",

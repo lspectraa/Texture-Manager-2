@@ -44,7 +44,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyleHint: "移除所有效果并恢复默认混合。撤销可找回样式。",
   savedStyles: {
     openHint: "为此样式命名并保存，或应用已保存的样式。",
-    subtitle: "Mass FX、Icon FX 和 Menu Maker 共用这些样式。",
+    subtitle: "Mass FX、Icon FX、Menu Maker 和 Font Maker 共用这些样式。",
     subtitlePhone: "Mass FX 和 Icon FX 共用这些样式。",
     saveLabel: "将此样式保存为",
     saveHint: "保存效果、混合选项和全局光。应用样式时，其他设置保持不变。",

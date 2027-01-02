@@ -60,6 +60,8 @@ pub struct FontFamily {
 
 /// The installed fonts.
 pub struct Fonts {
+    /// The fonts themselves. Font Maker picks one face out of them.
+    database: Arc<Database>,
     resolver: FontdbResolver,
     families: Vec<FontFamily>,
     /// Every name a face answers to, in lowercase.
@@ -110,8 +112,10 @@ impl Fonts {
             .map(|name| name.to_string())
             .or_else(|| families.first().map(|family| family.name.clone()));
         let database = Arc::new(database);
+        let shared = Arc::clone(&database);
         Self {
-            resolver: FontdbResolver::new(move || database),
+            database,
+            resolver: FontdbResolver::new(move || shared),
             families,
             names,
             default_family,
@@ -121,6 +125,11 @@ impl Fonts {
     /// The families, by name.
     pub fn families(&self) -> &[FontFamily] {
         &self.families
+    }
+
+    /// Every face of every font, as `fontdb` read them.
+    pub fn database(&self) -> &Database {
+        &self.database
     }
 
     pub fn is_installed(&self, family: &str) -> bool {

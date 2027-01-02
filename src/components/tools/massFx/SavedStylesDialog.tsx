@@ -22,14 +22,25 @@ type SavedStylesDialogProps = {
   /** The options with a saved style in them, as the tool can use it. */
   onApply: (options: MassFxOptions) => void;
   onClose: () => void;
+  /** What the window says under its title, when the tool has more to say than who shares the styles. */
+  subtitle?: string;
+  /** The color of the tool that shows the window, when it is not the one of `tool`. */
+  accent?: "cyan" | "amber";
 };
 
 /**
- * The saved styles in Mass FX and Icon FX: the library of Menu Maker, so a style that is saved in
- * one of the three is there in the others. A style is the effects, the blending options and the
- * global light; the other options of a tool stay as they are when one is applied.
+ * The saved styles in Mass FX, Icon FX and Font Maker: the library of Menu Maker, so a style that
+ * is saved in one of the four is there in the others. A style is the effects, the blending options
+ * and the global light; the other options of a tool stay as they are when one is applied.
  */
-export function SavedStylesDialog({ options, tool, onApply, onClose }: SavedStylesDialogProps) {
+export function SavedStylesDialog({
+  options,
+  tool,
+  onApply,
+  onClose,
+  subtitle,
+  accent = tool === "massFx" ? "amber" : "cyan",
+}: SavedStylesDialogProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const [notice, setNotice] = useState<{ isError: boolean; text: string } | null>(null);
   const mobile = isMobileShell();
@@ -61,9 +72,11 @@ export function SavedStylesDialog({ options, tool, onApply, onClose }: SavedStyl
     <MenuMakerDialog
       name="styles"
       title={t("menuMaker.styles.title")}
-      // Menu Maker is not on the phone.
-      subtitle={t(mobile ? "massFx.savedStyles.subtitlePhone" : "massFx.savedStyles.subtitle")}
-      accent={tool === "massFx" ? "amber" : "cyan"}
+      // Menu Maker and Font Maker are not on the phone.
+      subtitle={
+        subtitle ?? t(mobile ? "massFx.savedStyles.subtitlePhone" : "massFx.savedStyles.subtitle")
+      }
+      accent={accent}
       onClose={close}
       overAll
     >
