@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
@@ -53,6 +61,11 @@ import {
   runOperation,
 } from "./services/tauriOperations";
 import { MergerToolPanel } from "./components/tools/MergerToolPanel";
+import {
+  ToolPackBackupContext,
+  ToolPackBackupField,
+  type ToolPackBackup,
+} from "./components/tools/ToolPackBackupField";
 import { PorterToolPanel } from "./components/tools/PorterToolPanel";
 import { UpscalerToolPanel } from "./components/tools/UpscalerToolPanel";
 import { SplitterToolPanel } from "./components/tools/SplitterToolPanel";
@@ -77,6 +90,7 @@ import {
   type OperationOverlayState,
 } from "./components/OperationProgressOverlay";
 import { useMassFxHistory } from "./hooks/useMassFxHistory";
+import { usePackBackupModes } from "./hooks/usePackBackupModes";
 import { useMenuMakerLeaveGuard } from "./hooks/useMenuMakerLeaveGuard";
 import { useMenuMakerSession } from "./hooks/useMenuMakerSession";
 import { useShellPanelTransition } from "./hooks/useShellPanelTransition";
@@ -110,6 +124,7 @@ import {
   DEFAULT_APP_BACKGROUND_OPACITY,
 } from "./config/appBackground";
 import { APP_VERSION } from "./config/appMeta";
+import { PACK_TOOLS } from "./config/packTools";
 import {
   isUpcomingTool,
   isDesktopOnlyTool,
@@ -348,6 +363,26 @@ function App({ initialSettings }: AppProps) {
   const [menuRecolorOptions, setMenuRecolorOptions] = useState<MenuRecolorOptions>(
     defaultMenuRecolorOptions,
   );
+  /** The folder fields of every tool that the library can send a pack to. */
+  const packToolFolders: Partial<
+    Record<AppToolId, { setInput: (dir: string) => void; setOutput: (dir: string) => void }>
+  > = {
+    splitter: { setInput: setSplitterInputDir, setOutput: setSplitterOutputDir },
+    porter: { setInput: setPorterInputDir, setOutput: setPorterOutputDir },
+    upscaler: { setInput: setUpscalerInputDir, setOutput: setUpscalerOutputDir },
+    merger: { setInput: setMergerInputDir, setOutput: setMergerOutputDir },
+    convertToNewVersion: { setInput: setConvertInputDir, setOutput: setConvertOutputDir },
+    randomizer: { setInput: setRandomizerInputDir, setOutput: setRandomizerOutputDir },
+    massFx: { setInput: setMassFxInputDir, setOutput: setMassFxOutputDir },
+    glowMaker: { setInput: setGlowInputDir, setOutput: setGlowOutputDir },
+    geodeButtons: { setInput: setGeodeButtonsInputDir, setOutput: setGeodeButtonsOutputDir },
+    menuRecolor: { setInput: setMenuRecolorInputDir, setOutput: setMenuRecolorOutputDir },
+  };
+  /**
+   * The pack that the library sent to each tool last. Two tools start with the game's own sheets
+   * every time they open, except while their input is this pack.
+   */
+  const [sentPackDirs, setSentPackDirs] = useState<Partial<Record<AppToolId, string>>>({});
   const [geodeButtonsOptions, setGeodeButtonsOptions] = useState<GeodeButtonsOptions>(() => ({
     sheetStem: "BlankSheet-uhd",
     templates: {
@@ -721,6 +756,28 @@ function App({ initialSettings }: AppProps) {
   }, [settingsHydrated, needsOnboarding, runUpdateCheck]);
 
   // ADR-003: batch run_operation vs dedicated invokes. See docs/adrs/003-batch-vs-dedicated-invokes.md
+  // Only the backup fields: `applySettingsView` also puts the sheet counts of the tools back to
+  // the general setting, which would undo what was typed on this page.
+  const onToolBackupSaved = useCallback((view: AppSettingsView): void => {
+    setAppSettings((prev) => ({
+      ...prev,
+      backupBeforePackChanges: view.backupBeforePackChanges,
+      packBackupModes: view.packBackupModes,
+    }));
+  }, []);
+  const onToolBackupError = useCallback(
+    (error: unknown): void => {
+      const reason = error instanceof Error ? error.message : String(error);
+      setRunError(t("settings:saveFailed", { error: redactAbsolutePathsInText(reason) }));
+    },
+    [t],
+  );
+  const toolPackBackupModes = usePackBackupModes(
+    appSettings.packBackupModes,
+    onToolBackupSaved,
+    onToolBackupError,
+  );
+
   const executeSelectedOperation = async (): Promise<void> => {
     setRunError(null);
     setReport(null);
@@ -929,6 +986,9 @@ function App({ initialSettings }: AppProps) {
       setIsRunning(true);
       setOverlayState("working");
       progressFeed.start();
+      // The engine reads the backup choice from the settings file. When the last one could not be
+      // saved, the tool does not run: it might change a pack without the wanted backup.
+      await toolPackBackupModes.saved();
       const operationReport = await runOperation(request, (progress) => {
         progressFeed.push(progress);
       });
@@ -1046,7 +1106,8 @@ function App({ initialSettings }: AppProps) {
     mobileNav.navigate(tool);
   };
 
-  const navigateTool = (tool: PrimaryTool): void => {
+  /** `beforeOpen` runs only when the tool really opens. */
+  const navigateTool = (tool: PrimaryTool, beforeOpen?: () => void): void => {
     if (tool !== "home" && tool !== "settings" && tool !== "about") {
       // ADR-001: desktop-only Upscaler and Convert. See docs/adrs/001-desktop-only-tools.md
       if (isUpcomingTool(tool) || (mobileShell && isDesktopOnlyTool(tool))) {
@@ -1058,12 +1119,30 @@ function App({ initialSettings }: AppProps) {
       // edited is not, and the keyboard reaches the dock under the library's window.
       void menuMakerGuard.confirmLeave({ keepsMenu: true }).then((goOn) => {
         if (goOn) {
+          beforeOpen?.();
           openTool(tool);
         }
       });
       return;
     }
+    beforeOpen?.();
     openTool(tool);
+  };
+
+  /** "Send to tool" in the library: the pack is what the tool reads and where it writes. */
+  const sendPackToTool = (tool: AppToolId, packDir: string): void => {
+    const folders = packToolFolders[tool];
+    if (!folders) {
+      return;
+    }
+    navigateTool(tool, () => {
+      folders.setInput(packDir);
+      folders.setOutput(packDir);
+      setSentPackDirs((current) => ({ ...current, [tool]: packDir }));
+      // The last run was with other folders.
+      setRunError(null);
+      setReport(null);
+    });
   };
 
   const reportState: "running" | "error" | "warning" | "success" | "idle" = isRunning
@@ -1162,6 +1241,22 @@ function App({ initialSettings }: AppProps) {
     }),
     [appSettings.appBackground, appSettings.appBackgroundOpacity, shellBackgroundOptions],
   );
+
+  const isSentPack = (tool: AppToolId, inputDir: string): boolean =>
+    inputDir !== "" && sentPackDirs[tool] === inputDir;
+
+  const openPackTool = PACK_TOOLS.find(({ id }) => id === selectedTool);
+  const toolPackBackup: ToolPackBackup | null = openPackTool
+    ? {
+        tool: openPackTool.backup,
+        settings: {
+          backupBeforePackChanges: appSettings.backupBeforePackChanges,
+          packBackupModes: toolPackBackupModes.modes,
+        },
+        disabled: isRunning,
+        onChange: toolPackBackupModes.change,
+      }
+    : null;
 
   const toolPanel = (() => {
     switch (selectedTool) {
@@ -1511,6 +1606,7 @@ function App({ initialSettings }: AppProps) {
             pickFolder={pickFolder}
             geometryDashFound={appSettings.geometryDashFound}
             onAppSettingsUpdated={applySettingsView}
+            keepInputDir={isSentPack("geodeButtons", geodeButtonsInputDir)}
           />
         );
       case "menuRecolor":
@@ -1524,6 +1620,7 @@ function App({ initialSettings }: AppProps) {
             onOptionsChange={setMenuRecolorOptions}
             pickFolder={pickFolder}
             geometryDashFound={appSettings.geometryDashFound}
+            keepInputDir={isSentPack("menuRecolor", menuRecolorInputDir)}
           />
         );
       case "menuMaker":
@@ -1543,6 +1640,7 @@ function App({ initialSettings }: AppProps) {
             onBridgeChange={setPackInstallerBridge}
             packBackupSettings={appSettings}
             onAppSettingsUpdated={applySettingsView}
+            onSendToTool={sendPackToTool}
             onSidebarActionsChange={setPackInstallerSidebarActions}
             onOpenMobileSideRail={mobileShell ? openMobileSideRail : undefined}
           />
@@ -1553,6 +1651,10 @@ function App({ initialSettings }: AppProps) {
       }
     }
   })();
+
+  const withPackBackup = (content: ReactNode): ReactNode => (
+    <ToolPackBackupContext.Provider value={toolPackBackup}>{content}</ToolPackBackupContext.Provider>
+  );
 
   if (!settingsHydrated) {
     return (
@@ -1944,7 +2046,7 @@ function App({ initialSettings }: AppProps) {
       >
         <ToolTop page={chromePage} onHome={() => navigateTool("home")} />
         <ToolEmblem page={chromePage} />
-        <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{toolPanel}</div>
+        <div className={`tm-tool-main${pcWorkspace ? " is-workspace" : ""}`}>{withPackBackup(toolPanel)}</div>
         {showRightRail ? (
           <aside className="tm-tool-rail tm-resizable-panel" data-resize-panel="">
             {isReportCollapsed ? null : (
@@ -2002,6 +2104,10 @@ function App({ initialSettings }: AppProps) {
             >
               {isRunning ? t("tools:common.running") : t("tools:common.runOperation")}
             </button>
+            {/* Its paths section is small and scrolls, which would hide the choice. */}
+            {selectedTool === "geodeButtons"
+              ? withPackBackup(<ToolPackBackupField outputDir={geodeButtonsOutputDir} />)
+              : null}
           </div>
         ) : null}
       </section>
@@ -2057,7 +2163,7 @@ function App({ initialSettings }: AppProps) {
           data-page={chromePage}
         >
           <ToolEmblem page={chromePage} />
-          {toolPanel}
+          {withPackBackup(toolPanel)}
         </article>
         {showRunAction ? (
           <div className="tm-m-runbar" id="runbar">

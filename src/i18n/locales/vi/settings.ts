@@ -57,15 +57,25 @@ const settings: AppLocaleResources["settings"] = {
   packBackups: {
     title: "Sao lưu pack",
     subtitle: "Bảo vệ pack trong thư viện",
-    beforeChanges: "Sao lưu trước khi Chuyển đổi hoặc Port",
+    beforeChanges: "Sao lưu trước khi công cụ thay đổi pack",
     beforeChangesHint:
       "Lưu một bản sao của pack trước. “Khôi phục bản trước” trong thư viện sẽ đưa nó trở lại. Giữ 3 bản sao gần nhất của mỗi pack. Mặc định bật.",
     toolsHint:
       "“Mặc định” theo cài đặt ở trên, kể cả khi bạn đổi nó sau này. “Bật” và “Tắt” chỉ áp dụng cho công cụ đó.",
     followsSettingsHint: "“Mặc định” theo cài đặt sao lưu pack trong Cài đặt.",
+    beforeTool: "Sao lưu trước khi chạy {{tool}}",
     tools: {
       convertToNewVersion: "Sao lưu trước khi Chuyển đổi",
       porterSplitter: "Sao lưu trước khi Port",
+    },
+    toolPage: {
+      label: "Sao lưu pack trước",
+      on:
+        "Thư mục đầu ra nằm trong pack “{{name}}” của thư viện. Một bản sao của pack được lưu trước khi công cụ chạy. “Khôi phục bản trước” trong thư viện sẽ đưa nó trở lại.",
+      off:
+        "Thư mục đầu ra nằm trong pack “{{name}}” của thư viện. Không có bản sao nào được lưu, nên không thể hoàn tác thay đổi của công cụ.",
+      notNeeded:
+        "Thư mục đầu ra nằm trong pack “{{name}}” của thư viện. Công cụ này ghi vào thư mục mới và giữ nguyên các tệp của pack, nên không tạo bản sao lưu.",
     },
     modes: {
       defaultOn: "Mặc định (bật)",

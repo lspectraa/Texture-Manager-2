@@ -54,7 +54,7 @@ function Harness(): ReactElement {
 
 function backupToggle(): HTMLInputElement {
   const label = [...document.querySelectorAll("label")].find((node) =>
-    node.textContent?.includes("Back up before Convert or Port"),
+    node.textContent?.includes("Back up before a tool changes a pack"),
   );
   const input = label?.querySelector("input");
   if (!input) {
@@ -138,8 +138,8 @@ describe("Settings: pack backups", () => {
 
     await choose(convert, "Off");
     expect((await getAppSettings()).packBackupModes).toEqual({
+      ...DEFAULT_APP_SETTINGS_VIEW.packBackupModes,
       convertToNewVersion: "off",
-      porterSplitter: "default",
     });
 
     // The setting changes: the tool that follows it says so, the other keeps its choice.
@@ -148,6 +148,7 @@ describe("Settings: pack backups", () => {
     expect(choices(port)).toEqual(follows("Default (off)"));
     await choose(port, "On");
     expect((await getAppSettings()).packBackupModes).toEqual({
+      ...DEFAULT_APP_SETTINGS_VIEW.packBackupModes,
       convertToNewVersion: "off",
       porterSplitter: "on",
     });

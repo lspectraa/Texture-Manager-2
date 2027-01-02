@@ -367,6 +367,8 @@ const tools = {
     inputGamesheet: "入力ゲームシート",
     customPlist: "カスタム plist",
     cachedBlankSheet: "キャッシュ済みの BlankSheet",
+    packWithoutSheet:
+      "「{{name}}」にはまだ Geode のボタンシートがないため、ゲーム本体のシートを入力にしています。結果はパックの {{folder}} フォルダーに保存され、Geode はそこから読み込みます。",
     resolvingBlankSheet: "BlankSheet を検索中…",
     buttonFamilies: "スプライトファミリー",
     buttonFamiliesDescription: "スプライトファミリーを選んでから、色を調整してください。",
@@ -444,6 +446,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "ツールに送る",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -471,6 +474,8 @@ const tools = {
     libraryRestoreTitle: "以前のバージョンに戻しますか？",
     libraryRestoreBeforeConvert: "「{{name}}」を {{date}} の変換前に保存したコピーに戻します。それ以降にパックへ加えた変更は失われます。",
     libraryRestoreBeforePort: "「{{name}}」を {{date}} の移植前に保存したコピーに戻します。それ以降にパックへ加えた変更は失われます。",
+    libraryRestoreBeforeTool:
+      "「{{name}}」を {{date}} の {{tool}} 実行前に保存したコピーに戻します。それ以降にパックへ加えた変更は失われます。",
     libraryRestoreConfirm: "元に戻す",
     libraryRestoreWorking: "パックを元に戻しています…",
     libraryRestoreSuccess: "{{name}} を元に戻しました",

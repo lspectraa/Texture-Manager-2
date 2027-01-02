@@ -27,6 +27,7 @@ import {
 } from "../../utils/iconEditorGraphicsTier";
 import { isAppSandboxPath } from "../../utils/pathDisplay";
 import { isMobileShell } from "../../utils/platform";
+import { ToolPackBackupField } from "./ToolPackBackupField";
 import { PickFolderFn } from "./types";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
@@ -57,6 +58,8 @@ type MenuRecolorToolPanelProps = {
   onOptionsChange: (next: MenuRecolorOptions) => void;
   pickFolder: PickFolderFn;
   geometryDashFound: boolean;
+  /** The input folder was sent here from the library, so the game's own sheets do not replace it. */
+  keepInputDir?: boolean;
 };
 
 export function MenuRecolorToolPanel({
@@ -68,6 +71,7 @@ export function MenuRecolorToolPanel({
   onOptionsChange,
   pickFolder,
   geometryDashFound,
+  keepInputDir = false,
 }: MenuRecolorToolPanelProps) {
   const { t } = useTranslation(["tools", "errors", "reports"]);
   const [sprites, setSprites] = useState<DiscoveredSprite[]>([]);
@@ -83,8 +87,8 @@ export function MenuRecolorToolPanel({
   /** Android bottom sheet currently open (mock `#mrHsvSheet` / filters sheet). */
   const [mobileSheet, setMobileSheet] = useState<"filters" | "color" | null>(null);
   const [mixerBand, setMixerBand] = useState<MenuRecolorMixerBand>("red");
-  const [useCustomInput, setUseCustomInput] = useState(false);
-  const [resolvingDefault, setResolvingDefault] = useState(true);
+  const [useCustomInput, setUseCustomInput] = useState(keepInputDir);
+  const [resolvingDefault, setResolvingDefault] = useState(!keepInputDir);
   const anchorRef = useRef<string | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -559,6 +563,7 @@ export function MenuRecolorToolPanel({
         >
           {inputField}
           {outputField}
+          <ToolPackBackupField outputDir={outputDir} />
         </ToolSection>
         <ToolSection
           className="tm-mr-grid"
@@ -708,6 +713,7 @@ export function MenuRecolorToolPanel({
         {inputField}
         {outputField}
       </ToolSection>
+      <ToolPackBackupField outputDir={outputDir} />
       <ToolTextField
         className="tm-menu-recolor-search"
         label={t("menuRecolor.search")}

@@ -55,13 +55,20 @@ const settings = {
   packBackups: {
     title: "纹理包备份",
     subtitle: "保护库中的纹理包",
-    beforeChanges: "转换或移植前备份",
+    beforeChanges: "工具更改纹理包前备份",
     beforeChangesHint: "先保存纹理包的副本。可在库中用“恢复上一版本”找回。每个纹理包保留最近 3 份副本。默认开启。",
     toolsHint: "“默认”跟随上面的设置，之后更改也会跟随。“开”和“关”只对该工具有效。",
     followsSettingsHint: "“默认”跟随“设置”中的纹理包备份选项。",
+    beforeTool: "运行 {{tool}} 前备份",
     tools: {
       convertToNewVersion: "转换前备份",
       porterSplitter: "移植前备份",
+    },
+    toolPage: {
+      label: "先备份纹理包",
+      on: "输出文件夹位于库中的纹理包“{{name}}”内。运行工具前会保存纹理包的副本。可在库中用“恢复上一版本”找回。",
+      off: "输出文件夹位于库中的纹理包“{{name}}”内。不会保存副本，因此无法撤销工具所做的更改。",
+      notNeeded: "输出文件夹位于库中的纹理包“{{name}}”内。此工具会写入新文件夹，不会更改纹理包自身的文件，因此不创建备份。",
     },
     modes: {
       defaultOn: "默认（开）",

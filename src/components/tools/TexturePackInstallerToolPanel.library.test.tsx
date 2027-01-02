@@ -56,9 +56,12 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
+const shell = vi.hoisted(() => ({ mobile: false }));
+
 vi.mock("../../utils/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/platform")>()),
   isTauriRuntime: () => true,
+  isMobileShell: () => shell.mobile,
 }));
 
 class ResizeObserverStub {
@@ -80,6 +83,9 @@ const demoPack: InstalledPack = {
   },
 };
 
+/** What "Send to tool" asked the app to open. */
+const sentTo: { tool: string; packDir: string }[] = [];
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -94,6 +100,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      onSendToTool={(tool, packDir) => sentTo.push({ tool, packDir })}
       packBackupSettings={settings}
       onAppSettingsUpdated={setSettings}
     />
@@ -164,6 +171,9 @@ beforeEach(async () => {
   await initAppI18n("en");
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   backend.calls = [];
+  shell.mobile = false;
+  sentTo.length = 0;
+  window.localStorage.clear();
   saveDialog.answer = null;
   saveDialog.options = [];
   backend.commands = {
@@ -270,6 +280,141 @@ describe("Browse sprites", () => {
     await selectPack();
     await click("Browse sprites");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("pack folder is a link");
+  });
+});
+
+/** Sends a key to the focused element, and a click for Enter as a browser does. */
+async function press(key: string, init: KeyboardEventInit = {}): Promise<void> {
+  const target = document.activeElement ?? document.body;
+  await act(async () => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    if (target.dispatchEvent(event) && key === "Enter" && target instanceof HTMLButtonElement) {
+      target.click();
+    }
+  });
+  await flush();
+}
+
+async function rightClick(target: Element | null): Promise<void> {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  await act(async () => {
+    target?.dispatchEvent(event);
+  });
+  await flush();
+}
+
+function menuLabels(menu = 0): (string | null)[] {
+  const found = document.querySelectorAll('[role="menu"]')[menu];
+  return [...(found?.querySelectorAll('[role="menuitem"]') ?? [])]
+    .filter((node) => node.closest('[role="menu"]') === found)
+    .map((node) => node.textContent);
+}
+
+describe("Library menu", () => {
+  const TOOLS = [
+    "Glow Maker",
+    "Geode Sprites",
+    "Menu Recolor",
+    "Splitter",
+    "Merger",
+    "Porter",
+    "Upscaler",
+    "Randomizer",
+    "Mass FX",
+    "Converter",
+  ];
+  const card = (): HTMLElement =>
+    document.querySelector<HTMLElement>(".tm-pack-library-card-main")!;
+
+  it("opens with the menu key and Shift+F10 on a pack, and returns to it", async () => {
+    await renderLibrary();
+    card().focus();
+    for (const [key, shiftKey] of [
+      ["ContextMenu", false],
+      ["F10", true],
+    ] as const) {
+      await press(key, { shiftKey });
+      expect(document.activeElement?.textContent).toBe("Browse sprites");
+      await press("Escape");
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(card());
+    }
+    await press("F10");
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("keeps its actions and sends the pack to the chosen tool", async () => {
+    await renderLibrary();
+    await rightClick(card());
+    expect(menuLabels()).toEqual([
+      "Browse sprites",
+      "Open folder",
+      "Send to tool",
+      "Convert to latest…",
+      "Port…",
+      "Split…",
+      "Export zip…",
+      "Duplicate…",
+      "Apply to game",
+      "Delete pack",
+    ]);
+    await press("s");
+    await press("ArrowRight");
+    expect(menuLabels(1)).toEqual(TOOLS);
+    await press("p");
+    await press("Enter");
+    expect(sentTo).toEqual([{ tool: "porter", packDir: demoPack.path }]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("lists the tools from the button of the selected pack too", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Send to tool");
+    expect(menuLabels()).toEqual(TOOLS);
+    await click("Merger");
+    expect(sentTo).toEqual([{ tool: "merger", packDir: demoPack.path }]);
+  });
+
+  it("opens on a long press on a phone, without what is only on a computer", async () => {
+    shell.mobile = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const settle = async (): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+    };
+    try {
+      await act(async () => {
+        root?.render(<Harness />);
+      });
+      await settle();
+      const touch = new Event("touchstart", { bubbles: true, cancelable: true });
+      Object.defineProperty(touch, "touches", { value: [{ clientX: 20, clientY: 30 }] });
+      await act(async () => {
+        card().dispatchEvent(touch);
+        await vi.advanceTimersByTimeAsync(499);
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      await settle();
+      expect(menuLabels()).toContain("Send to tool");
+      expect(menuLabels()).not.toContain("Open folder");
+      expect(menuLabels()).not.toContain("Convert to latest…");
+
+      await act(async () => {
+        buttons("Send to tool").pop()?.click();
+      });
+      expect(menuLabels()).toEqual([
+        "Send to tool",
+        ...TOOLS.filter((tool) => tool !== "Upscaler" && tool !== "Converter"),
+      ]);
+      await act(async () => {
+        buttons("Mass FX").pop()?.click();
+      });
+      expect(sentTo).toEqual([{ tool: "massFx", packDir: demoPack.path }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -410,6 +555,18 @@ describe("Backup and restore", () => {
     expect(buttons("Restore previous version…")).toHaveLength(0);
   });
 
+  it("names the tool page that changed the pack", async () => {
+    backend.commands.list_installed_packs = () => [
+      { ...changedPack, previousVersion: { ...changedPack.previousVersion, operation: "massFx" } },
+    ];
+    await renderLibrary();
+    await selectPack();
+    await click("Restore previous version…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "saved before Mass FX on Dec 29, 2026",
+    );
+  });
+
   it("keeps the pack when the dialog is canceled", async () => {
     backend.commands.list_installed_packs = () => [changedPack];
     await renderLibrary();
@@ -469,11 +626,11 @@ describe("Backup choice of Convert and Port", () => {
     await click("Convert to latest…");
     expect(chosen("Back up before Convert")).toBe("Default (on)");
     await click("On");
-    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "off" });
+    expect(stored).toMatchObject({ convertToNewVersion: "on", porterSplitter: "off" });
 
     await click("Port…");
     await click("Default (on)");
-    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "default" });
+    expect(stored).toMatchObject({ convertToNewVersion: "on", porterSplitter: "default" });
   });
 
   it("is in the settings file before the pack is changed", async () => {

@@ -379,6 +379,8 @@ const tools: AppLocaleResources["tools"] = {
     inputGamesheet: "Gamesheet de entrada",
     customPlist: "Plist personalizado",
     cachedBlankSheet: "BlankSheet en caché",
+    packWithoutSheet:
+      "“{{name}}” aún no tiene una hoja de botones de Geode, así que la entrada es la hoja del propio juego. El resultado va a la carpeta {{folder}} del pack, donde Geode la lee.",
     resolvingBlankSheet: "Resolviendo BlankSheet…",
     buttonFamilies: "Familias de sprites",
     buttonFamiliesDescription:
@@ -458,6 +460,7 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Enviar a una herramienta",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -487,6 +490,8 @@ const tools: AppLocaleResources["tools"] = {
       "“{{name}}” vuelve a la copia guardada antes de Convertir el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
     libraryRestoreBeforePort:
       "“{{name}}” vuelve a la copia guardada antes de Port el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” vuelve a la copia guardada antes de {{tool}} el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
     libraryRestoreConfirm: "Restaurar",
     libraryRestoreWorking: "Restaurando pack…",
     libraryRestoreSuccess: "{{name}} restaurado",

@@ -13,7 +13,7 @@ import { isTauriRuntime } from "../../services/tauriOperations";
 import { isMobileShell } from "../../utils/platform";
 import { PanelResizeHandle } from "./chrome/PanelResizeHandle";
 import { PANEL_LIMITS, useStoredPanelWidth } from "./chrome/panelWidth";
-import { isAppSandboxPath } from "../../utils/pathDisplay";
+import { basenameForDisplay, isAppSandboxPath } from "../../utils/pathDisplay";
 import { invokeErrorMessage } from "../../utils/invokeErrorMessage";
 import {
   autoSelectGeodeButtonsPlist,
@@ -22,6 +22,7 @@ import {
   getGeodeButtonsTemplatePreviewDataUrl,
   GeodeButtonsTargetGroup,
 } from "../../services/tauriGeodeButtons";
+import { ToolPackBackupField } from "./ToolPackBackupField";
 import { PickFolderFn } from "./types";
 import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import {
@@ -55,12 +56,27 @@ type GeodeButtonsToolPanelProps = {
   pickFolder: PickFolderFn;
   geometryDashFound?: boolean;
   onAppSettingsUpdated?: (settings: AppSettingsView) => void;
+  /** The input folder was sent here from the library, so the game's own sheet does not replace it. */
+  keepInputDir?: boolean;
 };
 
 const defaultHsv = (): HsvDelta => ({ hueDeg: 0, satDelta: 0, valDelta: 0 });
 
 function getVariantRule(rules: GeodeButtonsVariantRule[], variant: GeodeButtonsVariant): HsvDelta {
   return rules.find((rule) => rule.variant === variant)?.hsv ?? defaultHsv();
+}
+
+/** Where Geode looks for its button sheet, in the game and in a pack. */
+const GEODE_LOADER_FOLDER = "geode.loader";
+
+function isInFolder(path: string, folder: string): boolean {
+  const clean = (value: string): string => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  return clean(path).toLowerCase().startsWith(`${clean(folder).toLowerCase()}/`);
+}
+
+function childFolder(folder: string, name: string): string {
+  const separator = folder.includes("\\") ? "\\" : "/";
+  return `${folder.replace(/[\\/]+$/, "")}${separator}${name}`;
 }
 
 function parseVariantFromFamilyId(familyId: string | null): GeodeButtonsVariant | null {
@@ -377,10 +393,16 @@ export function GeodeButtonsToolPanel({
   pickFolder,
   geometryDashFound = false,
   onAppSettingsUpdated: _onAppSettingsUpdated,
+  keepInputDir = false,
 }: GeodeButtonsToolPanelProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const [plistPath, setPlistPath] = useState<string>("");
   const [useCustomSheet, setUseCustomSheet] = useState(false);
+  /** The pack that was sent here has a sheet of its own, which is the input. */
+  const [useSheetOfPack, setUseSheetOfPack] = useState(false);
+  /** Name of the pack that was sent here and has no sheet of its own. */
+  const [packWithoutSheet, setPackWithoutSheet] = useState<string | null>(null);
+  const [openedWithPack] = useState(keepInputDir);
   const [targets, setTargets] = useState<GeodeButtonsTargetGroup[] | null>(null);
   const [targetsError, setTargetsError] = useState<string | null>(null);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
@@ -556,6 +578,9 @@ export function GeodeButtonsToolPanel({
   }, [applyPlistSelection, t]);
 
   useEffect(() => {
+    if (openedWithPack) {
+      return;
+    }
     let alive = true;
     getGeodeButtonsDefaultInputDir()
       .then((resolved) => {
@@ -581,7 +606,7 @@ export function GeodeButtonsToolPanel({
     return () => {
       alive = false;
     };
-  }, [mobileShell, onInputDirChange, t]);
+  }, [mobileShell, onInputDirChange, openedWithPack, t]);
 
   useEffect(() => {
     if (!mobileShell || !geometryDashFound || inputDir.trim()) {
@@ -618,7 +643,16 @@ export function GeodeButtonsToolPanel({
         if (!alive) return;
         if (resolved) {
           setPlistPath(resolved);
-          const { stem } = stemAndParentFromPlistPath(resolved);
+          const { stem, parent } = stemAndParentFromPlistPath(resolved);
+          const inPack = keepInputDir && isInFolder(resolved, inputDir);
+          setUseSheetOfPack(inPack);
+          if (keepInputDir && !inPack) {
+            // The backend answers with the game's sheet. What is made from it belongs in the
+            // folder of the pack that Geode reads.
+            setPackWithoutSheet(basenameForDisplay(inputDir));
+            onInputDirChange(parent);
+            onOutputDirChange(childFolder(inputDir, GEODE_LOADER_FOLDER));
+          }
           if (stem.trim() && optionsRef.current.sheetStem !== stem) {
             onOptionsChange({ ...optionsRef.current, sheetStem: stem });
           }
@@ -640,7 +674,15 @@ export function GeodeButtonsToolPanel({
     return () => {
       alive = false;
     };
-  }, [inputDir, onOptionsChange, t, useCustomSheet]);
+  }, [
+    inputDir,
+    keepInputDir,
+    onInputDirChange,
+    onOptionsChange,
+    onOutputDirChange,
+    t,
+    useCustomSheet,
+  ]);
 
   useEffect(() => {
     if (!plistPath.trim()) {
@@ -652,7 +694,7 @@ export function GeodeButtonsToolPanel({
     setTargets(null);
     setTargetsError(null);
     getGeodeButtonsTargetIndex(plistPath, {
-      useGameFilesCache: !useCustomSheet && !mobileShell,
+      useGameFilesCache: !useCustomSheet && !useSheetOfPack && !mobileShell,
     })
       .then((groups) => {
         if (!alive) return;
@@ -668,7 +710,7 @@ export function GeodeButtonsToolPanel({
     return () => {
       alive = false;
     };
-  }, [mobileShell, plistPath, t, useCustomSheet]);
+  }, [mobileShell, plistPath, t, useCustomSheet, useSheetOfPack]);
 
   useEffect(() => {
     if (!targets || targets.length === 0) {
@@ -836,6 +878,16 @@ export function GeodeButtonsToolPanel({
     [onOptionsChange, options],
   );
 
+  const packNote =
+    packWithoutSheet && !useCustomSheet ? (
+      <p className="tm-tool-section-note" role="status">
+        {t("geodeButtons.packWithoutSheet", {
+          name: packWithoutSheet,
+          folder: GEODE_LOADER_FOLDER,
+        })}
+      </p>
+    ) : null;
+
   if (!mobileShell) {
     // PC (mock `.ws-geode`): Source & Output + live HSV on the left, the sprite
     // family grid in the middle, the selected family's preview on the right.
@@ -861,6 +913,7 @@ export function GeodeButtonsToolPanel({
             {targetsError}
           </p>
         ) : null}
+        {packNote}
 
         <div
           className="tm-geode-ws"
@@ -879,7 +932,7 @@ export function GeodeButtonsToolPanel({
               <ToolFilePathField
                 label={t("geodeButtons.inputGamesheet")}
                 hint={
-                  useCustomSheet
+                  useCustomSheet || useSheetOfPack
                     ? t("geodeButtons.customPlist")
                     : t("geodeButtons.cachedBlankSheet")
                 }
@@ -1097,6 +1150,7 @@ export function GeodeButtonsToolPanel({
           {targetsError}
         </p>
       ) : null}
+      {packNote}
 
       <ToolSection
         title={t("common.sourceAndOutput")}
@@ -1106,7 +1160,11 @@ export function GeodeButtonsToolPanel({
       >
         <ToolFilePathField
           label={t("geodeButtons.inputGamesheet")}
-          hint={useCustomSheet ? t("geodeButtons.customPlist") : t("geodeButtons.cachedBlankSheet")}
+          hint={
+            useCustomSheet || useSheetOfPack
+              ? t("geodeButtons.customPlist")
+              : t("geodeButtons.cachedBlankSheet")
+          }
           value={plistPath}
           placeholder={t("geodeButtons.resolvingBlankSheet")}
           onBrowse={() => {
@@ -1134,6 +1192,8 @@ export function GeodeButtonsToolPanel({
           }}
         />
       </ToolSection>
+
+      <ToolPackBackupField outputDir={outputDir} />
 
       <ToolSection
         className="tm-geode-families"

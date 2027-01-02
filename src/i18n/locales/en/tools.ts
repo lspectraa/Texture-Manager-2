@@ -365,6 +365,8 @@ const tools = {
     inputGamesheet: "Input gamesheet",
     customPlist: "Custom plist",
     cachedBlankSheet: "Cached BlankSheet",
+    packWithoutSheet:
+      "“{{name}}” has no Geode button sheet yet, so the game’s own sheet is the input. The result goes to the {{folder}} folder of the pack, where Geode reads it.",
     resolvingBlankSheet: "Resolving BlankSheet…",
     buttonFamilies: "Sprite families",
     buttonFamiliesDescription: "Pick a sprite family, then adjust its colors.",
@@ -442,6 +444,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Send to tool",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -471,6 +474,8 @@ const tools = {
       "“{{name}}” goes back to the copy saved before Convert on {{date}}. Changes made to the pack since then are lost.",
     libraryRestoreBeforePort:
       "“{{name}}” goes back to the copy saved before Port on {{date}}. Changes made to the pack since then are lost.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” goes back to the copy saved before {{tool}} on {{date}}. Changes made to the pack since then are lost.",
     libraryRestoreConfirm: "Restore",
     libraryRestoreWorking: "Restoring pack…",
     libraryRestoreSuccess: "Restored {{name}}",

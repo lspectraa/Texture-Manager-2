@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import {
   Copy,
   FileArchive,
@@ -7,12 +6,19 @@ import {
   Images,
   Layers,
   Scissors,
+  Send,
   Shuffle,
   Trash2,
   WandSparkles,
+  type LucideIcon,
 } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { packToolsFor } from "../../config/packTools";
+import type { AppToolId } from "../../config/toolNavigation";
 import type { InstalledPack } from "../../domain/packInstaller";
+import { ContextMenu, type ContextMenuAnchor, type ContextMenuItem } from "../ContextMenu";
+import { PATH_TOOL_ICON_MARKUP } from "../path/pathArt";
 
 export type PackLibraryContextAction =
   | "browseSprites"
@@ -28,20 +34,24 @@ export type PackLibraryContextAction =
 
 type PackLibraryContextMenuProps = {
   pack: InstalledPack;
-  x: number;
-  y: number;
+  anchor: ContextMenuAnchor;
   disabled?: boolean;
-  hideOpenFolder?: boolean;
-  hideConvert?: boolean;
+  mobileShell?: boolean;
+  /** Only the list of tools, for the button of the selected pack. */
+  toolsOnly?: boolean;
   onAction: (action: PackLibraryContextAction) => void;
+  onSendToTool: (tool: AppToolId) => void;
   onClose: () => void;
 };
 
+const SEND_TO_TOOL_KEY = "sendToTool";
+
 const MENU_ITEMS: {
-  action: PackLibraryContextAction;
-  icon: typeof FolderOpen;
+  action: PackLibraryContextAction | typeof SEND_TO_TOOL_KEY;
+  icon: LucideIcon;
   labelKey: string;
   danger?: boolean;
+  desktopOnly?: boolean;
 }[] = [
   {
     action: "browseSprites",
@@ -52,11 +62,18 @@ const MENU_ITEMS: {
     action: "openFolder",
     icon: FolderOpen,
     labelKey: "packInstaller.libraryActionOpenFolder",
+    desktopOnly: true,
+  },
+  {
+    action: SEND_TO_TOOL_KEY,
+    icon: Send,
+    labelKey: "packInstaller.libraryActionSendToTool",
   },
   {
     action: "convert",
     icon: WandSparkles,
     labelKey: "packInstaller.libraryActionConvert",
+    desktopOnly: true,
   },
   {
     action: "port",
@@ -96,92 +113,55 @@ const MENU_ITEMS: {
   },
 ];
 
+function toolItems(
+  t: TFunction<["tools", "navigation"]>,
+  mobileShell: boolean,
+  disabled: boolean,
+  onSendToTool: (tool: AppToolId) => void,
+): ContextMenuItem[] {
+  return packToolsFor(mobileShell).map(({ id }) => ({
+    key: id,
+    label: t(`navigation:tools.${id}.label`),
+    iconMarkup: PATH_TOOL_ICON_MARKUP[id],
+    disabled,
+    onSelect: () => onSendToTool(id),
+  }));
+}
+
 export function PackLibraryContextMenu({
   pack,
-  x,
-  y,
+  anchor,
   disabled = false,
-  hideOpenFolder = false,
-  hideConvert = false,
+  mobileShell = false,
+  toolsOnly = false,
   onAction,
+  onSendToTool,
   onClose,
 }: PackLibraryContextMenuProps) {
-  const { t } = useTranslation("tools");
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    const onPointerDown = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("mousedown", onPointerDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [onClose]);
-
-  useEffect(() => {
-    const el = menuRef.current;
-    if (!el) {
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    const pad = 8;
-    let nextX = x;
-    let nextY = y;
-    if (nextX + rect.width > window.innerWidth - pad) {
-      nextX = Math.max(pad, window.innerWidth - rect.width - pad);
-    }
-    if (nextY + rect.height > window.innerHeight - pad) {
-      nextY = Math.max(pad, window.innerHeight - rect.height - pad);
-    }
-    el.style.left = `${nextX}px`;
-    el.style.top = `${nextY}px`;
-  }, [x, y]);
-
+  const { t } = useTranslation(["tools", "navigation"]);
+  const tools = toolItems(t, mobileShell, disabled, onSendToTool);
+  const items = MENU_ITEMS.filter(
+    (item) =>
+      !(mobileShell && item.desktopOnly) && !(item.action === "restore" && !pack.previousVersion),
+  ).map(({ action, icon, labelKey, danger }): ContextMenuItem => ({
+    key: action,
+    label: t(labelKey),
+    icon,
+    danger,
+    disabled,
+    ...(action === SEND_TO_TOOL_KEY
+      ? { submenu: tools }
+      : { onSelect: () => onAction(action) }),
+  }));
   return (
-    <div
-      ref={menuRef}
-      className="tm-pack-library-context-menu"
-      role="menu"
-      aria-label={t("packInstaller.libraryContextMenu")}
-      style={{ left: x, top: y }}
-      data-pack-id={pack.id}
-    >
-      {MENU_ITEMS.filter(
-        (item) =>
-          !(hideOpenFolder && item.action === "openFolder") &&
-          !(hideConvert && item.action === "convert") &&
-          !(item.action === "restore" && !pack.previousVersion),
-      ).map((item) => {
-        const Icon = item.icon;
-        return (
-          <button
-            key={item.action}
-            type="button"
-            role="menuitem"
-            className={`tm-pack-library-context-item${
-              item.danger ? " tm-pack-library-context-item-danger" : ""
-            }`}
-            disabled={disabled}
-            onClick={() => {
-              onAction(item.action);
-              onClose();
-            }}
-          >
-            <Icon size={14} />
-            <span>{t(item.labelKey)}</span>
-          </button>
-        );
-      })}
-    </div>
+    <ContextMenu
+      label={t(
+        toolsOnly ? "packInstaller.libraryActionSendToTool" : "packInstaller.libraryContextMenu",
+      )}
+      items={toolsOnly ? tools : items}
+      anchor={anchor}
+      drillIn={mobileShell}
+      onClose={onClose}
+    />
   );
 }

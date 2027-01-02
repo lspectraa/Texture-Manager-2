@@ -361,6 +361,8 @@ const tools = {
     inputGamesheet: "输入 gamesheet",
     customPlist: "自定义 plist",
     cachedBlankSheet: "已缓存的 BlankSheet",
+    packWithoutSheet:
+      "“{{name}}”还没有 Geode 按钮图集，因此使用游戏自带的图集作为输入。结果会保存到纹理包的 {{folder}} 文件夹，Geode 会从那里读取。",
     resolvingBlankSheet: "正在定位 BlankSheet…",
     buttonFamilies: "精灵图家族",
     buttonFamiliesDescription: "选择一个精灵图家族，然后调整它的颜色。",
@@ -438,6 +440,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "发送到工具",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -465,6 +468,7 @@ const tools = {
     libraryRestoreTitle: "恢复上一版本？",
     libraryRestoreBeforeConvert: "“{{name}}”将恢复为 {{date}} 转换前保存的副本。此后对纹理包的更改都会丢失。",
     libraryRestoreBeforePort: "“{{name}}”将恢复为 {{date}} 移植前保存的副本。此后对纹理包的更改都会丢失。",
+    libraryRestoreBeforeTool: "“{{name}}”将恢复为 {{date}} 运行 {{tool}} 前保存的副本。此后对纹理包的更改都会丢失。",
     libraryRestoreConfirm: "恢复",
     libraryRestoreWorking: "正在恢复纹理包…",
     libraryRestoreSuccess: "已恢复 {{name}}",

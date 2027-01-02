@@ -367,6 +367,8 @@ const tools = {
     inputGamesheet: "입력 게임시트",
     customPlist: "사용자 지정 plist",
     cachedBlankSheet: "캐시된 BlankSheet",
+    packWithoutSheet:
+      "“{{name}}”에는 아직 Geode 버튼 시트가 없어 게임의 시트를 입력으로 사용합니다. 결과는 Geode가 읽는 팩의 {{folder}} 폴더에 저장됩니다.",
     resolvingBlankSheet: "BlankSheet 확인 중…",
     buttonFamilies: "스프라이트 패밀리",
     buttonFamiliesDescription: "스프라이트 패밀리를 고른 뒤 색을 조정하세요.",
@@ -444,6 +446,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "도구로 보내기",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -473,6 +476,8 @@ const tools = {
       "“{{name}}”을(를) {{date}} 변환 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
     libraryRestoreBeforePort:
       "“{{name}}”을(를) {{date}} 포팅 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
+    libraryRestoreBeforeTool:
+      "“{{name}}”을(를) {{date}} {{tool}} 실행 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
     libraryRestoreConfirm: "복원",
     libraryRestoreWorking: "팩을 복원하는 중…",
     libraryRestoreSuccess: "{{name}} 복원됨",

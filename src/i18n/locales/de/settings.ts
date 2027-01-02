@@ -55,15 +55,25 @@ const settings = {
   packBackups: {
     title: "Pack-Backups",
     subtitle: "Schützt Packs in deiner Bibliothek",
-    beforeChanges: "Vor Konvertieren oder Portieren sichern",
+    beforeChanges: "Sichern, bevor ein Werkzeug ein Pack ändert",
     beforeChangesHint:
       "Speichert zuerst eine Kopie des Packs. „Vorherige Version wiederherstellen“ in der Bibliothek holt sie zurück. Pro Pack bleiben die letzten 3 Kopien erhalten. Standardmäßig an.",
     toolsHint:
       "„Standard“ folgt der Einstellung oben, auch wenn du sie später änderst. „An“ und „Aus“ gelten nur für dieses Werkzeug.",
     followsSettingsHint: "„Standard“ folgt der Einstellung für Pack-Backups in den Einstellungen.",
+    beforeTool: "Vor dem Ausführen von {{tool}} sichern",
     tools: {
       convertToNewVersion: "Vor dem Konvertieren sichern",
       porterSplitter: "Vor dem Portieren sichern",
+    },
+    toolPage: {
+      label: "Pack zuerst sichern",
+      on:
+        "Der Ausgabeordner liegt im Bibliotheks-Pack „{{name}}“. Vor dem Ausführen wird eine Kopie des Packs gespeichert. „Vorherige Version wiederherstellen“ in der Bibliothek holt sie zurück.",
+      off:
+        "Der Ausgabeordner liegt im Bibliotheks-Pack „{{name}}“. Es wird keine Kopie gespeichert, die Änderungen lassen sich also nicht rückgängig machen.",
+      notNeeded:
+        "Der Ausgabeordner liegt im Bibliotheks-Pack „{{name}}“. Dieses Werkzeug schreibt in einen neuen Ordner und lässt die Dateien des Packs, wie sie sind. Deshalb gibt es keine Sicherung.",
     },
     modes: {
       defaultOn: "Standard (an)",

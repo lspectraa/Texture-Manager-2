@@ -88,6 +88,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      onSendToTool={() => undefined}
       packBackupSettings={DEFAULT_APP_SETTINGS_VIEW}
     />
   );

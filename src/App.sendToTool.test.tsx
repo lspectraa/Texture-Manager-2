@@ -1,0 +1,298 @@
+/**
+ * @vitest-environment jsdom
+ */
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "./App";
+import { PACK_TOOLS } from "./config/packTools";
+import type { AppToolId } from "./config/toolNavigation";
+import {
+  DEFAULT_APP_SETTINGS_VIEW,
+  type AppSettingsView,
+  type SaveAppSettingsRequest,
+} from "./domain/settings";
+import i18n, { initAppI18n } from "./i18n";
+
+type InvokeArgs = Record<string, unknown>;
+
+const backend = vi.hoisted(() => ({
+  commands: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  calls: [] as { command: string; args: Record<string, unknown> }[],
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (command: string, args: InvokeArgs = {}) => {
+    backend.calls.push({ command, args });
+    return backend.commands[command]?.(args) ?? null;
+  },
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => undefined }));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => undefined }),
+}));
+vi.mock("./services/tauriWindowControls", () => ({
+  tauriWindowControls: () => null,
+  tauriWindowClose: () => null,
+}));
+vi.mock("./utils/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./utils/platform")>()),
+  isTauriRuntime: () => true,
+}));
+
+const PACK_DIR = "/gd/packs/Demo";
+const GAME_SHEET = "/gd/geode/resources/geode.loader/BlankSheet-uhd.plist";
+const BACKUP_LABEL = "Back up the pack first";
+
+let settings: AppSettingsView;
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+async function flush(ms = 0): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+async function until<T>(what: string, find: () => T | null | undefined): Promise<T> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const found = find();
+    if (found) {
+      return found;
+    }
+    await flush(20);
+  }
+  throw new Error(`not shown: ${what}`);
+}
+
+const withText = (selector: string, text: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>(selector)].find(
+    (node) => node.textContent?.trim() === text,
+  );
+
+async function click(what: string, find: () => HTMLElement | null | undefined): Promise<void> {
+  const target = await until(what, find);
+  await act(async () => {
+    target.click();
+  });
+  await flush();
+}
+
+const label = (tool: AppToolId): string => i18n.t(`navigation:tools.${tool}.label`);
+
+const callsTo = (command: string): InvokeArgs[] =>
+  backend.calls.filter((call) => call.command === command).map(({ args }) => args);
+
+/** Opens the library from whatever page is open, and sends the pack from its menu. */
+async function sendTo(tool: AppToolId): Promise<void> {
+  await click("dock: installer", () =>
+    document.querySelector<HTMLElement>('[data-tool-id="texturePackInstaller"]'),
+  );
+  if (!document.querySelector(".tm-pack-library-card-main")) {
+    await click("tab: library", () => withText('[role="tab"]', "Library"));
+  }
+  const card = await until("pack", () =>
+    document.querySelector<HTMLElement>(".tm-pack-library-card-main"),
+  );
+  await act(async () => {
+    card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await click("Send to tool", () => withText('[role="menuitem"]', "Send to tool"));
+  await click(label(tool), () =>
+    withText('[role="menu"] [role="menu"] [role="menuitem"]', label(tool)),
+  );
+}
+
+const folderFields = (): string[] =>
+  [...document.querySelectorAll<HTMLInputElement>(".tm-tool-main input")].map(({ value }) => value);
+
+const backupChoice = (): string | null | undefined =>
+  document.querySelector(
+    `[role="radiogroup"][aria-label="${BACKUP_LABEL}"] button[aria-checked="true"]`,
+  )?.textContent;
+
+beforeEach(async () => {
+  await initAppI18n("en");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  // Not in jsdom; the dock scrolls to the open tool.
+  Element.prototype.scrollTo = () => undefined;
+  window.localStorage.clear();
+  settings = {
+    ...DEFAULT_APP_SETTINGS_VIEW,
+    geometryDashFound: true,
+    geometryDashResolved: "/gd",
+    onboardingVersion: 99,
+  };
+  backend.calls = [];
+  backend.commands = {
+    get_app_settings: () => settings,
+    save_app_settings: ({ request }) => {
+      const { packBackupModes } = request as SaveAppSettingsRequest;
+      settings = {
+        ...settings,
+        packBackupModes: { ...settings.packBackupModes, ...packBackupModes },
+      };
+      return settings;
+    },
+    list_installed_packs: () => [
+      { id: "tester.demo", folderName: "Demo", path: PACK_DIR, metadata: null },
+    ],
+    read_pack_metadata: () => ({ metadata: null, packPngPath: null }),
+    read_texture_loader_applied: () => ({
+      savedJsonPath: "/gd/saved.json",
+      modSaveDir: "/gd",
+      supported: true,
+      entries: [],
+    }),
+    library_pack_of_folder: ({ dir }) =>
+      dir === PACK_DIR || String(dir).startsWith(`${PACK_DIR}/`) ? PACK_DIR : null,
+    menu_recolor_default_input_cmd: () => ({ inputDir: "/cache/menu", sheetStem: "x-uhd" }),
+    menu_recolor_discover_cmd: () => [],
+    geode_buttons_default_input_dir_cmd: () => "/gd/geode/resources/geode.loader",
+    geode_buttons_autoselect_plist_cmd: () => `${PACK_DIR}/geode.loader/BlankSheet-uhd.plist`,
+    geode_buttons_target_index_cmd: () => [],
+  };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<App initialSettings={Promise.resolve(settings)} />);
+  });
+});
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  root = null;
+  container?.remove();
+  container = null;
+  vi.unstubAllGlobals();
+});
+
+describe("Send to tool", () => {
+  it.each(PACK_TOOLS)("opens $id with the pack as input and output", async ({ id, backup }) => {
+    await sendTo(id);
+    await until("pack in the folder fields", () => folderFields().includes(PACK_DIR));
+    if (id === "geodeButtons") {
+      // Its input is a sheet, the one of the pack.
+      expect(folderFields()).toContain(`${PACK_DIR}/geode.loader/BlankSheet-uhd.plist`);
+      expect(callsTo("geode_buttons_target_index_cmd").pop()).toMatchObject({
+        useGameFilesCache: false,
+      });
+    } else {
+      expect(folderFields().slice(0, 2)).toEqual([PACK_DIR, PACK_DIR]);
+    }
+
+    if (backup) {
+      await until("backup choice", backupChoice);
+      expect(backupChoice()).toBe("Default (on)");
+      expect(document.body.textContent).toContain("A copy of the pack is saved");
+    } else {
+      await until("note", () => document.querySelector('.tm-tool-pack-backup[role="note"]'));
+      expect(backupChoice()).toBeUndefined();
+    }
+    expect(callsTo("save_app_settings")).toEqual([]);
+  });
+
+  it("keeps the pack when Menu Recolor and Geode Sprites are opened again", async () => {
+    for (const id of ["menuRecolor", "geodeButtons"] as const) {
+      await sendTo(id);
+      await until("pack", () => folderFields().includes(PACK_DIR));
+      await click("home", () => withText(".tm-dock-lab", "Home")?.closest("button"));
+      await click(`dock: ${id}`, () =>
+        document.querySelector<HTMLElement>(`[data-tool-id="${id}"]`),
+      );
+      await until("pack", () => folderFields().includes(PACK_DIR));
+    }
+    expect(callsTo("menu_recolor_default_input_cmd")).toEqual([]);
+    expect(callsTo("geode_buttons_default_input_dir_cmd")).toEqual([]);
+  });
+
+  it("takes the game's sheet for a pack without Geode buttons, and writes where Geode reads", async () => {
+    backend.commands.geode_buttons_autoselect_plist_cmd = () => GAME_SHEET;
+    await sendTo("geodeButtons");
+    await until("output in the pack", () => folderFields().includes(`${PACK_DIR}/geode.loader`));
+    expect(folderFields()).toContain(GAME_SHEET);
+    expect(document.body.textContent).toContain("“Demo” has no Geode button sheet yet");
+    await until("backup choice", backupChoice);
+    // The paths section of this tool scrolls, so the choice is beside the Run button.
+    expect(document.querySelectorAll(".tm-tool-pack-backup")).toHaveLength(1);
+    expect(document.querySelector(".tm-tool-runbar .tm-tool-pack-backup")).not.toBeNull();
+  });
+
+  it("shows the backup choice only for a folder of the library, as the settings say", async () => {
+    settings = { ...settings, backupBeforePackChanges: false };
+    await act(async () => {
+      root?.render(<App key="again" initialSettings={Promise.resolve(settings)} />);
+    });
+    await sendTo("merger");
+    await until("backup choice", backupChoice);
+    expect(backupChoice()).toBe("Default (off)");
+    expect(document.body.textContent).toContain("No copy is saved");
+
+    const output = document.querySelectorAll<HTMLInputElement>(".tm-tool-main input")[1];
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        output,
+        "/elsewhere/out",
+      );
+      output.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(backupChoice()).toBeUndefined();
+    await until("lookup", () =>
+      callsTo("library_pack_of_folder").some(({ dir }) => dir === "/elsewhere/out"),
+    );
+    await flush();
+    expect(backupChoice()).toBeUndefined();
+  });
+
+  it("saves the backup choice before the tool runs", async () => {
+    await sendTo("porter");
+    await until("backup choice", backupChoice);
+    let finishSave = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const save = backend.commands.save_app_settings;
+    backend.commands.save_app_settings = async (args) => {
+      await waiting;
+      return save(args);
+    };
+    backend.commands.run_operation = () => {
+      throw "stopped here";
+    };
+    await click("Off", () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          `[role="radiogroup"][aria-label="${BACKUP_LABEL}"] button`,
+        ),
+      ].find((node) => node.textContent === "Off"),
+    );
+    expect(document.body.textContent).toContain("No copy is saved");
+    await click("run", () => document.querySelector<HTMLElement>(".tm-tool-runbar button"));
+    expect(callsTo("run_operation")).toEqual([]);
+
+    finishSave();
+    await until("run", () => callsTo("run_operation")[0]);
+    expect(callsTo("save_app_settings")).toEqual([
+      { request: { packBackupModes: { porterSplitter: "off" } } },
+    ]);
+    expect(callsTo("run_operation")[0].request).toMatchObject({
+      kind: "porterSplitter",
+      inputDir: PACK_DIR,
+      outputDir: PACK_DIR,
+    });
+    // Another tool keeps its own choice.
+    expect(settings.packBackupModes.massFx).toBe("default");
+  });
+});

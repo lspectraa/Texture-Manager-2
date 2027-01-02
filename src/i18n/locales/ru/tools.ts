@@ -379,6 +379,8 @@ const tools: AppLocaleResources["tools"] = {
     inputGamesheet: "Входной атлас",
     customPlist: "Пользовательский plist",
     cachedBlankSheet: "Кэшированный BlankSheet",
+    packWithoutSheet:
+      "В «{{name}}» ещё нет листа кнопок Geode, поэтому на входе лист самой игры. Результат попадёт в папку {{folder}} пака, откуда его читает Geode.",
     resolvingBlankSheet: "Поиск BlankSheet…",
     buttonFamilies: "Семейства спрайтов",
     buttonFamiliesDescription:
@@ -457,6 +459,7 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Отправить в инструмент",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -486,6 +489,8 @@ const tools: AppLocaleResources["tools"] = {
       "«{{name}}» вернётся к копии, сохранённой перед конвертацией {{date}}. Все изменения пака после этого будут потеряны.",
     libraryRestoreBeforePort:
       "«{{name}}» вернётся к копии, сохранённой перед портированием {{date}}. Все изменения пака после этого будут потеряны.",
+    libraryRestoreBeforeTool:
+      "«{{name}}» вернётся к копии, сохранённой перед запуском «{{tool}}» {{date}}. Все изменения пака после этого будут потеряны.",
     libraryRestoreConfirm: "Вернуть",
     libraryRestoreWorking: "Восстановление пака…",
     libraryRestoreSuccess: "{{name}} восстановлен",

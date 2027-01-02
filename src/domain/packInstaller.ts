@@ -1,4 +1,5 @@
 import type { ReportLevel } from "./operations";
+import type { PackBackupTool } from "./settings";
 
 export type PackMetadata = {
   textureldr: string;
@@ -152,7 +153,7 @@ export type PreviousPackVersion = {
   /** Milliseconds since 1970. */
   createdMs: number;
   /** What changed the pack after the backup. */
-  operation: PackOperationKind;
+  operation: PackBackupTool;
 };
 
 export type InstalledPack = {

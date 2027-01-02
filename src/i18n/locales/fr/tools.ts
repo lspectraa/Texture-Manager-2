@@ -368,6 +368,8 @@ const tools = {
     inputGamesheet: "Gamesheet d’entrée",
     customPlist: "Plist personnalisé",
     cachedBlankSheet: "BlankSheet en cache",
+    packWithoutSheet:
+      "« {{name}} » n’a pas encore de feuille de boutons Geode : la feuille du jeu sert donc d’entrée. Le résultat va dans le dossier {{folder}} du pack, où Geode la lit.",
     resolvingBlankSheet: "Résolution de BlankSheet…",
     buttonFamilies: "Familles de sprites",
     buttonFamiliesDescription:
@@ -446,6 +448,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Envoyer vers un outil",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -475,6 +478,8 @@ const tools = {
       "« {{name}} » revient à la copie enregistrée avant la conversion du {{date}}. Les modifications faites depuis sont perdues.",
     libraryRestoreBeforePort:
       "« {{name}} » revient à la copie enregistrée avant le portage du {{date}}. Les modifications faites depuis sont perdues.",
+    libraryRestoreBeforeTool:
+      "« {{name}} » revient à la copie enregistrée avant {{tool}} le {{date}}. Les modifications faites depuis sont perdues.",
     libraryRestoreConfirm: "Restaurer",
     libraryRestoreWorking: "Restauration du pack…",
     libraryRestoreSuccess: "{{name}} restauré",

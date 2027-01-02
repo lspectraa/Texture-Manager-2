@@ -25,10 +25,20 @@ export function requiredOnboardingVersion(mobileShell: boolean): number {
 }
 
 /**
- * Library tools that save a copy of a pack before they change it, under their name as a
- * `PackOperationKind`. The engine reads the choice for each of them in `backs_up_before`.
+ * Tools that save a copy of a library pack before they write into it, under their name as an
+ * `OperationKind`. The engine reads the choice for each of them in `backs_up_before`.
  */
-export const PACK_BACKUP_TOOLS = ["convertToNewVersion", "porterSplitter"] as const;
+export const PACK_BACKUP_TOOLS = [
+  "convertToNewVersion",
+  "porterSplitter",
+  "glowMaker",
+  "geodeButtons",
+  "menuRecolor",
+  "merger",
+  "upscaler",
+  "randomizer",
+  "massFx",
+] as const;
 export type PackBackupTool = (typeof PACK_BACKUP_TOOLS)[number];
 
 /** `default` follows `backupBeforePackChanges`, also after that is changed. */
@@ -39,6 +49,13 @@ export type PackBackupModes = Record<PackBackupTool, PackBackupMode>;
 export const DEFAULT_PACK_BACKUP_MODES: PackBackupModes = {
   convertToNewVersion: "default",
   porterSplitter: "default",
+  glowMaker: "default",
+  geodeButtons: "default",
+  menuRecolor: "default",
+  merger: "default",
+  upscaler: "default",
+  randomizer: "default",
+  massFx: "default",
 };
 
 export type AppSettingsView = {
@@ -56,7 +73,7 @@ export type AppSettingsView = {
   appBackgroundOpacity: number;
   /** Completed first-run onboarding revision. `0` means incomplete. */
   onboardingVersion: number;
-  /** Save a copy of a library pack before Convert or Port changes it. On by default. */
+  /** Save a copy of a library pack before a tool writes into it. On by default. */
   backupBeforePackChanges: boolean;
   /** Tools that do not follow `backupBeforePackChanges`. */
   packBackupModes: PackBackupModes;
