@@ -67,6 +67,9 @@ pub mod settings;
 pub mod shared_file;
 pub mod sheet_jobs;
 pub mod sheet_output;
+// ADR-004: Showcase sets its words with resvg, as Menu Maker does. See docs/adrs/004-menu-maker-desktop-only-engine.md
+#[cfg(desktop)]
+pub mod showcase;
 pub mod splitter;
 pub mod sprite_index;
 pub mod texture_loader_applied;
