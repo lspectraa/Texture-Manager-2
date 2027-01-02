@@ -48,6 +48,14 @@ export const TOOL_EMBLEM_MARKUP: Record<ToolEmblemId, string> = {
 <path d="M120 84 L130 108 L156 110 L136 127 L142 152 L120 139 L98 152 L104 127 L84 110 L110 108 Z" stroke="currentColor" stroke-width="1.1" opacity=".8"/>
 <circle cx="120" cy="120" r="104" stroke="currentColor" stroke-width=".6" opacity=".3"/>
 </svg>`,
+  fontMaker: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+<circle cx="120" cy="120" r="104" stroke="currentColor" stroke-width=".6" opacity=".3"/>
+<path d="M40 164 H200" stroke="currentColor" stroke-width=".7" opacity=".55"/>
+<path d="M40 76 H200" stroke="currentColor" stroke-width=".6" stroke-dasharray="3 6" opacity=".45"/>
+<path d="M76 164 L114 76 H126 L164 164 H148 L139 142 H101 L92 164 Z" stroke="currentColor" stroke-width="1.1" opacity=".8"/>
+<path d="M107 128 H133 L120 96 Z" stroke="currentColor" stroke-width=".9" opacity=".7"/>
+<rect x="56" y="56" width="128" height="128" stroke="currentColor" stroke-width=".6" stroke-dasharray="2 6" opacity=".4"/>
+</svg>`,
   particleEditor: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
 <circle cx="120" cy="120" r="8" fill="currentColor"/>
 <circle cx="92" cy="96" r="4" fill="currentColor" opacity=".8"/>

@@ -4,6 +4,9 @@ import { lazyPanel } from "../../utils/lazyPanel";
  * Tool panels that are not on the first screen and are large enough to matter for the start of
  * the app. Each one is a separate file; see `preloadToolPanels`.
  */
+export const FontMakerToolPanel = lazyPanel(() =>
+  import("./FontMakerToolPanel").then((module) => module.FontMakerToolPanel),
+);
 export const GeodeButtonsToolPanel = lazyPanel(() =>
   import("./GeodeButtonsToolPanel").then((module) => module.GeodeButtonsToolPanel),
 );
@@ -46,6 +49,7 @@ const LAZY_PANELS = [
   GlowMakerToolPanel,
   MassFxToolPanel,
   MenuMakerToolPanel,
+  FontMakerToolPanel,
 ];
 
 /** Wait after the first screen before the panels are read, so they do not compete with it. */

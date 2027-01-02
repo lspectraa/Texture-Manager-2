@@ -1,0 +1,1021 @@
+/* =============================================================================
+   Font Maker (tm2-028): one workspace page. A bar on top, then three panes: the
+   font of the computer and its size (left), the stage with the session's fonts
+   and the Sample | Atlas tabs (middle), the layer effects (right), and a status
+   line. Its windows are Menu Maker's dialog (tool-page-menu-maker.css) with a
+   few pieces of their own; those are portaled to <body>, so every rule is scoped
+   by [data-shell] (on <html>), never by the page. Shared look (buttons, fields,
+   checkboxes, sliders) lives in tool-components.css, the layer effect editor in
+   tool-page-mass-fx.css.
+   ============================================================================= */
+
+[data-shell] .tm-fm {
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--f-ui);
+  color: var(--text);
+}
+[data-shell] .tm-fm h3,
+[data-shell] .tm-fm p {
+  margin: 0;
+}
+[data-shell] .tm-fm ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell] .tm-fm .tm-btn--sm {
+  height: 30px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+[data-shell] .tm-fm-icon-btn {
+  width: 30px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+[data-shell] .tm-fm .tm-fm-icon-btn,
+[data-shell] .tm-mm-dialog .tm-fm-icon-btn {
+  gap: 0;
+}
+[data-shell] .tm-fm-btn-warn {
+  color: var(--amber-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 55%, transparent);
+}
+
+/* ---------- Small pieces, in the page and in the windows ---------------------- */
+[data-shell] .tm-fm-lab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-fm-lab > span:last-child:not(:first-child) {
+  overflow: hidden;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+[data-shell] .tm-fm-lab .is-warning,
+[data-shell] .tm-fm .is-warning {
+  color: var(--amber-ink);
+  opacity: 1;
+}
+[data-shell] .tm-fm-fld {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-between {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+[data-shell] .tm-fm-grow {
+  flex: 1;
+  min-width: 0;
+}
+[data-shell] .tm-fm-input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--head);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+[data-shell] textarea.tm-fm-input {
+  display: block;
+  resize: none;
+}
+[data-shell] .tm-fm-input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-fm-input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 70%, transparent);
+}
+[data-shell] .tm-fm-input::placeholder {
+  color: var(--dim);
+  opacity: 0.75;
+}
+[data-shell] .tm-fm-value {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--head);
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+/* The slot a font is for, on one line: its name and how many characters the game's own has. */
+[data-shell] .tm-fm-slotline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+[data-shell] .tm-fm-slotline .tm-fm-value {
+  min-height: 24px;
+  margin-left: auto;
+}
+[data-shell] .tm-fm-slotline-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+[data-shell] .tm-fm-chip b {
+  color: var(--head);
+  font-family: var(--f-mono);
+  font-weight: 500;
+}
+[data-shell] .tm-fm-chip.is-accent {
+  color: var(--cyan-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan-fill) 45%, transparent);
+}
+[data-shell] .tm-fm-dot {
+  display: inline-block;
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber-fill);
+  vertical-align: middle;
+}
+[data-shell] .tm-fm-note,
+[data-shell] .tm-fm-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--hint);
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-fm-note svg,
+[data-shell] .tm-fm-warn svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+[data-shell] .tm-fm-note.is-warning {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-fm-warn {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--amber-fill) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 42%, transparent);
+  color: var(--head);
+  font-size: 12.5px;
+}
+[data-shell] .tm-fm-warn svg {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-fm-chars {
+  font-family: var(--f-mono);
+  color: var(--head);
+  word-spacing: 2px;
+}
+[data-shell] .tm-fm-store {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-fm-store p {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+[data-shell] .tm-fm-safe {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sky-fill) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky-fill) 30%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* The font a slot is drawn with, shown in itself. It opens the list of fonts. */
+[data-shell] .tm-fm-fontname {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--head);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-fontname > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-fm-fontname:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong, var(--rim));
+}
+[data-shell] .tm-fm-fontname:focus-visible,
+[data-shell] .tm-fm-preset:focus-visible,
+[data-shell] .tm-fm-slot-main:focus-visible,
+[data-shell] .tm-fm-slot-remove:focus-visible,
+[data-shell] .tm-fm-tab:focus-visible,
+[data-shell] .tm-fm-recent-main:focus-visible,
+[data-shell] .tm-fm-additem:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+[data-shell] .tm-fm-fontname.is-missing {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 60%, transparent);
+  font-size: 13px;
+}
+
+/* ---------- Config pill, in the tool's header ------------------------------------ */
+[data-shell] .tm-fm-config {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 38px;
+  /* At the right of the header, where every other page has its description. */
+  margin: 0 16px 0 auto;
+  padding: 0 14px;
+  border-radius: var(--pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  font-family: var(--f-ui);
+}
+[data-shell] .tm-fm-config-lab {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-config b {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-fm-config-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-config-state.is-unsaved {
+  color: var(--amber-ink);
+}
+[data-shell] .tm-fm-config-state.is-saved {
+  color: var(--cyan-ink);
+}
+
+/* ---------- Bar -------------------------------------------------------------------- */
+[data-shell] .tm-fm-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px var(--sp-3);
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-fm-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-bar-hint {
+  margin-left: 6px;
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+/* ---------- The three panes ---------------------------------------------------------- */
+[data-shell] .tm-fm-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(236px, 270px) minmax(0, 1fr) minmax(300px, 330px);
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+[data-shell] .tm-fm-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-fm-pane-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-fm-pane-head h3 {
+  font-family: var(--f-head);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--head);
+}
+[data-shell] .tm-fm-pane-sub {
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-pane-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+[data-shell] .tm-fm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair-soft);
+}
+/* The sliders are in a narrow column: a value of an effect takes the whole width. */
+[data-shell] .tm-fm-effects .tm-fx-group-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell] .tm-fm-fx-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- Starter presets ---------------------------------------------------------- */
+[data-shell] .tm-fm-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+[data-shell] .tm-fm-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-preset:hover {
+  box-shadow: inset 0 0 0 1px var(--rim-strong, var(--rim));
+}
+[data-shell] .tm-fm-preset.is-on {
+  box-shadow:
+    inset 0 0 0 1.5px var(--cyan-fill),
+    0 0 12px color-mix(in srgb, var(--cyan-fill) 18%, transparent);
+}
+[data-shell] .tm-fm-preset-name {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+/* The card's picture is drawn by the engine; the dark well shows a light font and a dark one. */
+[data-shell] .tm-fm-preset-art {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #16264f, #0d1836);
+}
+[data-shell] .tm-fm-preset-art img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+[data-shell] .tm-fm-preset-meta {
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+/* ---------- The session's fonts ------------------------------------------------------- */
+[data-shell] .tm-fm-strip {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 12px 7px;
+  border-bottom: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-fm-strip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-strip-sub {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+}
+[data-shell] .tm-fm-slot.is-on {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cyan-fill) 18%, transparent),
+    color-mix(in srgb, var(--sky-fill) 16%, transparent)
+  );
+  box-shadow: inset 0 0 0 1.5px var(--cyan-fill);
+  color: var(--head);
+}
+[data-shell] .tm-fm-slot-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-slot-name {
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+[data-shell] .tm-fm-slot-font {
+  max-width: 130px;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-slot-remove {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+[data-shell] .tm-fm-slot-remove:hover {
+  background: color-mix(in srgb, var(--head) 10%, transparent);
+  color: var(--head);
+}
+
+/* ---------- Sample | Atlas ------------------------------------------------------------ */
+[data-shell] .tm-fm-tabs {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-fm-tablist {
+  display: flex;
+  gap: 4px;
+  height: 100%;
+}
+[data-shell] .tm-fm-tab {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-tab:hover {
+  color: var(--head);
+}
+[data-shell] .tm-fm-tab.is-on {
+  box-shadow: inset 0 -2px 0 var(--cyan-fill);
+  color: var(--head);
+}
+[data-shell] .tm-fm .tm-fm-seg .tm-seg-b {
+  min-height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+[data-shell] .tm-fm-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+[data-shell] .tm-fm-sample-field {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+/* The game's blue behind the sample, with its grid: what the text is read on. It is the same in
+   the light theme, as the game is. */
+[data-shell] .tm-fm-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 44px 6% 20px;
+  background:
+    radial-gradient(600px 300px at 50% 40%, rgba(76, 120, 200, 0.22), transparent 70%),
+    linear-gradient(180deg, #16264f 0%, #0e1a3a 60%, #0a1330 100%);
+  color: #c5d4ef;
+}
+[data-shell] .tm-fm-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  background-image:
+    linear-gradient(rgba(160, 200, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(160, 200, 255, 0.08) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
+[data-shell] .tm-fm-stage > * {
+  position: relative;
+}
+[data-shell] .tm-fm-stage-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: rgba(16, 26, 54, 0.8);
+  box-shadow: inset 0 0 0 1px rgba(180, 215, 255, 0.22);
+  color: #c5d4ef;
+}
+[data-shell] .tm-fm-sample {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  transition: opacity 0.12s ease;
+}
+/* A lower quality is shown as large as UHD: its pixels are meant to be seen. */
+[data-shell] .tm-fm-sample.is-pixels {
+  image-rendering: pixelated;
+}
+[data-shell] .tm-fm-stage.is-busy .tm-fm-sample,
+[data-shell] .tm-fm-checker.is-busy img {
+  opacity: 0.55;
+}
+[data-shell] .tm-fm-stage-wait,
+[data-shell] .tm-fm-stage.is-empty p {
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: #9eb4d8;
+}
+[data-shell] .tm-fm-stage-error {
+  max-width: 520px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(40, 10, 20, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 93, 115, 0.55);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  color: #ffe1e6;
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-fm-atlas {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+}
+/* The checker shows what of the page is see-through. */
+[data-shell] .tm-fm-checker {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: #0b1228;
+  background-image:
+    linear-gradient(45deg, #101a36 25%, transparent 25%),
+    linear-gradient(-45deg, #101a36 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #101a36 75%),
+    linear-gradient(-45deg, transparent 75%, #101a36 75%);
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-size: 16px 16px;
+}
+[data-shell] .tm-fm-checker img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  object-fit: contain;
+  transition: opacity 0.12s ease;
+}
+[data-shell] .tm-fm-atlas-foot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-atlas-file {
+  margin-left: auto;
+  font-family: var(--f-mono);
+  font-size: 11px;
+}
+
+/* ---------- Status line ------------------------------------------------------------- */
+[data-shell] .tm-fm-status {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 18px;
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-status-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-status-dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cyan-fill);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--cyan-fill) 60%, transparent);
+}
+
+/* ---------- Windows ------------------------------------------------------------------- */
+/* The widths of the design: room for the table of files and for the grid of level fonts. */
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-generate"] {
+  width: min(100%, 800px);
+}
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-open"],
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-save-as"],
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-add-slot"] {
+  width: min(100%, 820px);
+}
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-missing"] {
+  width: min(100%, 660px);
+}
+[data-shell] .tm-mm-dialog[data-menu-maker-dialog="font-maker-unsaved"] {
+  width: min(100%, 640px);
+}
+[data-shell] .tm-mm-dialog-foot > .tm-fm-foot-start {
+  margin-right: auto;
+}
+[data-shell] .tm-fm-sums {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+[data-shell] .tm-fm-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+[data-shell] .tm-fm-sum b {
+  font-family: var(--f-mono);
+  font-weight: 500;
+  color: var(--head);
+}
+[data-shell] .tm-fm-sum span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell] .tm-fm-files {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+}
+[data-shell] .tm-fm-files th {
+  padding: 3px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--label);
+}
+[data-shell] .tm-fm-files td {
+  padding: 2px 6px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+[data-shell] .tm-fm-files tr.is-first td {
+  border-top: 1px solid var(--hair-soft);
+}
+[data-shell] .tm-fm-files tr.is-first td:first-child {
+  color: var(--head);
+}
+[data-shell] .tm-fm-dest {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+[data-shell] .tm-fm-dest > legend,
+[data-shell] .tm-fm-dest > .tm-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+[data-shell] .tm-fm-dest > .tm-chk {
+  align-self: stretch;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-fm-dest .tm-fld-hint {
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-fm-recents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-shell] .tm-fm-recent {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+}
+[data-shell] .tm-fm-recent.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--cyan-fill);
+}
+[data-shell] .tm-fm-recent-main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-recent-file {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+[data-shell] .tm-fm-recent-file b {
+  overflow: hidden;
+  font-family: var(--f-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--head);
+}
+[data-shell] .tm-fm-recent-file span,
+[data-shell] .tm-fm-recent-date {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+[data-shell] .tm-fm-recent-slots {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+[data-shell] .tm-fm-addgrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+[data-shell] .tm-fm-additem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  color: var(--muted);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+[data-shell] .tm-fm-additem:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--rim-strong, var(--rim));
+  color: var(--head);
+}
+[data-shell] .tm-fm-additem.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--cyan-fill);
+  color: var(--head);
+}
+[data-shell] .tm-fm-additem:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+[data-shell] .tm-fm-radio {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--head) 45%, transparent);
+}
+[data-shell] .tm-fm-additem.is-on .tm-fm-radio {
+  box-shadow: inset 0 0 0 3px var(--cyan-fill);
+}
+
+@media (max-width: 1180px) {
+  [data-shell] .tm-fm-body {
+    grid-template-columns: minmax(220px, 250px) minmax(0, 1fr) minmax(280px, 310px);
+  }
+  [data-shell] .tm-fm-bar-hint {
+    display: none;
+  }
+  [data-shell] .tm-fm-addgrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
