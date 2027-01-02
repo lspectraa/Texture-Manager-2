@@ -29,6 +29,8 @@ import {
   type PackBackupMode,
   type PackBackupTool,
 } from "../../domain/settings";
+import { packToolOfBackup } from "../../config/packTools";
+import { isToolUnavailableOnMobile } from "../../config/toolNavigation";
 import { APP_LANGUAGES } from "../../i18n/languages";
 import { getAppBackgroundImageDataUrl } from "../../services/appBackgroundImages";
 import { androidRequestAllFilesAccess } from "../../services/tauriAndroidStorage";
@@ -180,9 +182,8 @@ export function SettingsToolPanel({
 }: SettingsToolPanelProps) {
   const { t } = useTranslation("settings");
   const mobileShell = isMobileShell();
-  // The library of the mobile app has no Convert.
   const packBackupTools = PACK_BACKUP_TOOLS.filter(
-    (tool) => !mobileShell || tool !== "convertToNewVersion",
+    (tool) => !mobileShell || !isToolUnavailableOnMobile(packToolOfBackup(tool)),
   );
   const [draftPath, setDraftPath] = useState(
     settings.geometryDashResolved || settings.geometryDashDetected || "",

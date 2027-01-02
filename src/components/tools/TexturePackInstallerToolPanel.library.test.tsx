@@ -56,9 +56,24 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
+const shell = vi.hoisted(() => ({ mobile: false }));
+
+/** The native focus event of the window. */
+const nativeFocus = vi.hoisted(() => ({ handlers: new Set<(focused: boolean) => void>() }));
+
+vi.mock("../../services/tauriWindowControls", () => ({
+  tauriWindowControls: () => ({
+    onFocusChanged: async (handler: (focused: boolean) => void) => {
+      nativeFocus.handlers.add(handler);
+      return () => nativeFocus.handlers.delete(handler);
+    },
+  }),
+}));
+
 vi.mock("../../utils/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/platform")>()),
   isTauriRuntime: () => true,
+  isMobileShell: () => shell.mobile,
 }));
 
 class ResizeObserverStub {
@@ -80,6 +95,9 @@ const demoPack: InstalledPack = {
   },
 };
 
+/** What "Send to tool" asked the app to open. */
+const sentTo: { tool: string; packDir: string }[] = [];
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -94,6 +112,7 @@ function Harness(): ReactElement {
       geometryDashFound
       bridge={bridge}
       onBridgeChange={setBridge}
+      onSendToTool={(tool, packDir) => sentTo.push({ tool, packDir })}
       packBackupSettings={settings}
       onAppSettingsUpdated={setSettings}
     />
@@ -164,6 +183,9 @@ beforeEach(async () => {
   await initAppI18n("en");
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   backend.calls = [];
+  shell.mobile = false;
+  sentTo.length = 0;
+  window.localStorage.clear();
   saveDialog.answer = null;
   saveDialog.options = [];
   backend.commands = {
@@ -196,6 +218,7 @@ describe("Browse sprites", () => {
     sheets: [
       {
         path: "GJ_GameSheet03-uhd.plist",
+        image: "GJ_GameSheet03-uhd.png",
         name: "GJ_GameSheet03-uhd",
         folder: "",
         spriteNames: ["GJ_playBtn_001.png", "edit_eBtn_001.png"],
@@ -270,6 +293,372 @@ describe("Browse sprites", () => {
     await selectPack();
     await click("Browse sprites");
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("pack folder is a link");
+  });
+});
+
+/** Sends a key to the focused element, and a click for Enter as a browser does. */
+async function press(key: string, init: KeyboardEventInit = {}): Promise<void> {
+  const target = document.activeElement ?? document.body;
+  await act(async () => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    if (target.dispatchEvent(event) && key === "Enter" && target instanceof HTMLButtonElement) {
+      target.click();
+    }
+  });
+  await flush();
+}
+
+async function rightClick(target: Element | null): Promise<void> {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  await act(async () => {
+    target?.dispatchEvent(event);
+  });
+  await flush();
+}
+
+function menuLabels(menu = 0): (string | null)[] {
+  const found = document.querySelectorAll('[role="menu"]')[menu];
+  return [...(found?.querySelectorAll('[role="menuitem"]') ?? [])]
+    .filter((node) => node.closest('[role="menu"]') === found)
+    .map((node) => node.textContent);
+}
+
+describe("Library menu", () => {
+  const TOOLS = [
+    "Glow Maker",
+    "Geode Sprites",
+    "Menu Recolor",
+    "Splitter",
+    "Merger",
+    "Porter",
+    "Upscaler",
+    "Randomizer",
+    "Mass FX",
+    "Converter",
+  ];
+  const card = (): HTMLElement =>
+    document.querySelector<HTMLElement>(".tm-pack-library-card-main")!;
+
+  it("opens with the menu key and Shift+F10 on a pack, and returns to it", async () => {
+    await renderLibrary();
+    card().focus();
+    for (const [key, shiftKey] of [
+      ["ContextMenu", false],
+      ["F10", true],
+    ] as const) {
+      await press(key, { shiftKey });
+      expect(document.activeElement?.textContent).toBe("Browse sprites");
+      await press("Escape");
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(card());
+    }
+    await press("F10");
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("keeps its actions and sends the pack to the chosen tool", async () => {
+    await renderLibrary();
+    await rightClick(card());
+    expect(menuLabels()).toEqual([
+      "Browse sprites",
+      "Open folder",
+      "Send to tool",
+      "Convert to latest…",
+      "Port…",
+      "Split…",
+      "Export zip…",
+      "Duplicate…",
+      "Apply to game",
+      "Delete pack",
+    ]);
+    await press("s");
+    await press("ArrowRight");
+    expect(menuLabels(1)).toEqual(TOOLS);
+    await press("p");
+    await press("Enter");
+    expect(sentTo).toEqual([{ tool: "porter", packDir: demoPack.path }]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("lists the tools from the button of the selected pack too", async () => {
+    await renderLibrary();
+    await selectPack();
+    await click("Send to tool");
+    expect(menuLabels()).toEqual(TOOLS);
+    await click("Merger");
+    expect(sentTo).toEqual([{ tool: "merger", packDir: demoPack.path }]);
+  });
+
+  it("opens on a long press on a phone, without what is only on a computer", async () => {
+    shell.mobile = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const settle = async (): Promise<void> => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+    };
+    try {
+      await act(async () => {
+        root?.render(<Harness />);
+      });
+      await settle();
+      const touch = new Event("touchstart", { bubbles: true, cancelable: true });
+      Object.defineProperty(touch, "touches", { value: [{ clientX: 20, clientY: 30 }] });
+      await act(async () => {
+        card().dispatchEvent(touch);
+        await vi.advanceTimersByTimeAsync(499);
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      await settle();
+      expect(menuLabels()).toContain("Send to tool");
+      expect(menuLabels()).not.toContain("Open folder");
+      expect(menuLabels()).not.toContain("Convert to latest…");
+
+      await act(async () => {
+        buttons("Send to tool").pop()?.click();
+      });
+      expect(menuLabels()).toEqual([
+        "Send to tool",
+        ...TOOLS.filter((tool) => tool !== "Upscaler" && tool !== "Converter"),
+      ]);
+      await act(async () => {
+        buttons("Mass FX").pop()?.click();
+      });
+      expect(sentTo).toEqual([{ tool: "massFx", packDir: demoPack.path }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Open in an image editor", () => {
+  const sprites: PackSprites = {
+    sheets: [
+      {
+        path: "icons/player_01-uhd.plist",
+        image: "icons/player_01-uhd.png",
+        name: "player_01-uhd",
+        folder: "icons",
+        spriteNames: ["a_001.png", "b_001.png"],
+      },
+    ],
+    images: ["GJ_gradientBG-uhd.png"],
+    unreadable: [],
+  };
+  const SHEET_SPRITE = { sheet: "icons/player_01-uhd.plist", name: "a_001.png" };
+  let editors: { detected: { id: string; name: string }[]; custom: unknown };
+
+  const tile = (name: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>(".tm-pack-sprite-tile")].find((node) =>
+      node.textContent?.startsWith(name),
+    );
+  const openCalls = (): InvokeArgs[] => callsTo("open_pack_image");
+
+  async function openBrowser(): Promise<void> {
+    await renderLibrary();
+    await selectPack();
+    await click("Browse sprites");
+  }
+
+  beforeEach(() => {
+    editors = {
+      detected: [
+        { id: "photoshop", name: "Photoshop" },
+        { id: "gimp", name: "GIMP" },
+      ],
+      custom: null,
+    };
+    backend.commands.list_image_editors = () => editors;
+    backend.commands.browse_pack_sprites = () => sprites;
+    backend.commands.pack_sprite_thumbs = ({ sprites: asked }) =>
+      (asked as PackSpriteRef[]).map(() => "data:image/png;base64,old");
+  });
+
+  it("lists the editors that were found and says what opens", async () => {
+    await openBrowser();
+    await rightClick(tile("a_001.png")!);
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.textContent).toContain("player_01-uhd.png");
+    expect(menu?.textContent).toContain("Opens the whole sheet this sprite is in.");
+    expect(menuLabels()).toEqual(["Open in Photoshop", "Open in…"]);
+
+    await click("Open in…");
+    expect(menuLabels(1)).toEqual([
+      "Photoshop",
+      "GIMP",
+      "Default app for PNG files",
+      "Choose another app…",
+    ]);
+    await click("GIMP");
+    expect(openCalls()).toEqual([
+      { packDir: demoPack.path, sprite: SHEET_SPRITE, editor: "gimp" },
+    ]);
+    expect(document.querySelector('[role="status"].tm-tool-section-note')?.textContent).toContain(
+      "Opened “player_01-uhd.png” in “GIMP”.",
+    );
+
+    // The one used last comes first, also in a file of its own, which has no note.
+    await rightClick(tile("GJ_gradientBG-uhd.png")!);
+    expect(menuLabels()).toEqual(["Open in GIMP", "Open in…"]);
+    expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("whole sheet");
+    await click("Open in GIMP");
+    expect(openCalls()[1]).toEqual({
+      packDir: demoPack.path,
+      sprite: { sheet: null, name: "GJ_gradientBG-uhd.png" },
+      editor: "gimp",
+    });
+  });
+
+  it("offers the default app when no editor was found", async () => {
+    editors = { detected: [], custom: null };
+    await openBrowser();
+    await rightClick(tile("a_001.png")!);
+    expect(menuLabels()).toEqual(["Open in the default app", "Open in…"]);
+    await click("Open in the default app");
+    expect(openCalls()[0]).toMatchObject({ editor: "default" });
+  });
+
+  it("opens in a picked app, which is in the list afterwards", async () => {
+    backend.commands.choose_image_editor = () => {
+      editors = { ...editors, custom: { id: "custom", name: "Aseprite" } };
+      return editors.custom;
+    };
+    await openBrowser();
+    await rightClick(tile("a_001.png")!);
+    await click("Open in…");
+    await click("Choose another app…");
+    expect(openCalls()[0]).toMatchObject({ editor: "custom" });
+    await rightClick(tile("a_001.png")!);
+    expect(menuLabels()).toEqual(["Open in Aseprite", "Open in…"]);
+
+    // No app was picked.
+    backend.commands.choose_image_editor = () => null;
+    await click("Open in…");
+    await click("Choose another app…");
+    expect(openCalls()).toHaveLength(1);
+  });
+
+  it("says why an image could not be opened", async () => {
+    backend.commands.open_pack_image = () => {
+      throw "io error: The app could not be started: No such file";
+    };
+    await openBrowser();
+    await rightClick(tile("a_001.png")!);
+    await click("Open in Photoshop");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Could not open “player_01-uhd.png” in “Photoshop”. The app could not be started: No such file",
+    );
+    // An editor that failed is not the one to offer first.
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("works with the keyboard alone", async () => {
+    await openBrowser();
+    const tabStops = (): (string | null)[] =>
+      [...document.querySelectorAll('.tm-pack-sprite-tile[tabindex="0"]')].map(
+        (node) => node.textContent,
+      );
+    expect(tabStops()).toEqual(["a_001.pngicons/player_01-uhd"]);
+    tile("a_001.png")?.focus();
+    await press("ArrowRight");
+    expect(document.activeElement).toBe(tile("b_001.png"));
+    expect(tabStops()).toEqual(["b_001.pngicons/player_01-uhd"]);
+    await press("End");
+    expect(document.activeElement).toBe(tile("GJ_gradientBG-uhd.png"));
+    await press("ArrowRight");
+    expect(document.activeElement).toBe(tile("GJ_gradientBG-uhd.png"));
+    await press("Home");
+
+    for (const [key, shiftKey] of [
+      ["ContextMenu", false],
+      ["F10", true],
+      ["Enter", false],
+    ] as const) {
+      await press(key, { shiftKey });
+      expect(document.activeElement?.textContent).toBe("Open in Photoshop");
+      await press("Escape");
+      expect(document.activeElement).toBe(tile("a_001.png"));
+    }
+    await press("ContextMenu");
+    await press("Enter");
+    expect(openCalls()).toEqual([
+      { packDir: demoPack.path, sprite: SHEET_SPRITE, editor: "photoshop" },
+    ]);
+  });
+
+  it("selects a sprite on a mouse click and opens nothing", async () => {
+    await openBrowser();
+    await act(async () => {
+      tile("b_001.png")?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    });
+    expect(document.activeElement).toBe(tile("b_001.png"));
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("shows what an editor saved when the window is used again", async () => {
+    await openBrowser();
+    const thumbs = (): string[] =>
+      [...document.querySelectorAll("img.tm-menu-recolor-thumb")].map(
+        (node) => node.getAttribute("src") ?? "",
+      );
+    const comeBack = async (): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await flush();
+    };
+    await comeBack();
+    expect(callsTo("refresh_pack_browser")).toEqual([{ packDir: demoPack.path }]);
+    expect(callsTo("pack_sprite_thumbs")).toHaveLength(1);
+
+    backend.commands.refresh_pack_browser = () => ({ ...sprites, images: [] });
+    backend.commands.pack_sprite_thumbs = ({ sprites: asked }) =>
+      (asked as PackSpriteRef[]).map(() => "data:image/png;base64,new");
+    await comeBack();
+    expect(thumbs()).toEqual(["data:image/png;base64,new", "data:image/png;base64,new"]);
+    expect(tile("GJ_gradientBG-uhd.png")).toBeUndefined();
+
+    // A pack that cannot be looked at right now stays as it is.
+    backend.commands.refresh_pack_browser = () => {
+      throw "io error: busy";
+    };
+    await comeBack();
+    expect(thumbs()).toHaveLength(2);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+
+    await click("Refresh");
+    expect(callsTo("browse_pack_sprites")).toHaveLength(2);
+    expect(thumbs()).toHaveLength(3);
+  });
+
+  it("looks on the native focus event too, which comes when the page gets no focus", async () => {
+    await openBrowser();
+    const tell = async (focused: boolean): Promise<void> => {
+      await act(async () => nativeFocus.handlers.forEach((handler) => handler(focused)));
+      await flush();
+    };
+    await tell(false);
+    expect(callsTo("refresh_pack_browser")).toHaveLength(0);
+    await tell(true);
+    expect(callsTo("refresh_pack_browser")).toEqual([{ packDir: demoPack.path }]);
+    await click("Back to library");
+    expect(nativeFocus.handlers.size).toBe(0);
+  });
+
+  it("is not there on a phone", async () => {
+    shell.mobile = true;
+    await renderLibrary();
+    await act(async () => {
+      document.querySelector<HTMLElement>(".tm-pack-library-card-more")?.click();
+    });
+    await click("Browse sprites");
+    const shown = document.querySelector(".tm-pack-sprite-tile");
+    expect(shown?.tagName).toBe("DIV");
+    await rightClick(shown);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(callsTo("list_image_editors")).toEqual([]);
+    window.dispatchEvent(new Event("focus"));
+    expect(callsTo("refresh_pack_browser")).toEqual([]);
   });
 });
 
@@ -410,6 +799,18 @@ describe("Backup and restore", () => {
     expect(buttons("Restore previous version…")).toHaveLength(0);
   });
 
+  it("names the tool page that changed the pack", async () => {
+    backend.commands.list_installed_packs = () => [
+      { ...changedPack, previousVersion: { ...changedPack.previousVersion, operation: "massFx" } },
+    ];
+    await renderLibrary();
+    await selectPack();
+    await click("Restore previous version…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "saved before Mass FX on Dec 29, 2026",
+    );
+  });
+
   it("keeps the pack when the dialog is canceled", async () => {
     backend.commands.list_installed_packs = () => [changedPack];
     await renderLibrary();
@@ -469,11 +870,11 @@ describe("Backup choice of Convert and Port", () => {
     await click("Convert to latest…");
     expect(chosen("Back up before Convert")).toBe("Default (on)");
     await click("On");
-    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "off" });
+    expect(stored).toMatchObject({ convertToNewVersion: "on", porterSplitter: "off" });
 
     await click("Port…");
     await click("Default (on)");
-    expect(stored).toEqual({ convertToNewVersion: "on", porterSplitter: "default" });
+    expect(stored).toMatchObject({ convertToNewVersion: "on", porterSplitter: "default" });
   });
 
   it("is in the settings file before the pack is changed", async () => {

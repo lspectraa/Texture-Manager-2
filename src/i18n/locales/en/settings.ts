@@ -55,15 +55,25 @@ const settings = {
   packBackups: {
     title: "Pack backups",
     subtitle: "Protect packs in your library",
-    beforeChanges: "Back up before Convert or Port",
+    beforeChanges: "Back up before a tool changes a pack",
     beforeChangesHint:
       "Saves a copy of the pack first. “Restore previous version” in the library brings it back. The last 3 copies of each pack are kept. On by default.",
     toolsHint:
       "“Default” follows the setting above, also when you change it later. “On” and “Off” apply to that tool only.",
     followsSettingsHint: "“Default” follows the Pack backups setting in Settings.",
+    beforeTool: "Back up before running {{tool}}",
     tools: {
       convertToNewVersion: "Back up before Convert",
       porterSplitter: "Back up before Port",
+    },
+    toolPage: {
+      label: "Back up the pack first",
+      on:
+        "The output folder is in the library pack “{{name}}”. A copy of the pack is saved before the tool runs. “Restore previous version” in the library brings it back.",
+      off:
+        "The output folder is in the library pack “{{name}}”. No copy is saved, so what the tool changes can’t be undone.",
+      notNeeded:
+        "The output folder is in the library pack “{{name}}”. This tool writes to a new folder and leaves the pack’s own files as they are, so no backup is made.",
     },
     modes: {
       defaultOn: "Default (on)",

@@ -1,6 +1,8 @@
 import { FolderInput } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { basenameForDisplay, isAppSandboxPath } from "../../../utils/pathDisplay";
+import { isMobileShell } from "../../../utils/platform";
+import { ToolPackBackupField } from "../ToolPackBackupField";
 import { PickFolderFn } from "../types";
 import { FolderPathField } from "./FolderPathField";
 import { ToolSection } from "./ToolSection";
@@ -54,43 +56,51 @@ export function ToolPathsSection({
     });
   };
 
+  const mobileShell = isMobileShell();
+  const backup = <ToolPackBackupField outputDir={outputDir} />;
+
   return (
-    <ToolSection
-      title={t("common.sourceAndOutput")}
-      subtitle={t("common.sourceAndOutputDescription")}
-      icon={FolderInput}
-      columns={2}
-      collapsible={collapsible}
-      hint={ioSummaryHint(inputDir, outputDir)}
-    >
-      <FolderPathField
-        label={t("common.inputDirectory")}
-        value={inputDir}
-        onChange={onInputDirChange}
-        pickFolder={resolveInputFolder}
-        placeholder={inputPlaceholder}
-        sandboxImported={isAppSandboxPath(inputDir)}
-        onBrowse={(path) => {
-          onInputDirChange(path);
-          if (outputDir.trim()) {
-            return;
-          }
-          if (mirrorOutputOnInputBrowse) {
-            onOutputDirChange(path);
-          }
-        }}
-      />
-      <FolderPathField
-        label={t("common.outputDirectory")}
-        value={outputDir}
-        onChange={onOutputDirChange}
-        pickFolder={resolveOutputFolder}
-        placeholder={outputPlaceholder}
-        sandboxImported={isAppSandboxPath(outputDir)}
-        // The mirroring note is the Output field's helper (mock `.fld-hint` rhythm).
-        hint={t("common.outputMirroringNote")}
-      />
-    </ToolSection>
+    <>
+      <ToolSection
+        title={t("common.sourceAndOutput")}
+        subtitle={t("common.sourceAndOutputDescription")}
+        icon={FolderInput}
+        columns={2}
+        collapsible={collapsible}
+        hint={ioSummaryHint(inputDir, outputDir)}
+      >
+        <FolderPathField
+          label={t("common.inputDirectory")}
+          value={inputDir}
+          onChange={onInputDirChange}
+          pickFolder={resolveInputFolder}
+          placeholder={inputPlaceholder}
+          sandboxImported={isAppSandboxPath(inputDir)}
+          onBrowse={(path) => {
+            onInputDirChange(path);
+            if (outputDir.trim()) {
+              return;
+            }
+            if (mirrorOutputOnInputBrowse) {
+              onOutputDirChange(path);
+            }
+          }}
+        />
+        <FolderPathField
+          label={t("common.outputDirectory")}
+          value={outputDir}
+          onChange={onOutputDirChange}
+          pickFolder={resolveOutputFolder}
+          placeholder={outputPlaceholder}
+          sandboxImported={isAppSandboxPath(outputDir)}
+          // The mirroring note is the Output field's helper (mock `.fld-hint` rhythm).
+          hint={t("common.outputMirroringNote")}
+        />
+        {mobileShell ? null : backup}
+      </ToolSection>
+      {/* On a phone the section can be closed, and this has to be seen before the tool runs. */}
+      {mobileShell ? backup : null}
+    </>
   );
 }
 

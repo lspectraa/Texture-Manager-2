@@ -366,6 +366,8 @@ const tools = {
     inputGamesheet: "Input gamesheet",
     customPlist: "Custom plist",
     cachedBlankSheet: "Cached BlankSheet",
+    packWithoutSheet:
+      "“{{name}}” has no Geode button sheet yet, so the game’s own sheet is the input. The result goes to the {{folder}} folder of the pack, where Geode reads it.",
     resolvingBlankSheet: "Resolving BlankSheet…",
     buttonFamilies: "Sprite families",
     buttonFamiliesDescription: "Pick a sprite family, then adjust its colors.",
@@ -443,6 +445,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Send to tool",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -472,6 +475,8 @@ const tools = {
       "“{{name}}” goes back to the copy saved before Convert on {{date}}. Changes made to the pack since then are lost.",
     libraryRestoreBeforePort:
       "“{{name}}” goes back to the copy saved before Port on {{date}}. Changes made to the pack since then are lost.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” goes back to the copy saved before {{tool}} on {{date}}. Changes made to the pack since then are lost.",
     libraryRestoreConfirm: "Restore",
     libraryRestoreWorking: "Restoring pack…",
     libraryRestoreSuccess: "Restored {{name}}",
@@ -487,6 +492,19 @@ const tools = {
     libraryExportWorking: "Exporting pack…",
     libraryExportSuccess: "Exported {{name}} to {{file}}",
     spritesDescription: "Sheets and sprites in this pack. Viewing them doesn’t change any files.",
+    spritesDescriptionOpenIn:
+      "Sheets and sprites in this pack. Right-click one to open its image in a photo editor.",
+    spriteMenuAria: "Actions for {{name}}",
+    openIn: "Open in…",
+    openInApp: "Open in {{app}}",
+    openInDefaultApp: "Open in the default app",
+    openInSystemApp: "Default app for PNG files",
+    openInOther: "Choose another app…",
+    openInChooseTitle: "Choose an app to open images in",
+    openInWholeSheet: "Opens the whole sheet this sprite is in.",
+    openInWorking: "Opening “{{file}}” in “{{app}}”…",
+    openInDone:
+      "Opened “{{file}}” in “{{app}}”. Save it there and come back here to see the change.",
     spritesBack: "Back to library",
     spritesLoading: "Reading the pack…",
     spritesEmpty: "This pack has no sheets or images.",

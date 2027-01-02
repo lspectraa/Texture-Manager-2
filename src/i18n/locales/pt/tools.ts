@@ -369,6 +369,8 @@ const tools = {
     inputGamesheet: "Gamesheet de entrada",
     customPlist: "Plist personalizado",
     cachedBlankSheet: "BlankSheet em cache",
+    packWithoutSheet:
+      "“{{name}}” ainda não tem uma folha de botões do Geode, então a entrada é a folha do próprio jogo. O resultado vai para a pasta {{folder}} do pack, onde o Geode a lê.",
     resolvingBlankSheet: "Resolvendo BlankSheet…",
     buttonFamilies: "Famílias de sprites",
     buttonFamiliesDescription:
@@ -447,6 +449,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Enviar para uma ferramenta",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -476,6 +479,8 @@ const tools = {
       "“{{name}}” volta à cópia salva antes de Converter em {{date}}. As alterações feitas no pack desde então são perdidas.",
     libraryRestoreBeforePort:
       "“{{name}}” volta à cópia salva antes de Port em {{date}}. As alterações feitas no pack desde então são perdidas.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” volta à cópia salva antes de {{tool}} em {{date}}. As alterações feitas no pack desde então são perdidas.",
     libraryRestoreConfirm: "Restaurar",
     libraryRestoreWorking: "Restaurando pack…",
     libraryRestoreSuccess: "{{name}} restaurado",
@@ -491,6 +496,18 @@ const tools = {
     libraryExportWorking: "Exportando pack…",
     libraryExportSuccess: "{{name}} exportado para {{file}}",
     spritesDescription: "Folhas e sprites deste pack. Ver não altera nenhum arquivo.",
+    spritesDescriptionOpenIn:
+      "Folhas e sprites deste pack. Clique com o botão direito em um para abrir a imagem em um editor de fotos.",
+    spriteMenuAria: "Ações para {{name}}",
+    openIn: "Abrir em…",
+    openInApp: "Abrir em {{app}}",
+    openInDefaultApp: "Abrir no app padrão",
+    openInSystemApp: "App padrão para arquivos PNG",
+    openInOther: "Escolher outro app…",
+    openInChooseTitle: "Escolha um app para abrir imagens",
+    openInWholeSheet: "Abre a folha inteira em que este sprite está.",
+    openInWorking: "Abrindo “{{file}}” em “{{app}}”…",
+    openInDone: "“{{file}}” foi aberto em “{{app}}”. Salve lá e volte aqui para ver a alteração.",
     spritesBack: "Voltar à biblioteca",
     spritesLoading: "Lendo o pack…",
     spritesEmpty: "Este pack não tem folhas nem imagens.",

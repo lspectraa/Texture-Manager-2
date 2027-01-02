@@ -10,6 +10,14 @@ export const browsePackSprites = async (packDir: string): Promise<PackSprites> =
   return invoke<PackSprites>("browse_pack_sprites", { packDir });
 };
 
+/** The listing again when a file of the pack changed since the last one, otherwise `null`. */
+export const refreshPackBrowser = async (packDir: string): Promise<PackSprites | null> => {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<PackSprites | null>("refresh_pack_browser", { packDir });
+};
+
 /** Thumbnails as data URLs, in the order asked for. `null` when a sprite cannot be read. */
 export const loadPackSpriteThumbs = async (
   packDir: string,

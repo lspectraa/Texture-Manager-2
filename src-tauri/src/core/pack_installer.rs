@@ -306,6 +306,16 @@ pub enum PackOperationKind {
     Splitter,
 }
 
+impl From<PackOperationKind> for OperationKind {
+    fn from(kind: PackOperationKind) -> Self {
+        match kind {
+            PackOperationKind::ConvertToNewVersion => Self::ConvertToNewVersion,
+            PackOperationKind::PorterSplitter => Self::PorterSplitter,
+            PackOperationKind::Splitter => Self::Splitter,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunPackOperationOptions {
@@ -1308,6 +1318,17 @@ fn resolve_installed_pack_dir(
     }
 
     Ok(dir)
+}
+
+/// The library pack that `dir` is, or that it is a folder of. `dir` need not exist yet.
+pub fn installed_pack_containing(dir: &Path, layout: &GameFilesLayout) -> Option<PathBuf> {
+    if !layout.geometry_dash_found() {
+        return None;
+    }
+    // Without this, the parents of a path with `..` in it would be other folders.
+    parse_user_absolute_path(&dir.to_string_lossy()).ok()?;
+    dir.ancestors()
+        .find_map(|folder| resolve_installed_pack_dir(&folder.to_string_lossy(), layout).ok())
 }
 
 /// The folder of an installed pack, for work that must not leave the packs folder: the pack

@@ -58,15 +58,25 @@ const settings: AppLocaleResources["settings"] = {
   packBackups: {
     title: "Copias de seguridad de packs",
     subtitle: "Protege los packs de tu biblioteca",
-    beforeChanges: "Copia de seguridad antes de Convertir o Port",
+    beforeChanges: "Copia de seguridad antes de que una herramienta cambie un pack",
     beforeChangesHint:
       "Guarda antes una copia del pack. “Restaurar versión anterior” en la biblioteca la recupera. Se conservan las 3 últimas copias de cada pack. Activado por defecto.",
     toolsHint:
       "“Predeterminado” sigue el ajuste de arriba, también si lo cambias más tarde. “Sí” y “No” solo se aplican a esa herramienta.",
     followsSettingsHint: "“Predeterminado” sigue el ajuste de copias de seguridad de packs en Ajustes.",
+    beforeTool: "Copia de seguridad antes de ejecutar {{tool}}",
     tools: {
       convertToNewVersion: "Copia de seguridad antes de Convertir",
       porterSplitter: "Copia de seguridad antes de Port",
+    },
+    toolPage: {
+      label: "Primero, copia de seguridad del pack",
+      on:
+        "La carpeta de salida está en el pack “{{name}}” de la biblioteca. Se guarda una copia del pack antes de ejecutar la herramienta. “Restaurar versión anterior” en la biblioteca la recupera.",
+      off:
+        "La carpeta de salida está en el pack “{{name}}” de la biblioteca. No se guarda ninguna copia, así que los cambios de la herramienta no se pueden deshacer.",
+      notNeeded:
+        "La carpeta de salida está en el pack “{{name}}” de la biblioteca. Esta herramienta escribe en una carpeta nueva y no toca los archivos del pack, así que no se hace copia de seguridad.",
     },
     modes: {
       defaultOn: "Predeterminado (sí)",

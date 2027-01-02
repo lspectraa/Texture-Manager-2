@@ -380,6 +380,8 @@ const tools: AppLocaleResources["tools"] = {
     inputGamesheet: "Входной атлас",
     customPlist: "Пользовательский plist",
     cachedBlankSheet: "Кэшированный BlankSheet",
+    packWithoutSheet:
+      "В «{{name}}» ещё нет листа кнопок Geode, поэтому на входе лист самой игры. Результат попадёт в папку {{folder}} пака, откуда его читает Geode.",
     resolvingBlankSheet: "Поиск BlankSheet…",
     buttonFamilies: "Семейства спрайтов",
     buttonFamiliesDescription:
@@ -458,6 +460,7 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Отправить в инструмент",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -487,6 +490,8 @@ const tools: AppLocaleResources["tools"] = {
       "«{{name}}» вернётся к копии, сохранённой перед конвертацией {{date}}. Все изменения пака после этого будут потеряны.",
     libraryRestoreBeforePort:
       "«{{name}}» вернётся к копии, сохранённой перед портированием {{date}}. Все изменения пака после этого будут потеряны.",
+    libraryRestoreBeforeTool:
+      "«{{name}}» вернётся к копии, сохранённой перед запуском «{{tool}}» {{date}}. Все изменения пака после этого будут потеряны.",
     libraryRestoreConfirm: "Вернуть",
     libraryRestoreWorking: "Восстановление пака…",
     libraryRestoreSuccess: "{{name}} восстановлен",
@@ -502,6 +507,19 @@ const tools: AppLocaleResources["tools"] = {
     libraryExportWorking: "Экспорт пака…",
     libraryExportSuccess: "{{name}} экспортирован в {{file}}",
     spritesDescription: "Листы и спрайты этого пака. Просмотр не меняет файлы.",
+    spritesDescriptionOpenIn:
+      "Листы и спрайты этого пака. Щёлкните правой кнопкой, чтобы открыть изображение в графическом редакторе.",
+    spriteMenuAria: "Действия для {{name}}",
+    openIn: "Открыть в…",
+    openInApp: "Открыть в {{app}}",
+    openInDefaultApp: "Открыть в приложении по умолчанию",
+    openInSystemApp: "Приложение по умолчанию для PNG",
+    openInOther: "Выбрать другое приложение…",
+    openInChooseTitle: "Выберите приложение для открытия изображений",
+    openInWholeSheet: "Откроется весь лист, в котором находится этот спрайт.",
+    openInWorking: "Открываем «{{file}}» в «{{app}}»…",
+    openInDone:
+      "«{{file}}» открыт в «{{app}}». Сохраните его там и вернитесь сюда, чтобы увидеть изменения.",
     spritesBack: "Назад в библиотеку",
     spritesLoading: "Чтение пака…",
     spritesEmpty: "В этом паке нет листов и изображений.",

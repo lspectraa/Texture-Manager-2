@@ -14,6 +14,7 @@ function sheet(path: string, spriteNames: string[]): PackSpriteSheet {
   const slash = path.lastIndexOf("/");
   return {
     path,
+    image: path.replace(/\.plist$/, ".png"),
     name: path.slice(slash + 1).replace(/\.plist$/, ""),
     folder: slash < 0 ? "" : path.slice(0, slash),
     spriteNames,

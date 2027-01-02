@@ -57,15 +57,25 @@ const settings = {
   packBackups: {
     title: "Backups de packs",
     subtitle: "Proteja os packs da sua biblioteca",
-    beforeChanges: "Backup antes de Converter ou Port",
+    beforeChanges: "Backup antes de uma ferramenta alterar um pack",
     beforeChangesHint:
       "Salva antes uma cópia do pack. “Restaurar versão anterior” na biblioteca a traz de volta. As 3 últimas cópias de cada pack são mantidas. Ativado por padrão.",
     toolsHint:
       "“Padrão” segue a opção acima, mesmo que você a mude depois. “Sim” e “Não” valem só para essa ferramenta.",
     followsSettingsHint: "“Padrão” segue a opção de backups de packs nas Configurações.",
+    beforeTool: "Backup antes de executar {{tool}}",
     tools: {
       convertToNewVersion: "Backup antes de Converter",
       porterSplitter: "Backup antes de Port",
+    },
+    toolPage: {
+      label: "Fazer backup do pack antes",
+      on:
+        "A pasta de saída está no pack “{{name}}” da biblioteca. Uma cópia do pack é salva antes de a ferramenta ser executada. “Restaurar versão anterior” na biblioteca a traz de volta.",
+      off:
+        "A pasta de saída está no pack “{{name}}” da biblioteca. Nenhuma cópia é salva, então não dá para desfazer o que a ferramenta alterar.",
+      notNeeded:
+        "A pasta de saída está no pack “{{name}}” da biblioteca. Esta ferramenta grava em uma pasta nova e não altera os arquivos do pack, então nenhum backup é feito.",
     },
     modes: {
       defaultOn: "Padrão (sim)",

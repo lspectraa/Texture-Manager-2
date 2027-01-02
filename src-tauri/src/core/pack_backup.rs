@@ -1,4 +1,4 @@
-//! Backup of a pack before Convert or Port changes it, and "Restore previous version".
+//! Backup of a library pack before a tool writes into it, and "Restore previous version".
 //!
 //! A backup is a complete copy at `{game files}/pack-backups/{pack folder}/{time}/pack`, with a
 //! `backup.json` beside it. It is outside the `packs` folder, so neither the library nor the
@@ -6,15 +6,20 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::contracts::{OperationKind, OperationPlan};
 use crate::core::errors::AppError;
+use crate::core::executor::execute_operation_plan;
 use crate::core::game_files::GameFilesLayout;
-use crate::core::pack_copy::{copy_pack, StagedFolder};
-use crate::core::pack_installer::{resolve_unlinked_pack_dir, PackOperationKind};
+use crate::core::pack_copy::{copy_pack, same_files, StagedFolder};
+use crate::core::pack_installer::{installed_pack_containing, resolve_unlinked_pack_dir};
 use crate::core::pack_tree::PackTree;
+use crate::core::report::{OperationProgress, OperationReport};
 use crate::core::safe_fs::shorten_path_for_display;
 
 const BACKUPS_DIR: &str = "pack-backups";
@@ -31,7 +36,7 @@ pub struct PreviousPackVersion {
     /// Milliseconds since 1970.
     pub created_ms: u64,
     /// What changed the pack after the backup.
-    pub operation: PackOperationKind,
+    pub operation: OperationKind,
 }
 
 /// `backup.json`. Written last, so a folder without it is not a finished backup.
@@ -62,22 +67,69 @@ pub fn ensure_pack_can_be_backed_up(pack: &Path, layout: &GameFilesLayout) -> Re
 /// Saves a complete copy of the pack. The caller may change the pack only after `Ok`.
 pub fn back_up_pack(
     pack: &Path,
-    operation: PackOperationKind,
+    operation: impl Into<OperationKind>,
     layout: &GameFilesLayout,
 ) -> Result<(), AppError> {
-    save(pack, operation, layout).map_err(backup_error)?;
+    save(pack, operation.into(), layout).map_err(backup_error)?;
     // Only after the new backup is complete.
-    for old in backups(pack, layout).iter().skip(BACKUPS_KEPT) {
-        let _ = fs::remove_dir_all(&old.dir);
-    }
+    remove_old_backups(pack, layout);
     Ok(())
 }
 
+/// Runs the plan of a tool page. With `backup`, a library pack that the output folder is, or lies
+/// in, is saved first, and the tool does not start when that fails.
+///
+/// The tool writes straight into the pack, so the copy is made before it is known whether there is
+/// something to write. A copy of a pack that the tool left as it was is removed again: three
+/// failed runs would otherwise push out every older version.
+pub fn run_plan_with_pack_backup<F>(
+    plan: &OperationPlan,
+    backup: bool,
+    layout: &GameFilesLayout,
+    mut on_progress: F,
+    cancel: Arc<AtomicBool>,
+) -> Result<OperationReport, AppError>
+where
+    F: FnMut(OperationProgress) + Send + 'static,
+{
+    let pack = backup
+        .then(|| installed_pack_containing(Path::new(&plan.output_dir), layout))
+        .flatten();
+    let Some(pack) = pack else {
+        return execute_operation_plan(plan, layout, on_progress, cancel);
+    };
+    ensure_pack_can_be_backed_up(&pack, layout)?;
+    let folder_name = pack.file_name().unwrap_or_default().to_string_lossy();
+    on_progress(OperationProgress {
+        gamesheet_name: format!("Backing up {folder_name}"),
+        sprites_completed: 0,
+        sprites_total: 1,
+        plists_completed: 0,
+        plists_total: 0,
+    });
+    let saved = save(&pack, plan.kind.clone(), layout).map_err(backup_error)?;
+    let result = execute_operation_plan(plan, layout, on_progress, cancel);
+    // When in doubt, the copy stays.
+    if same_files(&pack, &saved.join(PACK_COPY_NAME)).unwrap_or(false) {
+        let _ = fs::remove_dir_all(&saved);
+    } else {
+        remove_old_backups(&pack, layout);
+    }
+    result
+}
+
+fn remove_old_backups(pack: &Path, layout: &GameFilesLayout) {
+    for old in backups(pack, layout).iter().skip(BACKUPS_KEPT) {
+        let _ = fs::remove_dir_all(&old.dir);
+    }
+}
+
+/// Returns the folder of the new backup.
 fn save(
     pack: &Path,
-    operation: PackOperationKind,
+    operation: OperationKind,
     layout: &GameFilesLayout,
-) -> Result<(), AppError> {
+) -> Result<PathBuf, AppError> {
     let folder = backups_dir(pack, layout)?;
     StagedFolder::remove_leftovers(&folder);
     let staged = StagedFolder::new_in(&folder)?;
@@ -104,7 +156,9 @@ fn save(
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|err| AppError::ParseError(format!("failed to write {MANIFEST_NAME}: {err}")))?;
     fs::write(staged.path().join(MANIFEST_NAME), json)?;
-    staged.move_to(&folder.join(created_ms.to_string()))
+    let dir = folder.join(created_ms.to_string());
+    staged.move_to(&dir)?;
+    Ok(dir)
 }
 
 /// The backup that [`restore_previous_pack_version`] would use.
@@ -206,9 +260,11 @@ fn backup_error(err: AppError) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::contracts::{OperationKind, OperationRequest};
+    use crate::core::operations::build_operation_plan;
     use crate::core::pack_installer::{
-        delete_installed_pack, list_installed_packs, run_pack_operation, RunPackOperationOptions,
-        RunPackOperationResult,
+        delete_installed_pack, list_installed_packs, run_pack_operation, PackOperationKind,
+        RunPackOperationOptions, RunPackOperationResult,
     };
     use crate::core::pack_test_support::{tree_bytes, write_sheet, TestLibrary};
 
@@ -244,6 +300,30 @@ mod tests {
         library.layout.root.join(BACKUPS_DIR)
     }
 
+    /// What a tool page runs, with its default options.
+    fn run_tool(
+        library: &TestLibrary,
+        kind: OperationKind,
+        input: &Path,
+        output: &Path,
+        backup: bool,
+    ) -> Result<OperationReport, AppError> {
+        let plan = build_operation_plan(OperationRequest {
+            kind,
+            input_dir: input.to_string_lossy().into_owned(),
+            output_dir: output.to_string_lossy().into_owned(),
+            options: None,
+        })
+        .expect("plan");
+        run_plan_with_pack_backup(
+            &plan,
+            backup,
+            &library.layout,
+            |_| {},
+            Arc::new(AtomicBool::new(false)),
+        )
+    }
+
     /// Nothing is left beside `packs`, and no port output in the temp folder.
     fn assert_no_leftovers(library: &TestLibrary) {
         let packs = library.layout.texture_loader_packs();
@@ -266,7 +346,7 @@ mod tests {
         let ported = tree_bytes(&pack);
         assert!(ported.contains_key(Path::new("GJ_GameSheet03-hd.plist")));
         let saved = previous_pack_version(&pack, &library.layout).expect("backup");
-        assert_eq!(saved.operation, PORT);
+        assert_eq!(saved.operation, PORT.into());
 
         // The backup is not a pack in the library, but the pack knows about it.
         let listed = list_installed_packs(&library.layout).expect("list");
@@ -315,7 +395,7 @@ mod tests {
         assert!(plist.contains("new_001.png"));
 
         let saved = previous_pack_version(&pack, &library.layout).expect("backup");
-        assert_eq!(saved.operation, convert);
+        assert_eq!(saved.operation, convert.into());
         restore(&library, &pack).expect("restore");
         assert_eq!(tree_bytes(&pack), before);
         assert_no_leftovers(&library);
@@ -350,6 +430,117 @@ mod tests {
 
         port(&library, &pack, false).expect("the setting can be turned off");
         assert_ne!(tree_bytes(&pack), before);
+    }
+
+    #[test]
+    fn a_tool_page_saves_the_pack_it_writes_into() {
+        let library = TestLibrary::new("backup-tool");
+        let pack = add_uhd_pack(&library);
+        let before = tree_bytes(&pack);
+        run_tool(&library, OperationKind::PorterSplitter, &pack, &pack, true).expect("port");
+        assert_ne!(tree_bytes(&pack), before);
+        let saved = previous_pack_version(&pack, &library.layout).expect("backup");
+        assert_eq!(saved.operation, OperationKind::PorterSplitter);
+        restore(&library, &pack).expect("restore");
+        assert_eq!(tree_bytes(&pack), before);
+
+        // A folder in the pack that the tool has yet to create belongs to it as well.
+        let inside = pack.join("out").join("new");
+        run_tool(
+            &library,
+            OperationKind::PorterSplitter,
+            &pack,
+            &inside,
+            true,
+        )
+        .expect("port");
+        assert!(previous_pack_version(&pack, &library.layout).is_some());
+        restore(&library, &pack).expect("restore");
+        assert_eq!(tree_bytes(&pack), before);
+        assert_no_leftovers(&library);
+    }
+
+    #[test]
+    fn a_folder_belongs_to_the_pack_it_lies_in() {
+        let library = TestLibrary::new("backup-owner");
+        let pack = library.add_pack("Demo", "tester.demo");
+        let packs = library.layout.texture_loader_packs();
+        let owner = |dir: &Path| installed_pack_containing(dir, &library.layout);
+        assert_eq!(owner(&pack).as_deref(), Some(pack.as_path()));
+        assert_eq!(
+            owner(&pack.join("icons").join("not yet")).as_deref(),
+            Some(pack.as_path())
+        );
+        for dir in [
+            packs.clone(),
+            packs.join("No Such Pack"),
+            library.base().to_path_buf(),
+            pack.join("..").join("No Such Pack"),
+            PathBuf::from("Demo"),
+            PathBuf::new(),
+        ] {
+            assert_eq!(owner(&dir), None, "{}", dir.display());
+        }
+    }
+
+    #[test]
+    fn a_tool_page_saves_nothing_elsewhere_or_when_it_is_turned_off() {
+        let library = TestLibrary::new("backup-tool-off");
+        let pack = add_uhd_pack(&library);
+        let before = tree_bytes(&pack);
+        let outside = library.base().join("out");
+        run_tool(
+            &library,
+            OperationKind::PorterSplitter,
+            &pack,
+            &outside,
+            true,
+        )
+        .expect("port");
+        assert!(outside.exists());
+        assert_eq!(tree_bytes(&pack), before);
+        run_tool(&library, OperationKind::PorterSplitter, &pack, &pack, false).expect("port");
+        assert_ne!(tree_bytes(&pack), before);
+        assert!(!backups_root(&library).exists());
+    }
+
+    #[test]
+    fn a_tool_page_that_changes_nothing_leaves_the_older_backups_alone() {
+        let library = TestLibrary::new("backup-tool-same");
+        let pack = library.add_pack("Demo", "tester.demo");
+        for _ in 0..BACKUPS_KEPT {
+            back_up_pack(&pack, PORT, &library.layout).expect("backup");
+        }
+        let kept = |library: &TestLibrary| -> Vec<PathBuf> {
+            let found = backups(&pack, &library.layout);
+            found.into_iter().map(|backup| backup.dir).collect()
+        };
+        let older = kept(&library);
+
+        // The pack has no sheet to merge, whether the tool calls that an error or not.
+        let _ = run_tool(&library, OperationKind::Merger, &pack, &pack, true);
+        let after = kept(&library);
+        assert_eq!(after, older);
+        assert_eq!(after.len(), BACKUPS_KEPT);
+
+        // A run that changes the pack takes the place of the oldest one.
+        write_sheet(&pack, "GJ_GameSheet03-uhd", &["a_001.png"]);
+        run_tool(&library, OperationKind::PorterSplitter, &pack, &pack, true).expect("port");
+        let newer = kept(&library);
+        assert_eq!(newer.len(), BACKUPS_KEPT);
+        assert_eq!(newer[1..], older[..BACKUPS_KEPT - 1]);
+    }
+
+    #[test]
+    fn a_tool_page_does_not_run_when_the_backup_fails() {
+        let library = TestLibrary::new("backup-tool-fails");
+        let pack = add_uhd_pack(&library);
+        let before = tree_bytes(&pack);
+        fs::write(backups_root(&library), "in the way").expect("file");
+        let err = run_tool(&library, OperationKind::PorterSplitter, &pack, &pack, true)
+            .expect_err("no backup, no port");
+        assert!(err.to_string().contains("it was not changed"), "{err}");
+        assert_eq!(tree_bytes(&pack), before);
     }
 
     #[cfg(unix)]

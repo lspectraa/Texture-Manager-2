@@ -380,6 +380,8 @@ const tools: AppLocaleResources["tools"] = {
     inputGamesheet: "Gamesheet de entrada",
     customPlist: "Plist personalizado",
     cachedBlankSheet: "BlankSheet en caché",
+    packWithoutSheet:
+      "“{{name}}” aún no tiene una hoja de botones de Geode, así que la entrada es la hoja del propio juego. El resultado va a la carpeta {{folder}} del pack, donde Geode la lee.",
     resolvingBlankSheet: "Resolviendo BlankSheet…",
     buttonFamilies: "Familias de sprites",
     buttonFamiliesDescription:
@@ -459,6 +461,7 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "Enviar a una herramienta",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -488,6 +491,8 @@ const tools: AppLocaleResources["tools"] = {
       "“{{name}}” vuelve a la copia guardada antes de Convertir el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
     libraryRestoreBeforePort:
       "“{{name}}” vuelve a la copia guardada antes de Port el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” vuelve a la copia guardada antes de {{tool}} el {{date}}. Se pierden los cambios hechos en el pack desde entonces.",
     libraryRestoreConfirm: "Restaurar",
     libraryRestoreWorking: "Restaurando pack…",
     libraryRestoreSuccess: "{{name}} restaurado",
@@ -503,6 +508,18 @@ const tools: AppLocaleResources["tools"] = {
     libraryExportWorking: "Exportando pack…",
     libraryExportSuccess: "{{name}} exportado a {{file}}",
     spritesDescription: "Hojas y sprites de este pack. Verlos no modifica ningún archivo.",
+    spritesDescriptionOpenIn:
+      "Hojas y sprites de este pack. Haz clic derecho en uno para abrir su imagen en un editor de fotos.",
+    spriteMenuAria: "Acciones para {{name}}",
+    openIn: "Abrir en…",
+    openInApp: "Abrir en {{app}}",
+    openInDefaultApp: "Abrir en la app predeterminada",
+    openInSystemApp: "App predeterminada para archivos PNG",
+    openInOther: "Elegir otra app…",
+    openInChooseTitle: "Elige una app para abrir imágenes",
+    openInWholeSheet: "Abre la hoja completa en la que está este sprite.",
+    openInWorking: "Abriendo “{{file}}” en “{{app}}”…",
+    openInDone: "“{{file}}” se abrió en “{{app}}”. Guárdalo allí y vuelve aquí para ver el cambio.",
     spritesBack: "Volver a la biblioteca",
     spritesLoading: "Leyendo el pack…",
     spritesEmpty: "Este pack no tiene hojas ni imágenes.",

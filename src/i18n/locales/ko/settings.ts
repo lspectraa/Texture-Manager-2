@@ -57,15 +57,23 @@ const settings = {
   packBackups: {
     title: "팩 백업",
     subtitle: "라이브러리의 팩 보호",
-    beforeChanges: "변환 또는 포팅 전에 백업",
+    beforeChanges: "도구가 팩을 바꾸기 전에 백업",
     beforeChangesHint:
       "먼저 팩의 복사본을 저장합니다. 라이브러리의 “이전 버전 복원”으로 되돌릴 수 있습니다. 팩마다 최근 복사본 3개를 보관합니다. 기본값은 켜짐입니다.",
     toolsHint:
       "“기본값”은 위 설정을 따르며, 나중에 바꿔도 그대로 따릅니다. “켜기”와 “끄기”는 해당 도구에만 적용됩니다.",
     followsSettingsHint: "“기본값”은 설정의 팩 백업 옵션을 따릅니다.",
+    beforeTool: "{{tool}} 실행 전에 백업",
     tools: {
       convertToNewVersion: "변환 전에 백업",
       porterSplitter: "포팅 전에 백업",
+    },
+    toolPage: {
+      label: "먼저 팩 백업",
+      on:
+        "출력 폴더가 라이브러리 팩 “{{name}}” 안에 있습니다. 도구를 실행하기 전에 팩의 복사본을 저장합니다. 라이브러리의 “이전 버전 복원”으로 되돌릴 수 있습니다.",
+      off: "출력 폴더가 라이브러리 팩 “{{name}}” 안에 있습니다. 복사본을 저장하지 않으므로 도구가 바꾼 내용은 되돌릴 수 없습니다.",
+      notNeeded: "출력 폴더가 라이브러리 팩 “{{name}}” 안에 있습니다. 이 도구는 새 폴더에 쓰고 팩의 파일은 그대로 두므로 백업을 만들지 않습니다.",
     },
     modes: {
       defaultOn: "기본값(켜짐)",

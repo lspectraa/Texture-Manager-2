@@ -18,6 +18,8 @@ Nav IDs from `src/config/toolNavigation.ts`. Panels under `src/components/tools/
 | `randomizer` | `RandomizerToolPanel.tsx` | Batch `randomizer` | [[architecture]] |
 | `massFx` | `MassFxToolPanel.tsx` | Photoshop-style layer effects on every icon sheet of a pack, for the sprite types that are switched on. Preview and the user's own patterns dedicated (`tauriMassFx`, `tauriCustomPatterns`), saved styles shared with Icon FX, Menu Maker and Font Maker (`tauriMenuMaker`); **Run** → `massFx` | [[architecture]] |
 | `convertToNewVersion` | `ConvertToNewVersionToolPanel.tsx` | Displayed as **Converter**. Batch `convertToNewVersion` (desktop-only) | [[architecture]] |
-| `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress` | [[architecture]] |
+| `texturePackInstaller` | `TexturePackInstallerToolPanel.tsx` | Dedicated + `pack-install-progress`. Library: right-click, the context-menu key, Shift+F10 or a long press on a pack opens its menu with **Send to tool**; **Browse sprites** has the menu **Open in…** for an image editor (desktop only, `tauriImageEditors`) | [[architecture]] |
+
+**Send to tool** opens a tool with the pack as input and output folder. `src/config/packTools.ts` lists the tools and the backup choice each one has; a new tool that takes a folder belongs in it (`packTools.test.ts` compares it with the navigation). Every page of such a tool shows `ToolPackBackupField` while its output folder is in a library pack: in Source & Output, for Geode Sprites beside the Run button. Right-click menus use `src/components/ContextMenu.tsx`.
 
 Non-tool surfaces: `home`, `settings`, `about`. `about` is the About page (Android: Settings → About; PC: Home → About). The copyright dialog is separate (Home → copyright). Shell wiring: [[architecture]].

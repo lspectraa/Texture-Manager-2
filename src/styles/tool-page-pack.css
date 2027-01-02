@@ -334,6 +334,18 @@
   font-size: 11px;
   color: var(--dim);
 }
+/* On a computer a sprite is a button with a menu. A click only selects it. */
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile {
+  width: 100%;
+  font: inherit;
+}
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile:hover {
+  border-color: var(--tm-border-strong);
+}
+[data-shell] .tm-pack-sprite-cell .tm-pack-sprite-tile:focus {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: -2px;
+}
 [data-shell="mobile"] .tm-pack-sprites-filters {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -353,13 +365,87 @@
   height: 48px;
 }
 
-/* Full label width, so the menu measures its real size before it moves off the screen edge. */
+/* ContextMenu. Full label width, so the menu measures its real size before it moves off the
+   screen edge. */
 [data-shell] .tm-pack-library-context-menu {
   width: max-content;
   max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  outline: none;
 }
 [data-shell] .tm-pack-library-context-item svg {
   flex-shrink: 0;
+}
+[data-shell] .tm-pack-library-context-item:focus {
+  outline: none;
+  background: rgba(255, 176, 92, 0.16);
+}
+[data-shell] .tm-pack-library-context-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--acc) 75%, #fff);
+  outline-offset: -2px;
+}
+[data-shell] .tm-pack-library-context-item-danger:focus {
+  background: rgba(255, 100, 100, 0.14);
+}
+/* The item whose submenu is open stays marked while the submenu is used. */
+[data-shell] .tm-pack-library-context-item[aria-expanded="true"] {
+  background: rgba(255, 176, 92, 0.16);
+}
+/* The app's own art has a margin inside its box: bigger, in the space of a 14 px icon. */
+[data-shell] .tm-context-menu-art {
+  width: 18px;
+  height: 18px;
+  margin: 0 -2px;
+}
+[data-shell] .tm-context-menu-arrow {
+  margin-left: auto;
+  opacity: 0.7;
+}
+[data-shell] .tm-context-menu-back {
+  font-weight: 600;
+}
+[data-shell] .tm-context-menu-separator {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--tm-border-soft);
+}
+[data-shell] .tm-context-menu-head {
+  display: grid;
+  gap: 2px;
+  max-width: 260px;
+  margin-bottom: 4px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--tm-border-soft);
+}
+[data-shell] .tm-context-menu-title {
+  color: var(--tm-heading);
+  font-size: 0.82rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-context-menu-note {
+  color: var(--tm-text-muted);
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+/* Backup choice of a tool page whose output folder is in a library pack. */
+[data-shell] .tm-tool-pack-backup {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+/* Beside the Run button: one line. */
+[data-shell] .tm-tool-runbar .tm-tool-pack-backup {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 12px;
+}
+[data-shell] .tm-tool-runbar .tm-tool-pack-backup .tm-fld {
+  display: grid;
+  grid-template-columns: auto minmax(260px, 340px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
 }
 
 /* Confirm step of Duplicate and Restore (the delete confirmation's dialog). */

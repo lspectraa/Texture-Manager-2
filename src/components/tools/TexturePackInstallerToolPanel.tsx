@@ -23,6 +23,7 @@ import {
   PackageOpen,
   RefreshCw,
   Scissors,
+  Send,
   Shuffle,
   Trash2,
   WandSparkles,
@@ -111,7 +112,15 @@ import { ToolStatStrip } from "./chrome/ToolStatStrip";
 import { DuplicatePackDialog } from "./packLibrary/DuplicatePackDialog";
 import { RestorePackDialog } from "./packLibrary/RestorePackDialog";
 import { PackSpriteBrowser } from "./packLibrary/PackSpriteBrowser";
+import {
+  contextMenuAtElement,
+  contextMenuOfButton,
+  contextMenuAtPointer,
+  isContextMenuKey,
+  type ContextMenuAnchor,
+} from "../ContextMenu";
 import { OverlayPortal } from "../OverlayPortal";
+import type { AppToolId } from "../../config/toolNavigation";
 
 const CONVERT_VERSION_OPTIONS = Object.keys(convertVersionMap);
 const DEFAULT_LIBRARY_SHEET_CONCURRENCY = 5;
@@ -135,6 +144,8 @@ type TexturePackInstallerToolPanelProps = {
   onSidebarActionsChange?: (actions: PackInstallerSidebarActions) => void;
   packBackupSettings: PackBackupSettings;
   onAppSettingsUpdated?: (settings: AppSettingsView) => void;
+  /** Opens a tool with the pack as its input and output. */
+  onSendToTool: (tool: AppToolId, packDir: string) => void;
   onOpenMobileSideRail?: () => void;
 };
 
@@ -152,8 +163,9 @@ type PackOverlay = {
 
 type LibraryContextMenuState = {
   pack: InstalledPack;
-  x: number;
-  y: number;
+  anchor: ContextMenuAnchor;
+  /** Only the tools of "Send to tool". */
+  toolsOnly?: boolean;
 };
 
 function libraryPackTitle(pack: InstalledPack): string {
@@ -344,6 +356,7 @@ export function TexturePackInstallerToolPanel({
   onSidebarActionsChange,
   packBackupSettings,
   onAppSettingsUpdated,
+  onSendToTool,
   onOpenMobileSideRail,
 }: TexturePackInstallerToolPanelProps) {
   const { t } = useTranslation(["tools", "errors", "common", "reports", "settings"]);
@@ -1271,22 +1284,22 @@ export function TexturePackInstallerToolPanel({
   }, []);
 
   const openLibraryContextMenuAt = useCallback(
-    (pack: InstalledPack, x: number, y: number): void => {
+    (pack: InstalledPack, anchor: ContextMenuAnchor): void => {
       void selectLibraryPack(pack);
-      setLibraryContextMenu({ pack, x, y });
+      setLibraryContextMenu({ pack, anchor });
     },
     [selectLibraryPack],
   );
 
   const startLibraryLongPress = useCallback(
-    (pack: InstalledPack, clientX: number, clientY: number): void => {
+    (pack: InstalledPack, anchor: ContextMenuAnchor): void => {
       if (!mobileShell || busy !== null) {
         return;
       }
       clearLibraryLongPressTimer();
       libraryLongPressTimerRef.current = window.setTimeout(() => {
         libraryLongPressTimerRef.current = null;
-        openLibraryContextMenuAt(pack, clientX, clientY);
+        openLibraryContextMenuAt(pack, anchor);
       }, 500);
     },
     [busy, clearLibraryLongPressTimer, mobileShell, openLibraryContextMenuAt],
@@ -2716,6 +2729,12 @@ export function TexturePackInstallerToolPanel({
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
                             void selectLibraryPack(pack);
+                          } else if (isContextMenuKey(event)) {
+                            event.preventDefault();
+                            openLibraryContextMenuAt(
+                              pack,
+                              contextMenuAtElement(event.currentTarget),
+                            );
                           }
                         }}
                         onContextMenu={
@@ -2724,11 +2743,9 @@ export function TexturePackInstallerToolPanel({
                             : (event) => {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                openLibraryContextMenuAt(
-                                  pack,
-                                  event.clientX,
-                                  event.clientY,
-                                );
+                                if (busy === null) {
+                                  openLibraryContextMenuAt(pack, contextMenuAtPointer(event));
+                                }
                               }
                         }
                         onTouchStart={
@@ -2738,7 +2755,12 @@ export function TexturePackInstallerToolPanel({
                                 if (!touch) {
                                   return;
                                 }
-                                startLibraryLongPress(pack, touch.clientX, touch.clientY);
+                                startLibraryLongPress(pack, {
+                                  x: touch.clientX,
+                                  y: touch.clientY,
+                                  byKeyboard: false,
+                                  opener: event.currentTarget,
+                                });
                               }
                             : undefined
                         }
@@ -2774,15 +2796,17 @@ export function TexturePackInstallerToolPanel({
                             type="button"
                             className="tm-pack-library-card-more"
                             aria-label={t("packInstaller.libraryMoreActionsAria")}
+                            aria-haspopup="menu"
                             disabled={busy !== null}
                             onClick={(event) => {
                               event.stopPropagation();
                               const rect = event.currentTarget.getBoundingClientRect();
-                              openLibraryContextMenuAt(
-                                pack,
-                                Math.min(rect.right, window.innerWidth - 8),
-                                rect.bottom + 4,
-                              );
+                              openLibraryContextMenuAt(pack, {
+                                x: Math.min(rect.right, window.innerWidth - 8),
+                                y: rect.bottom + 4,
+                                byKeyboard: event.detail === 0,
+                                opener: event.currentTarget,
+                              });
                             }}
                           >
                             <MoreHorizontal size={18} aria-hidden />
@@ -2814,6 +2838,23 @@ export function TexturePackInstallerToolPanel({
                 >
                   <FolderOpen size={15} />
                   {t("packInstaller.libraryActionOpenFolder")}
+                </button>
+                <button
+                  type="button"
+                  className="tm-pack-secondary-btn"
+                  aria-haspopup="menu"
+                  onClick={(event) => {
+                    setLibraryContextMenu({
+                      pack: bridge.libraryPack!,
+                      toolsOnly: true,
+                      anchor: contextMenuOfButton(event),
+                    });
+                  }}
+                  disabled={busy !== null}
+                >
+                  <Send size={15} />
+                  {t("packInstaller.libraryActionSendToTool")}
+                  <ChevronDown size={14} aria-hidden />
                 </button>
                 <button
                   type="button"
@@ -3023,12 +3064,12 @@ export function TexturePackInstallerToolPanel({
         <OverlayPortal inline={mobileShell}>
           <PackLibraryContextMenu
             pack={libraryContextMenu.pack}
-            x={libraryContextMenu.x}
-            y={libraryContextMenu.y}
+            anchor={libraryContextMenu.anchor}
+            toolsOnly={libraryContextMenu.toolsOnly}
             disabled={busy !== null}
-            hideOpenFolder={mobileShell}
-            hideConvert={mobileShell}
+            mobileShell={mobileShell}
             onAction={handleLibraryContextAction}
+            onSendToTool={(tool) => onSendToTool(tool, libraryContextMenu.pack.path)}
             onClose={() => setLibraryContextMenu(null)}
           />
         </OverlayPortal>

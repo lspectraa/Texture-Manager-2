@@ -8,13 +8,17 @@ Frontend wrappers: `src/services/`. Commands: `src-tauri/src/lib.rs`. Architectu
 
 Used by: Splitter, Merger, Porter (`porterSplitter`), Randomizer, Convert, Upscaler, Glow Maker (run), Geode Buttons (run), Menu Recolor (run), Mass FX (run).
 
+When the output folder is in a library pack, `run_operation` saves the pack first, as `packBackupModes` and `backupBeforePackChanges` in the settings say ([[architecture]]).
+
 ## Dedicated paths
 
 | Service | Role | Architecture Reference |
 | --- | --- | --- |
 | `tauriSettings.ts` | Settings, GD dir, backgrounds, sprite index, `open_path_in_os` | [[architecture]] |
 | `tauriPackInstaller.ts` | Discover/install, library (list, export zip, duplicate, delete), applied order, pack ops, restore previous version | [[architecture]] |
-| `tauriPackSprites.ts` | Sprite browser of a library pack: `browse_pack_sprites`, `pack_sprite_thumbs`, `close_pack_browser`. Read-only | [[architecture]] |
+| `tauriPackSprites.ts` | Sprite browser of a library pack: `browse_pack_sprites`, `pack_sprite_thumbs`, `close_pack_browser`, `refresh_pack_browser` (the listing when a file changed since the last one, otherwise `null`). Read-only | [[architecture]] |
+| `tauriImageEditors.ts` | "Open in…" of the sprite browser, desktop only, commands in `src-tauri/src/image_editor_commands.rs`: `list_image_editors` (found ones and the picked one, id and name only), `open_pack_image` (pack, sprite, editor id; `default` is the system's app), `choose_image_editor` (native dialog, saved as `imageEditorApp`) | [[architecture]] |
+| `tauriLibraryPacks.ts` | `library_pack_of_folder`: the library pack a folder is or lies in, which is what `run_operation` backs up | [[architecture]] |
 | `tauriIconEditor.ts` | Icon sheet edit | [[architecture]] |
 | `tauriIconGlow.ts` / `tauriGlowMaker.ts` | Glow previews | [[architecture]] |
 | `tauriGeodeButtons.ts` | Template index/preview + `get_game_files_layout` | [[architecture]] |

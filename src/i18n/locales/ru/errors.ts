@@ -93,6 +93,8 @@ const errors: AppLocaleResources["errors"] = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "Не удалось прочитать спрайты этого пака.",
+    openInFailed: "Не удалось открыть «{{file}}» в «{{app}}».",
+    openInChooseFailed: "Это приложение нельзя использовать.",
     exportZipFailed: "Не удалось экспортировать пак.",
     duplicateFailed: "Не удалось дублировать пак.",
     restoreFailed: "Не удалось вернуть прошлую версию.",

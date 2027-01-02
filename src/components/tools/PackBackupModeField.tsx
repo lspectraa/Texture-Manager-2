@@ -1,4 +1,6 @@
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { packToolOfBackup } from "../../config/packTools";
 import type { AppSettingsView, PackBackupMode, PackBackupTool } from "../../domain/settings";
 import { ToolSelectField } from "./layout";
 
@@ -11,20 +13,36 @@ export type PackBackupSettings = Pick<
 type PackBackupModeFieldProps = {
   tool: PackBackupTool;
   settings: PackBackupSettings;
+  /** Instead of the name of the tool, where only one tool can be meant. */
+  label?: string;
   hint?: string;
   disabled?: boolean;
   onChange: (tool: PackBackupTool, mode: PackBackupMode) => void;
 };
 
-/** Whether one library tool backs a pack up: as the general setting says, always or never. */
+/** Convert and Port have the names of the library, every other tool the one of the navigation. */
+function backupToolLabel(
+  tool: PackBackupTool,
+  t: TFunction<["settings", "navigation"]>,
+): string {
+  if (tool === "convertToNewVersion" || tool === "porterSplitter") {
+    return t(`packBackups.tools.${tool}`);
+  }
+  return t("packBackups.beforeTool", {
+    tool: t(`navigation:tools.${packToolOfBackup(tool)}.label`),
+  });
+}
+
+/** Whether one tool backs a pack up: as the general setting says, always or never. */
 export function PackBackupModeField({
   tool,
   settings,
+  label,
   hint,
   disabled = false,
   onChange,
 }: PackBackupModeFieldProps) {
-  const { t } = useTranslation("settings");
+  const { t } = useTranslation(["settings", "navigation"]);
   const options: { value: PackBackupMode; label: string }[] = [
     {
       value: "default",
@@ -39,7 +57,7 @@ export function PackBackupModeField({
   return (
     <ToolSelectField
       variant="segmented"
-      label={t(`packBackups.tools.${tool}`)}
+      label={label ?? backupToolLabel(tool, t)}
       hint={hint}
       value={settings.packBackupModes[tool]}
       options={options}

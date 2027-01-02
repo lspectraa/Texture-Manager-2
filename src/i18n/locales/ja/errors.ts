@@ -78,6 +78,8 @@ const errors = {
     openPacksFolderFailed: "Failed to open the packs folder.",
     deleteFailed: "Failed to delete the pack.",
     browseSpritesFailed: "このパックのスプライトを読み込めませんでした。",
+    openInFailed: "「{{file}}」を「{{app}}」で開けませんでした。",
+    openInChooseFailed: "このアプリは使えません。",
     exportZipFailed: "パックを書き出せませんでした。",
     duplicateFailed: "パックを複製できませんでした。",
     restoreFailed: "以前のバージョンに戻せませんでした。",

@@ -368,6 +368,8 @@ const tools = {
     inputGamesheet: "입력 게임시트",
     customPlist: "사용자 지정 plist",
     cachedBlankSheet: "캐시된 BlankSheet",
+    packWithoutSheet:
+      "“{{name}}”에는 아직 Geode 버튼 시트가 없어 게임의 시트를 입력으로 사용합니다. 결과는 Geode가 읽는 팩의 {{folder}} 폴더에 저장됩니다.",
     resolvingBlankSheet: "BlankSheet 확인 중…",
     buttonFamilies: "스프라이트 패밀리",
     buttonFamiliesDescription: "스프라이트 패밀리를 고른 뒤 색을 조정하세요.",
@@ -445,6 +447,7 @@ const tools = {
     libraryActionPort: "Port…",
     libraryActionSplit: "Split…",
     libraryActionOpenFolder: "Open folder",
+    libraryActionSendToTool: "도구로 보내기",
     libraryActionDelete: "Delete pack",
     libraryDeleteConfirmTitle: "Delete this pack?",
     libraryDeleteConfirmDescription:
@@ -474,6 +477,8 @@ const tools = {
       "“{{name}}”을(를) {{date}} 변환 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
     libraryRestoreBeforePort:
       "“{{name}}”을(를) {{date}} 포팅 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
+    libraryRestoreBeforeTool:
+      "“{{name}}”을(를) {{date}} {{tool}} 실행 전에 저장한 복사본으로 되돌립니다. 그 이후 팩에 적용한 변경 사항은 사라집니다.",
     libraryRestoreConfirm: "복원",
     libraryRestoreWorking: "팩을 복원하는 중…",
     libraryRestoreSuccess: "{{name}} 복원됨",
@@ -489,6 +494,17 @@ const tools = {
     libraryExportWorking: "팩을 내보내는 중…",
     libraryExportSuccess: "{{name}}을(를) {{file}}(으)로 내보냈습니다",
     spritesDescription: "이 팩의 시트와 스프라이트입니다. 보기만 해서는 파일이 바뀌지 않습니다.",
+    spritesDescriptionOpenIn: "이 팩의 시트와 스프라이트입니다. 마우스 오른쪽 버튼을 누르면 이미지를 사진 편집기에서 열 수 있습니다.",
+    spriteMenuAria: "{{name}} 작업",
+    openIn: "다른 앱에서 열기…",
+    openInApp: "{{app}}에서 열기",
+    openInDefaultApp: "기본 앱에서 열기",
+    openInSystemApp: "PNG 파일의 기본 앱",
+    openInOther: "다른 앱 선택…",
+    openInChooseTitle: "이미지를 열 앱 선택",
+    openInWholeSheet: "이 스프라이트가 들어 있는 시트 전체를 엽니다.",
+    openInWorking: "“{{app}}”에서 “{{file}}” 여는 중…",
+    openInDone: "“{{app}}”에서 “{{file}}”을(를) 열었습니다. 그곳에서 저장한 뒤 이 화면으로 돌아오면 변경 내용이 보입니다.",
     spritesBack: "라이브러리로 돌아가기",
     spritesLoading: "팩을 읽는 중…",
     spritesEmpty: "이 팩에는 시트나 이미지가 없습니다.",

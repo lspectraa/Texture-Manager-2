@@ -368,6 +368,8 @@ const tools: AppLocaleResources["tools"] = {
     inputGamesheet: "Gamesheet đầu vào",
     customPlist: "Plist tùy chỉnh",
     cachedBlankSheet: "BlankSheet đã đệm",
+    packWithoutSheet:
+      "“{{name}}” chưa có sheet nút Geode, nên đầu vào là sheet của chính trò chơi. Kết quả được lưu vào thư mục {{folder}} của pack, nơi Geode đọc nó.",
     resolvingBlankSheet: "Đang tìm BlankSheet…",
     buttonFamilies: "Nhóm sprite",
     buttonFamiliesDescription: "Chọn nhóm sprite, rồi chỉnh màu.",
@@ -445,6 +447,7 @@ const tools: AppLocaleResources["tools"] = {
     libraryActionPort: "Chuyển độ họa…",
     libraryActionSplit: "Tách…",
     libraryActionOpenFolder: "Mở thư mục",
+    libraryActionSendToTool: "Gửi đến công cụ",
     libraryActionDelete: "Xóa pack",
     libraryDeleteConfirmTitle: "Xóa pack này?",
     libraryDeleteConfirmDescription:
@@ -474,6 +477,8 @@ const tools: AppLocaleResources["tools"] = {
       "“{{name}}” trở về bản sao đã lưu trước khi Chuyển đổi lúc {{date}}. Các thay đổi trong pack từ đó đến nay sẽ mất.",
     libraryRestoreBeforePort:
       "“{{name}}” trở về bản sao đã lưu trước khi Port lúc {{date}}. Các thay đổi trong pack từ đó đến nay sẽ mất.",
+    libraryRestoreBeforeTool:
+      "“{{name}}” trở về bản sao đã lưu trước khi chạy {{tool}} lúc {{date}}. Các thay đổi trong pack từ đó đến nay sẽ mất.",
     libraryRestoreConfirm: "Khôi phục",
     libraryRestoreWorking: "Đang khôi phục pack…",
     libraryRestoreSuccess: "Đã khôi phục {{name}}",
@@ -489,6 +494,18 @@ const tools: AppLocaleResources["tools"] = {
     libraryExportWorking: "Đang xuất pack…",
     libraryExportSuccess: "Đã xuất {{name}} ra {{file}}",
     spritesDescription: "Các sheet và sprite trong pack này. Xem không làm thay đổi tệp nào.",
+    spritesDescriptionOpenIn:
+      "Các sheet và sprite trong pack này. Nhấp chuột phải để mở hình trong phần mềm chỉnh sửa ảnh.",
+    spriteMenuAria: "Thao tác cho {{name}}",
+    openIn: "Mở bằng…",
+    openInApp: "Mở bằng {{app}}",
+    openInDefaultApp: "Mở bằng ứng dụng mặc định",
+    openInSystemApp: "Ứng dụng mặc định cho tệp PNG",
+    openInOther: "Chọn ứng dụng khác…",
+    openInChooseTitle: "Chọn ứng dụng để mở hình",
+    openInWholeSheet: "Mở toàn bộ sheet chứa sprite này.",
+    openInWorking: "Đang mở “{{file}}” bằng “{{app}}”…",
+    openInDone: "Đã mở “{{file}}” bằng “{{app}}”. Hãy lưu ở đó rồi quay lại đây để thấy thay đổi.",
     spritesBack: "Về thư viện",
     spritesLoading: "Đang đọc pack…",
     spritesEmpty: "Pack này không có sheet hay ảnh nào.",

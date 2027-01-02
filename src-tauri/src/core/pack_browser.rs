@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use image::RgbaImage;
 use rayon::prelude::*;
@@ -19,7 +20,9 @@ use crate::core::menu_recolor::{
     THUMB_DECODED_SHEETS_MAX,
 };
 use crate::core::pack_installer::resolve_unlinked_pack_dir;
-use crate::core::pack_tree::{is_link, slash_path, PackTree};
+use crate::core::pack_tree::{is_link, slash_path, PackFile, PackTree};
+#[cfg(desktop)]
+use crate::core::safe_fs::ensure_canonical_under_root;
 use crate::core::splitter::OpenSheet;
 use crate::core::work_windows::{atlas_pixels, weighted_windows, SHEET_BATCH_MAX_PIXELS};
 
@@ -34,6 +37,8 @@ const FOLDER_ENTRY_NAMES: [&str; 2] = [".", ".."];
 pub struct PackSpriteSheet {
     /// Plist path below the pack folder, with `/` separators. Identifies the sheet.
     pub path: String,
+    /// The image of the sheet, below the pack folder like `path`.
+    pub image: String,
     pub name: String,
     /// Folder below the pack folder. Empty for the pack folder itself.
     pub folder: String,
@@ -59,10 +64,20 @@ pub struct PackSpriteRef {
     pub name: String,
 }
 
-/// The pack that is open in the browser. Thumbnails are looked up here, so a sprite name that
-/// the UI sends is never used as a path.
+/// What tells a changed file from the one that was listed.
+#[derive(Debug, PartialEq, Eq)]
+struct FileStamp {
+    relative: PathBuf,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+/// The pack that is open in the browser. Thumbnails and the files for an image editor are looked
+/// up here, so a sprite name that the UI sends is never used as a path.
 struct BrowseSession {
     pack_dir: PathBuf,
+    /// Every file of the pack as it was before the sheets were read.
+    stamps: Vec<FileStamp>,
     sheets: Vec<SheetCandidate>,
     sheet_by_path: HashMap<String, usize>,
     image_by_path: HashMap<String, PathBuf>,
@@ -88,6 +103,43 @@ pub fn browse_pack_sprites(
     Ok(sprites)
 }
 
+/// Lists the pack again when one of its files changed since the last listing, for example in an
+/// image editor. `None` when nothing changed. No file is opened to find that out.
+pub fn refresh_pack_browser(
+    pack_dir: &str,
+    layout: &GameFilesLayout,
+) -> Result<Option<PackSprites>, AppError> {
+    let dir = resolve_unlinked_pack_dir(pack_dir, layout)?;
+    let stamps = file_stamps(&PackTree::read(&dir)?.files);
+    let unchanged = session_lock()
+        .as_ref()
+        .is_some_and(|session| session.pack_dir == dir && session.stamps == stamps);
+    if unchanged {
+        return Ok(None);
+    }
+    browse_pack_sprites(pack_dir, layout).map(Some)
+}
+
+/// The PNG that an image editor opens for a sprite: the image of its sheet, or the loose image
+/// itself. The file is checked again here, because the pack can change while it is open.
+#[cfg(desktop)]
+pub fn pack_image_file(
+    pack_dir: &str,
+    sprite: &PackSpriteRef,
+    layout: &GameFilesLayout,
+) -> Result<PathBuf, AppError> {
+    const GONE: AppError =
+        AppError::InvalidPath("This image is no longer in the pack. Refresh the list.");
+    let dir = resolve_unlinked_pack_dir(pack_dir, layout)?;
+    let file = with_session(&dir, |session| session.image_file(sprite))?.ok_or(GONE)?;
+    if is_link(&file) || !file.is_file() {
+        return Err(GONE);
+    }
+    ensure_canonical_under_root(&file, &dir)?;
+    // Not the canonical path: on Windows that is a `\\?\` path, which not every editor opens.
+    Ok(file)
+}
+
 /// Forgets the open pack and frees its decoded sheets.
 pub fn close_pack_browser() {
     *session_lock() = None;
@@ -102,16 +154,39 @@ pub fn pack_sprite_thumbs(
 ) -> Result<Vec<Option<String>>, AppError> {
     let dir = resolve_unlinked_pack_dir(pack_dir, layout)?;
     let sprites = &sprites[..sprites.len().min(THUMB_BATCH_LIMIT)];
+    with_session(&dir, |session| session.thumbs(sprites))
+}
+
+/// Runs `work` with the session of this pack, which is opened when another one or none is open.
+fn with_session<T>(
+    pack_dir: &Path,
+    work: impl FnOnce(&mut BrowseSession) -> T,
+) -> Result<T, AppError> {
     let mut guard = session_lock();
     let session = match guard.take() {
-        Some(session) if session.pack_dir == dir => session,
-        _ => open_pack(dir)?.1,
+        Some(session) if session.pack_dir == pack_dir => session,
+        _ => open_pack(pack_dir.to_path_buf())?.1,
     };
-    Ok(guard.insert(session).thumbs(sprites))
+    Ok(work(guard.insert(session)))
+}
+
+fn file_stamps(files: &[PackFile]) -> Vec<FileStamp> {
+    files
+        .iter()
+        .map(|file| {
+            let meta = file.path.symlink_metadata().ok();
+            FileStamp {
+                relative: file.relative.clone(),
+                size: meta.as_ref().map_or(0, |meta| meta.len()),
+                modified: meta.and_then(|meta| meta.modified().ok()),
+            }
+        })
+        .collect()
 }
 
 fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError> {
     let files = PackTree::read(&pack_dir)?.files;
+    let stamps = file_stamps(&files);
     let listing = FileListing::from_files(&pack_dir, files.into_iter().map(|file| file.path));
     let mut candidates = listing.sheet_pairs()?;
     // The image of a sheet can come from a folder scan, which also sees links.
@@ -141,6 +216,7 @@ fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError
                 sheet_by_path.insert(path.clone(), sheets.len());
                 sprites.sheets.push(PackSpriteSheet {
                     path,
+                    image: relative_name(&pack_dir, &sheet.png_path),
                     name: sheet.stem.clone(),
                     folder: slash_path(&sheet.relative_dir),
                     sprite_names,
@@ -165,6 +241,7 @@ fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError
 
     let session = BrowseSession {
         pack_dir,
+        stamps,
         sheets,
         sheet_by_path,
         image_by_path,
@@ -175,6 +252,17 @@ fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError
 }
 
 impl BrowseSession {
+    #[cfg(desktop)]
+    fn image_file(&self, sprite: &PackSpriteRef) -> Option<PathBuf> {
+        match &sprite.sheet {
+            Some(sheet) => self
+                .sheet_by_path
+                .get(sheet)
+                .map(|&index| self.sheets[index].png_path.clone()),
+            None => self.image_by_path.get(&sprite.name).cloned(),
+        }
+    }
+
     fn thumbs(&mut self, sprites: &[PackSpriteRef]) -> Vec<Option<String>> {
         let mut thumbs = vec![None; sprites.len()];
         let mut images = Vec::new();
@@ -312,12 +400,14 @@ mod tests {
             [
                 PackSpriteSheet {
                     path: "GJ_GameSheet03-uhd.plist".to_string(),
+                    image: "GJ_GameSheet03-uhd.png".to_string(),
                     name: "GJ_GameSheet03-uhd".to_string(),
                     folder: String::new(),
                     sprite_names: vec!["a_001.png".to_string(), "b_001.png".to_string()],
                 },
                 PackSpriteSheet {
                     path: "icons/player_01-uhd.plist".to_string(),
+                    image: "icons/player_01-uhd.png".to_string(),
                     name: "player_01-uhd".to_string(),
                     folder: "icons".to_string(),
                     sprite_names: vec!["player_01_001.png".to_string()],
@@ -386,6 +476,88 @@ mod tests {
         let guard = session_lock();
         let session = guard.as_ref().expect("session");
         assert_eq!(session.decoded.len(), THUMB_DECODED_SHEETS_MAX);
+    }
+
+    #[test]
+    fn an_editor_opens_the_sheet_image_or_the_loose_image() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("browse-editor");
+        let pack = sample_pack(&library);
+        let pack_dir = pack.to_string_lossy().into_owned();
+        let file = |sprite: PackSpriteRef| pack_image_file(&pack_dir, &sprite, &library.layout);
+
+        // The path as the library knows it, for editors that cannot open a canonical one.
+        assert_eq!(
+            file(frame("icons/player_01-uhd.plist", "player_01_001.png")),
+            Ok(pack.join("icons").join("player_01-uhd.png"))
+        );
+        assert_eq!(
+            file(image("GJ_button_01-uhd.png")),
+            Ok(pack.join("GJ_button_01-uhd.png"))
+        );
+
+        // Only what the listing names, and only while it is there.
+        fs::write(library.base().join("secret.png"), b"secret").expect("file");
+        for sprite in [
+            image("pack.png"),
+            image("../../secret.png"),
+            image(&library.base().join("secret.png").to_string_lossy()),
+            image("icons/player_01-uhd.png"),
+            frame("../other.plist", "a_001.png"),
+            frame("GJ_GameSheet03-uhd.png", "a_001.png"),
+        ] {
+            assert!(file(sprite.clone()).is_err(), "{sprite:?}");
+        }
+        fs::remove_file(pack.join("GJ_button_01-uhd.png")).expect("remove");
+        assert!(file(image("GJ_button_01-uhd.png")).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(
+                library.base().join("secret.png"),
+                pack.join("GJ_button_01-uhd.png"),
+            )
+            .expect("link");
+            assert!(file(image("GJ_button_01-uhd.png")).is_err());
+        }
+
+        let outside = library.base().to_string_lossy();
+        assert!(pack_image_file(&outside, &image("secret.png"), &library.layout).is_err());
+        close_pack_browser();
+    }
+
+    #[test]
+    fn lists_the_pack_again_only_after_a_change() {
+        let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = TestLibrary::new("browse-refresh");
+        let pack = sample_pack(&library);
+        let pack_dir = pack.to_string_lossy().into_owned();
+        let refresh = || refresh_pack_browser(&pack_dir, &library.layout).expect("refresh");
+        let button = || {
+            pack_sprite_thumbs(&pack_dir, &[image("GJ_button_01-uhd.png")], &library.layout)
+                .expect("thumbs")
+                .remove(0)
+                .expect("thumb")
+        };
+        browse_pack_sprites(&pack_dir, &library.layout).expect("browse");
+        assert_eq!(refresh(), None);
+        let old = button();
+
+        // An editor saved the image. The list is the same, the picture is not.
+        RgbaImage::from_pixel(40, 90, image::Rgba([200, 20, 30, 255]))
+            .save(pack.join("GJ_button_01-uhd.png"))
+            .expect("image");
+        let listed = refresh().expect("changed");
+        assert_eq!(listed.images, ["GJ_button_01-uhd.png"]);
+        assert_ne!(button(), old);
+        assert_eq!(refresh(), None);
+
+        fs::remove_file(pack.join("GJ_button_01-uhd.png")).expect("remove");
+        assert!(refresh().expect("changed").images.is_empty());
+
+        // Another pack, or none, is open.
+        close_pack_browser();
+        assert!(refresh().is_some());
+        close_pack_browser();
     }
 
     #[test]

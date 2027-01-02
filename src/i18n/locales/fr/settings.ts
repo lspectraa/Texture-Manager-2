@@ -55,15 +55,25 @@ const settings = {
   packBackups: {
     title: "Sauvegardes des packs",
     subtitle: "Protège les packs de votre bibliothèque",
-    beforeChanges: "Sauvegarder avant la conversion ou le portage",
+    beforeChanges: "Sauvegarder avant qu’un outil modifie un pack",
     beforeChangesHint:
       "Enregistre d’abord une copie du pack. « Restaurer la version précédente » dans la bibliothèque la récupère. Les 3 dernières copies de chaque pack sont conservées. Activé par défaut.",
     toolsHint:
       "« Par défaut » suit le réglage ci-dessus, même si vous le changez plus tard. « Oui » et « Non » ne concernent que cet outil.",
     followsSettingsHint: "« Par défaut » suit le réglage des sauvegardes de packs dans les Paramètres.",
+    beforeTool: "Sauvegarder avant de lancer {{tool}}",
     tools: {
       convertToNewVersion: "Sauvegarder avant la conversion",
       porterSplitter: "Sauvegarder avant le portage",
+    },
+    toolPage: {
+      label: "Sauvegarder d’abord le pack",
+      on:
+        "Le dossier de sortie est dans le pack « {{name}} » de la bibliothèque. Une copie du pack est enregistrée avant le lancement de l’outil. « Restaurer la version précédente » dans la bibliothèque la récupère.",
+      off:
+        "Le dossier de sortie est dans le pack « {{name}} » de la bibliothèque. Aucune copie n’est enregistrée : les modifications de l’outil ne pourront pas être annulées.",
+      notNeeded:
+        "Le dossier de sortie est dans le pack « {{name}} » de la bibliothèque. Cet outil écrit dans un nouveau dossier et laisse les fichiers du pack tels quels : aucune sauvegarde n’est faite.",
     },
     modes: {
       defaultOn: "Par défaut (oui)",

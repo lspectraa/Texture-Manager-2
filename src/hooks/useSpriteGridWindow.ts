@@ -45,8 +45,32 @@ export function useSpriteGridWindow(count: number) {
       : `repeat(${columns}, ${CELL_WIDTH}px)`,
   };
 
+  /** Scrolls just far enough to show the whole row of a tile, and has it rendered at once. */
+  const scrollToIndex = (index: number): void => {
+    const node = scrollerRef.current;
+    if (!node) {
+      return;
+    }
+    const top = Math.floor(index / columns) * ROW_STRIDE;
+    const bottom = top + ROW_STRIDE;
+    if (top < node.scrollTop) {
+      node.scrollTop = top;
+    } else if (bottom > node.scrollTop + node.clientHeight) {
+      node.scrollTop = bottom - node.clientHeight;
+    } else {
+      return;
+    }
+    setFirstRow(Math.max(0, Math.floor(node.scrollTop / ROW_STRIDE)));
+  };
+
   return {
     scrollerRef,
+    columns,
+    /** Whole rows that fit, for Page Up and Page Down. */
+    pageRows: Math.max(1, Math.floor(GRID_DIMS.viewHeight / ROW_STRIDE)),
+    /** First tile of the first visible row. */
+    firstVisibleIndex: firstRow * columns,
+    scrollToIndex,
     onScroll: (event: UIEvent<HTMLElement>) =>
       setFirstRow(Math.max(0, Math.floor(event.currentTarget.scrollTop / ROW_STRIDE))),
     startIndex: startRow * columns,
