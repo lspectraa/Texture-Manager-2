@@ -130,10 +130,27 @@ const outline = (size: number): MassFxEffect => {
   const effect = defaultMassFxEffect("stroke");
   return effect.type === "stroke" ? { ...effect, size, position: "outside", color: BLACK } : effect;
 };
-const shadow = (opacity: number, distance: number, size: number): MassFxEffect => {
+/** How wide the blur of a preset's shadow is, in UHD pixels (as the engine's presets). */
+const SHADOW_SOFT_EDGE = 4;
+/**
+ * The shadow of a preset: it grows by the outline's thickness first (`spread`), so that it shows
+ * past the outline, and falls as far down as to the right.
+ */
+const shadow = (opacity: number, distance: number, outlineSize: number): MassFxEffect => {
   const effect = defaultMassFxEffect("dropShadow");
+  const size = outlineSize + SHADOW_SOFT_EDGE;
   return effect.type === "dropShadow"
-    ? { ...effect, blendMode: "normal", color: BLACK, opacity, angle: 150, useGlobalLight: false, distance, size }
+    ? {
+        ...effect,
+        blendMode: "normal",
+        color: BLACK,
+        opacity,
+        angle: 135,
+        useGlobalLight: false,
+        distance,
+        spread: Math.round((outlineSize * 100) / size),
+        size,
+      }
     : effect;
 };
 const goldGradient = (): MassFxEffect => {
@@ -162,17 +179,17 @@ const goldGradient = (): MassFxEffect => {
 const styleOf = (effects: MassFxEffect[]): MassFxStyle => ({ ...clone(MASS_FX_STYLE_DEFAULTS), effects });
 
 const PRESETS: FontMakerPreset[] = [
-  { id: "big", slot: "bigFont", size: 128, color: WHITE, lineHeight: 101.6, style: styleOf([outline(5), shadow(40, 5, 8)]) },
+  { id: "big", slot: "bigFont", size: 128, color: WHITE, lineHeight: 101.6, style: styleOf([outline(5), shadow(40, 8, 5)]) },
   {
     id: "gold",
     slot: "goldFont",
     size: 96,
     color: WHITE,
     lineHeight: 108.3,
-    style: styleOf([outline(3), goldGradient(), shadow(29, 3, 8)]),
+    style: styleOf([outline(3), goldGradient(), shadow(29, 5, 3)]),
   },
   { id: "chat", slot: "chatFont", size: 56, color: WHITE, lineHeight: 116.1, style: styleOf([]) },
-  { id: "level", slot: "gjFont01", size: 128, color: WHITE, lineHeight: 117.2, style: styleOf([outline(5), shadow(40, 5, 8)]) },
+  { id: "level", slot: "gjFont01", size: 128, color: WHITE, lineHeight: 117.2, style: styleOf([outline(5), shadow(40, 8, 5)]) },
 ];
 
 const LIMITS = {

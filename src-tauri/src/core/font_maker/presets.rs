@@ -25,6 +25,9 @@ const BLACK: Rgb = [0, 0, 0];
 /// The gold font's two colors: orange at the top of a letter, yellow at its bottom.
 const GOLD_TOP: Rgb = [253, 159, 10];
 const GOLD_BOTTOM: Rgb = [255, 227, 72];
+/// How wide the blur of a preset's shadow is, in UHD pixels: with it the shadow fades over
+/// about as many pixels as the game's does.
+const SHADOW_SOFT_EDGE: u16 = 4;
 
 /// A starter preset.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -51,18 +54,27 @@ fn outline(size: u16) -> Effect {
     })
 }
 
-/// A soft black shadow that falls to the right and a little down, as the game's does: its
-/// fonts reach about twice as far to the right of a letter as to its left, and half again as
-/// far below it as above.
-fn shadow(opacity: u8, distance: u16, size: u16) -> Effect {
+/// The shadow of the game's fonts: the letter with its outline again, in black at `opacity`
+/// percent, moved `distance` pixels to the lower right, with a soft edge.
+///
+/// A layer style casts its shadow from the letter without the outline, so the shadow first
+/// grows by as much as the outline is thick (`Spread`) and only the rest of its `Size` is
+/// blur. Without that the outline covers all of it but a faint rim. Measured on the game's
+/// fonts at UHD (docs/app/font-maker.md, 1.7): past the outline the shadow keeps its full shade
+/// for about 3 pixels in `bigFont` and 2 in `goldFont`, then fades over about 5, to the right
+/// and below alike, and no shadow shows to the left or above.
+fn shadow(opacity: u8, distance: u16, outline: u16) -> Effect {
+    let size = outline + SHADOW_SOFT_EDGE;
     Effect::DropShadow(ShadowEffect {
         blend_mode: BlendMode::Normal,
         color: BLACK,
         opacity,
-        // The light comes from the left and a little above.
-        angle: 150,
+        // The light comes from the upper left: the shadow falls as far down as to the right.
+        angle: 135,
         use_global_light: false,
         distance,
+        // The share of the size that is the outline's thickness, in whole percent.
+        spread: ((u32::from(outline) * 100 + u32::from(size) / 2) / u32::from(size)) as u8,
         size,
         ..ShadowEffect::default()
     })
@@ -76,8 +88,8 @@ fn line_height_of(slot: &str) -> f32 {
 /// Every preset, in the order they are shown.
 pub fn presets() -> Vec<Preset> {
     vec![
-        // bigFont: size 128, a 5 pixel outline, and a shadow of 40 percent that is 5 pixels
-        // away and reaches 8 around the outline.
+        // bigFont: size 128, a 5 pixel outline, and a shadow of 40 percent that is 6 pixels to
+        // the right and 6 down (8 along the diagonal).
         Preset {
             id: BIG_PRESET,
             slot: BIG_FONT,
@@ -85,12 +97,13 @@ pub fn presets() -> Vec<Preset> {
             color: WHITE,
             line_height: line_height_of(BIG_FONT),
             style: MassFxStyle {
-                effects: vec![outline(5), shadow(40, 5, 8)],
+                effects: vec![outline(5), shadow(40, 8, 5)],
                 ..MassFxStyle::default()
             },
         },
-        // goldFont: size 96, a 3 pixel outline, a shadow of 29 percent that is 3 pixels away,
-        // and each letter goes from orange at its top to yellow at its bottom.
+        // goldFont: size 96, a 3 pixel outline, a shadow of 29 percent that is 4 pixels to the
+        // right and 4 down (5 along the diagonal), and each letter goes from orange at its top
+        // to yellow at its bottom.
         Preset {
             id: GOLD_PRESET,
             slot: GOLD_FONT,
@@ -110,7 +123,7 @@ pub fn presets() -> Vec<Preset> {
                         },
                         ..GradientOverlayEffect::default()
                     }),
-                    shadow(29, 3, 8),
+                    shadow(29, 5, 3),
                 ],
                 ..MassFxStyle::default()
             },
@@ -132,7 +145,7 @@ pub fn presets() -> Vec<Preset> {
             color: WHITE,
             line_height: line_height_of("gjFont01"),
             style: MassFxStyle {
-                effects: vec![outline(5), shadow(40, 5, 8)],
+                effects: vec![outline(5), shadow(40, 8, 5)],
                 ..MassFxStyle::default()
             },
         },

@@ -740,6 +740,52 @@ pub(super) mod tests {
         assert!(top >= 3 && left >= 3, "the stroke at least: {left} {top}");
     }
 
+    /// The shadow of a preset shows past the outline as the game's does (docs/app/font-maker.md,
+    /// 1.7): a band of even shade, then a soft edge, to the right and below, and nothing to the
+    /// left and above. A shadow that is only as far away as the outline is thick hides under it.
+    #[test]
+    fn the_shadow_of_a_preset_shows_past_the_outline_to_the_lower_right() {
+        // The slot, the shade of its shadow in 255ths, how many pixels of that shade at least.
+        for (slot, shade, band) in [("bigFont", 102_i32, 2), ("goldFont", 74, 1)] {
+            let Some(font) = prepared(slot) else { return };
+            let metrics = font.metrics(Quality::Uhd);
+            let glyph = font.draw(font.shapes.glyph('I').expect("I"), &metrics);
+            let image = glyph.image.expect("drawn");
+            let (width, height) = image.dimensions();
+            let row: Vec<i32> = (0..width)
+                .map(|x| i32::from(image.get_pixel(x, height / 2)[3]))
+                .collect();
+            // The column through the middle of what is opaque in that row: the letter's stem.
+            let solid: Vec<u32> = (0..width).filter(|x| row[*x as usize] >= 250).collect();
+            let middle = (solid[0] + solid[solid.len() - 1]) / 2;
+            let column: Vec<i32> = (0..height)
+                .map(|y| i32::from(image.get_pixel(middle, y)[3]))
+                .collect();
+            for (line, name) in [(&row, "to the right"), (&column, "below")] {
+                let first = line.iter().position(|alpha| *alpha >= 250).expect("ink");
+                let last = line.iter().rposition(|alpha| *alpha >= 250).expect("ink");
+                let before = line[..first].iter().filter(|alpha| **alpha > 0).count();
+                let after: Vec<i32> = line[last + 1..].to_vec();
+                let shown = after.iter().filter(|alpha| **alpha > 0).count();
+                let even = after
+                    .iter()
+                    .filter(|alpha| (**alpha - shade).abs() <= 12)
+                    .count();
+                assert!(
+                    before <= 1,
+                    "{slot}: no shadow on the other side, {name}: {line:?}"
+                );
+                assert!(
+                    (5..=12).contains(&shown) && even >= band,
+                    "{slot}: the shadow {name} is {after:?}"
+                );
+                // It only gets lighter on its way out.
+                let soft: Vec<i32> = after.iter().copied().skip(1).collect();
+                assert!(soft.windows(2).all(|pair| pair[1] <= pair[0]), "{soft:?}");
+            }
+        }
+    }
+
     #[test]
     fn effects_are_halved_and_quartered_with_the_quality() {
         let Some(font) = prepared("bigFont") else {
