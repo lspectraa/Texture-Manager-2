@@ -500,6 +500,68 @@ fn a_font_file_that_makes_no_sense_is_named() {
     assert_eq!(found.summary.unreadable, ["bigFont-uhd.fnt"]);
 }
 
+#[test]
+fn a_font_whose_picture_is_not_there_is_named() {
+    let library = TestLibrary::new("showcase-font-page");
+    let pack = library.add_pack("No page", "a.page");
+    for stem in ["bigFont-uhd", "goldFont-uhd", "chatFont-uhd"] {
+        write_font(&pack, stem, [255, 0, 0], true, 50.0);
+    }
+    let point_to = |stem: &str, page: &str| {
+        let fnt = pack.join(format!("{stem}.fnt"));
+        let text = fs::read_to_string(&fnt).expect("fnt");
+        let other = text.replace(&format!("file=\"{stem}.png\""), &format!("file=\"{page}\""));
+        assert_ne!(other, text);
+        fs::write(&fnt, other).expect("fnt");
+    };
+    // One that is missing, one outside of the folder, and a wrong name beside the right picture.
+    fs::remove_file(pack.join("bigFont-uhd.png")).expect("page");
+    fs::rename(
+        pack.join("goldFont-uhd.png"),
+        library.base().join("gold.png"),
+    )
+    .expect("page");
+    point_to("goldFont-uhd", "../../gold.png");
+    point_to("chatFont-uhd", "gone.png");
+    let found = read(&pack, None);
+    assert_eq!(found.summary.fonts, ["chatFont"]);
+    assert_eq!(
+        found.summary.unreadable,
+        ["bigFont-uhd.fnt", "goldFont-uhd.fnt"]
+    );
+}
+
+/// The sprites of a sheet that is too large to open are still shown from another one.
+#[test]
+fn a_sheet_that_is_too_large_hides_no_other_sheet() {
+    let library = TestLibrary::new("showcase-large-sheet");
+    let pack = library.add_pack("Large", "a.large");
+    let frame = block("GJ_playBtn_001.png", 30, [255, 0, 0, 255]);
+    write_sheet(&pack, "GJ_GameSheet03-uhd", &[frame]);
+    let frame = block("GJ_playBtn_001.png", 30, [255, 0, 0, 255]);
+    write_sheet(&pack, "GJ_GameSheet04-uhd", &[frame]);
+    // The size that is written in the file is enough.
+    let image = pack.join("GJ_GameSheet03-uhd.png");
+    let mut png = fs::read(&image).expect("png");
+    for at in [16, 20] {
+        png[at..at + 4].copy_from_slice(&9_000u32.to_be_bytes());
+    }
+    let checksum = png[12..29].iter().fold(u32::MAX, |sum, byte| {
+        (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
+            (sum >> 1) ^ (0xEDB8_8320 * (sum & 1))
+        })
+    });
+    png[29..33].copy_from_slice(&(!checksum).to_be_bytes());
+    fs::write(&image, png).expect("png");
+    assert_eq!(
+        image::image_dimensions(&image).expect("size"),
+        (9_000, 9_000)
+    );
+    let found = read(&pack, None);
+    assert_eq!(names(&found.art.buttons), ["GJ_playBtn_001.png"]);
+    assert_eq!(found.summary.unreadable, ["GJ_GameSheet03-uhd.png"]);
+}
+
 /// A sheet and loose images that would each fill the limit, and some names in both.
 #[test]
 fn a_pack_with_far_too_many_menu_pieces_stays_in_its_memory() {

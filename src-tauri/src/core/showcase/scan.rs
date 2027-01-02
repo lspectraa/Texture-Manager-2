@@ -560,8 +560,9 @@ fn plan(
             Ok((sheet, quality, of_mod, names))
         })
         .collect::<Result<_, AppError>>()?;
+    let running = || ensure_running(cancelled);
     if let Some(game) = &game {
-        game.read_names(&same, || ensure_running(cancelled), || steps.one_done())?;
+        game.read_names(&same, &running, || steps.one_done())?;
     }
 
     let mut jobs = Vec::new();
@@ -576,8 +577,8 @@ fn plan(
             continue;
         };
         let locate = |frame: &str| match &game {
-            Some(game) => game.find_sprite(frame, &sheet.stem, of_mod.as_deref()),
-            None => Found::Unknown,
+            Some(game) => game.find_sprite(frame, &sheet.stem, of_mod.as_deref(), &running),
+            None => Ok(Found::Unknown),
         };
         let mut icons: BTreeMap<IconId, Vec<FrameJob<IconFrame>>> = BTreeMap::new();
         let mut menu = Vec::new();
@@ -585,7 +586,7 @@ fn plan(
             if let Some(icon) = icon_frame(&frame).filter(|icon| is_drawn(icon) && of_mod.is_none())
             {
                 icons.entry(icon.icon).or_default().push(FrameJob {
-                    game: locate(&frame),
+                    game: locate(&frame)?,
                     name: frame,
                     what: icon,
                 });
@@ -594,30 +595,39 @@ fn plan(
                     Some(id) if !frame.contains('/') => format!("{id}/{frame}"),
                     _ => frame.clone(),
                 };
-                let game = locate(&frame);
-                if game == Found::Missing
-                    || seen_menu.len() >= MAX_MENU
-                    || !seen_menu.insert(key.to_lowercase())
-                {
-                    continue;
+                let game = locate(&frame)?;
+                if game != Found::Missing {
+                    let job = FrameJob {
+                        name: frame,
+                        what: place,
+                        game,
+                    };
+                    menu.push((key.to_lowercase(), job));
                 }
-                well_known += usize::from(place.rank < WELL_KNOWN_RANK);
-                menu.push(FrameJob {
-                    name: frame,
-                    what: place,
-                    game,
-                });
             }
         }
+        if icons.is_empty() && menu.is_empty() {
+            continue;
+        }
+        // Before its pieces are counted: another sheet can have the same ones.
+        if atlas_pixels(&sheet.png_path) > MAX_SHEET_PIXELS {
+            unreadable.push(name);
+            continue;
+        }
+        let menu: Vec<_> = menu
+            .into_iter()
+            .filter(|(key, _)| seen_menu.len() < MAX_MENU && seen_menu.insert(key.clone()))
+            .map(|(_, job)| job)
+            .collect();
+        well_known += menu
+            .iter()
+            .filter(|job| job.what.rank < WELL_KNOWN_RANK)
+            .count();
         let icons: Vec<_> = icons
             .into_iter()
             .filter(|(id, _)| seen_icons.len() < MAX_ICONS && seen_icons.insert(*id))
             .collect();
         if icons.is_empty() && menu.is_empty() {
-            continue;
-        }
-        if atlas_pixels(&sheet.png_path) > MAX_SHEET_PIXELS {
-            unreadable.push(name);
             continue;
         }
         jobs.push(Job::Sheet(SheetJob {
@@ -740,7 +750,8 @@ fn plan(
 }
 
 /// The pack's three fonts. One that comes as a picture alone is read with the game's `.fnt`. A
-/// `.fnt` of the pack that makes no sense is added to `unreadable`.
+/// `.fnt` of the pack that makes no sense, or whose picture is not there, is added to
+/// `unreadable`.
 fn font_jobs(
     listing: &FileListing,
     game: Option<&Game>,
@@ -777,11 +788,12 @@ fn font_jobs(
         .filter_map(|slot| {
             let (fnt, page) = match (fnts.get(&slot), pages.get(&slot)) {
                 (Some((_, fnt)), _) => {
-                    let Ok(font) = FntFile::read(fnt) else {
+                    let font = FntFile::read(fnt).ok();
+                    let Some(page) = font.and_then(|font| font.page_beside(fnt)) else {
                         unreadable.push(slash_path(&relative(fnt)));
                         return None;
                     };
-                    (fnt.clone(), font.page_beside(fnt)?)
+                    (fnt.clone(), page)
                 }
                 (None, Some((_, page))) => (game_file(&page.with_extension("fnt"))?, page.clone()),
                 (None, None) => return None,

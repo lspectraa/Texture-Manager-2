@@ -555,6 +555,35 @@ describe("the export", () => {
     expect(text(page())).toContain("Only the picture is saved.");
   });
 
+  it("does not say that an earlier picture was saved when its export ends late, but that it failed", async () => {
+    await openDrawn();
+    engine.saveTo = "/home/me/Pictures/a.png";
+    const write = engine.commands.showcase_export;
+    let finish = (): void => undefined;
+    let fail = (_: string): void => undefined;
+    engine.commands.showcase_export = (args) =>
+      new Promise((resolve, reject) => {
+        finish = () => resolve(write(args));
+        fail = reject;
+      });
+    const changedMeanwhile = async (count: number): Promise<void> => {
+      await click(button("Export…"));
+      await until("the export", () => calls("showcase_export").length === count);
+      expect(button("Saving…").disabled).toBe(true);
+      await click(checkbox("Watermark"));
+    };
+
+    await changedMeanwhile(1);
+    await act(async () => finish());
+    await until("the end of the export", () => !text(page()).includes("Saving…"));
+    expect(text(page())).not.toContain("Saved a.png");
+    expect(text(page())).toContain("Only the picture is saved.");
+
+    await changedMeanwhile(2);
+    await act(async () => fail("a folder already has this name"));
+    await until("the refusal", () => text(page()).includes("The picture was not saved."));
+  });
+
   it("goes back to the plain size for a layout that has no such size", async () => {
     await openDrawn();
     await click(named("button", "Size in pixels"));

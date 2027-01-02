@@ -41,10 +41,13 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
   /** One save dialog at a time. */
   const busy = useRef(false);
   const size = showcaseSizeFor(sizes, scale);
+  /** Counts the pictures. An export can end when the one it wrote is no longer on screen. */
+  const picture = useRef(0);
   const sizeKey = size ? `${size.scale} ${size.width} ${size.height}` : "";
 
   // What was saved is no longer the picture on screen. Another pack has no sizes until it is drawn.
   useEffect(() => {
+    picture.current += 1;
     setOutcome(null);
     setFolderError(null);
   }, [options, format, sizeKey, packName]);
@@ -54,6 +57,7 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
       return;
     }
     busy.current = true;
+    const exported = picture.current;
     setOutcome(null);
     setFolderError(null);
     try {
@@ -68,11 +72,12 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
       }
       setSaving(true);
       const answer = await exportShowcase({ dest: picked.path, format, scale: size.scale, options });
-      setOutcome(
-        answer.ok
-          ? { ok: true, file: answer.value }
-          : { ok: false, error: showcaseErrorText(t, answer.error) },
-      );
+      if (!answer.ok) {
+        // Also for a picture from before: nobody would know that its file is missing.
+        setOutcome({ ok: false, error: showcaseErrorText(t, answer.error) });
+      } else if (exported === picture.current) {
+        setOutcome({ ok: true, file: answer.value });
+      }
     } catch (err) {
       setOutcome({ ok: false, error: showcaseErrorText(t, invokeErrorMessage(err, "")) });
     } finally {

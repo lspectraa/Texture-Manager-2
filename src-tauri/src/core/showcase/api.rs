@@ -166,3 +166,24 @@ impl ShowcaseSession {
             ))
     }
 }
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn the_folder_of_a_file_at_the_root_of_a_drive_is_the_drive() {
+        let root = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .expect("root")
+            .to_path_buf();
+        let session = ShowcaseSession::default();
+        let exported = |path: PathBuf| {
+            *session.exported.lock().expect("lock") = Some(path);
+            session.exported_folder()
+        };
+        assert_eq!(exported(root.join("showcase.png")), Ok(root.clone()));
+        assert!(exported(root.join("no such folder").join("showcase.png")).is_err());
+    }
+}
