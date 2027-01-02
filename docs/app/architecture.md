@@ -50,6 +50,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | File Pickers | Native dialog plugin (`tauriPicker.ts`) | Android SAF (`android_pick_*`) |
 | Upscaler Sidecars | Bundled Vulkan binaries (`ncnn`) | Not shipped or executed |
 | Menu Maker engine (section 11) | Built in (`core::menu_maker`, resvg) | Not compiled; every `menu_maker_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
+| Font Maker engine (section 12) | Built in (`core::font_maker`, the same crates) | Not compiled; every `font_maker_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
 
 ### Core Frontend Events
 
@@ -59,6 +60,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | `pack-install-progress` | `PackInstallProgress` | Pack installer and library operation tracking |
 | `android-update-download-progress` | Download stats | Android APK download indicator |
 | `menu-maker-progress` | `MenuMakerGenerateProgress` | Sheets done of a Menu Maker run, shown in its Generate window |
+| `font-maker-progress` | `FontMakerGenerateProgress` | Font files done of a Font Maker run, shown in its Generate window |
 
 `operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
 
@@ -367,6 +369,7 @@ flowchart LR
 - `current_split`: `{root}/split-cache`.
 - Custom patterns of Mass FX and Icon FX: `{root}/custom-patterns` (one PNG each and `names.json`).
 - Menu Maker: `{root}/menu-maker/{projects,presets,library,styles,output}` (section 11).
+- Font Maker: `{root}/font-maker/{configs,output}` and `{root}/font-maker/recent.json` (section 12).
 - `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`, `backupBeforePackChanges`, `packBackupModes`). `backupBeforePackChanges` is `true` when the key is missing, and **Reset defaults** turns it on again. `packBackupModes` holds `default`, `on` or `off` for `convertToNewVersion` and `porterSplitter`; a tool without a choice follows `backupBeforePackChanges`, and **Reset defaults** sets both back to `default`.
 - `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
@@ -443,3 +446,18 @@ All return at once without their variable; the folders are only read.
 | `TM2_VANILLA_RESOURCES_DIR` | Catalog sizes against the game's plists; a whole run from the game's sheets; a repack of the game's sheets |
 | `TM2_GEODE_SHEETS_DIR` | A run from real Geode sheets (a folder with `geode.loader/` in it) |
 | `TM2_MENU_MAKER_SAMPLES_DIR`, `TM2_MENU_MAKER_SAMPLE_PACK_DIR` | `menu_maker::sample_tests` writes sample pictures and one small pack, with templates made in code |
+
+---
+
+## 12. Font Maker (Desktop-Only)
+
+Font Maker makes Geometry Dash bitmap fonts from a font installed on the computer: a `.fnt` and its page at SD, HD and UHD, with layer effects drawn by Mass FX's code. What the game expects of those files, what the engine does and the config file are in [[font-maker]]; this section is where it sits in the app.
+
+- **Files**: `src-tauri/src/core/font_maker/` (engine), `src-tauri/src/font_maker_commands.rs` (commands), `src/domain/fontMaker.ts` (types and the session's reducer), `src/services/tauriFontMaker.ts` (one wrapper per command), `src/components/tools/FontMakerToolPanel.tsx` and `src/components/tools/fontMaker/` (the screen).
+- **Desktop only** ([[004-menu-maker-desktop-only-engine]]): the module is `#[cfg(desktop)]` and uses `resvg`, `usvg` and `fontdb` as Menu Maker does. Commands are dedicated invokes ([[003-batch-vs-dedicated-invokes]]). `fontMaker` is in `DESKTOP_ONLY_TOOLS` and comes right after `menuMaker` in the navigation.
+- **A session** is `bigFont`, `goldFont` and `chatFont`, plus the level fonts (`gjFont01` to `gjFont59`) the user adds. Each font has its own installed font, size, starter preset, effects and sample text. One run writes six files for each font of the session and nothing else.
+- **Shared with other tools**, unchanged in behavior: the effects and their drawing (`core::mass_fx`, the editors `EffectEditor` and `BlendingEditor`), Menu Maker's list of installed fonts (`menu_maker::text::system_fonts`), its all-or-nothing staging (`menu_maker::staging`, which takes the name of the record file as a value), its window and unsaved-changes parts (`MenuMakerDialog`, `UnsavedChanges`), and `ToolTop` (an optional `aside` at the right of the header).
+- **State**: `App.tsx` holds the session with its undo and redo steps (`useFontMakerSession`), so going to another tool and back loses nothing. `useFontMakerLeaveGuard` asks before unsaved changes are lost; when the window closes it is asked after Menu Maker's own question.
+- **Where it writes**: a folder the user chooses or a new one under `{root}/font-maker/output`. Never the game: the Geometry Dash folder, its `Resources`, and the app's own folders are refused. Config files (`.tm2font`) go where the user saves them; `{root}/font-maker/configs` is only the folder first offered.
+- **In a browser** there is no engine. A development build opened with `?fontMakerMock` reads a stand-in (`src/dev/fontMakerMock/`), which is not in a production build ([[font-maker]] 4.5).
+- **Tests that read outside the repository** run only with their variable: `TM2_GD_VANILLA_FONTS`, `TM2_FONT_MAKER_COMPARISON`, `TM2_FONT_MAKER_SAMPLES_DIR`, `TM2_FONT_MAKER_SAMPLE_FONT` ([[font-maker]] 4.6).

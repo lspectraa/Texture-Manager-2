@@ -28,6 +28,9 @@ We chose option 2. Batch tools go through `tauriOperations` / `executor`. Intera
 - `src-tauri/src/menu_maker_commands.rs` (module) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/services/tauriMenuMaker.ts` (module) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/components/tools/MenuMakerToolPanel.tsx` (`MenuMakerToolPanel`) — `ADR-003: Menu Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src-tauri/src/font_maker_commands.rs` (module) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src/services/tauriFontMaker.ts` (module) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src/components/tools/FontMakerToolPanel.tsx` (`FontMakerToolPanel`) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 
 ## Consequences
 

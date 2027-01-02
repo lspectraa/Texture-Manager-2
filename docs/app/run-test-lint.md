@@ -29,7 +29,11 @@ Rust unit tests: `cargo test --locked` from `src-tauri/` (many `#[cfg(test)]` mo
 
 Menu Maker's tests that read the game's sheets, a pack with Geode's sheets, or write sample pictures run only with their environment variable (table in [[architecture]] section 11). Example: `TM2_VANILLA_RESOURCES_DIR=/path/to/Resources cargo test --locked --lib menu_maker`.
 
-Menu Maker in a browser: `npm run dev`, then open `/?menuMakerMock=1`. A stand-in engine answers the screen (development builds only, [[architecture]] section 11). `npm run test:e2e` runs the Playwright specs in `e2e/` against it (`menu-maker.spec.ts`); Playwright starts the dev server itself. `TM2_E2E_PORT=<port>` moves it off 1420 when that port is taken. Vite runs one dev server per checkout, so stop yours first when `CI` is set. `TM2_MENU_MAKER_SHOTS=<folder> npx playwright test e2e/menu-maker.screenshots.spec.ts` writes pictures of the screen into that folder. `e2e/` is ignored by git apart from these three files.
+Menu Maker in a browser: `npm run dev`, then open `/?menuMakerMock=1`. A stand-in engine answers the screen (development builds only, [[architecture]] section 11). `npm run test:e2e` runs the Playwright specs in `e2e/` against it (`menu-maker.spec.ts`); Playwright starts the dev server itself. `TM2_E2E_PORT=<port>` moves it off 1420 when that port is taken. Vite runs one dev server per checkout, so stop yours first when `CI` is set. `TM2_MENU_MAKER_SHOTS=<folder> npx playwright test e2e/menu-maker.screenshots.spec.ts` writes pictures of the screen into that folder. `e2e/` is ignored by git apart from the files named in `.gitignore`: Menu Maker's three and Font Maker's three.
+
+Font Maker's tests that read the game's own font files or write sample fonts run only with their environment variable (table in [[font-maker]] 4.6). Example: `TM2_GD_VANILLA_FONTS=/path/to/Resources cargo test --locked --lib font_maker`.
+
+Font Maker in a browser: `npm run dev`, then open `/?fontMakerMock=1` ([[font-maker]] 4.5). `npm run test:e2e` also runs `e2e/font-maker.spec.ts` against it. `TM2_FONT_MAKER_SHOTS=<folder> npx playwright test e2e/font-maker.screenshots.spec.ts` writes pictures of the screen into that folder.
 
 `node scripts/menu-maker/vendor-icons.mjs [--cache <folder>]` downloads the five symbol sets at the versions and archive hashes pinned in `src-tauri/resources/menu-maker/icons/sources.json` and rewrites that folder. A run with nothing changed leaves the folder as it is.
 

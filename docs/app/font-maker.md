@@ -105,11 +105,13 @@ Every page is a power of two on both sides, an 8-bit RGBA PNG with straight alph
 | Box of `H`: height, `yoffset` | 103, 24 | 83, 21 | 41, 16 | 116, 17 |
 | Advance of `H`, of the space | 93, 60 | 70, 45 | 40, 16 | 77, 36 |
 | Outline | black, 4 to 5 | black, 3 | none | black, 3 to 4 |
-| Shadow, to the lower right | black at 40 %, seen for 8 to 9 pixels past the outline, soft edge | black at 29 %, seen for 6 pixels, soft edge | none | as `bigFont` |
+| Shadow, to the lower right | black at 40 %. Past the outline it keeps that shade for about 3 pixels and fades over about 5 more (8 to 9 in all), the same to the right and below. None to the left or above | black at 29 %. Full shade for about 2 pixels, a fade over about 4 more (6 to 7 in all). None to the left or above | none | as `bigFont` |
 | Line height / capital height | 1.67 | 1.65 | 1.59 | |
 | Middle of a capital, from the top of the line | 56 % | 58 % | 56 % | |
 
 The last two rows are what keeps text where the game's layouts expect it: the line is about 1.6 times as high as a capital, and a capital sits a little below the middle of the line.
+
+The shadow is the letter with its outline, moved as far down as to the right (about 6 pixels each way in `bigFont`, 4 in `goldFont`) and blurred a little. Read along a row to the right of an `H` in the UHD pages, the alpha past the outline is 102, 102, 98, 88, 66, 39, 17, 4 in `bigFont` and 73, 64, 47, 26, 10, 2 in `goldFont`.
 
 ### 1.8 Character sets
 
@@ -203,3 +205,189 @@ Code points, decimal. Set P is the game's ASCII plus the bullet and the two adva
 | gjFont57 | Monster Game | 30/60/120 | 40/77/151 | 22/45/90 | 256x256/512x512/1024x1024 | 0,0/0,0/0,0 | 96 (A) | 199/230/232 |
 | gjFont58 | Lo-Sumires | 39/78/156 | 37/70/138 | 30/61/121 | 256x256/512x512/1024x1024 | 0,0/0,0/0,0 | 96 (A) | 0/0/0 |
 | gjFont59 | Gewtymol | 36/72/144 | 37/72/144 | 29/58/115 | 256x256/512x512/1024x1024 | 0,0/0,0/0,0 | 96 (A) | 0/0/0 |
+
+## 2. What the tool makes
+
+Code: `src-tauri/src/core/font_maker/`. Commands: `src-tauri/src/font_maker_commands.rs`. Desktop only ([[004-menu-maker-desktop-only-engine]]): the engine draws with `resvg`, `usvg` and `fontdb`, the crates Menu Maker's labels use. No crate was added for it.
+
+### 2.1 A session
+
+A session is the game fonts that are made together. A new one has `bigFont`, `goldFont` and `chatFont`, each with its starter preset. A level font (`gjFont01` to `gjFont59`) is in a session only when the user adds it, and only the fonts of the session are ever written.
+
+Each font of a session (`FontEntry` in `config.rs`) has:
+
+| Field | Meaning | Range |
+|---|---|---|
+| `slot` | The game font it becomes | The 62 names of 1.1, each at most once |
+| `font` | Family, weight (100 to 900) and italic of a font installed on the computer | Never a path |
+| `size` | Font size at UHD in pixels. HD is half, SD a quarter | 8 to 512 |
+| `color` | The letters before any effect | RGB |
+| `preset` | The starter preset it was last set to, if any | |
+| `style` | The effects: a Mass FX style, in UHD pixels | What Mass FX accepts (`normalize_options`) |
+| `sampleText` | The text of the Sample view | 300 characters, 6 lines |
+| `letterSpacing` | Added to every advance, UHD pixels | -200 to 200 |
+| `lineHeight` | The line as a percentage of the size, to a tenth | 50 to 300 |
+| `baselineShift` | Moves the letters down in their line, UHD pixels | -300 to 300 |
+| `extraCharacters` | Characters besides those of the slot | 2000 characters |
+
+### 2.2 From a font to a game font
+
+1. **The font** (`face.rs`): the list of installed families is Menu Maker's (`fontdb` reads the system's font folders). A family offers the weights and slants it has; a variable font offers the hundreds of its `wght` axis. The chosen face is drawn alone: `usvg` would fill in a character the face lacks from another font, so a character the font lacks is left out of the files and reported (`missing`) instead. There is no made-up bold or italic.
+2. **The shapes** (`glyphs.rs`): the font is read once at 1000 units to the size. Each character gets its outline, its advance and its ink box. Kerning is measured for every pair of the characters 33 to 126: the width of the pair set together less the two advances; a pair that moves by less than a thousandth of the size is dropped. The shapes of the last eight fonts are kept in memory.
+3. **The characters** (`slots.rs`, `charsets.rs`): a slot gets the characters the game's own file of that slot has (1.8), plus `extraCharacters`. Control characters, the line and paragraph separators, the byte order mark and code points above 65533 are not taken: the game reads text as 16-bit units.
+4. **One quality** (`build.rs`): every character is drawn at the quality's size on a picture of its own, and the style is applied to it by `mass_fx::render::apply_style` with `pixel_scale` 1, 0.5 or 0.25, as Mass FX does for a sprite. The picture is then cut to what is not clear.
+5. **The page** (`pack.rs`): one page, the smallest with power-of-two sides from 64 to 4096 that holds every picture in rows, tallest first, 2 clear pixels between them. A font that does not fit 4096 x 4096 is refused with a sentence that says so; there is never a second page (1.3).
+6. **The `.fnt`** (`fnt.rs`): the fields, their order and their columns are those of the game's files (1.2), with `padding=0,0,0,0`, `spacing=2,2`, `pages=1`, `letter` on every character, LF line ends and one final newline. `face` is the family, `bold` is 1 from weight 600. Characters are in rising order of id. `bigFont` and `chatFont` end with the advance-only ids 127 and 30 (1.6), as wide for the size as the game's.
+
+### 2.3 Metrics
+
+All at the quality's pixels; `scale` is 1, 0.5 or 0.25.
+
+| Value | How it is set |
+|---|---|
+| `size` | `size` of the font x `scale`, rounded |
+| `lineHeight` | size x `lineHeight` % / 100, rounded. A preset's percentage gives the game's own line: 101.6 % of 128 is 130 (`bigFont`), 108.3 % of 96 is 104, 116.1 % of 56 is 65, 117.2 % of 128 is 150 (the median level font) |
+| Baseline | `lineHeight` x the slot's capital middle + half the font's capital height + `baselineShift` x `scale`. The capital middle is measured on the game's font of the slot (73/130 for `bigFont`, 61/104 for `goldFont`, 36/65 for `chatFont`, 0.49 for a level font). The capital height is that of the first of `H I E X T Z` the font has. So the capitals of any font are centred where the game's are |
+| `base` | The baseline. The game does not read it |
+| `xadvance` | The font's advance + twice the widest outside stroke + `letterSpacing` x `scale`, rounded, never below 0. A centred stroke counts half, an inside one not at all. Shadows and glows add nothing: they fall over the next character, as in the game's fonts |
+| `xoffset` | Where the picture's left edge is from the pen. The outline begins at the pen, so the letter is moved right by the stroke |
+| `yoffset` | From the top of the line to the picture's top edge. It is negative when an effect or an accent reaches above the line |
+| Kerning | The measured amount x the size, rounded; pairs that round to 0 are left out, so SD has fewer pairs than UHD, as in the game's files |
+
+SD and HD are drawn from the same shapes as UHD and not scaled down from its page.
+
+### 2.4 Starter presets
+
+`presets.rs`. Numbers only: no font and no picture of the game. A preset sets size, letter color, line height and effects, and leaves the chosen font alone.
+
+| Preset | Slot | Size | Line | Effects |
+|---|---|---|---|---|
+| `big` | `bigFont` | 128 | 101.6 % | Stroke: black, 5, outside. Drop shadow: black, 40 %, angle 135, distance 8, spread 56 %, size 9 |
+| `gold` | `goldFont` | 96 | 108.3 % | Stroke: black, 3, outside. Gradient overlay: `#FD9F0A` at the top to `#FFE348` at the bottom, aligned with the layer. Drop shadow: black, 29 %, angle 135, distance 5, spread 43 %, size 7 |
+| `chat` | `chatFont` | 56 | 116.1 % | None |
+| `level` | every `gjFontNN` | 128 | 117.2 % | As `big` |
+
+A layer style casts its shadow from the letter without the stroke. The presets therefore grow the shadow by the stroke's thickness first (spread = stroke / size) and blur only the rest (4 pixels), which is what makes it show past the outline the way the game's does. `build.rs` has a test that draws a letter with each preset and measures the shadow on both sides.
+
+A new session sets `bigFont`, `goldFont` and level fonts in the first installed family of a list of heavy, rounded ones and `chatFont` in the first of a list of plain ones (`TITLE_FAMILIES`, `CHAT_FAMILIES`), or in the first installed family when none of them is there.
+
+### 2.5 Writing the files
+
+`generate.rs`. One run writes, for every font of the session, `<slot>.fnt`, `<slot>.png`, `<slot>-hd.fnt`, `<slot>-hd.png`, `<slot>-uhd.fnt`, `<slot>-uhd.png`: 18 files for a new session, 6 more for each level font added. Beside them goes `font-maker-provenance.json`.
+
+- **Where**: a folder the user chooses, or without one a new folder `{game-files}/font-maker/output/<config name>-<date and time>`. The tool never writes into the game: a folder that is the Geometry Dash folder or its `Resources`, holds one of them or is inside one, is refused, and so are the app's own folders (the game files folder, `font-maker/` itself, `menu-maker/`).
+- **All or nothing** (`menu_maker::staging`, shared with Menu Maker): every font is read first, so a font that is not installed stops the run before anything is written. The files are drawn into a hidden folder inside the output folder and moved in at the end. A cancelled or failed run leaves the folder as it was.
+- **What is replaced**: only files an earlier run of the same session (`id`) wrote there, and only while they still are as that run wrote them (hashes in the record). Any other file of the same name stops the run before it starts.
+- **The record**: the app's version, the time, the session's id, each font's slot, family, weight, slant, character count, missing characters and page sizes, the hash of every file, and a note that whoever shares the files answers for the license of the fonts. It holds no path.
+- **Progress**: `font-maker-progress` with `{ done, total, file }` after each font file; `total` is fonts x 3. UHD is drawn first, so a font too large for one page says so at once.
+
+### 2.6 Previews
+
+`preview.rs`. A preview is drawn by the code that writes the files: the Sample view sets the sample text from the built characters with the reader's rules of 1.3, the Atlas view is the page itself (shown at half size when a side is over 2048). Each answers with the numbers of the font at that quality: size, line height, base, character and kerning counts, missing characters, the page's file name and size, and effects left out because their custom pattern is gone. A newer request for the same place of the screen stops the one before it.
+
+### 2.7 Not done
+
+- One page only. A font that needs more than 4096 x 4096 is refused.
+- Color fonts and bitmap fonts are drawn as their plain outlines, or not at all when they have none.
+- Kerning comes from the font. A font with few kerning pairs gives few; the game's `bigFont` has 506.
+- SD and HD line heights are exact quarters and halves of UHD. The game's own are a little higher (35 and 67 against 33 and 65 for `bigFont`), because its outline does not shrink with the size (1.4).
+- `GJ_FontSheet`, the thumbnails of the editor's font picker, is not written (1.1).
+- What ids 30 and 127 are for is not known; they are written as the game has them.
+
+## 3. The config file
+
+A session is saved as one JSON file that ends in `.tm2font` (`CONFIG_EXTENSION` in `config.rs`, the only place the ending is written). It is what Hiero's `.hiero` settings file is: what to make, not what was made. It holds no font file, no picture and no path, so it opens on another computer.
+
+```json
+{
+  "format": "tm2-font-maker",
+  "schema": 1,
+  "id": "fonts-1a2b3c4d",
+  "fonts": [
+    {
+      "slot": "bigFont",
+      "font": { "family": "Lilita One", "weight": 700, "italic": false },
+      "size": 128,
+      "color": [255, 255, 255],
+      "preset": "big",
+      "style": { "effects": [] },
+      "sampleText": "LEVEL COMPLETE",
+      "letterSpacing": 0,
+      "lineHeight": 101.6,
+      "baselineShift": 0,
+      "extraCharacters": ""
+    }
+  ]
+}
+```
+
+- `style` is a Mass FX style as Mass FX and Menu FX store it.
+- **Opening** (`store.rs`, `config.rs`): a file over 4 MiB, a file that is not this format, a `schema` above the app's, a slot that is not a font of the game, a slot twice, or a value out of range is refused with a sentence that says which. Weights are brought into 100 to 900, the effects through Mass FX's own check, and the fonts into the game's order.
+- **A font that is not installed** opens all the same. The screen asks for a replacement for each such font, and nothing is generated while one is missing (4.4).
+- **Saving** writes the whole file or nothing. A file that is already there is replaced only when the request says so (`replace`): saving the open config replaces its own file, Save As under a name that exists asks first. A config is never saved into the game.
+- **Recent configs**: `{game-files}/font-maker/recent.json` lists the last 12 that were opened or saved, with their fonts' slots. It holds paths and is not needed to open a file. New configs are offered `{game-files}/font-maker/configs`, or the folder of the config used last.
+- Generate does not save the config, and saving does not generate.
+
+## 4. The screen
+
+Files: `src/components/tools/FontMakerToolPanel.tsx`, `src/components/tools/fontMaker/`, `src/domain/fontMaker.ts`, `src/services/tauriFontMaker.ts`, `src/hooks/useFontMakerSession.ts`, `src/hooks/useFontMakerLeaveGuard.ts`, `src/styles/tool-page-font-maker.css`. Texts: `src/i18n/locales/<language>/toolsFontMaker.ts`, ten languages.
+
+### 4.1 Layout
+
+One screen, no steps, after the locked design "F2 Preview Stage".
+
+- **Header**: the tool's name, and at the right a pill with the config's name and whether it is saved (`FontMakerConfigPill`, through the optional `aside` of `ToolTop`).
+- **Toolbar**: New, Open…, Save, Save As…, undo and redo, and Generate Fonts… at the right.
+- **Left pane, Font** (`FontPane.tsx`), three sections. *Font*: the installed font (a window with a search field and every family set in the sample text), the style (the weights and slants the family has), the size at UHD with the SD and HD sizes beside it, and the game font it becomes with its number of characters. *Starter presets*: each drawn by the engine in the chosen font. *Letters*: color, letter spacing, line height, baseline shift and extra characters; the characters the font lacks are listed here, with a note on the font's license.
+- **Middle, the stage** (`StagePane.tsx`): the session strip with one chip per font (a level font's chip has a remove button) and "Add font slot…", the tabs **Sample** and **Atlas**, the quality switch UHD / HD / SD, and the picture. Sample has the text field under it. Atlas shows the page with its file name and size.
+- **Right pane, Effects** (`EffectsPane.tsx`): the effects of the font being edited. The rows and editors are those of Mass FX (`EffectEditor`, `BlendingEditor`), so the effects are the existing set and nothing else.
+- **Status line**: the font, its size at the quality shown, line height, characters, kerning pairs and page.
+
+### 4.2 State
+
+- `App.tsx` holds the session with its undo and redo steps (`useFontMakerSession`, reducer `fontMakerHistoryReducer`, 100 steps), as it does for Menu Maker, so going to another tool and back loses nothing.
+- `studio.tsx` holds what is picked (font, view, quality), the open window, the engine's answers and the previews. A preview is asked for 90 ms after the last change, and an answer that is not for the newest request is dropped.
+- Editing one font changes that font's entry only (`updateFontMakerEntry`).
+- Shortcuts: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y, Ctrl/Cmd+S.
+
+### 4.3 Commands
+
+Dedicated invokes ([[003-batch-vs-dedicated-invokes]]), one wrapper each in `tauriFontMaker.ts`; every wrapper answers `{ ok, value }` or `{ ok: false, unavailable, error }`.
+
+| Command | What it does |
+|---|---|
+| `font_maker_info` | Installed families with their styles, the 62 slots with their character counts and presets, the presets, the config ending, the ranges of the fields |
+| `font_maker_new_session` | A new session: the three main fonts |
+| `font_maker_slot_entry` | A slot as it joins a session |
+| `font_maker_preview` | A Sample or Atlas picture of one font at one quality, for a named place of the screen |
+| `font_maker_recent_configs` | The recent list and the folder offered for a new config |
+| `font_maker_forget_recent` | Takes a config out of the recent list; its file stays |
+| `font_maker_open_config` | Reads a config file |
+| `font_maker_save_config` | Writes a config file (`replace` as in part 3) |
+| `font_maker_generate` | Writes the fonts; one run at a time; `font-maker-progress` |
+| `font_maker_cancel` | Stops the run |
+
+On Android every command answers that the tool is desktop only, and the tool is not in the navigation.
+
+### 4.4 Windows and guards
+
+- **Open** lists the recent configs (with a button that takes one out of the list) and has Choose File….
+- **Save As** has a name and a folder, and asks before it replaces a file.
+- **Add font slot** lists the level fonts that are not in the session yet.
+- **A font that is not installed**: after Open, each such font is named with a replacement to choose. Only the font changes; size, preset, effects and sample text stay as saved. Until it has one the font's chip is marked and its stage says why with a Replace… button. The Generate window then names each such font and its Generate button stays off: a run writes every font of the session or none.
+- **Generate** lists the files before it writes, offers "A new folder" or "A folder I choose", shows progress with Cancel, and ends with the files, the pages' sizes, missing characters and Open Folder.
+- **Unsaved changes** (`useFontMakerLeaveGuard.ts`): New, Open, closing the window and an update that restarts the app ask first, with the buttons of Menu Maker's question. Closing the window asks Menu Maker's question first when both tools have unsaved work (`useMenuMakerLeaveGuard` takes the other tool's guard as an optional third argument; without it it behaves as before).
+- **Texts of the engine**: `messages.ts` gives an engine refusal its translated text by its sentence (`FONT_MAKER_ERROR_KEYS`); `messages.test.ts` checks each sentence against the Rust source.
+
+### 4.5 In a browser
+
+There is no engine in a browser and the screen says so. A development build opened with `?fontMakerMock` reads a stand-in engine (`src/dev/fontMakerMock/`, through `src/services/fontMakerDevMock.ts`): a few families drawn with the browser's own fonts, the same slots, presets and limits, pages and samples drawn on a canvas. Its pictures are a sketch, not the engine's. It is not in a production build and is never asked for inside the app; `fontMakerDevMock.test.ts` holds both. The Playwright specs `e2e/font-maker.spec.ts` and `e2e/font-maker.screenshots.spec.ts` use it ([[run-test-lint]]).
+
+### 4.6 Tests that read outside the repository
+
+All return at once without their variable; the folders are only read.
+
+| Variable | Test |
+|---|---|
+| `TM2_GD_VANILLA_FONTS` | `font_maker::generate_tests` generates the three main fonts and compares sizes, line heights, pages, character sets and counts with the game's own files in that folder. With `TM2_FONT_MAKER_COMPARISON=<file>` the numbers are also written to that file |
+| `TM2_FONT_MAKER_SAMPLES_DIR` | Writes a new session's 18 files and a sample picture of each font into that folder, for a look by eye. `TM2_FONT_MAKER_SAMPLE_FONT=<family>` sets all three in that family |
