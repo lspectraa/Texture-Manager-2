@@ -97,7 +97,10 @@ export function PackSection({
         <div className="tm-sc-reading" role="status">
           <span id={progressId}>
             {progress && progress.total > 0
-              ? t("showcase.pack.progress", { done: progress.done, total: progress.total })
+              ? t(progress.stage === "planning" ? "showcase.pack.planning" : "showcase.pack.progress", {
+                  done: progress.done,
+                  total: progress.total,
+                })
               : t("showcase.pack.reading")}
           </span>
           <progress

@@ -1,10 +1,10 @@
 //! The whole way from a pack on disk to a picture, on art made here, and samples for a person to
 //! look at.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -21,7 +21,7 @@ use super::options::{
     BackgroundKind, BackgroundOptions, IconColors, Labels, Preset, Section, ShowcaseOptions,
 };
 use super::render::{content, lacks_pack_background, layout, render};
-use super::scan::{scan, Scan};
+use super::scan::{scan, Scan, ScanStage};
 use super::synthetic::{frame, quantized, scene, write_font, write_game, write_pack};
 use crate::core::errors::AppError;
 use crate::core::game_files::GameFilesLayout;
@@ -398,6 +398,153 @@ fn a_font_without_its_fnt_is_read_with_the_games_and_grounds_have_two_layers() {
     assert_eq!(ground.get_pixel(5, 50).0, [0, 80, 200, 255]);
 }
 
+/// A gray square, as the game has its backgrounds and grounds.
+fn save_gray(folder: &Path, name: &str, side: u32, value: u8) {
+    RgbaImage::from_pixel(side, side, Rgba([value, value, value, 255]))
+        .save(folder.join(name))
+        .expect("image");
+}
+
+#[test]
+fn backgrounds_and_grounds_are_found_in_another_quality_than_the_games() {
+    let library = TestLibrary::new("showcase-scene-quality");
+    let game = &library.layout.resources;
+    write_sheet(game, "GJ_GameSheet03-uhd", &[block("a.png", 9, [1; 4])]);
+    save_gray(game, "game_bg_01_001.png", 32, 10);
+    save_gray(game, "game_bg_02_001-uhd.png", 128, 10);
+    save_gray(game, "groundSquare_01_001-hd.png", 64, 10);
+
+    let pack = library.add_pack("Scenes", "a.scenes");
+    save_gray(&pack, "game_bg_01_001-uhd.png", 128, 200);
+    // The game's picture at half the size, which is no change.
+    save_gray(&pack, "game_bg_02_001-hd.png", 64, 10);
+    // The game has no such background in any quality.
+    save_gray(&pack, "game_bg_03_001-uhd.png", 128, 200);
+    save_gray(&pack, "groundSquare_01_001-uhd.png", 128, 200);
+    let found = read(&pack, Some(&library.layout));
+    let numbers = |scenes: &[super::art::SceneArt]| -> Vec<u32> {
+        scenes.iter().map(|scene| scene.number).collect()
+    };
+    assert_eq!(numbers(&found.art.backgrounds), [1]);
+    assert_eq!(numbers(&found.art.grounds), [1]);
+    assert_eq!(found.summary.unchanged, 1);
+    assert!(found.summary.unreadable.is_empty());
+}
+
+#[test]
+fn a_ground_with_one_layer_gets_the_other_from_the_game() {
+    let library = TestLibrary::new("showcase-ground-layers");
+    let game = &library.layout.resources;
+    write_sheet(game, "GJ_GameSheet03-uhd", &[block("a.png", 9, [1; 4])]);
+    // A second layer covers the upper half.
+    let upper = |folder: &Path, name: &str, side: u32, value: u8| {
+        RgbaImage::from_fn(side, side, |_, y| {
+            let alpha = if y < side / 2 { 255 } else { 0 };
+            Rgba([value, value, value, alpha])
+        })
+        .save(folder.join(name))
+        .expect("image");
+    };
+    for number in ["08", "09", "10", "11"] {
+        save_gray(game, &format!("groundSquare_{number}_001-uhd.png"), 64, 50);
+        upper(
+            game,
+            &format!("groundSquare_{number}_2_001-uhd.png"),
+            64,
+            250,
+        );
+    }
+    fs::write(game.join("groundSquare_11_001-uhd.png"), b"broken").expect("image");
+
+    let pack = library.add_pack("Grounds", "a.grounds");
+    upper(&pack, "groundSquare_08_2_001-uhd.png", 64, 100);
+    save_gray(&pack, "groundSquare_09_001-hd.png", 32, 200);
+    // As in the game, so there is nothing to show whatever the other layer is.
+    upper(&pack, "groundSquare_10_2_001-uhd.png", 64, 250);
+    // The pack's layer is shown when the game's file is broken.
+    upper(&pack, "groundSquare_11_2_001-uhd.png", 64, 100);
+    let found = read(&pack, Some(&library.layout));
+    assert_eq!(found.summary.unchanged, 1);
+    assert!(found.summary.unreadable.is_empty());
+    let grounds: Vec<_> = found
+        .art
+        .grounds
+        .iter()
+        .map(|ground| {
+            let image = &ground.picture.image;
+            let (width, height) = image.dimensions();
+            let at = |y: u32| image.get_pixel(width / 2, y)[2];
+            (ground.number, (width, height), at(5), at(height - 5))
+        })
+        .collect();
+    assert_eq!(
+        grounds,
+        [
+            (8, (64, 64), 100, 50),
+            // At the size of the better one of both.
+            (9, (64, 64), 250, 200),
+            (11, (64, 32), 100, 100),
+        ]
+    );
+}
+
+#[test]
+fn a_font_file_that_makes_no_sense_is_named() {
+    let library = TestLibrary::new("showcase-broken-font");
+    let pack = library.add_pack("Broken font", "a.font");
+    write_font(&pack, "goldFont-uhd", [255, 0, 0], true, 50.0);
+    write_font(&pack, "bigFont-uhd", [255, 0, 0], true, 50.0);
+    fs::write(pack.join("bigFont-uhd.fnt"), b"\x00\x01 no font").expect("fnt");
+    let found = read(&pack, None);
+    assert_eq!(found.summary.fonts, ["goldFont"]);
+    assert_eq!(found.summary.unreadable, ["bigFont-uhd.fnt"]);
+}
+
+/// A sheet and loose images that would each fill the limit, and some names in both.
+#[test]
+fn a_pack_with_far_too_many_menu_pieces_stays_in_its_memory() {
+    const SIDE: u32 = 80;
+    let library = TestLibrary::new("showcase-pathological");
+    let pack = library.add_pack("Many", "a.many");
+    write_sheet(
+        &pack,
+        "GJ_GameSheet03-uhd",
+        &[block("GJ_button_01.png", SIDE, [255, 0, 0, 255])],
+    );
+    // All frames are the same part of the sheet.
+    let plist = pack.join("GJ_GameSheet03-uhd.plist");
+    let mut sheet = plist::Value::from_file(&plist).expect("plist");
+    let frames = sheet
+        .as_dictionary_mut()
+        .and_then(|root| root.get_mut("frames")?.as_dictionary_mut())
+        .expect("frames");
+    let same = frames.get("GJ_button_01.png").expect("frame").clone();
+    for number in 1..=4_000 {
+        frames.insert(format!("GJ_button_{number:02}.png"), same.clone());
+    }
+    sheet.to_file_xml(&plist).expect("plist");
+    let image = pack.join("GJ_button_3001-uhd.png");
+    save_gray(&pack, "GJ_button_3001-uhd.png", SIDE, 200);
+    for number in 3_002..=7_000 {
+        fs::copy(&image, pack.join(format!("GJ_button_{number}-uhd.png"))).expect("image");
+    }
+
+    let found = read(&pack, None);
+    let kept = || found.art.buttons.iter().chain(&found.art.sprites);
+    // Each name once, though a thousand of them come twice.
+    let names: HashSet<String> = kept()
+        .map(|menu| {
+            menu.name
+                .to_lowercase()
+                .trim_end_matches(".png")
+                .to_string()
+        })
+        .collect();
+    assert_eq!((kept().count(), names.len()), (6_000, 6_000));
+    let bytes: usize = kept().map(|menu| menu.picture.image.as_raw().len()).sum();
+    assert!(bytes <= 128_000_000, "{bytes}");
+}
+
 #[test]
 fn broken_files_are_named_and_the_rest_is_shown() {
     let library = TestLibrary::new("showcase-broken");
@@ -487,27 +634,55 @@ fn a_scan_tells_how_far_it_is_and_can_be_stopped() {
     let pack = library.layout.texture_loader_packs().join("Nebula");
     let steps = Mutex::new(Vec::new());
     scan(&pack, Some(&library.layout), &|| false, &|step| {
-        steps.lock().expect("steps").push((step.done, step.total));
+        let mut steps = steps.lock().expect("steps");
+        steps.push((step.stage, step.done, step.total));
     })
     .expect("scan");
     let mut steps = steps.into_inner().expect("steps");
+    // One stage after the other, and each from 0 to its end.
+    assert!(steps.is_sorted_by_key(|(stage, ..)| *stage));
     steps.sort_unstable();
-    let total = steps[0].1;
-    // 36 icon sheets, 2 menu sheets, 3 fonts, 5 backgrounds and 3 grounds.
-    assert_eq!(total, 49);
-    assert_eq!(
-        steps,
-        (0..=total).map(|done| (done, total)).collect::<Vec<_>>()
-    );
+    // The names in 36 icon sheets and 2 menu sheets, of the pack and of the game. Then these
+    // sheets, 3 fonts, 5 backgrounds and 3 grounds.
+    let stage = |stage: ScanStage, total: usize| (0..=total).map(move |done| (stage, done, total));
+    let expected: Vec<_> = stage(ScanStage::Planning, 76)
+        .chain(stage(ScanStage::Reading, 49))
+        .collect();
+    assert_eq!(steps, expected);
+}
 
-    let asked = AtomicUsize::new(0);
-    let stopped = scan(
-        &pack,
-        None,
-        &|| asked.fetch_add(1, Ordering::Relaxed) > 5,
-        &|_| {},
-    );
-    assert_eq!(stopped.expect_err("stopped"), AppError::Cancelled);
+/// Whenever it is stopped, no other sheet is read: not while the names are read either.
+#[test]
+fn a_scan_can_be_stopped_in_every_stage() {
+    let (_, library) = sample_scan();
+    let pack = library.layout.texture_loader_packs().join("Nebula");
+    for (stop_in, after) in [
+        (ScanStage::Planning, 0),
+        (ScanStage::Planning, 50),
+        (ScanStage::Reading, 0),
+        (ScanStage::Reading, 5),
+    ] {
+        let stop = AtomicBool::new(false);
+        let late = AtomicUsize::new(0);
+        let stopped = scan(
+            &pack,
+            Some(&library.layout),
+            &|| stop.load(Ordering::SeqCst),
+            &|step| {
+                if stop.load(Ordering::SeqCst) {
+                    late.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(step.stage, stop_in);
+                } else if step.stage == stop_in && step.done >= after {
+                    stop.store(true, Ordering::SeqCst);
+                }
+            },
+        );
+        let case = format!("{stop_in:?} after {after}");
+        assert_eq!(stopped.expect_err(&case), AppError::Cancelled);
+        // Only what the other threads had begun.
+        let late = late.into_inner();
+        assert!(late < rayon::current_num_threads(), "{case}: {late}");
+    }
 }
 
 // Pictures -------------------------------------------------------------------------------------
@@ -820,10 +995,13 @@ fn a_session_reads_previews_and_exports_without_touching_the_pack() {
 
     let session = ShowcaseSession::default();
     assert!(session.preview(titled(Preset::Thumbnail)).is_err());
-    assert!(session.scan("relative/path", None, &|_| {}).is_err());
-    assert!(session.scan("/no/such/pack", None, &|_| {}).is_err());
+    for wrong in ["relative/path", "/no/such/pack"] {
+        let refused = session.scan(session.begin(), wrong, None, &|_| {});
+        assert!(refused.is_err());
+    }
+    assert!(session.exported_folder().is_err());
     let summary = session
-        .scan(&pack_dir, Some(&library.layout), &|_| {})
+        .scan(session.begin(), &pack_dir, Some(&library.layout), &|_| {})
         .expect("scan");
     assert_eq!(summary.buttons, 28);
     let preview = session.preview(titled(Preset::Thumbnail)).expect("preview");
@@ -856,6 +1034,7 @@ fn a_session_reads_previews_and_exports_without_touching_the_pack() {
             fs::metadata(out.join(expected)).expect("file").len()
         );
     }
+    assert_eq!(session.exported_folder().expect("folder"), out);
     // Nothing else is left beside them.
     assert_eq!(fs::read_dir(&out).expect("folder").count(), 4);
 
@@ -882,9 +1061,44 @@ fn a_cancelled_or_newer_scan_leaves_no_pack_open() {
     let (_, library) = sample_scan();
     let pack = library.layout.texture_loader_packs().join("Nebula");
     let session = ShowcaseSession::default();
-    let stopped = session.scan(&pack.to_string_lossy(), None, &|_| session.cancel());
+    let pack_dir = pack.to_string_lossy();
+    let turn = session.begin();
+    let stopped = session.scan(turn, &pack_dir, None, &|_| session.cancel());
     assert_eq!(stopped.expect_err("stopped"), AppError::Cancelled);
     assert!(session.preview(titled(Preset::Square)).is_err());
+}
+
+/// The commands run on threads of their own, so a scan can come after the close of its page.
+#[test]
+fn a_scan_that_was_given_up_before_it_ran_reads_nothing() {
+    let (_, library) = sample_scan();
+    let pack = library.layout.texture_loader_packs().join("Nebula");
+    let pack_dir = pack.to_string_lossy();
+    let session = ShowcaseSession::default();
+    let give_up: [fn(&ShowcaseSession); 3] =
+        [ShowcaseSession::cancel, ShowcaseSession::close, |session| {
+            session.begin();
+        }];
+    for end in give_up {
+        let turn = session.begin();
+        end(&session);
+        let asked = AtomicUsize::new(0);
+        let late = session.scan(turn, &pack_dir, None, &|_| {
+            asked.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(late.expect_err("given up"), AppError::Cancelled);
+        assert_eq!(asked.into_inner(), 0);
+        assert!(session.preview(titled(Preset::Square)).is_err());
+    }
+
+    // It does not take the pack of the scan that came after it either.
+    let old = session.begin();
+    let turn = session.begin();
+    session
+        .scan(turn, &pack_dir, None, &|_| {})
+        .expect("the newer scan");
+    assert!(session.scan(old, &pack_dir, None, &|_| {}).is_err());
+    assert!(session.preview(titled(Preset::Square)).is_ok());
 }
 
 #[test]
@@ -955,7 +1169,12 @@ fn samples_of_the_sample_pack() {
     let pack = library.layout.texture_loader_packs().join("Nebula");
     let session = ShowcaseSession::default();
     let summary = session
-        .scan(&pack.to_string_lossy(), Some(&library.layout), &|_| {})
+        .scan(
+            session.begin(),
+            &pack.to_string_lossy(),
+            Some(&library.layout),
+            &|_| {},
+        )
         .expect("scan");
     let mut previews = serde_json::Map::new();
     for (preset, name) in PRESETS {

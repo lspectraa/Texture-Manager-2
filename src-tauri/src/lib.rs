@@ -1522,9 +1522,11 @@ pub fn run() {
             audio_commands::audio_write,
             audio_commands::audio_cancel_write,
             audio_commands::audio_release,
+            showcase_commands::showcase_begin,
             showcase_commands::showcase_scan,
             showcase_commands::showcase_preview,
             showcase_commands::showcase_export,
+            showcase_commands::showcase_open_folder,
             showcase_commands::showcase_cancel,
             showcase_commands::showcase_close
         ])

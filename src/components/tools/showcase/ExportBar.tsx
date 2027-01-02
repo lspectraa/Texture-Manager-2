@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -11,8 +11,7 @@ import {
   type ShowcaseSize,
 } from "../../../domain/showcase";
 import { pickUserSaveFile } from "../../../services/tauriPicker";
-import { openPathInOs } from "../../../services/tauriSettings";
-import { exportShowcase } from "../../../services/tauriShowcase";
+import { exportShowcase, openShowcaseFolder } from "../../../services/tauriShowcase";
 import { invokeErrorMessage } from "../../../utils/invokeErrorMessage";
 import { basenameForDisplay } from "../../../utils/pathDisplay";
 import { AppSelect } from "../../AppSelect";
@@ -31,9 +30,6 @@ type Outcome = { ok: true; file: ShowcaseExported } | { ok: false; error: string
 
 const MEGABYTE = 1024 * 1024;
 
-/** The folder of a file, for the "open folder" button. */
-const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, "") || path;
-
 /** Format, size, and the button that asks where to save. The pack's folder is never written to. */
 export function ExportBar({ sizes, options, packName }: ExportBarProps) {
   const { t, i18n } = useTranslation("tools");
@@ -41,9 +37,17 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
   const [scale, setScale] = useState(100);
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
   /** One save dialog at a time. */
   const busy = useRef(false);
   const size = showcaseSizeFor(sizes, scale);
+  const sizeKey = size ? `${size.scale} ${size.width} ${size.height}` : "";
+
+  // What was saved is no longer the picture on screen. Another pack has no sizes until it is drawn.
+  useEffect(() => {
+    setOutcome(null);
+    setFolderError(null);
+  }, [options, format, sizeKey, packName]);
 
   const save = async (): Promise<void> => {
     if (!size || busy.current) {
@@ -51,6 +55,7 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
     }
     busy.current = true;
     setOutcome(null);
+    setFolderError(null);
     try {
       const picked = await pickUserSaveFile({
         title: t("showcase.export.dialogTitle"),
@@ -74,6 +79,11 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
       busy.current = false;
       setSaving(false);
     }
+  };
+
+  const openFolder = async (): Promise<void> => {
+    const answer = await openShowcaseFolder();
+    setFolderError(answer.ok ? null : showcaseErrorText(t, answer.error));
   };
 
   const megabytes = (bytes: number): string =>
@@ -135,11 +145,16 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
           <button
             type="button"
             className="tm-btn tm-btn-ghost tm-btn--sm"
-            onClick={() => void openPathInOs(folderOf(outcome.file.path)).catch(() => undefined)}
+            onClick={() => void openFolder()}
           >
             <FolderOpen size={14} strokeWidth={2} aria-hidden />
             {t("showcase.export.openFolder")}
           </button>
+          {folderError === null ? null : (
+            <p className="tm-sc-saved-error" role="alert">
+              {t("showcase.export.openFailed", { reason: folderError })}
+            </p>
+          )}
         </div>
       ) : outcome ? (
         <p className="tm-sc-saved is-error" role="alert">

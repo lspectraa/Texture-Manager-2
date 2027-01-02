@@ -17,6 +17,20 @@ use crate::core::menu_maker::Quality;
 use crate::core::menu_recolor::frame_names_in_plist;
 use crate::core::safe_fs::is_safe_path_segment;
 
+/// Plists come from packs, and the game's own folder is one that anybody can write to.
+const MAX_PLIST_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The names of the frames in a sheet's plist, none for a plist of something else. `None` when it
+/// cannot be read or is too large.
+pub fn sheet_names(plist: &Path) -> Option<Vec<String>> {
+    if fs::metadata(plist).ok()?.len() > MAX_PLIST_BYTES {
+        return None;
+    }
+    frame_names_in_plist(plist)
+        .ok()
+        .map(Option::unwrap_or_default)
+}
+
 /// Where the game has a sprite or a file of the pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found<T> {
@@ -104,19 +118,26 @@ impl Game {
         .copied()
     }
 
-    /// Reads the names in several sheets at once. They are read when needed otherwise.
-    pub fn read_names(&self, sheets: &[usize]) {
-        sheets.par_iter().for_each(|at| {
+    /// Reads the names in several sheets at once. They are read when needed otherwise. Both
+    /// functions are called for each sheet, from several threads. It ends when `before` fails.
+    pub fn read_names<E: Send>(
+        &self,
+        sheets: &[usize],
+        before: impl Fn() -> Result<(), E> + Sync,
+        after: impl Fn() + Sync,
+    ) -> Result<(), E> {
+        sheets.par_iter().try_for_each(|at| {
+            before()?;
             self.names(*at);
-        });
+            after();
+            Ok(())
+        })
     }
 
     fn names(&self, at: usize) -> &HashSet<String> {
         let sheet = &self.sheets[at];
         sheet.names.get_or_init(|| {
-            frame_names_in_plist(&sheet.candidate.plist_path)
-                .ok()
-                .flatten()
+            sheet_names(&sheet.candidate.plist_path)
                 .unwrap_or_default()
                 .into_iter()
                 .collect()
@@ -132,7 +153,9 @@ impl Game {
                 .copied()
                 .filter(|at| self.sheets[*at].quality == quality)
                 .collect();
-            self.read_names(&of_quality);
+            of_quality.par_iter().for_each(|at| {
+                self.names(*at);
+            });
             let mut index = HashMap::new();
             for at in of_quality {
                 for name in self.names(at) {
@@ -195,6 +218,19 @@ impl Game {
             Some(path) => Found::At(path.clone()),
             None => Found::Missing,
         }
+    }
+
+    /// The game's image of the same name, else the same image in its best other quality. A pack
+    /// can have an image in a quality that this install does not.
+    pub fn find_image(&self, file_name: &str, of_mod: Option<&str>) -> Found<PathBuf> {
+        let name = file_name.to_lowercase();
+        let base = Quality::of_stem(name.trim_end_matches(".png")).0;
+        let others = Quality::ALL.into_iter().rev().map(Quality::suffix);
+        std::iter::once(name.clone())
+            .chain(others.map(|suffix| format!("{base}{suffix}.png")))
+            .map(|name| self.find_file(&name, of_mod))
+            .find(|found| *found != Found::Missing)
+            .unwrap_or(Found::Missing)
     }
 }
 
@@ -338,6 +374,48 @@ mod unit {
         ));
         assert_eq!(game.find_file("game_bg_01_001.png", None), Found::Missing);
         assert_eq!(game.find_file("a.png", Some("some.mod")), Found::Unknown);
+    }
+
+    #[test]
+    fn an_image_is_found_in_another_quality() {
+        let library = TestLibrary::new("showcase-qualities");
+        let resources = &library.layout.resources;
+        write_sheet(resources, "GJ_GameSheet03-uhd", &["a.png"]);
+        for name in ["game_bg_01_001.png", "game_bg_01_001-hd.png"] {
+            fs::write(resources.join(name), b"").expect("image");
+        }
+        let game = Game::open(&library.layout, &BTreeSet::new()).expect("game");
+        for (asked, expected) in [
+            ("game_bg_01_001.png", "game_bg_01_001.png"),
+            ("game_bg_01_001-hd.png", "game_bg_01_001-hd.png"),
+            ("Game_BG_01_001-uhd.png", "game_bg_01_001-hd.png"),
+        ] {
+            let found = game.find_image(asked, None);
+            assert_eq!(found, Found::At(resources.join(expected)), "{asked}");
+        }
+        assert_eq!(game.find_image("game_bg_02_001.png", None), Found::Missing);
+        assert_eq!(game.find_image("a.png", Some("some.mod")), Found::Unknown);
+    }
+
+    #[test]
+    fn a_plist_of_the_game_that_is_too_large_is_not_read() {
+        let library = TestLibrary::new("showcase-large-plist");
+        let resources = &library.layout.resources;
+        write_sheet(resources, "GJ_GameSheet03-uhd", &["a.png"]);
+        let find = || {
+            let game = Game::open(&library.layout, &BTreeSet::new()).expect("game");
+            game.find_sprite("a.png", "GJ_GameSheet03-uhd", None)
+        };
+        assert!(matches!(find(), Found::At(_)));
+        // Still a plist that can be read: there is only space after its end.
+        let plist = resources.join("GJ_GameSheet03-uhd.plist");
+        let mut text = fs::read(&plist).expect("plist");
+        text.resize(MAX_PLIST_BYTES as usize, b' ');
+        fs::write(&plist, &text).expect("plist");
+        assert!(matches!(find(), Found::At(_)));
+        text.push(b' ');
+        fs::write(&plist, &text).expect("plist");
+        assert_eq!(find(), Found::Unknown);
     }
 
     #[test]

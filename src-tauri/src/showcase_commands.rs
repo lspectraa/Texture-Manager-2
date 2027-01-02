@@ -19,6 +19,7 @@ mod desktop {
     use std::sync::{Mutex, PoisonError};
 
     use tauri::{AppHandle, Manager};
+    use tauri_plugin_opener::OpenerExt;
 
     use crate::core::game_files::GameFilesState;
     use crate::core::showcase::api::{
@@ -37,11 +38,19 @@ mod desktop {
         err.to_string()
     }
 
+    /// The number for the next scan. A scan that is still running is given up.
+    #[tauri::command]
+    pub fn showcase_begin(session: tauri::State<'_, ShowcaseSession>) -> u64 {
+        session.begin()
+    }
+
     /// Reads the pack at `pack_dir`, compares it with the game on this computer and keeps what
-    /// can be shown. Sends [`SHOWCASE_PROGRESS_EVENT`]. A scan that is still running is given up.
+    /// can be shown. Sends [`SHOWCASE_PROGRESS_EVENT`]. `turn` is from [`showcase_begin`]: after
+    /// a cancel or a close since then, nothing is read.
     #[tauri::command]
     pub async fn showcase_scan(
         app: AppHandle,
+        turn: u64,
         pack_dir: String,
         game_files: tauri::State<'_, GameFilesState>,
     ) -> Answer<ScanSummary> {
@@ -50,12 +59,14 @@ mod desktop {
             let (on_progress, flush_progress) = throttled_progress_emitter(
                 app.clone(),
                 SHOWCASE_PROGRESS_EVENT,
-                |_: &ScanProgress, next: &ScanProgress| next.done == next.total,
+                |last: &ScanProgress, next: &ScanProgress| {
+                    next.done == next.total || next.stage != last.stage
+                },
             );
             let on_progress = Mutex::new(on_progress);
             let summary =
                 app.state::<ShowcaseSession>()
-                    .scan(&pack_dir, Some(&layout), &|progress| {
+                    .scan(turn, &pack_dir, Some(&layout), &|progress| {
                         let mut send = on_progress.lock().unwrap_or_else(PoisonError::into_inner);
                         send(progress);
                     });
@@ -86,6 +97,19 @@ mod desktop {
         request: ShowcaseExportRequest,
     ) -> Answer<ShowcaseExported> {
         run_blocking(move || app.state::<ShowcaseSession>().export(request).map_err(text)).await
+    }
+
+    /// Opens the folder of the picture that was exported last. It takes no path: only
+    /// `open_path_in_os` does, and that one opens the app's and the game's folders alone.
+    #[tauri::command]
+    pub fn showcase_open_folder(
+        app: AppHandle,
+        session: tauri::State<'_, ShowcaseSession>,
+    ) -> Answer<()> {
+        let folder = session.exported_folder().map_err(text)?;
+        app.opener()
+            .open_path(folder.to_string_lossy(), None::<&str>)
+            .map_err(text)
     }
 
     /// Asks a running scan to stop.
@@ -120,9 +144,11 @@ mod not_desktop {
     }
 
     desktop_only!(
+        showcase_begin,
         showcase_scan,
         showcase_preview,
         showcase_export,
+        showcase_open_folder,
         showcase_cancel,
         showcase_close,
     );
@@ -168,7 +194,7 @@ mod tests {
                 name.split('(').next().expect("a name")
             })
             .collect();
-        assert_eq!(commands.len(), 5, "{commands:?}");
+        assert_eq!(commands.len(), 7, "{commands:?}");
         assert!(commands.iter().all(|name| name.starts_with("showcase_")));
 
         let listed = phone

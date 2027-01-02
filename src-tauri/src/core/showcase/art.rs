@@ -50,7 +50,16 @@ fn shrunk(image: RgbaImage, max_side: u32, max_area: u32) -> RgbaImage {
         return image;
     }
     let side = |length: u32| ((length as f32 * factor).round() as u32).max(1);
-    resize(&image, side(width), side(height))
+    let (mut width, mut height) = (side(width), side(height));
+    // Rounded up, both sides together can be a little too much. The limit is one for memory.
+    while u64::from(width) * u64::from(height) > u64::from(max_area) && width.max(height) > 1 {
+        if width >= height {
+            width -= 1;
+        } else {
+            height -= 1;
+        }
+    }
+    resize(&image, width, height)
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +107,18 @@ mod unit {
         assert_eq!(picture.image.dimensions(), (200, 100));
         let picture = Picture::new(&image, 1.0, 1000, 5000).expect("seen");
         assert_eq!(picture.image.dimensions(), (100, 50));
+        // Never more than the limit, whatever the sides are rounded to.
+        for (width, height, max_area) in [(401, 399, 4_096), (600, 70, 1_000), (333, 222, 5_003)] {
+            let image = RgbaImage::from_pixel(width, height, Rgba([1, 2, 3, 255]));
+            let kept = Picture::new(&image, 1.0, 512, max_area)
+                .expect("seen")
+                .image;
+            let area = kept.width() * kept.height();
+            assert!(
+                area <= max_area && area * 10 > max_area * 9,
+                "{width}x{height}: {area}"
+            );
+        }
         // A small picture stays as it is.
         let picture = Picture::new(&image, 1.0, 1000, u32::MAX).expect("seen");
         assert_eq!(picture.image.dimensions(), (400, 200));

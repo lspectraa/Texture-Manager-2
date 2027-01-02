@@ -75,7 +75,11 @@ export type ShowcaseSummary = {
   unreadable: string[];
 };
 
-export type ShowcaseProgress = { done: number; total: number };
+/**
+ * How far a scan is. It looks through the names in the sheets first and then reads the pictures it
+ * chose. Each stage counts from 0 to a total of its own.
+ */
+export type ShowcaseProgress = { stage: "planning" | "reading"; done: number; total: number };
 
 /** A size a picture can be exported in. `scale` is in percent of the plain one. */
 export type ShowcaseSize = { scale: number; width: number; height: number };

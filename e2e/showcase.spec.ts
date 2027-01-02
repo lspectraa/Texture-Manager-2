@@ -40,6 +40,7 @@ function addShowcase({ packsDir, saved, compared, waits }: Scene): void {
   };
   let stop: ((reason: string) => void) | null = null;
   let wait = waits;
+  let turn = 0;
   const draw = (width: number, height: number, color: string, title: string): string => {
     const canvas = document.createElement("canvas");
     canvas.width = width / 4;
@@ -57,10 +58,11 @@ function addShowcase({ packsDir, saved, compared, waits }: Scene): void {
       String(dir).startsWith(`${packsDir}/`) ? String(dir).split("/").slice(0, 4).join("/") : null,
     android_check_all_files_access: () => true,
     "plugin:dialog|save": () => saved,
+    showcase_begin: () => (turn += 1),
     showcase_scan: async ({ packDir }) => {
       if (wait) {
         wait = false;
-        page.__perf.emit("showcase-progress", { done: 120, total: 480 });
+        page.__perf.emit("showcase-progress", { stage: "reading", done: 120, total: 480 });
         await new Promise((_, reject) => (stop = reject));
       }
       return {
@@ -181,7 +183,7 @@ test("a pack sent from the Library is drawn at once, changed, and saved as a pic
 
   await expect(picture(page)).toBeVisible();
   await expect(picture(page)).toHaveAttribute("alt", "Showcase of Ocean Glass");
-  expect(await callsTo(page, "showcase_scan")).toEqual([{ packDir: PACK_DIR }]);
+  expect(await callsTo(page, "showcase_scan")).toEqual([{ turn: 1, packDir: PACK_DIR }]);
   await expect(page.getByText("31 pieces look the same as in your Geometry Dash")).toBeVisible();
   // Showcase changes no pack, so it has no backup choice.
   await expect(page.getByRole("radiogroup", { name: "Back up the pack first" })).toHaveCount(0);
