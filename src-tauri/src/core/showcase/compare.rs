@@ -14,6 +14,9 @@ use image::RgbaImage;
 
 /// An alpha up to this is as good as clear. Some tools trim such pixels off and others keep them.
 const CLEAR_ALPHA: u8 = 3;
+/// The strongest alpha of a sprite that only left a trace. Creators hide a sprite by emptying it,
+/// and the faint rest of a shadow is often still there. On a picture it is a hole in a row.
+pub const TRACE_ALPHA: u8 = 48;
 /// The most a color, multiplied by its alpha, may differ in a pixel that counts as the same.
 const ROUNDING: i32 = 18;
 /// The pixels that may differ by more, one in this many.
@@ -57,6 +60,11 @@ pub fn trimmed(image: &RgbaImage) -> Option<RgbaImage> {
         return Some(image.clone());
     }
     Some(image::imageops::crop_imm(image, x, y, width, height).to_image())
+}
+
+/// True when there is nothing in `image` that anyone would see on a picture.
+pub fn is_only_a_trace(image: &RgbaImage) -> bool {
+    image.pixels().all(|pixel| pixel[3] <= TRACE_ALPHA)
 }
 
 fn multiplied(pixel: &[u8]) -> [i32; 4] {
@@ -249,5 +257,13 @@ mod unit {
         assert_eq!(seen_bounds(&image), Some((4, 2, 6, 6)));
         assert_eq!(trimmed(&image).unwrap().dimensions(), (6, 6));
         assert_eq!(trimmed(&RgbaImage::new(5, 5)), None);
+    }
+
+    #[test]
+    fn a_sprite_that_was_emptied_is_only_a_trace() {
+        let mut image = RgbaImage::from_pixel(20, 10, Rgba([0, 0, 0, TRACE_ALPHA]));
+        assert!(is_only_a_trace(&image));
+        image.put_pixel(3, 3, Rgba([0, 0, 0, TRACE_ALPHA + 1]));
+        assert!(!is_only_a_trace(&image));
     }
 }

@@ -104,7 +104,7 @@ fn names(art: &[super::art::MenuArt]) -> Vec<&str> {
     art.iter().map(|menu| menu.name.as_str()).collect()
 }
 
-/// A solid sprite with a hole, so that it is not the same as a plain one.
+/// A sprite of one color.
 fn block(name: &str, side: u32, color: [u8; 4]) -> SheetFrame {
     frame(name, &RgbaImage::from_pixel(side, side, Rgba(color)))
 }
@@ -249,7 +249,10 @@ fn what_the_game_never_draws_is_left_out() {
     write_sheet(
         game,
         "GJ_GameSheet03-uhd",
-        &[block("GJ_playBtn_001.png", 30, [9, 9, 9, 255])],
+        &[
+            block("GJ_playBtn_001.png", 30, [9, 9, 9, 255]),
+            block("GJ_infoBtn_001.png", 30, [9, 9, 9, 255]),
+        ],
     );
     let pack = library.add_pack("Extra", "a.extra");
     write_sheet(
@@ -258,6 +261,8 @@ fn what_the_game_never_draws_is_left_out() {
         &[
             block("GJ_playBtn_001.png", 30, red),
             block("GJ_goneBtn_001.png", 30, red),
+            // Emptied by the creator, but for the rest of a shadow.
+            block("GJ_infoBtn_001.png", 30, [0, 0, 0, 20]),
         ],
     );
     // The mod is not installed here, so its art cannot be judged and is shown.

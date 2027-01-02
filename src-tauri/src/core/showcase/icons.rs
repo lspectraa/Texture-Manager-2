@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use image::RgbaImage;
 
 use super::art::shrink_factor;
+use super::compare::TRACE_ALPHA;
 use super::names::{IconFrame, IconId, IconKind, IconLayer};
 use super::options::IconColors;
 
@@ -269,10 +270,14 @@ impl Canvas {
     /// much smaller they are.
     fn finish(self, max_side: u32, max_area: u32) -> Option<(Vec<u8>, u32, u32, f32)> {
         const SEEN: f32 = 3.5 / 255.0;
+        const TRACE: f32 = TRACE_ALPHA as f32 / 255.0;
         let side = self.side as usize;
         let (mut left, mut top, mut right, mut bottom) = (side, side, 0, 0);
+        let mut strongest = 0.0f32;
         for (at, values) in self.values.chunks_exact(self.channels).enumerate() {
-            if values[ALPHA] > SEEN || values.get(13).is_some_and(|glow| *glow > SEEN) {
+            let seen = values[ALPHA].max(values.get(13).copied().unwrap_or(0.0));
+            strongest = strongest.max(seen);
+            if seen > SEEN {
                 let (x, y) = (at % side, at / side);
                 left = left.min(x);
                 right = right.max(x + 1);
@@ -280,7 +285,7 @@ impl Canvas {
                 bottom = bottom.max(y + 1);
             }
         }
-        if left >= right {
+        if left >= right || strongest <= TRACE {
             return None;
         }
         let (width, height) = (right - left, bottom - top);

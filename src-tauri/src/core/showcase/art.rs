@@ -2,7 +2,7 @@
 
 use image::RgbaImage;
 
-use super::compare::trimmed;
+use super::compare::{is_only_a_trace, trimmed};
 use super::fonts::PackFont;
 use super::icons::IconArt;
 use super::names::MenuPlace;
@@ -19,8 +19,12 @@ pub struct Picture {
 
 impl Picture {
     /// The part of `image` that can be seen, at most `max_side` a side and `max_area` in all.
-    /// `scale`: what a pixel of it is in the high graphics setting. `None` when it is all clear.
+    /// `scale`: what a pixel of it is in the high graphics setting. `None` when it is all clear
+    /// or has only a trace left.
     pub fn new(image: &RgbaImage, scale: f32, max_side: u32, max_area: u32) -> Option<Self> {
+        if is_only_a_trace(image) {
+            return None;
+        }
         let image = trimmed(image)?;
         let size = (image.width() as f32 * scale, image.height() as f32 * scale);
         Some(Self {
