@@ -36,10 +36,16 @@ Since tm2-029 the saved styles are the exception. Mass FX and Icon FX use the sa
 - `src-tauri/src/font_maker_commands.rs` (`not_desktop`) — `ADR-004: Font Maker's engine is built for desktop only, as Menu Maker's is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src/services/tauriFontMaker.ts` (`ask`) — `ADR-004: Font Maker's engine is built for desktop only, as Menu Maker's is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src/components/tools/FontMakerToolPanel.tsx` (`FontMakerToolPanel`) — `ADR-004: desktop only, as Menu Maker is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src-tauri/src/core/mod.rs` (`pub mod showcase`) — `ADR-004: Showcase sets its words with resvg, as Menu Maker does. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src-tauri/src/core/showcase/mod.rs` (module) — `ADR-004: the words in the picture are drawn with resvg, which is built for desktop only, so this engine is too.`
+- `src-tauri/src/showcase_commands.rs` (`desktop_only!`) — `ADR-004: Showcase's engine is built for desktop only, as Menu Maker's is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/services/tauriShowcase.ts` (`SHOWCASE_DESKTOP_ONLY`) — `ADR-004: Showcase's engine is built for desktop only, as Menu Maker's is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src/components/tools/ShowcaseToolPanel.tsx` (`ShowcaseToolPanel`) — `ADR-004: desktop only, as Menu Maker is. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 
 ## Consequences
 
 - Good: the Android app does not grow by resvg and its text stack, and a phone build cannot reach half an engine.
 - Bad / follow-up: the Android target cannot be compiled on every development machine (it needs the NDK), so the phone path is easy to break unseen. The panel hides Menu Maker on Android as ADR 001 does for its two tools: `menuMaker` is in `DESKTOP_ONLY_TOOLS`, and the About page leaves the symbol sets out there.
 - Font Maker (tm2-028, [[font-maker]]) follows this decision: `core::font_maker` is `#[cfg(desktop)]`, it adds no crate, every `font_maker_*` command has its stand-in in the `desktop_only!` list of `font_maker_commands.rs`, and `fontMaker` is in `DESKTOP_ONLY_TOOLS`.
+- Showcase (tm2-036, [[architecture]] section 14) follows it too: `core::showcase` is `#[cfg(desktop)]`, adds no crate, and has its stand-ins in `showcase_commands.rs`.
 - What the next agent should not redo: do not let `styles.rs` or `store.rs` use another file of `menu_maker`, because the phone build has only these two. Do not add a desktop-only `menu_maker_*` command without its entry in the `desktop_only!` list of `menu_maker_commands.rs`; the Android build fails to find the command otherwise.

@@ -33,6 +33,7 @@ import "./styles/tool-page-geode-recolor.css";
 import "./styles/tool-page-menu-maker.css";
 import "./styles/tool-page-font-maker.css";
 import "./styles/tool-page-audio.css";
+import "./styles/tool-page-showcase.css";
 import "./styles/tool-page-icon-editor.css";
 import "./styles/tool-page-particle.css";
 import "./styles/tool-page-pack.css";
@@ -57,6 +58,7 @@ import {
   DEFAULT_PACK_INSTALLER_BRIDGE,
   type PackInstallerBridge,
 } from "./domain/packInstaller";
+import { defaultShowcaseState, type ShowcaseState } from "./domain/showcase";
 import {
   getPhaseDefaults,
   isTauriRuntime,
@@ -87,6 +89,7 @@ import {
   ParticleEditorToolPanel,
   preloadToolPanels,
   SettingsToolPanel,
+  ShowcaseToolPanel,
   TexturePackInstallerToolPanel,
 } from "./components/tools/lazyPanels";
 import {
@@ -373,6 +376,7 @@ function App({ initialSettings }: AppProps) {
     [fontMakerGuard.unsaved, audioUnsaved, confirmFontMakerClose, confirmAudioLeave],
   );
   const menuMakerGuard = useMenuMakerLeaveGuard(menuMakerSession, undefined, otherWork);
+  const [showcase, setShowcase] = useState<ShowcaseState>(defaultShowcaseState);
 
   const [glowInputDir, setGlowInputDir] = useState("");
   const [glowOutputDir, setGlowOutputDir] = useState("");
@@ -407,6 +411,11 @@ function App({ initialSettings }: AppProps) {
     glowMaker: { setInput: setGlowInputDir, setOutput: setGlowOutputDir },
     geodeButtons: { setInput: setGeodeButtonsInputDir, setOutput: setGeodeButtonsOutputDir },
     menuRecolor: { setInput: setMenuRecolorInputDir, setOutput: setMenuRecolorOutputDir },
+    showcase: {
+      setInput: (packDir) => setShowcase((current) => ({ ...current, packDir })),
+      // It writes no folder: its picture is saved where the user says.
+      setOutput: () => undefined,
+    },
   };
   /**
    * The pack that the library sent to each tool last. Two tools start with the game's own sheets
@@ -1217,6 +1226,8 @@ function App({ initialSettings }: AppProps) {
   const isFontMaker = selectedTool === "fontMaker";
   // And Audio: it edits sounds and writes them through its own commands.
   const isAudio = selectedTool === "audio";
+  // And Showcase: it saves one picture, and says so under the preview.
+  const isShowcase = selectedTool === "showcase";
   const isPackInstaller = selectedTool === "texturePackInstaller";
   const isToolPanel =
     !isIconEditor &&
@@ -1224,6 +1235,7 @@ function App({ initialSettings }: AppProps) {
     !isMenuMaker &&
     !isFontMaker &&
     !isAudio &&
+    !isShowcase &&
     !isHome &&
     !isSettings &&
     !isAbout;
@@ -1237,6 +1249,7 @@ function App({ initialSettings }: AppProps) {
     !isMenuMaker &&
     !isFontMaker &&
     !isAudio &&
+    !isShowcase &&
     !isSettings &&
     !isAbout &&
     !isPackInstaller;
@@ -1691,6 +1704,15 @@ function App({ initialSettings }: AppProps) {
             settingsSaved={toolPackBackupModes.saved}
           />
         );
+      case "showcase":
+        return (
+          <ShowcaseToolPanel
+            state={showcase}
+            onStateChange={setShowcase}
+            pickFolder={pickFolder}
+            onOpenSettings={() => navigateTool("settings")}
+          />
+        );
       case "particleEditor":
         return <ParticleEditorToolPanel />;
       case "texturePackInstaller":
@@ -2086,6 +2108,7 @@ function App({ initialSettings }: AppProps) {
     isMenuMaker ||
     isFontMaker ||
     isAudio ||
+    isShowcase ||
     selectedTool === "menuRecolor";
   // Plain value (computed after the early returns, so no hook here).
   const lastRunSummary =

@@ -128,6 +128,18 @@ export const TOOL_EMBLEM_MARKUP: Record<ToolEmblemId, string> = {
 <text x="168" y="126" text-anchor="middle" font-size="22" font-family="IBM Plex Mono,monospace" fill="currentColor">2.2</text>
 <path d="M112 120 H128 M128 120 L120 114 M128 120 L120 126" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
 </svg>`,
+  showcase: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+<circle cx="120" cy="120" r="104" stroke="currentColor" stroke-width=".6" opacity=".3"/>
+<rect x="48" y="56" width="144" height="128" rx="12" stroke="currentColor" stroke-width="1.1"/>
+<path d="M64 76 H112" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+<path d="M64 86 H92" stroke="currentColor" stroke-width=".7" stroke-linecap="round" opacity=".6"/>
+<rect x="64" y="100" width="24" height="24" rx="5" stroke="currentColor" stroke-width="1" opacity=".85"/>
+<circle cx="108" cy="112" r="12" stroke="currentColor" stroke-width="1" opacity=".85"/>
+<path d="M140 100 L152 112 L140 124 L128 112 Z" stroke="currentColor" stroke-width="1" opacity=".85"/>
+<rect x="160" y="100" width="18" height="24" rx="5" stroke="currentColor" stroke-width="1" opacity=".6"/>
+<rect x="64" y="136" width="52" height="32" rx="6" stroke="currentColor" stroke-width=".8" opacity=".6"/>
+<rect x="124" y="136" width="54" height="32" rx="6" stroke="currentColor" stroke-width=".8" stroke-dasharray="3 5" opacity=".5"/>
+</svg>`,
   texturePackInstaller: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
 <rect x="52" y="64" width="136" height="112" rx="6" stroke="currentColor" stroke-width="1.1"/>
 <path d="M52 92 H188" stroke="currentColor" stroke-width=".8" opacity=".7"/>

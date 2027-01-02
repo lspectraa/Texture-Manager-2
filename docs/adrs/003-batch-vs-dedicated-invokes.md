@@ -34,6 +34,7 @@ We chose option 2. Batch tools go through `tauriOperations` / `executor`. Intera
 - `src-tauri/src/audio_commands.rs` (module) — `ADR-003: the Audio tool is an interactive editor with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/services/tauriAudio.ts` (module) — `ADR-003: the Audio tool is an interactive editor with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/components/tools/AudioToolPanel.tsx` (`AudioToolPanel`) — `ADR-003: an interactive editor with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src-tauri/src/showcase_commands.rs` (module), `src/services/tauriShowcase.ts` (module), `src/components/tools/ShowcaseToolPanel.tsx` (`ShowcaseToolPanel`) — `ADR-003: Showcase is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 
 ## Consequences
 

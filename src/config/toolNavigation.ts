@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   AudioLines,
   FileOutput,
+  GalleryVerticalEnd,
   GitBranch,
   Image,
   Layers,
@@ -36,7 +37,8 @@ export type AppToolId =
   | "fontMaker"
   | "texturePackInstaller"
   | "particleEditor"
-  | "upscaler";
+  | "upscaler"
+  | "showcase";
 
 export type ToolAccent = "sky" | "violet" | "mint" | "amber" | "rose" | "cyan";
 
@@ -185,6 +187,12 @@ export const TOOL_NAV_SECTIONS: ReadonlyArray<ToolNavSection> = [
         icon: RefreshCw,
       },
       {
+        id: "showcase",
+        label: "tools.showcase.label",
+        description: "tools.showcase.description",
+        icon: GalleryVerticalEnd,
+      },
+      {
         id: "texturePackInstaller",
         label: "tools.texturePackInstaller.label",
         shortLabel: "tools.texturePackInstaller.shortLabel",
@@ -238,12 +246,14 @@ export function isUpcomingTool(toolId: AppToolId): boolean {
  * - `convertToNewVersion`: needs Geometry Dash `Resources` (not accessible on Android)
  * - `menuMaker`: its engine (SVG and text drawing, system fonts) is not compiled for Android
  * - `fontMaker`: it draws with the fonts installed on a computer, through that same engine
+ * - `showcase`: it sets the words of its pictures with that engine too
  */
 const DESKTOP_ONLY_TOOLS: ReadonlySet<AppToolId> = new Set([
   "upscaler",
   "convertToNewVersion",
   "menuMaker",
   "fontMaker",
+  "showcase",
 ]);
 
 export function isDesktopOnlyTool(toolId: AppToolId): boolean {

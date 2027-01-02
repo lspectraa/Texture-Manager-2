@@ -127,6 +127,10 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Conversor",
       description: "Añade sprites que faltan para que el pack funcione en el juego más reciente.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "Crea una imagen limpia de lo que cambia un pack, lista para publicar.",
+    },
     texturePackInstaller: {
       label: "Instalador de paquetes de texturas",
       shortLabel: "Instalador de paquetes",

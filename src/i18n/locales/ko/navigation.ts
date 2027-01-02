@@ -125,6 +125,10 @@ const navigation = {
       shortLabel: "변환기",
       description: "빠진 스프라이트를 넣어 팩이 최신 게임에서 작동하게 합니다.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "팩이 바꾼 내용을 바로 공개할 수 있는 깔끔한 그림으로 만듭니다.",
+    },
     texturePackInstaller: {
       label: "텍스처 팩 설치기",
       shortLabel: "팩 설치기",

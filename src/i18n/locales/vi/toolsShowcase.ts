@@ -1,0 +1,137 @@
+import type { AppLocaleResources } from "../../types";
+
+/** The Showcase part of the `tools` texts. The engine writes some of them on the picture. */
+const showcase: AppLocaleResources["tools"]["showcase"] = {
+  pack: {
+    title: "Pack",
+    library: "Từ thư viện",
+    choose: "Chọn một pack…",
+    folder: "Thư mục của pack",
+    reading: "Đang đọc pack…",
+    progress: "Đang đọc pack: {{done}} / {{total}}",
+    stop: "Dừng",
+    again: "Đọc lại",
+    compared: "Mọi thứ được hiển thị đều khác với Geometry Dash của bạn.",
+    unchanged_one: "{{count}} phần giống với Geometry Dash của bạn nên được bỏ qua.",
+    unchanged_other: "{{count}} phần giống với Geometry Dash của bạn nên được bỏ qua.",
+    notCompared:
+      "Không tìm thấy Geometry Dash nên không thể so sánh pack. Những gì pack không thay đổi cũng được hiển thị.",
+    openSettings: "Mở Cài đặt",
+    unreadable_one: "Không đọc được {{count}} tệp",
+    unreadable_other: "Không đọc được {{count}} tệp",
+  },
+  layout: {
+    title: "Bố cục",
+    presets: {
+      fullSheet: "Toàn bộ",
+      thumbnail: "Ảnh thu nhỏ",
+      square: "Vuông",
+      tall: "Dọc",
+    },
+    hints: {
+      fullSheet: "Rộng 1920 pixel và cao theo nội dung của pack.",
+      thumbnail: "1280 × 720, cho YouTube.",
+      square: "1080 × 1080, cho bài đăng mạng xã hội.",
+      tall: "1080 × 1920, cho điện thoại và story.",
+    },
+  },
+  contents: {
+    title: "Nội dung",
+    count: "{{name}} ({{count}})",
+  },
+  sections: {
+    icons: "Icon",
+    buttons: "Nút",
+    sprites: "Sprite menu",
+    fonts: "Phông chữ",
+    backgrounds: "Hình nền",
+    grounds: "Mặt đất",
+  },
+  iconTypes: {
+    cube: "Cube",
+    ship: "Ship",
+    ball: "Ball",
+    ufo: "UFO",
+    wave: "Wave",
+    robot: "Robot",
+    spider: "Spider",
+    swing: "Swing",
+    jetpack: "Jetpack",
+  },
+  text: {
+    title: "Tiêu đề",
+    name: "Tên pack",
+    byline: "Dòng tác giả",
+    bylineOf: "bởi {{author}}",
+    packImage: "Ảnh của pack",
+    noPackImage: "Pack này không có pack.png.",
+    watermark: "Hình mờ",
+    watermarkHint: "Một dòng nhỏ ghi “{{text}}”.",
+  },
+  watermark: "Tạo bằng Texture Manager 2",
+  background: {
+    title: "Nền của ảnh",
+    style: "Kiểu",
+    kinds: {
+      gradient: "Chuyển màu",
+      solid: "Một màu",
+      pack: "Từ pack",
+    },
+    color: "Màu",
+    top: "Màu thứ nhất",
+    bottom: "Màu thứ hai",
+    packHint: "Một hình nền của pack, được làm mờ.",
+    lacksPack: "Pack này không có hình nền riêng nên dùng chuyển màu.",
+  },
+  iconColors: {
+    title: "Màu icon",
+    primary: "Chính",
+    secondary: "Phụ",
+    glow: "Glow",
+    glowHint: "Dùng màu phụ, như trong game.",
+  },
+  preview: {
+    title: "Xem trước",
+    view: "Cỡ xem trước",
+    whole: "Toàn ảnh",
+    width: "Hết chiều rộng",
+    alt: "Showcase của {{name}}",
+    drawing: "Đang vẽ ảnh…",
+    choosePack: "Chọn một pack để tạo ảnh về những gì nó thay đổi.",
+    notRead: "Không đọc được pack.",
+    nothingChanged:
+      "Pack này không có icon, sprite menu, phông chữ, hình nền hay mặt đất nào khác với Geometry Dash của bạn.",
+    nothingFound:
+      "Không tìm thấy icon, sprite menu, phông chữ, hình nền hay mặt đất nào trong thư mục này.",
+  },
+  export: {
+    format: "Định dạng",
+    size: "Kích thước (pixel)",
+    button: "Xuất…",
+    saving: "Đang lưu…",
+    dialogTitle: "Lưu showcase",
+    filters: {
+      png: "Ảnh PNG",
+      jpg: "Ảnh JPG",
+    },
+    saved: "Đã lưu {{file}} ({{width}} × {{height}}, {{megabytes}} MB)",
+    openFolder: "Mở thư mục",
+    failed: "Ảnh chưa được lưu. {{reason}}",
+    untouched: "Chỉ lưu ảnh. Các tệp của pack được giữ nguyên.",
+  },
+  errors: {
+    unknown: "Đã xảy ra lỗi.",
+    packMissing: "Không có thư mục nào ở đường dẫn này.",
+    tooManyFiles: "Thư mục này có quá nhiều tệp. Hãy chọn thư mục của một pack.",
+    noPack: "Pack không còn mở. Hãy đọc lại.",
+    sizeMissing: "Ảnh quá lớn với kích thước đó. Hãy chọn kích thước nhỏ hơn.",
+    insidePack: "Hãy chọn nơi nằm ngoài thư mục của pack.",
+    folderInTheWay: "Đã có một thư mục trùng tên.",
+    saveFolderMissing: "Thư mục lưu không tồn tại.",
+    cancelled: "Đã dừng đọc.",
+    desktopOnly:
+      "Showcase chỉ có trong ứng dụng máy tính. Hãy mở Texture Manager 2 trên máy tính để dùng.",
+  },
+};
+
+export default showcase;

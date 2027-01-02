@@ -198,7 +198,9 @@ afterEach(() => {
 });
 
 describe("Send to tool", () => {
-  it.each(PACK_TOOLS)("opens $id with the pack as input and output", async ({ id, backup }) => {
+  // Showcase writes no pack, so it has no output folder. It has a test of its own below.
+  const packWriters = PACK_TOOLS.filter(({ id }) => id !== "showcase");
+  it.each(packWriters)("opens $id with the pack as input and output", async ({ id, backup }) => {
     await sendTo(id);
     await until("pack in the folder fields", () => folderFields().includes(PACK_DIR));
     if (id === "geodeButtons") {
@@ -225,6 +227,51 @@ describe("Send to tool", () => {
       expect(backupChoice()).toBeUndefined();
     }
     expect(callsTo("save_app_settings")).toEqual([]);
+  });
+
+  it("opens showcase with the pack read and drawn", async () => {
+    backend.commands.showcase_scan = ({ packDir }) => ({
+      packDir,
+      name: "Demo",
+      author: "Tester",
+      hasPackImage: false,
+      compared: true,
+      icons: [{ kind: "cube", count: 2 }],
+      buttons: 3,
+      sprites: 0,
+      fonts: [],
+      backgrounds: 0,
+      grounds: 0,
+      unchanged: 7,
+      unreadable: [],
+    });
+    backend.commands.showcase_preview = () => ({
+      dataUrl: "data:image/png;base64,AA==",
+      sizes: [{ scale: 100, width: 1920, height: 900 }],
+      lacksPackBackground: false,
+    });
+    await sendTo("showcase");
+    const picture = await until("picture", () =>
+      document.querySelector<HTMLImageElement>('[data-testid="showcase"] img'),
+    );
+    expect(picture.alt).toBe("Showcase of Demo");
+    expect(callsTo("showcase_scan")).toEqual([{ packDir: PACK_DIR }]);
+    expect(folderFields()).toContain(PACK_DIR);
+    expect(callsTo("showcase_preview").pop()).toMatchObject({
+      options: { title: "Demo", byline: "by Tester", preset: "fullSheet" },
+    });
+    // Nothing is written to the pack, so there is no backup to choose and none to explain.
+    expect(document.querySelector(".tm-tool-pack-backup")).toBeNull();
+    expect(callsTo("save_app_settings")).toEqual([]);
+
+    // Another tool and back: the pack is still chosen, and is read again.
+    await click("home", () => withText(".tm-dock-lab", "Home")?.closest("button"));
+    await until("closed", () => callsTo("showcase_close")[0]);
+    await click("dock: showcase", () =>
+      document.querySelector<HTMLElement>('[data-tool-id="showcase"]'),
+    );
+    await until("second read", () => callsTo("showcase_scan")[1]);
+    expect(callsTo("showcase_scan")[1]).toEqual({ packDir: PACK_DIR });
   });
 
   it("keeps the pack when Menu Recolor and Geode Sprites are opened again", async () => {

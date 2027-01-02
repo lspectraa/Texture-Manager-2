@@ -4,6 +4,7 @@ import massFx from "./toolsMassFx";
 import audio from "./toolsAudio";
 import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
+import showcase from "./toolsShowcase";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
@@ -775,6 +776,7 @@ const tools: AppLocaleResources["tools"] = {
   audio,
   menuMaker,
   fontMaker,
+  showcase,
 };
 
 export default tools;

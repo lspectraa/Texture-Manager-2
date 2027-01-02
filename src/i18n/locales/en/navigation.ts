@@ -165,6 +165,10 @@ const navigation = {
       shortLabel: "Converter",
       description: "Add missing sprites so a pack works on the newest game.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "Make a clean picture of what a pack changes, ready to publish.",
+    },
     texturePackInstaller: {
       label: "Texture Pack Installer",
       shortLabel: "Pack Installer",

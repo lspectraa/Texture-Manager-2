@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::discovery::{FileListing, SheetCandidate};
 use crate::core::errors::AppError;
 use crate::core::export_file::{export_destination, PartialFile};
+use crate::core::file_hash_cache::RECENT_WRITE_GUARD;
 use crate::core::game_files::GameFilesLayout;
 use crate::core::image_io::{encode_rgba_png, rgba_png_data_url};
 use crate::core::menu_recolor::{
@@ -76,12 +77,29 @@ struct FileStamp {
     modified: Option<SystemTime>,
 }
 
+impl FileStamp {
+    /// Whether a write after `listed_at` is sure to change this stamp. Right after a write it is
+    /// not: file times move in steps, of a few ms on Linux and of 2 s on FAT, and a file that is
+    /// saved again within one step can keep its size too.
+    fn is_settled(&self, listed_at: SystemTime) -> bool {
+        self.modified.is_none_or(|modified| {
+            // A time far ahead comes from an archive of another time zone, not from a write now.
+            let apart = listed_at
+                .duration_since(modified)
+                .unwrap_or_else(|ahead| ahead.duration());
+            apart >= RECENT_WRITE_GUARD
+        })
+    }
+}
+
 /// The pack that is open in the browser. Thumbnails and the files for an image editor are looked
 /// up here, so a sprite name that the UI sends is never used as a path.
 struct BrowseSession {
     pack_dir: PathBuf,
     /// Every file of the pack as it was before the sheets were read.
     stamps: Vec<FileStamp>,
+    /// When `stamps` were taken.
+    listed_at: SystemTime,
     sheets: Vec<SheetCandidate>,
     sheet_by_path: HashMap<String, usize>,
     image_by_path: HashMap<String, PathBuf>,
@@ -108,16 +126,21 @@ pub fn browse_pack_sprites(
 }
 
 /// Lists the pack again when one of its files changed since the last listing, for example in an
-/// image editor. `None` when nothing changed. No file is opened to find that out.
+/// image editor, or was written so shortly before it that a change cannot be ruled out. `None` when
+/// nothing changed. No file is opened to find that out.
 pub fn refresh_pack_browser(
     pack_dir: &str,
     layout: &GameFilesLayout,
 ) -> Result<Option<PackSprites>, AppError> {
     let dir = resolve_unlinked_pack_dir(pack_dir, layout)?;
     let stamps = file_stamps(&PackTree::read(&dir)?.files);
-    let unchanged = session_lock()
-        .as_ref()
-        .is_some_and(|session| session.pack_dir == dir && session.stamps == stamps);
+    let unchanged = session_lock().as_ref().is_some_and(|session| {
+        session.pack_dir == dir
+            && session.stamps == stamps
+            && stamps
+                .iter()
+                .all(|stamp| stamp.is_settled(session.listed_at))
+    });
     if unchanged {
         return Ok(None);
     }
@@ -220,6 +243,7 @@ pub fn save_pack_sprite(
 
 fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError> {
     let files = PackTree::read(&pack_dir)?.files;
+    let listed_at = SystemTime::now();
     let stamps = file_stamps(&files);
     let listing = FileListing::from_files(&pack_dir, files.into_iter().map(|file| file.path));
     let mut candidates = listing.sheet_pairs()?;
@@ -276,6 +300,7 @@ fn open_pack(pack_dir: PathBuf) -> Result<(PackSprites, BrowseSession), AppError
     let session = BrowseSession {
         pack_dir,
         stamps,
+        listed_at,
         sheets,
         sheet_by_path,
         image_by_path,
@@ -297,8 +322,8 @@ impl BrowseSession {
         }
     }
 
-    /// Whether the files of the sprite's sheet are still as they were listed, so that its decoded
-    /// pixels can be used. An image without a sheet is read from its file every time.
+    /// Whether the files of the sprite's sheet are surely still as they were listed, so that its
+    /// decoded pixels can be used. An image without a sheet is read from its file every time.
     fn has_current_sheet(&self, sprite: &PackSpriteRef) -> bool {
         let Some(&index) = sprite
             .sheet
@@ -309,8 +334,10 @@ impl BrowseSession {
         };
         let sheet = &self.sheets[index];
         [&sheet.plist_path, &sheet.png_path].iter().all(|path| {
-            path.strip_prefix(&self.pack_dir)
-                .is_ok_and(|relative| self.stamps.contains(&file_stamp(path, relative)))
+            path.strip_prefix(&self.pack_dir).is_ok_and(|relative| {
+                let stamp = file_stamp(path, relative);
+                self.stamps.contains(&stamp) && stamp.is_settled(self.listed_at)
+            })
         })
     }
 
@@ -413,6 +440,8 @@ fn relative_name(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::core::pack_test_support::{tree_bytes, write_sheet, TestLibrary};
 
@@ -755,12 +784,27 @@ mod tests {
         assert_eq!(open.as_deref(), other.canonicalize().ok().as_deref());
     }
 
+    /// Gives every file of the pack this modification time.
+    fn set_times(pack: &Path, time: SystemTime) {
+        for file in PackTree::read(pack).expect("files").files {
+            fs::File::options()
+                .write(true)
+                .open(&file.path)
+                .and_then(|open| open.set_modified(time))
+                .expect("set modification time");
+        }
+    }
+
+    fn stamps_of(pack: &Path) -> Vec<FileStamp> {
+        file_stamps(&PackTree::read(pack).expect("files").files)
+    }
+
     #[test]
     fn saves_what_an_image_editor_left_in_the_sheet() {
         let _turn = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
         let library = TestLibrary::new("save-edited");
         let pack = library.add_pack("Edited", "tester.edited");
-        let write = |side: u32, color: [u8; 4]| {
+        let write = |side: u32, color: [u8; 4], time: SystemTime| {
             let art = RgbaImage::from_pixel(side, side, image::Rgba(color));
             write_packed_sheet(
                 &pack,
@@ -774,26 +818,60 @@ mod tests {
                     source_size: (side, side),
                 }],
             );
+            // The test sets the time itself: two writes in a row can get the same one or not.
+            set_times(&pack, time);
             art
         };
         let sprite = frame("btns.plist", "btn.png");
         let output = library.base().join("btn.png");
-        let first = write(4, [200, 10, 20, 255]);
-        browse_pack_sprites(&pack.to_string_lossy(), &library.layout).expect("browse");
-        save(&library, &pack, &sprite, &output).expect("save");
-        assert!(open_saved(&output) == first);
+        let now = SystemTime::now();
+        let earlier = now - Duration::from_secs(60);
+        // The sheet is saved a minute after it was listed, or so soon that its files have the
+        // same time and size as before.
+        for (written, listed_at, edited_at) in [(earlier, now, now), (now, now, now)] {
+            let first = write(4, [200, 10, 20, 255], written);
+            browse_pack_sprites(&pack.to_string_lossy(), &library.layout).expect("browse");
+            session_lock().as_mut().expect("session").listed_at = listed_at;
+            let listed = stamps_of(&pack);
+            save(&library, &pack, &sprite, &output).expect("save");
+            assert!(open_saved(&output) == first);
 
-        // The sheet is decoded by now. An editor saves it, and the list was not refreshed yet.
-        let edited = write(6, [10, 200, 20, 255]);
-        save(&library, &pack, &sprite, &output).expect("save");
-        assert!(open_saved(&output) == edited);
-        // The browser still finds the change itself.
-        assert!(
-            refresh_pack_browser(&pack.to_string_lossy(), &library.layout)
-                .expect("refresh")
-                .is_some()
-        );
+            // The sheet can be decoded by now. An editor saves it, and the list was not
+            // refreshed yet.
+            let edited = write(6, [10, 200, 20, 255], edited_at);
+            assert_eq!(stamps_of(&pack) == listed, written == edited_at);
+            save(&library, &pack, &sprite, &output).expect("save");
+            assert!(open_saved(&output) == edited);
+            // The browser still finds the change itself.
+            assert!(
+                refresh_pack_browser(&pack.to_string_lossy(), &library.layout)
+                    .expect("refresh")
+                    .is_some()
+            );
+        }
         close_pack_browser();
+    }
+
+    #[test]
+    fn a_stamp_proves_nothing_right_after_the_file_was_written() {
+        let now = SystemTime::now();
+        let settled = |modified: Option<SystemTime>| {
+            FileStamp {
+                relative: PathBuf::from("sheet.png"),
+                size: 9,
+                modified,
+            }
+            .is_settled(now)
+        };
+        let just_under = RECENT_WRITE_GUARD - Duration::from_millis(1);
+        assert!(!settled(Some(now)));
+        assert!(!settled(Some(now - just_under)));
+        assert!(!settled(Some(now + just_under)));
+        assert!(settled(Some(now - RECENT_WRITE_GUARD)));
+        // From an archive of another time zone.
+        assert!(settled(Some(now + Duration::from_secs(5 * 60 * 60))));
+        // A file system without times: its size is all there is to compare.
+        assert!(settled(None));
     }
 
     #[test]
@@ -907,6 +985,9 @@ mod tests {
                 .remove(0)
                 .expect("thumb")
         };
+        // Files that were not written just now, or a change could not be ruled out.
+        let time = SystemTime::now() - Duration::from_secs(60);
+        set_times(&pack, time);
         browse_pack_sprites(&pack_dir, &library.layout).expect("browse");
         assert_eq!(refresh(), None);
         let old = button();
@@ -915,6 +996,7 @@ mod tests {
         RgbaImage::from_pixel(40, 90, image::Rgba([200, 20, 30, 255]))
             .save(pack.join("GJ_button_01-uhd.png"))
             .expect("image");
+        set_times(&pack, time + Duration::from_secs(30));
         let listed = refresh().expect("changed");
         assert_eq!(listed.images, ["GJ_button_01-uhd.png"]);
         assert_ne!(button(), old);

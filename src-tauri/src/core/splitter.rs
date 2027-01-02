@@ -100,6 +100,12 @@ impl OpenSheet {
         })
     }
 
+    /// How large [`Self::sprite`] is, without cutting it out. The offset in a broken plist can ask
+    /// for a sprite far larger than its sheet, so check this first for a pack from anywhere.
+    pub fn sprite_size(&self, frame_name: &str) -> Option<(u32, u32)> {
+        self.frames.get(frame_name).map(FramePlan::sprite_size)
+    }
+
     /// The sprite as [`split_sheet_candidate_memory`] returns it. `None` when the sheet has no
     /// such frame, or the frame cannot be read.
     pub fn sprite(&self, frame_name: &str) -> Option<RgbaImage> {

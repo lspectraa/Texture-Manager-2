@@ -125,6 +125,10 @@ const navigation = {
       shortLabel: "转换器",
       description: "补上缺少的精灵图，让材质包能在最新游戏里用。",
     },
+    showcase: {
+      label: "Showcase",
+      description: "为材质包的改动生成一张整洁、可直接发布的图片。",
+    },
     texturePackInstaller: {
       label: "贴图包安装器",
       shortLabel: "包安装器",

@@ -132,6 +132,11 @@ impl Fonts {
         &self.database
     }
 
+    /// Picks the fonts for an SVG's text. Showcase sets its words with it.
+    pub(crate) fn resolver(&self) -> &FontdbResolver {
+        &self.resolver
+    }
+
     pub fn is_installed(&self, family: &str) -> bool {
         self.names.contains(&family.to_lowercase())
     }

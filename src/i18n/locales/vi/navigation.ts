@@ -164,6 +164,10 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Bộ chuyển đổi",
       description: "Thêm sprite còn thiếu để pack chạy trên game mới nhất.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "Tạo một ảnh gọn đẹp về những gì pack thay đổi, sẵn sàng để đăng.",
+    },
     texturePackInstaller: {
       label: "Cài texture pack",
       shortLabel: "Cài pack",

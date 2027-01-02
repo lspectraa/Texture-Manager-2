@@ -2921,6 +2921,8 @@ body {
 }
 
 .tm-app-select-menu--above {
+  /* Only its bottom is set. With the `top` of a menu below, it would be under the window. */
+  top: auto;
   animation-name: tm-app-select-in-above;
 }
 

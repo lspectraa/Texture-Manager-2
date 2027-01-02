@@ -1,0 +1,283 @@
+/* =============================================================================
+   Showcase (tm2-036): one workspace page. The options in a column that scrolls
+   (left), and the picture with its export (right). Shared look (sections,
+   fields, checkboxes, buttons, segments) lives in tool-components.css.
+   ============================================================================= */
+
+[data-shell] .tm-sc h3,
+[data-shell] .tm-sc p {
+  margin: 0;
+}
+[data-shell] .tm-sc .tm-btn--sm {
+  height: 30px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+[data-shell] .tm-sc-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(300px, 356px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ---------- Options ------------------------------------------------------- */
+[data-shell] .tm-sc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+[data-shell] .tm-sc-options > .tm-sc-sec {
+  padding: 14px 16px 16px;
+}
+[data-shell] .tm-sc-options > .tm-sc-sec > .tm-sec-h {
+  margin: -14px -16px 14px;
+  padding: 9px 16px;
+}
+[data-shell] .tm-sc-options .tm-sec-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+[data-shell] .tm-sc-options .tm-fld-chk > .tm-chk {
+  min-height: 24px;
+}
+[data-shell] .tm-sc-options .tm-fld-lab-spacer {
+  display: none;
+}
+/* Four names are too long for one row in some languages. */
+[data-shell] .tm-sc .tm-sc-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: auto;
+  border-radius: 20px;
+}
+[data-shell] .tm-sc .tm-sc-presets > button {
+  min-height: 32px;
+  white-space: normal;
+}
+[data-shell] .tm-sc-checks,
+[data-shell] .tm-sc-colors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  min-width: 0;
+}
+/* The open color picker takes the whole width, below both fields. */
+[data-shell] .tm-sc-colors > :not(.tm-fld) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+/* Both lists open at the root of the page, outside the shell that sets the font. */
+[data-shell] .tm-sc-menu .tm-app-select-option {
+  font-family: var(--f-ui);
+}
+/* The list of packs has its authors, which are too light on the chosen row. */
+[data-shell] .tm-sc-packs .tm-app-select-option.is-selected .tm-app-select-description {
+  color: var(--ink);
+  opacity: 0.72;
+}
+
+[data-shell] .tm-sc-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+[data-shell] .tm-sc-reading progress {
+  grid-row: 2;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--well-inset);
+  overflow: hidden;
+  appearance: none;
+  accent-color: var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-sc-reading progress::-webkit-progress-bar {
+  background: var(--well-inset);
+}
+[data-shell] .tm-sc-reading progress::-webkit-progress-value {
+  background: var(--acc-fill, var(--accent));
+  border-radius: var(--pill);
+}
+[data-shell] .tm-sc-reading progress::-moz-progress-bar {
+  background: var(--acc-fill, var(--accent));
+}
+[data-shell] .tm-sc-reading > .tm-btn {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+[data-shell] .tm-sc-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--amber-fill) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 42%, transparent);
+  color: var(--head);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-sc-note > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--amber-ink);
+}
+[data-shell] .tm-sc-note > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+[data-shell] .tm-sc-unreadable {
+  color: var(--hint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+[data-shell] .tm-sc-unreadable > summary {
+  color: var(--amber-ink);
+  cursor: pointer;
+}
+[data-shell] .tm-sc-unreadable ul {
+  max-height: 120px;
+  margin: 6px 0 0;
+  padding: 0 0 0 16px;
+  overflow-y: auto;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Picture and export ---------------------------------------------- */
+[data-shell] .tm-sc-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--rim);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+[data-shell] .tm-sc-stage-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+[data-shell] .tm-sc-stage-head h3 {
+  font-family: var(--f-head);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--head);
+}
+[data-shell] .tm-sc-stage-head .tm-sc-view {
+  flex: 0 1 auto;
+  width: auto;
+}
+[data-shell] .tm-sc-view-area {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--well-inset);
+  box-shadow: inset 0 0 0 1px var(--well-rim);
+  overflow: hidden;
+}
+/* `margin: auto` centers the picture and still lets a high one scroll from its top. */
+[data-shell] .tm-sc-view-area > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  border-radius: 6px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.36);
+  transition: opacity 0.15s ease;
+}
+[data-shell] .tm-sc-view-area.is-whole > img {
+  width: auto;
+  max-height: 100%;
+}
+[data-shell] .tm-sc-view-area.is-width {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(180, 215, 255, 0.22) transparent;
+}
+[data-shell] .tm-sc-view-area.is-busy > img {
+  opacity: 0.6;
+}
+[data-shell] .tm-sc-empty {
+  max-width: 46ch;
+  margin: auto !important;
+  color: var(--hint);
+  font-size: 13.5px;
+  line-height: 1.55;
+  text-align: center;
+}
+[data-shell] .tm-sc-stage-error {
+  position: absolute;
+  inset: auto 14px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sheet, rgba(8, 14, 32, 0.94));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-fill) 55%, transparent);
+  color: var(--amber-ink);
+  font-size: 12.5px;
+}
+[data-shell] .tm-sc-export {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+[data-shell] .tm-sc-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+[data-shell] .tm-sc-export-row > .tm-sc-format {
+  flex: 0 0 auto;
+}
+[data-shell] .tm-sc-export-row > .tm-sc-size {
+  flex: 0 1 220px;
+}
+[data-shell] .tm-sc-export-row > .tm-btn-primary {
+  margin-left: auto;
+}
+[data-shell] .tm-sc-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 30px;
+  color: var(--head);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+[data-shell] .tm-sc-saved.is-error {
+  color: var(--amber-ink);
+}

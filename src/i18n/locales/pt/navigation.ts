@@ -126,6 +126,10 @@ const navigation = {
       shortLabel: "Conversor de versão",
       description: "Adicione sprites que faltam para o pack funcionar no jogo mais recente.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "Crie uma imagem limpa do que um pack muda, pronta para publicar.",
+    },
     texturePackInstaller: {
       label: "Instalador de texture packs",
       shortLabel: "Instalador",

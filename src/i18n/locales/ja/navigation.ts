@@ -125,6 +125,10 @@ const navigation = {
       shortLabel: "コンバーター",
       description: "足りないスプライトを足して、パックを最新のゲームで使えるようにします。",
     },
+    showcase: {
+      label: "Showcase",
+      description: "パックの変更内容を、公開できるきれいな 1 枚の画像にします。",
+    },
     texturePackInstaller: {
       label: "テクスチャパックインストーラー",
       shortLabel: "パックインストーラー",
