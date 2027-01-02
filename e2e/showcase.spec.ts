@@ -289,8 +289,8 @@ for (const language of ["en", "de", "fr", "ja", "ko", "ru", "zh"]) {
     await page.setViewportSize({ width: 1024, height: 640 });
     await openApp(page, { language });
     await openShowcase(page);
-    await page.locator(".tm-sc .tm-app-select button, .tm-sc button[aria-haspopup]").first().click();
-    await page.getByRole("option", { name: "Ocean Glass" }).click();
+    // The same in every language.
+    await page.getByPlaceholder("C:/path/to/texturepack").fill(PACK_DIR);
     await expect(picture(page)).toBeVisible();
     // Each word, and the count after it, is on one line.
     const broken = await page.locator(".tm-sc-checks .tm-chk-lab").evaluateAll((labels) =>
