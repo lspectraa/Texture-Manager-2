@@ -1,6 +1,7 @@
 mod android_apk_update;
 mod android_storage;
 mod core;
+mod font_maker_commands;
 mod menu_maker_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1287,11 +1288,13 @@ pub fn run() {
             .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
-    // Menu Maker's engine is desktop only; its commands answer so on a phone.
+    // Menu Maker's and Font Maker's engines are desktop only; their commands answer so on a
+    // phone.
     // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
     #[cfg(desktop)]
     {
         builder = builder.manage(crate::core::menu_maker::api::MenuMakerSession::default());
+        builder = builder.manage(crate::core::font_maker::api::FontMakerSession::default());
     }
 
     builder
@@ -1397,6 +1400,16 @@ pub fn run() {
             particle_editor_open,
             particle_editor_save,
             particle_editor_load_texture,
+            font_maker_commands::font_maker_info,
+            font_maker_commands::font_maker_new_session,
+            font_maker_commands::font_maker_slot_entry,
+            font_maker_commands::font_maker_preview,
+            font_maker_commands::font_maker_recent_configs,
+            font_maker_commands::font_maker_forget_recent,
+            font_maker_commands::font_maker_open_config,
+            font_maker_commands::font_maker_save_config,
+            font_maker_commands::font_maker_generate,
+            font_maker_commands::font_maker_cancel,
             menu_maker_commands::menu_maker_catalog,
             menu_maker_commands::menu_maker_geode_kinds,
             menu_maker_commands::menu_maker_symbol_library,
