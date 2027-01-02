@@ -31,6 +31,7 @@ We chose option 2. Batch tools go through `tauriOperations` / `executor`. Intera
 - `src-tauri/src/font_maker_commands.rs` (module) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/services/tauriFontMaker.ts` (module) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 - `src/components/tools/FontMakerToolPanel.tsx` (`FontMakerToolPanel`) — `ADR-003: Font Maker is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
+- `src-tauri/src/showcase_commands.rs` (module), `src/services/tauriShowcase.ts` (module), `src/components/tools/ShowcaseToolPanel.tsx` (`ShowcaseToolPanel`) — `ADR-003: Showcase is an interactive tool with dedicated invokes, not a batch operation. See docs/adrs/003-batch-vs-dedicated-invokes.md`
 
 ## Consequences
 
