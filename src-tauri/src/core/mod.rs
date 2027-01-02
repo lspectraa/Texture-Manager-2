@@ -1,3 +1,5 @@
+// ADR-005: the Audio tool's engine is pure Rust, on every platform. See docs/adrs/005-audio-engine-pure-rust.md
+pub mod audio;
 #[cfg(test)]
 mod canvas_tests;
 pub mod color;

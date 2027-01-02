@@ -1,5 +1,6 @@
 mod android_apk_update;
 mod android_storage;
+mod audio_commands;
 mod core;
 mod font_maker_commands;
 #[cfg(desktop)]
@@ -1357,6 +1358,7 @@ pub fn run() {
     }
 
     builder
+        .manage(crate::core::audio::session::AudioSession::default())
         .plugin(crate::android_storage::init())
         .plugin(crate::android_apk_update::init())
         .setup(|app| {
@@ -1512,6 +1514,14 @@ pub fn run() {
             menu_maker_commands::menu_maker_credits_preview,
             menu_maker_commands::menu_maker_generate,
             menu_maker_commands::menu_maker_cancel,
+            audio_commands::audio_scan_pack,
+            audio_commands::audio_measure_file,
+            audio_commands::audio_analyze,
+            audio_commands::audio_waveform,
+            audio_commands::audio_pcm,
+            audio_commands::audio_write,
+            audio_commands::audio_cancel_write,
+            audio_commands::audio_release,
             showcase_commands::showcase_scan,
             showcase_commands::showcase_preview,
             showcase_commands::showcase_export,

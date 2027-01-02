@@ -116,6 +116,10 @@ const navigation = {
       label: "Mass FX",
       description: "为资源包中的每个图标添加 Photoshop 风格的图层效果。",
     },
+    audio: {
+      label: "音频",
+      description: "替换纹理包中的游戏音乐和音效。",
+    },
     convertToNewVersion: {
       label: "转换器",
       shortLabel: "转换器",

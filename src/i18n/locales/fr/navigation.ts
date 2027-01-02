@@ -116,6 +116,10 @@ const navigation = {
       label: "Mass FX",
       description: "Ajoutez des effets de calque façon Photoshop à toutes les icônes d’un pack.",
     },
+    audio: {
+      label: "Audio",
+      description: "Remplacez la musique et les sons du jeu dans un pack.",
+    },
     convertToNewVersion: {
       label: "Convertisseur",
       shortLabel: "Convertisseur",

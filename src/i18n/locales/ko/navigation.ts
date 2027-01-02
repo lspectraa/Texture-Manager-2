@@ -116,6 +116,10 @@ const navigation = {
       label: "Mass FX",
       description: "팩의 모든 아이콘에 Photoshop 방식의 레이어 효과를 추가합니다.",
     },
+    audio: {
+      label: "오디오",
+      description: "팩에서 게임의 음악과 효과음을 바꿉니다.",
+    },
     convertToNewVersion: {
       label: "변환기",
       shortLabel: "변환기",

@@ -22,6 +22,7 @@ describe("the Pack tools card of the home screen", () => {
     expect(packs?.tools.map((tool) => tool.id)).toEqual([
       "randomizer",
       "massFx",
+      "audio",
       "convertToNewVersion",
       "showcase",
       "texturePackInstaller",

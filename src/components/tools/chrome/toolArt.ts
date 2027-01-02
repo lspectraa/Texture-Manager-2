@@ -112,6 +112,15 @@ export const TOOL_EMBLEM_MARKUP: Record<ToolEmblemId, string> = {
 <path d="M196 40 V60 M186 50 H206" stroke="currentColor" stroke-width="1" opacity=".7"/>
 <circle cx="40" cy="196" r="2" fill="currentColor" opacity=".7"/>
 </svg>`,
+  audio: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+<circle cx="120" cy="120" r="88" stroke="currentColor" stroke-width=".8" stroke-dasharray="3 5" opacity=".45"/>
+<circle cx="120" cy="120" r="74" stroke="currentColor" stroke-width=".6" opacity=".3"/>
+<path d="M52 120 H188" stroke="currentColor" stroke-width=".6" opacity=".4"/>
+<path d="M60 110 V130 M72 98 V142 M84 82 V158 M96 102 V138 M108 66 V174 M120 90 V150 M132 74 V166 M144 104 V136 M156 86 V154 M168 100 V140 M180 112 V128" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+<path d="M132 52 V188" stroke="currentColor" stroke-width="1" opacity=".7"/>
+<path d="M127 46 H137 L132 53 Z" fill="currentColor" opacity=".7"/>
+<circle cx="40" cy="196" r="2" fill="currentColor" opacity=".7"/>
+</svg>`,
   convertToNewVersion: `<svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
 <rect x="36" y="80" width="72" height="80" rx="6" stroke="currentColor" stroke-width="1.1"/>
 <text x="72" y="126" text-anchor="middle" font-size="22" font-family="IBM Plex Mono,monospace" fill="currentColor">2.1</text>

@@ -118,6 +118,10 @@ const navigation: AppLocaleResources["navigation"] = {
       label: "Mass FX",
       description: "Добавьте эффекты слоя в стиле Photoshop ко всем иконкам пака.",
     },
+    audio: {
+      label: "Аудио",
+      description: "Замените музыку и звуки игры в паке.",
+    },
     convertToNewVersion: {
       label: "Конвертер",
       shortLabel: "Конвертер",

@@ -51,7 +51,8 @@ Texture Manager 2 uses two distinct execution patterns:
 | Upscaler Sidecars | Bundled Vulkan binaries (`ncnn`) | Not shipped or executed |
 | Menu Maker engine (section 11) | Built in (`core::menu_maker`, resvg) | Not compiled; every `menu_maker_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
 | Font Maker engine (section 12) | Built in (`core::font_maker`, the same crates) | Not compiled; every `font_maker_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
-| Showcase engine (section 13) | Built in (`core::showcase`, the same crates) | Not compiled; every `showcase_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
+| Audio engine (section 13) | Built in (`core::audio`, pure Rust) | The same ([[005-audio-engine-pure-rust]]); there are no files to drop |
+| Showcase engine (section 14) | Built in (`core::showcase`, the same crates) | Not compiled; every `showcase_*` command answers that it is desktop only ([[004-menu-maker-desktop-only-engine]]) |
 
 ### Core Frontend Events
 
@@ -62,6 +63,7 @@ Texture Manager 2 uses two distinct execution patterns:
 | `android-update-download-progress` | Download stats | Android APK download indicator |
 | `menu-maker-progress` | `MenuMakerGenerateProgress` | Sheets done of a Menu Maker run, shown in its Generate window |
 | `font-maker-progress` | `FontMakerGenerateProgress` | Font files done of a Font Maker run, shown in its Generate window |
+| `audio-progress` | `AudioWriteProgress` | Sounds done of a write of the Audio tool, shown in its window |
 | `showcase-progress` | `ScanProgress` | Sheets read of the pack that Showcase opens |
 
 `operation-progress` and `pack-install-progress` are rate-limited in the backend (`src-tauri/src/core/progress_throttle.rs`): at most one ordinary event per 50 ms. The first event, every finished sheet or unit, the point where the count reaches its total, and the final value are always sent. Listeners must use the payload values, not count events.
@@ -333,7 +335,7 @@ Dedicated texture pack discovery, installation, and order manager:
 - **Library search**: filters the listed packs in the UI by name, author, and folder (`filterInstalledPacks`), against the saved metadata. The selected pack stays selected while the search hides it, without its row of actions. A pack that was just duplicated or renamed is always shown; if it does not match, the search is cleared.
 - **Export zip (`core/pack_export.rs`)**: `export_installed_pack_zip` writes the pack to the one local file the user picked: first to a hidden `.partial` file beside it, then renamed. The pack's files are at the top of the zip, as Texture Loader expects. The zip comment is `Texture Manager 2 pack: {folder name}`; `discover_pack_install` reads it, accepts only a plain folder name, and then treats the whole zip as that one pack. Zips without the comment are discovered as before. A pack that contains links is refused.
 - **Duplicate (`core/pack_duplicate.rs`)**: `duplicate_installed_pack` copies the pack to a staging folder beside `packs/` (`core/pack_copy.rs`), gives the copy its own `name` and `id` in `pack.json` (other fields stay), and renames it into `packs/`. A number is added while the name, folder, or id is taken. The original is only read.
-- **Send to tool (`config/packTools.ts`, `App.tsx` `sendPackToTool`)**: the library's menu (`PackLibraryContextMenu.tsx`) and the button of the selected pack open a tool with the pack as input and output. The list has every tool whose run takes a folder: Glow Maker, Geode Sprites, Menu Recolor, Splitter, Merger, Porter, Upscaler, Randomizer, Mass FX, Converter, and Showcase, which only reads the pack (section 13), without the desktop-only ones on a phone. Not in it: Icon Editor and Particle Editor (they open one file), Menu Maker (its own projects) and the Pack Installer itself.
+- **Send to tool (`config/packTools.ts`, `App.tsx` `sendPackToTool`)**: the library's menu (`PackLibraryContextMenu.tsx`) and the button of the selected pack open a tool with the pack as input and output. The list has every tool whose run takes a folder: Glow Maker, Geode Sprites, Menu Recolor, Splitter, Merger, Porter, Upscaler, Randomizer, Mass FX, Audio, Converter, and Showcase, which only reads the pack (section 14), without the desktop-only ones on a phone. Audio has one folder, the pack it changes, and asks first when the pack open there has changes that are not written. Not in it: Icon Editor and Particle Editor (they open one file), Menu Maker (its own projects) and the Pack Installer itself.
   - Menu Recolor and Geode Sprites normally replace their input with the game's sheets when they open. With a sent pack (`keepInputDir`) they keep it. A pack without a BlankSheet of its own cannot be the input of Geode Sprites: then the game's sheet is the input, the output is the pack's `geode.loader` folder, and the page says so.
 - **Backup before a tool page writes into a pack (`run_plan_with_pack_backup`)**: when the output folder of `run_operation` is a library pack or lies in one (`installed_pack_containing`), the pack is copied before the tool starts, under the same rules and into the same place as below. `library_pack_of_folder` answers the page with the same function, so the choice "Back up the pack first" shows exactly when it counts. A copy is removed again when the run changed no file, so that failed runs do not push out older versions. Splitter writes only into its own new folder and makes no backup; its page says so. Any other output folder behaves as before.
 - **Backup before Convert or Port (`core/pack_backup.rs`)**: `run_pack_operation` still writes the Convert or Port output to a temp folder. When the operation backs up (`AppSettings::backs_up_before`: the tool's own choice in `packBackupModes`, `on` or `off`, or else the setting `backupBeforePackChanges`, **on by default**), it then saves a complete copy of the pack and only after that writes the output into the pack. If the copy fails, the operation stops and the pack is unchanged; a pack that contains links is refused before the operation starts. When it does not back up, nothing is saved and Convert and Port behave as before. The choice of each tool is in its options in the library, on its tool page and in **Settings → Pack backups**; the library waits until a new choice is in `settings.json` before it starts the operation, and does not start it when the choice could not be saved. Split does not change the pack and never makes a backup, and neither does the install flow.
@@ -388,7 +390,7 @@ flowchart LR
 - Custom patterns of Mass FX and Icon FX: `{root}/custom-patterns` (one PNG each and `names.json`).
 - Menu Maker: `{root}/menu-maker/{projects,presets,library,styles,output}` (section 11).
 - Font Maker: `{root}/font-maker/{configs,output}` and `{root}/font-maker/recent.json` (section 12).
-- `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`, `backupBeforePackChanges`, `packBackupModes`, `imageEditorApp`). `backupBeforePackChanges` is `true` when the key is missing, and **Reset defaults** turns it on again. `packBackupModes` holds `default`, `on` or `off` for every batch tool that writes into a pack (`convertToNewVersion`, `porterSplitter`, `merger`, `upscaler`, `randomizer`, `massFx`, `glowMaker`, `geodeButtons`, `menuRecolor`); a tool without a choice follows `backupBeforePackChanges`, and **Reset defaults** sets all of them back to `default` and forgets `imageEditorApp`.
+- `settings.json`: Persisted via `core/settings.rs` (`geometryDashDir`, `defaultSheetConcurrency`, `theme`, `language`, `appBackground`, `appBackgroundOpacity`, `onboardingVersion`, `backupBeforePackChanges`, `packBackupModes`, `imageEditorApp`). `backupBeforePackChanges` is `true` when the key is missing, and **Reset defaults** turns it on again. `packBackupModes` holds `default`, `on` or `off` for every tool that writes into a pack (`convertToNewVersion`, `porterSplitter`, `merger`, `upscaler`, `randomizer`, `massFx`, `audio`, `glowMaker`, `geodeButtons`, `menuRecolor`); a tool without a choice follows `backupBeforePackChanges`, and **Reset defaults** sets all of them back to `default` and forgets `imageEditorApp`.
 - `sprite-index.json`: Sprite hash index for Upscaler deduplication. The parsed index stays in memory while the file keeps its length and modification time, and sheet-file SHA-256s are cached per app session the same way (`core/file_hash_cache.rs`; never cached on Android). Discovery indexes all sheets it finds with one save (PERF-06).
 
 ### Tauri Capabilities and Permissions
@@ -482,7 +484,18 @@ Font Maker makes Geometry Dash bitmap fonts from a font installed on the compute
 
 ---
 
-## 13. Showcase (Desktop-Only)
+## 13. Audio
+
+Audio replaces the sounds of Geometry Dash in a pack. Which files the game has, where the facts come from, and what happens to a sound are in [[audio]]; this section is where it sits in the app.
+
+- **Files**: `src-tauri/src/core/audio/` (engine), `src-tauri/src/audio_commands.rs` (commands), `src/domain/audioSlots.json` (the sounds, read by both sides), `src/domain/audio.ts` (types, changes with undo), `src/services/tauriAudio.ts` (one wrapper per command), `src/services/audioPlayer.ts` (WebAudio), `src/components/tools/AudioToolPanel.tsx` and `src/components/tools/audio/` (the screen).
+- **On every platform** ([[005-audio-engine-pure-rust]]), with dedicated invokes ([[003-batch-vs-dedicated-invokes]]). `OperationKind::Audio` exists for the backup choice and the name of the backup only; `run_operation` refuses it.
+- **State**: `App.tsx` holds the changes (`useAudioSession`), so going to another tool and back loses nothing. Opening another pack, **Send to tool** with another pack, the window closing and an app update ask before changes are lost. The engine keeps the last decoded sounds (`AudioSession`) and lets go of them when the screen closes.
+- **Shared with other tools**: the pack backup (`core/pack_backup.rs`, `ToolPackBackupField`), the staging folder (`core/pack_copy.rs`), Font Maker's panes and Menu Maker's windows (`MenuMakerDialog`).
+
+---
+
+## 14. Showcase (Desktop-Only)
 
 Showcase makes one picture of what a texture pack changes, to publish with the pack (tm2-036). It reads the pack and the installed game, and writes only the picture.
 

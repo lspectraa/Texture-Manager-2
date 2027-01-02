@@ -34,8 +34,9 @@ export type MenuMakerLeaveGuard = {
 type Question = { keepsMenu: boolean; answer: (goOn: boolean) => void };
 
 /**
- * Unsaved work of another tool that the app keeps while its screen is closed (Font Maker's
- * session). The window is held open for it too, and it is asked about after Menu Maker's own.
+ * Unsaved work of other tools that the app keeps while their screens are closed (Font Maker's
+ * session, Audio's changes). The window is held open for it too, and it is asked about after Menu
+ * Maker's own.
  */
 export type OtherUnsavedWork = {
   unsaved: boolean;

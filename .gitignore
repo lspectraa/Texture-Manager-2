@@ -49,6 +49,7 @@ e2e/*
 !e2e/fontMaker.ts
 !e2e/font-maker.spec.ts
 !e2e/font-maker.screenshots.spec.ts
+!e2e/audio.spec.ts
 
 # Tauri updater private keys must never be committed
 *.key

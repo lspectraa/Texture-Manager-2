@@ -129,6 +129,7 @@ pub struct PackBackupModes {
     pub glow_maker: PackBackupMode,
     pub geode_buttons: PackBackupMode,
     pub menu_recolor: PackBackupMode,
+    pub audio: PackBackupMode,
 }
 
 /// The choices to change. A tool that is left out keeps its own.
@@ -144,6 +145,7 @@ pub struct SavePackBackupModes {
     pub glow_maker: Option<PackBackupMode>,
     pub geode_buttons: Option<PackBackupMode>,
     pub menu_recolor: Option<PackBackupMode>,
+    pub audio: Option<PackBackupMode>,
 }
 
 impl SavePackBackupModes {
@@ -161,6 +163,7 @@ impl SavePackBackupModes {
             (self.glow_maker, &mut saved.glow_maker),
             (self.geode_buttons, &mut saved.geode_buttons),
             (self.menu_recolor, &mut saved.menu_recolor),
+            (self.audio, &mut saved.audio),
         ] {
             if let Some(choice) = choice {
                 *mode = choice;
@@ -255,6 +258,7 @@ impl AppSettings {
             OperationKind::GlowMaker => modes.glow_maker,
             OperationKind::GeodeButtons => modes.geode_buttons,
             OperationKind::MenuRecolor => modes.menu_recolor,
+            OperationKind::Audio => modes.audio,
             // Split writes to a folder of its own and leaves the pack as it is.
             OperationKind::Splitter => return false,
         };
@@ -905,6 +909,7 @@ mod tests {
             ("glowMaker", OperationKind::GlowMaker),
             ("geodeButtons", OperationKind::GeodeButtons),
             ("menuRecolor", OperationKind::MenuRecolor),
+            ("audio", OperationKind::Audio),
         ] {
             // The key is the name of the operation, which the UI relies on.
             assert_eq!(serde_json::to_value(&kind).expect("kind"), key);
@@ -918,7 +923,7 @@ mod tests {
             assert!(!off.backs_up_before(kind), "{key}");
             let modes = serde_json::to_value(off.pack_backup_modes).expect("modes");
             let modes = modes.as_object().expect("object");
-            assert_eq!(modes.len(), 9);
+            assert_eq!(modes.len(), 10);
             for (other, mode) in modes {
                 let expected = if other == key { "off" } else { "default" };
                 assert_eq!(mode, expected, "{key}: {other}");

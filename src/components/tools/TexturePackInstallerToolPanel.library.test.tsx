@@ -343,6 +343,7 @@ describe("Library menu", () => {
     "Upscaler",
     "Randomizer",
     "Mass FX",
+    "Audio",
     "Converter",
     "Showcase",
   ];

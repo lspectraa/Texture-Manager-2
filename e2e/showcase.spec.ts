@@ -282,7 +282,7 @@ test("the home screen has room for every pack tool", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page);
   const cards = page.locator(".tm-chamber-wrap.packs .tm-tcard");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   const card = await page.locator(".tm-chamber-wrap.packs").boundingBox();
   for (const tool of await cards.all()) {
     const box = await tool.boundingBox();

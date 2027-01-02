@@ -155,6 +155,10 @@ const navigation: AppLocaleResources["navigation"] = {
       label: "Mass FX",
       description: "Thêm hiệu ứng lớp kiểu Photoshop cho mọi icon trong gói.",
     },
+    audio: {
+      label: "Âm thanh",
+      description: "Thay nhạc và âm thanh của trò chơi trong pack.",
+    },
     convertToNewVersion: {
       label: "Bộ chuyển đổi",
       shortLabel: "Bộ chuyển đổi",
