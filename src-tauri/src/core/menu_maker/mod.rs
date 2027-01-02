@@ -30,7 +30,8 @@ pub mod raster;
 pub mod resolver;
 pub mod settings;
 pub mod source;
-mod staging;
+// Font Maker puts its fonts into their folder the same way.
+pub(crate) mod staging;
 pub mod styles;
 pub mod svg;
 mod svg_limits;
@@ -47,7 +48,7 @@ mod resolver_tests;
 #[cfg(test)]
 mod sample_tests;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 
 use serde::{Deserialize, Serialize};
 

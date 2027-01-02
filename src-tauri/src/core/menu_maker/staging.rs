@@ -67,6 +67,20 @@ const BUSY_MESSAGE: &str =
 const NOT_UNDONE_MESSAGE: &str =
     "the new pack could not be put in place, and some files of your earlier pack could not be put back; they are in this hidden folder: ";
 
+/// The file a tool lists the files of its pack in, and what is said when that list is not one
+/// the app wrote. Menu Maker's is [`MENU_MAKER_RECORD`]; Font Maker puts its fonts in place the
+/// same way and has a record of its own.
+#[derive(Debug, Clone, Copy)]
+pub struct PackRecord {
+    pub file: &'static str,
+    pub not_valid: &'static str,
+}
+
+pub const MENU_MAKER_RECORD: PackRecord = PackRecord {
+    file: PROVENANCE_FILE,
+    not_valid: RECORD_MESSAGE,
+};
+
 fn refuse<T>(message: &'static str) -> Result<T, AppError> {
     Err(AppError::InvalidPath(message))
 }
@@ -278,7 +292,7 @@ fn clear(root: &Root, name: &Path, lock: Option<File>) {
 /// The files the provenance file lists, each with its hash. `None` when the list is not one the
 /// app wrote: it is missing, a path leads out of the folder or into a hidden one, a file is in it
 /// twice, or the provenance file itself is.
-fn listed_files(record: &Value) -> Option<Vec<(PathBuf, String)>> {
+fn listed_files(record: &Value, record_file: &str) -> Option<Vec<(PathBuf, String)>> {
     let mut seen = HashSet::new();
     record["files"]
         .as_object()?
@@ -286,7 +300,7 @@ fn listed_files(record: &Value) -> Option<Vec<(PathBuf, String)>> {
         .map(|(path, hash)| {
             let file = path_from_slashes(path).ok()?;
             let first = file.iter().next()?.to_str()?;
-            let itself = file.to_str()?.eq_ignore_ascii_case(PROVENANCE_FILE);
+            let itself = file.to_str()?.eq_ignore_ascii_case(record_file);
             (!itself && !is_staging_name(first) && seen.insert(file.clone()))
                 .then_some((file, hash.as_str()?.to_string()))
         })
@@ -308,19 +322,29 @@ impl EarlierPack {
     /// with anything else in it, a pack with a file that was changed, and a folder another run
     /// is writing into or left files of an earlier pack in.
     pub fn in_folder(target: &Path, project_id: &str) -> Result<Self, AppError> {
+        Self::in_folder_of(target, &MENU_MAKER_RECORD, project_id)
+    }
+
+    /// [`EarlierPack::in_folder`] for a pack whose files are listed in `record`.
+    pub fn in_folder_of(
+        target: &Path,
+        record: &PackRecord,
+        project_id: &str,
+    ) -> Result<Self, AppError> {
         if !target.exists() {
             return Ok(Self::default());
         }
         if !target.is_dir() {
             return refuse("the output is not a folder");
         }
-        Self::read(target, Root::of(target)?, project_id, None)
+        Self::read(target, Root::of(target)?, record, project_id, None)
     }
 
     /// `own` is the hidden folder of the run that asks.
     fn read(
         shown: &Path,
         root: Root,
+        kind: &PackRecord,
         project_id: &str,
         own: Option<&Path>,
     ) -> Result<Self, AppError> {
@@ -340,15 +364,15 @@ impl EarlierPack {
                 files: Vec::new(),
             });
         }
-        let record = PathBuf::from(PROVENANCE_FILE);
+        let record = PathBuf::from(kind.file);
         let listed = read_real_file(&root.at(&record)?)?
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
             .filter(|found| found["project"]["id"].as_str() == Some(project_id));
         let Some(listed) = listed else {
             return refuse(NOT_EMPTY_MESSAGE);
         };
-        let Some(listed) = listed_files(&listed) else {
-            return refuse(RECORD_MESSAGE);
+        let Some(listed) = listed_files(&listed, kind.file) else {
+            return refuse(kind.not_valid);
         };
         let as_written: Vec<Option<PathBuf>> = listed
             .into_par_iter()
@@ -518,9 +542,24 @@ impl Staging {
     /// changed in it while the sheets were drawn. When a step fails, the steps before it are
     /// undone. An old file that cannot go back is left in the hidden folder, and the error says
     /// where.
-    pub fn publish(mut self, project_id: &str, files: &[PathBuf]) -> Result<(), AppError> {
-        let earlier =
-            EarlierPack::read(&self.shown, self.root.clone(), project_id, Some(&self.name))?;
+    pub fn publish(self, project_id: &str, files: &[PathBuf]) -> Result<(), AppError> {
+        self.publish_as(&MENU_MAKER_RECORD, project_id, files)
+    }
+
+    /// [`Staging::publish`] for a pack whose files are listed in `record`.
+    pub fn publish_as(
+        mut self,
+        record: &PackRecord,
+        project_id: &str,
+        files: &[PathBuf],
+    ) -> Result<(), AppError> {
+        let earlier = EarlierPack::read(
+            &self.shown,
+            self.root.clone(),
+            record,
+            project_id,
+            Some(&self.name),
+        )?;
         earlier.check_room(files)?;
         let replaced = self.name.join(REPLACED_DIR);
         let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
