@@ -3,6 +3,7 @@ import type { AppLocaleResources } from "../../types";
 import massFx from "./toolsMassFx";
 import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
+import showcase from "./toolsShowcase";
 
 const tools: AppLocaleResources["tools"] = {
   common: {
@@ -758,6 +759,7 @@ const tools: AppLocaleResources["tools"] = {
   massFx,
   menuMaker,
   fontMaker,
+  showcase,
 };
 
 export default tools;

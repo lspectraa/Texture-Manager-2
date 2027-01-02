@@ -1,6 +1,7 @@
 import massFx from "./toolsMassFx";
 import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
+import showcase from "./toolsShowcase";
 
 const tools = {
   common: {
@@ -758,6 +759,7 @@ const tools = {
   massFx,
   menuMaker,
   fontMaker,
+  showcase,
 } as const;
 
 export default tools;

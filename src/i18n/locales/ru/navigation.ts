@@ -123,6 +123,10 @@ const navigation: AppLocaleResources["navigation"] = {
       shortLabel: "Конвертер",
       description: "Добавьте недостающие спрайты, чтобы пак работал в новой версии игры.",
     },
+    showcase: {
+      label: "Showcase",
+      description: "Сделайте аккуратную картинку с изменениями пака, готовую к публикации.",
+    },
     texturePackInstaller: {
       label: "Установщик текстур-паков",
       shortLabel: "Установщик паков",
