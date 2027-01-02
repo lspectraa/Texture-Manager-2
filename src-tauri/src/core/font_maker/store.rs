@@ -21,6 +21,10 @@ use crate::core::safe_fs::parse_user_absolute_path;
 /// In the app's Font Maker folder: the configs used last.
 const RECENT_FILE: &str = "recent.json";
 pub const MAX_RECENT: usize = 12;
+/// In the app's Font Maker folder: where a config is saved when the user names no other folder.
+const CONFIGS_DIR: &str = "configs";
+/// What a save answers when it would replace a file it was not told to replace.
+pub const ALREADY_THERE_MESSAGE: &str = "a file of this name is already in the folder";
 
 /// A config that was opened or saved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +48,33 @@ pub struct StoredConfig {
     pub path: String,
     pub name: String,
     pub config: FontConfig,
+}
+
+/// The configs the app knows, and where it offers to save a new one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownConfigs {
+    /// The configs used last, the latest first.
+    pub recent: Vec<RecentConfig>,
+    /// The folder a new config is offered to be saved in: the one of the config used last, or
+    /// the app's own folder for configs.
+    pub folder: String,
+}
+
+pub fn known_configs(game_files_root: &Path) -> KnownConfigs {
+    let recent = recent_configs(game_files_root);
+    let folder = recent
+        .first()
+        .map(|recent| recent.folder.clone())
+        .filter(|folder| Path::new(folder).is_dir())
+        .unwrap_or_else(|| {
+            game_files_root
+                .join(FONT_MAKER_DIR)
+                .join(CONFIGS_DIR)
+                .to_string_lossy()
+                .to_string()
+        });
+    KnownConfigs { recent, folder }
 }
 
 fn recent_path(game_files_root: &Path) -> PathBuf {
@@ -144,16 +175,22 @@ fn with_extension(path: PathBuf) -> PathBuf {
 }
 
 /// Writes the session to `path`, whole or not at all. The file gets the ending of a config
-/// when the path has none. Never into the game.
+/// when the path has none. A file that is there is only replaced with `replace`: saving the
+/// open config again replaces its own file, saving under a new name asks first. Never into
+/// the game.
 pub fn save_config(
     game_files_root: &Path,
     layout: Option<&GameFilesLayout>,
     path: &str,
     config: &FontConfig,
+    replace: bool,
 ) -> Result<StoredConfig, AppError> {
     let path = with_extension(parse_user_absolute_path(path)?);
     if path.file_name().is_none() || path.is_dir() {
         return Err(AppError::InvalidPath("the config needs a file name"));
+    }
+    if !replace && path.symlink_metadata().is_ok() {
+        return Err(AppError::InvalidPath(ALREADY_THERE_MESSAGE));
     }
     let real = real_path(&path);
     let in_game = layout.is_some_and(|layout| {
@@ -201,7 +238,8 @@ mod tests {
         config.fonts[1].size = 77;
         config.fonts.push(entry("gjFont07", "Third Font"));
         let asked = dir.path().join("my fonts").join("neon-harbor");
-        let saved = save_config(&root, None, &asked.to_string_lossy(), &config).expect("saved");
+        let saved =
+            save_config(&root, None, &asked.to_string_lossy(), &config, false).expect("saved");
         assert_eq!(saved.name, "neon-harbor.tm2font", "the ending is added");
         assert!(Path::new(&saved.path).is_file());
         let opened = open_config(&root, &saved.path).expect("opened");
@@ -211,8 +249,22 @@ mod tests {
             ("neon-harbor.tm2font", &saved.path)
         );
         // Saved again under its own name, the file is replaced and not doubled.
-        let again = save_config(&root, None, &saved.path, &opened.config).expect("saved again");
+        let again =
+            save_config(&root, None, &saved.path, &opened.config, true).expect("saved again");
         assert_eq!(again.path, saved.path);
+        // Under a name that is taken, a save that was not told to replace the file leaves it.
+        let mut other = session();
+        other.fonts[0].size = 40;
+        let refused =
+            save_config(&root, None, &asked.to_string_lossy(), &other, false).expect_err("refused");
+        assert!(
+            refused.to_string().contains(ALREADY_THERE_MESSAGE),
+            "{refused}"
+        );
+        assert_eq!(
+            open_config(&root, &saved.path).expect("opened").config,
+            config
+        );
         let names: Vec<String> = fs::read_dir(dir.path().join("my fonts"))
             .expect("folder")
             .map(|file| {
@@ -234,11 +286,20 @@ mod tests {
         let dir = TempDir::new("font-store");
         let root = dir.path().join("game-files");
         assert!(recent_configs(&root).is_empty());
+        // With no config used yet, a new one is offered the app's own folder for them.
+        let known = known_configs(&root);
+        assert!(known.recent.is_empty());
+        assert_eq!(
+            Path::new(&known.folder),
+            root.join("font-maker").join("configs")
+        );
         let path = |name: &str| dir.path().join(name).to_string_lossy().to_string();
-        let first = save_config(&root, None, &path("first.tm2font"), &session()).expect("saved");
+        let first =
+            save_config(&root, None, &path("first.tm2font"), &session(), false).expect("saved");
         let mut with_level = session();
         with_level.fonts.push(entry("gjFont01", "Third Font"));
-        let second = save_config(&root, None, &path("second.TM2FONT"), &with_level).expect("saved");
+        let second =
+            save_config(&root, None, &path("second.TM2FONT"), &with_level, false).expect("saved");
         assert_eq!(
             second.name, "second.TM2FONT",
             "an ending that is there is kept"
@@ -251,6 +312,8 @@ mod tests {
             ["bigFont", "goldFont", "chatFont", "gjFont01"]
         );
         assert_eq!(recent[0].folder, dir.path().to_string_lossy());
+        // The next config is offered the folder of the one used last.
+        assert_eq!(known_configs(&root).folder, recent[0].folder);
         assert_eq!(recent[0].used_at.len(), "2026-12-31T19:04:00Z".len());
         // Opening puts a config first again, once.
         open_config(&root, &first.path).expect("opened");
@@ -270,7 +333,8 @@ mod tests {
         );
         // No more than a dozen.
         for index in 0..MAX_RECENT + 3 {
-            save_config(&root, None, &path(&format!("c{index}")), &session()).expect("saved");
+            save_config(&root, None, &path(&format!("c{index}")), &session(), false)
+                .expect("saved");
         }
         let recent = recent_configs(&root);
         assert_eq!(recent.len(), MAX_RECENT);
@@ -314,8 +378,14 @@ mod tests {
             game.join("fonts.tm2font"),
             game.join("Resources").join("a").join("b.tm2font"),
         ] {
-            let refused = save_config(&root, Some(&layout), &inside.to_string_lossy(), &session())
-                .expect_err("refused");
+            let refused = save_config(
+                &root,
+                Some(&layout),
+                &inside.to_string_lossy(),
+                &session(),
+                true,
+            )
+            .expect_err("refused");
             assert!(refused.to_string().contains(PROTECTED_MESSAGE), "{refused}");
             assert!(!inside.exists());
         }
@@ -327,10 +397,17 @@ mod tests {
         let mut broken = session();
         broken.fonts[0].slot = "notAFont".to_string();
         let target = dir.path().join("broken.tm2font");
-        assert!(save_config(&root, Some(&layout), &target.to_string_lossy(), &broken).is_err());
+        assert!(save_config(
+            &root,
+            Some(&layout),
+            &target.to_string_lossy(),
+            &broken,
+            true
+        )
+        .is_err());
         assert!(!target.exists());
         assert!(
-            save_config(&root, Some(&layout), "fonts.tm2font", &session()).is_err(),
+            save_config(&root, Some(&layout), "fonts.tm2font", &session(), true).is_err(),
             "not a full path"
         );
     }

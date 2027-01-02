@@ -29,7 +29,7 @@ mod desktop {
     };
     use crate::core::font_maker::preview::{preview, PreviewReport, PreviewRequest};
     use crate::core::font_maker::store::{
-        forget_recent, open_config, recent_configs, save_config, RecentConfig, StoredConfig,
+        forget_recent, known_configs, open_config, save_config, KnownConfigs, StoredConfig,
     };
     use crate::core::game_files::GameFilesState;
     use crate::run_blocking;
@@ -62,25 +62,28 @@ mod desktop {
         run_blocking(move || slot_entry(&slot).map_err(text)).await
     }
 
-    /// Draws the sample text or the page of one font at one quality. A newer call stops it.
+    /// Draws the sample text or the page of one font at one quality. `place` names where the
+    /// picture is shown: a newer call for the same place stops this one.
     #[tauri::command]
     pub async fn font_maker_preview(
         request: PreviewRequest,
+        place: String,
         game_files: tauri::State<'_, GameFilesState>,
         session: tauri::State<'_, FontMakerSession>,
     ) -> Answer<PreviewReport> {
         let root = game_files.snapshot().root;
-        let cancel = session.begin_preview();
+        let cancel = session.begin_preview(&place);
         run_blocking(move || preview(&request, &root, &cancel).map_err(text)).await
     }
 
-    /// The configs that were opened or saved last, the latest first.
+    /// The configs that were opened or saved last, the latest first, and the folder a new one
+    /// is offered to be saved in.
     #[tauri::command]
     pub async fn font_maker_recent_configs(
         game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<Vec<RecentConfig>> {
+    ) -> Answer<KnownConfigs> {
         let root = game_files.snapshot().root;
-        run_blocking(move || Ok(recent_configs(&root))).await
+        run_blocking(move || Ok(known_configs(&root))).await
     }
 
     /// Takes a config out of the list of those used last. Its file stays.
@@ -88,11 +91,11 @@ mod desktop {
     pub async fn font_maker_forget_recent(
         path: String,
         game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<Vec<RecentConfig>> {
+    ) -> Answer<KnownConfigs> {
         let root = game_files.snapshot().root;
         run_blocking(move || {
             forget_recent(&root, &path);
-            Ok(recent_configs(&root))
+            Ok(known_configs(&root))
         })
         .await
     }
@@ -107,16 +110,20 @@ mod desktop {
         run_blocking(move || open_config(&root, &path).map_err(text)).await
     }
 
-    /// Writes the session to the config file at `path`.
+    /// Writes the session to the config file at `path`. A file that is already there is only
+    /// replaced with `replace`.
     #[tauri::command]
     pub async fn font_maker_save_config(
         path: String,
         config: FontConfig,
+        replace: bool,
         game_files: tauri::State<'_, GameFilesState>,
     ) -> Answer<StoredConfig> {
         let layout = game_files.snapshot();
-        run_blocking(move || save_config(&layout.root, Some(&layout), &path, &config).map_err(text))
-            .await
+        run_blocking(move || {
+            save_config(&layout.root, Some(&layout), &path, &config, replace).map_err(text)
+        })
+        .await
     }
 
     /// Writes every font of the session at SD, HD and UHD and says what was written. Sends

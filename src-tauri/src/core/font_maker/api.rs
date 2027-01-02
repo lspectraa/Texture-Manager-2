@@ -1,5 +1,6 @@
 //! What the app asks of Font Maker, one function for each command.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -20,9 +21,12 @@ pub struct FontMakerSession {
     /// Set to stop the run that is generating.
     pub cancel: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
-    /// Stops the preview that is being drawn when a newer one is asked for.
-    preview: Mutex<Arc<AtomicBool>>,
+    /// Stops the preview that is being drawn when a newer one is asked for in its place.
+    previews: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
+
+/// The places of the screen that each show a preview of their own. More than the screen has.
+const MAX_PREVIEW_PLACES: usize = 16;
 
 /// A run that is generating. The session is free for the next one when this is dropped.
 pub struct RunGuard {
@@ -57,13 +61,23 @@ impl FontMakerSession {
         })
     }
 
-    /// The flag of a new preview. The one before it is told to stop: its picture would be
-    /// thrown away.
-    pub fn begin_preview(&self) -> Arc<AtomicBool> {
-        let mut current = self.preview.lock().unwrap_or_else(|err| err.into_inner());
-        current.store(true, Ordering::Release);
-        *current = Arc::new(AtomicBool::new(false));
-        Arc::clone(&current)
+    /// The flag of a new preview for `place`: the stage, or the card of a starter preset. The
+    /// preview that was being drawn for the same place is told to stop, because its picture
+    /// would be thrown away; those of the other places go on.
+    pub fn begin_preview(&self, place: &str) -> Arc<AtomicBool> {
+        let mut places = self.previews.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(before) = places.get(place) {
+            before.store(true, Ordering::Release);
+        } else if places.len() >= MAX_PREVIEW_PLACES {
+            // Names the screen does not use: nothing is kept for them.
+            for flag in places.values() {
+                flag.store(true, Ordering::Release);
+            }
+            places.clear();
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        places.insert(place.to_string(), Arc::clone(&flag));
+        flag
     }
 }
 
@@ -216,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn one_run_at_a_time_and_a_newer_preview_stops_the_one_before() {
+    fn one_run_at_a_time_and_a_newer_preview_stops_the_one_before_in_its_place() {
         let session = FontMakerSession::default();
         let run = session.begin_run().expect("a run");
         assert!(
@@ -232,9 +246,19 @@ mod tests {
             "the flag is cleared for it"
         );
 
-        let first = session.begin_preview();
+        let first = session.begin_preview("stage");
         assert!(!first.load(Ordering::Acquire));
-        let second = session.begin_preview();
+        // The card of a preset is drawn beside the stage, not in its place.
+        let card = session.begin_preview("preset:gold");
+        assert!(!first.load(Ordering::Acquire) && !card.load(Ordering::Acquire));
+        let second = session.begin_preview("stage");
         assert!(first.load(Ordering::Acquire) && !second.load(Ordering::Acquire));
+        assert!(!card.load(Ordering::Acquire));
+        // Names without end do not fill the memory: the flags kept are a handful.
+        for index in 0..100 {
+            session.begin_preview(&format!("place-{index}"));
+        }
+        let kept = session.previews.lock().expect("the places").len();
+        assert!(kept <= MAX_PREVIEW_PLACES, "{kept}");
     }
 }
