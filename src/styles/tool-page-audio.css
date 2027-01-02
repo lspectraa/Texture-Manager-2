@@ -357,9 +357,22 @@
   font-size: 13.5px;
   color: var(--muted);
 }
+/* The value is beside the label, as in Mass FX. In the track a long one ("−14.0 LUFS") would lie
+   on the fill. */
+[data-shell] .tm-au .tm-sld-c:not(.tm-sld-hsv) .tm-sld-val {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+[data-shell] .tm-au .tm-meter > .tm-meter-badge {
+  display: none;
+}
 [data-shell] .tm-au-sliders {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px var(--sp-4);
   min-width: 0;
 }

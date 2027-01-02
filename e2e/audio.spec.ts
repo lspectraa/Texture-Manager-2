@@ -110,6 +110,24 @@ const lastArgs = (page: Page, command: string): Promise<Record<string, unknown> 
     command,
   );
 
+/** Every slider shows its value beside the label: whole, and not on the filled part of the track. */
+async function expectReadableSliders(page: Page, count: number): Promise<void> {
+  const sliders = page.locator(".tm-au .tm-sld-c");
+  await expect(sliders).toHaveCount(count);
+  const problems = await sliders.evaluateAll((nodes) =>
+    nodes.flatMap((node) => {
+      const box = (selector: string): DOMRect => (node.querySelector(selector) as HTMLElement).getBoundingClientRect();
+      const [slider, label, value, track] = [node.getBoundingClientRect(), box(".tm-sld-lab"), box(".tm-sld-val"), box(".tm-meter")];
+      const name = `${node.querySelector(".tm-sld-lab")?.textContent}: ${node.querySelector(".tm-sld-val")?.textContent}`;
+      const readable =
+        value.width > 20 && value.left >= label.right && value.right <= slider.right + 0.5 && value.bottom <= track.top;
+      const doubled = getComputedStyle(node.querySelector(".tm-meter-badge") as HTMLElement).display !== "none";
+      return readable && !doubled ? [] : [name];
+    }),
+  );
+  expect(problems).toEqual([]);
+}
+
 test("edits a sound for a pack of the Library, plays it and writes it", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -123,6 +141,8 @@ test("edits a sound for a pack of the Library, plays it and writes it", async ({
   await page.getByRole("button", { name: "Choose file…" }).click();
   await expect(page.locator('[data-audio-reading="result"]')).toContainText("−14.0 LUFS");
   await expect(page.locator('[data-audio-waveform="ready"]')).toBeVisible();
+
+  await expectReadableSliders(page, 5);
 
   // The browser's own audio plays it to the end.
   await play(page).click();
@@ -178,5 +198,28 @@ test.describe("on a phone", () => {
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(wide).toBeLessThanOrEqual(0);
     await expect(page.locator('[data-audio-write="open"]')).toBeInViewport();
+  });
+
+  test("shows the values of the sliders, and the last sound above the bar that writes", async ({ page }) => {
+    await openWithPack(page);
+    await page.locator(".tm-pack-library-card-more").first().click();
+    await item(page, "Send to tool").click();
+    await item(page, "Audio").click();
+    await expectReadableSliders(page, 2);
+    await row(page, "menuLoop").click();
+    await expect(page.locator('[data-audio-reading="result"]')).toBeVisible();
+    await expectReadableSliders(page, 5);
+
+    // The bar stays at the bottom while the list goes by behind it. At the end nothing is left there.
+    const last = page.locator(".tm-au-list .tm-au-row").last();
+    const bar = page.locator(".tm-au-foot");
+    await bar.evaluate((node) => {
+      for (let box = node.parentElement; box; box = box.parentElement) {
+        box.scrollTop = box.scrollHeight;
+      }
+    });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const [sound, foot] = [await last.boundingBox(), await bar.boundingBox()];
+    expect((sound?.y ?? Infinity) + (sound?.height ?? 0)).toBeLessThanOrEqual(foot?.y ?? 0);
   });
 });
