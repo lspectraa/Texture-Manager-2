@@ -19,6 +19,7 @@ impl Clip {
     }
 
     /// The same sound with `db` decibels more.
+    #[cfg(test)]
     pub fn with_gain(&self, db: f64) -> Self {
         let factor = db_to_factor(db);
         Self {

@@ -146,16 +146,13 @@ fn find_game_folder(
 ) -> Result<Option<PathBuf>, AppError> {
     let mut folders = Vec::new();
     let mut has_game_files = false;
+    let mut linked_resources = false;
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         *left = left.saturating_sub(1);
         let name = entry.file_name();
         let kind = entry.file_type()?;
-        if kind.is_symlink() && name == OsStr::new("Resources") {
-            return Err(AppError::InvalidOperation(
-                "the `Resources` folder of this pack is a link to another folder, so it cannot be used here",
-            ));
-        }
+        linked_resources |= kind.is_symlink() && name == OsStr::new("Resources");
         if kind.is_dir() {
             folders.push(entry.path());
         } else {
@@ -164,6 +161,12 @@ fn find_game_folder(
     }
     if folder.join("pack.json").exists() || folder.join("pack.png").exists() {
         return Ok(Some(folder.to_path_buf()));
+    }
+    // Texture Loader would follow it, so no other folder is right either.
+    if linked_resources {
+        return Err(AppError::InvalidOperation(
+            "the `Resources` folder of this pack is a link to another folder, so it cannot be used here",
+        ));
     }
     let resources = folder.join("Resources");
     if resources.is_dir() {
@@ -180,9 +183,11 @@ fn find_game_folder(
         if *left == 0 {
             break;
         }
-        // A folder that cannot be opened is not what the game uses either.
-        if let Ok(Some(found)) = find_game_folder(&inner, depth + 1, left) {
-            return Ok(Some(found));
+        match find_game_folder(&inner, depth + 1, left) {
+            Ok(Some(found)) => return Ok(Some(found)),
+            // A folder that cannot be opened is not what the game uses either.
+            Ok(None) | Err(AppError::IoError(_)) => {}
+            Err(err) => return Err(err),
         }
     }
     Ok(None)
@@ -201,20 +206,34 @@ fn is_game_file(name: &str) -> bool {
 /// The file in `folder` that the game uses for `slot`: the exact name, or else one that only
 /// differs in letter case.
 pub fn file_of_slot(folder: &Path, slot: &Slot) -> Result<Option<PathBuf>, AppError> {
-    let mut found: Option<String> = None;
+    Ok(used_name(slot, &file_names(folder)?).map(|name| folder.join(name)))
+}
+
+/// The files right in `folder`, without links and folders.
+fn file_names(folder: &Path) -> Result<Vec<String>, AppError> {
+    let mut names = Vec::new();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.eq_ignore_ascii_case(&slot.file)
-            && entry.file_type()?.is_file()
-            && found
-                .as_ref()
-                .is_none_or(|found| better_name(slot, &name, found))
-        {
-            found = Some(name);
+        if entry.file_type()?.is_file() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
         }
     }
-    Ok(found.map(|name| folder.join(name)))
+    Ok(names)
+}
+
+/// The one of `names` that the game uses for `slot`.
+fn used_name<'a>(slot: &Slot, names: &'a [String]) -> Option<&'a str> {
+    names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.eq_ignore_ascii_case(&slot.file))
+        .reduce(|best, name| {
+            if better_name(slot, name, best) {
+                name
+            } else {
+                best
+            }
+        })
 }
 
 fn better_name(slot: &Slot, name: &str, than: &str) -> bool {
@@ -232,6 +251,8 @@ pub fn scan_pack(pack_dir: &str) -> Result<PackAudio, AppError> {
     let pack = resolve_pack(pack_dir)?;
     let folder = game_folder(&pack)?;
     let (candidates, incomplete) = audio_files(&pack)?;
+    // Read once for all sounds. A pack can have thousands of files beside them.
+    let names = file_names(&folder)?;
     let sounds: Vec<(Candidate, PackSound)> = candidates
         .into_par_iter()
         .filter_map(|candidate| {
@@ -267,8 +288,7 @@ pub fn scan_pack(pack_dir: &str) -> Result<PackAudio, AppError> {
             _ if candidate.link => UnusedReason::Link,
             Some(_) if !in_game_folder => UnusedReason::WrongFolder,
             Some(slot) => {
-                let used = file_of_slot(&folder, slot)?;
-                if used.as_deref() == Some(candidate.path.as_path()) {
+                if used_name(slot, &names) == Some(sound.stamp.name.as_str()) {
                     replacements.push(replacement(slot, sound));
                     continue;
                 }

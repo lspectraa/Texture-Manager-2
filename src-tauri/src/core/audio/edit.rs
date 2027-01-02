@@ -92,6 +92,11 @@ fn apply(clip: &mut Clip, edit: &Edit) -> Result<(), AppError> {
             }
         }
         Edit::TrimSilence { threshold } => {
+            if !threshold.is_finite() {
+                return Err(AppError::InvalidOperation(
+                    "the level of silence is not a number",
+                ));
+            }
             if let Some((start, end)) = sounding_range(clip, threshold) {
                 clip.samples.truncate(end * channels);
                 clip.samples.drain(..start * channels);

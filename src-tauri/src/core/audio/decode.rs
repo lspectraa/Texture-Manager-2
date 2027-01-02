@@ -62,14 +62,14 @@ pub struct SoundHeader {
     pub seconds: Option<f64>,
 }
 
-struct OpenSound {
-    reader: Box<dyn FormatReader>,
+struct OpenSound<'s> {
+    reader: Box<dyn FormatReader + 's>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
     header: SoundHeader,
 }
 
-fn open(source: Box<dyn MediaSource>) -> Result<OpenSound, AppError> {
+fn open<'s>(source: Box<dyn MediaSource + 's>) -> Result<OpenSound<'s>, AppError> {
     let stream = MediaSourceStream::new(source, Default::default());
     // No hint: the extension would only mislead.
     let reader = symphonia::default::get_probe()
@@ -116,7 +116,7 @@ fn unreadable(reason: &str) -> AppError {
     AppError::ParseError(reason.to_string())
 }
 
-fn open_file(path: &Path) -> Result<OpenSound, AppError> {
+fn open_file(path: &Path) -> Result<OpenSound<'static>, AppError> {
     ensure_existing_user_file(path)?;
     if fs::metadata(path)?.len() > MAX_FILE_BYTES {
         return Err(unreadable("it is larger than 256 MB"));
@@ -140,14 +140,54 @@ pub fn decode_file(path: &Path) -> Result<(Clip, SoundFormat), AppError> {
 }
 
 /// Decodes a file that is in memory.
+#[cfg(test)]
 pub fn decode_bytes(bytes: Vec<u8>) -> Result<(Clip, SoundFormat), AppError> {
     decode(open(Box::new(std::io::Cursor::new(bytes)))?)
 }
 
-fn decode(mut sound: OpenSound) -> Result<(Clip, SoundFormat), AppError> {
+/// Decodes a file that is in memory and hands it on piece by piece, as `each(samples, channels,
+/// rate)` with the samples of [`Clip`]. Ten minutes of stereo are 200 MB when they are decoded,
+/// and here only one packet of them is there at a time.
+pub fn decode_in_parts(
+    bytes: &[u8],
+    mut each: impl FnMut(&[f32], usize, u32) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    let mut part: Vec<f32> = Vec::new();
+    each_packet(
+        open(Box::new(std::io::Cursor::new(bytes)))?,
+        |packet, channels, rate| {
+            part.clear();
+            append_as_stereo(&mut part, packet, channels);
+            each(&part, channels.min(2), rate)
+        },
+    )
+    .map(|_| ())
+}
+
+fn decode(sound: OpenSound) -> Result<(Clip, SoundFormat), AppError> {
+    let format = sound.header.format;
     let mut samples: Vec<f32> = Vec::new();
+    let (rate, channels) = each_packet(sound, |packet, channels, _| {
+        append_as_stereo(&mut samples, packet, channels);
+        Ok(())
+    })?;
+    let clip = Clip {
+        samples,
+        channels: channels.min(2),
+        rate,
+    };
+    Ok((clip, format))
+}
+
+/// Decodes packet after packet: `each(samples, channels, rate)` gets them as the file has them.
+/// Answers with the rate and the channels, which are the same in the whole file.
+fn each_packet(
+    mut sound: OpenSound,
+    mut each: impl FnMut(&[f32], usize, u32) -> Result<(), AppError>,
+) -> Result<(u32, usize), AppError> {
     let mut packet_samples: Vec<f32> = Vec::new();
     let mut layout: Option<(u32, usize)> = None;
+    let mut frames = 0;
     // A file that stops in the middle plays up to there, as it does in other players.
     while let Ok(Some(packet)) = sound.reader.next_packet() {
         if packet.track_id != sound.track {
@@ -168,23 +208,17 @@ fn decode(mut sound: OpenSound) -> Result<(Clip, SoundFormat), AppError> {
         }
         packet_samples.resize(decoded.samples_interleaved(), 0.0);
         decoded.copy_to_slice_interleaved(&mut packet_samples);
-        append_as_stereo(&mut samples, &packet_samples, channels);
-        if samples.len() > MAX_SECONDS * rate as usize * channels.min(2) {
+        frames += packet_samples.len() / channels;
+        if frames > MAX_SECONDS * rate as usize {
             return Err(AppError::InvalidOperation(
                 "this sound is longer than 10 minutes. Shorten it first",
             ));
         }
+        each(&packet_samples, channels, rate)?;
     }
-    let (rate, channels) = layout.ok_or_else(|| unreadable("there is no sound in it"))?;
-    if samples.is_empty() {
-        return Err(unreadable("there is no sound in it"));
-    }
-    let clip = Clip {
-        samples,
-        channels: channels.min(2),
-        rate,
-    };
-    Ok((clip, sound.header.format))
+    layout
+        .filter(|_| frames > 0)
+        .ok_or_else(|| unreadable("there is no sound in it"))
 }
 
 /// Mono and stereo stay as they are. Of surround sound, the channels after the first two go to

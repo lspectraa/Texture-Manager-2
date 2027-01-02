@@ -145,6 +145,22 @@ fn a_click_is_measured_as_loud_as_it_is_while_it_plays() {
     }
 }
 
+/// Cutting can leave a single sample, and a sound of none at all must not be repeated forever.
+#[test]
+fn the_shortest_sounds_are_measured_in_one_go() {
+    let sample = |samples: Vec<f32>| Clip {
+        samples,
+        channels: 1,
+        rate: 384_000,
+    };
+    let repeated = measure(&sample([0.5, -0.5].repeat(192_000))).expect("loudness");
+    let found = measure(&sample(vec![0.5, -0.5])).expect("loudness");
+    assert!(found.lufs.is_some());
+    assert_eq!(found.lufs, repeated.lufs);
+    let nothing = measure(&sample(Vec::new())).expect("loudness");
+    assert_eq!((nothing.lufs, nothing.true_peak), (None, None));
+}
+
 #[test]
 fn silence_has_no_loudness_and_is_never_boosted() {
     let silence = tone(1000.0, f64::NEG_INFINITY, 1.0, 44_100, 2);
@@ -250,9 +266,8 @@ fn a_written_file_has_the_length_the_pitch_and_the_loudness_it_should_have() {
     }
 }
 
-#[test]
-fn a_written_file_keeps_the_peak_limit() {
-    // Noise has peaks far above its loudness, and compression moves them.
+/// A second of noise. It has peaks far above its loudness, and compression moves them.
+fn noise() -> Clip {
     let mut state = 1u32;
     let samples: Vec<f32> = (0..44_100)
         .map(|_| {
@@ -260,11 +275,54 @@ fn a_written_file_keeps_the_peak_limit() {
             (f64::from(state) / f64::from(u32::MAX) - 0.5) as f32
         })
         .collect();
-    let clip = Clip {
+    Clip {
         samples,
         channels: 1,
         rate: 44_100,
-    };
+    }
+}
+
+/// The gain that was planned fits under the limit, and only the encoder goes over it.
+#[test]
+fn a_peak_that_is_corrected_after_encoding_is_in_the_report() {
+    let clip = noise();
+    let found = measure(&clip).expect("found");
+    let (lufs, peak) = (found.lufs.expect("lufs"), found.true_peak.expect("peak"));
+    for slot in [SlotFormat::Mp3, SlotFormat::Ogg] {
+        for (headroom, corrected) in [(0.01, true), (6.0, false)] {
+            let normalize = to_lufs(lufs + (-1.0 - peak) - headroom);
+            let change = level_change(found, normalize).expect("change");
+            assert!(!change.peak_limited);
+            let file = encode_for_slot(&clip, slot, normalize, change).expect("file");
+            assert_eq!(file.peak_limited, corrected, "{slot:?} {headroom}");
+            if corrected {
+                let written = file.loudness.lufs.expect("lufs");
+                assert!(written < normalize.target_lufs - 0.1, "{slot:?}: {written}");
+            }
+        }
+    }
+}
+
+/// What is measured piece by piece is the file as a player decodes it.
+#[test]
+fn the_loudness_of_a_written_file_is_that_of_the_whole_file() {
+    for (rate, channels, seconds) in [(44_100, 2, 0.2), (48_000, 2, 42.0)] {
+        let clip = tone(440.0, -20.0, seconds, rate, channels);
+        let normalize = to_lufs(-16.0);
+        let change = level_change(measure(&clip).expect("found"), normalize).expect("change");
+        let file = encode_for_slot(&clip, SlotFormat::Ogg, normalize, change).expect("file");
+        let (read, _) = decode_bytes(file.bytes).expect("decode");
+        assert_eq!(
+            file.loudness,
+            measure(&read).expect("loudness"),
+            "{seconds}"
+        );
+    }
+}
+
+#[test]
+fn a_written_file_keeps_the_peak_limit() {
+    let clip = noise();
     let normalize = to_lufs(-5.0);
     let change = level_change(measure(&clip).expect("found"), normalize).expect("change");
     assert!(change.peak_limited);
