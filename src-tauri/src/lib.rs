@@ -5,6 +5,7 @@ mod font_maker_commands;
 #[cfg(desktop)]
 mod image_editor_commands;
 mod menu_maker_commands;
+mod showcase_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -1345,13 +1346,14 @@ pub fn run() {
             .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
-    // Menu Maker's and Font Maker's engines are desktop only; their commands answer so on a
-    // phone.
+    // Menu Maker's, Font Maker's and Showcase's engines are desktop only; their commands answer
+    // so on a phone.
     // ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md
     #[cfg(desktop)]
     {
         builder = builder.manage(crate::core::menu_maker::api::MenuMakerSession::default());
         builder = builder.manage(crate::core::font_maker::api::FontMakerSession::default());
+        builder = builder.manage(crate::core::showcase::api::ShowcaseSession::default());
     }
 
     builder
@@ -1509,7 +1511,12 @@ pub fn run() {
             menu_maker_commands::menu_maker_discover_geode,
             menu_maker_commands::menu_maker_credits_preview,
             menu_maker_commands::menu_maker_generate,
-            menu_maker_commands::menu_maker_cancel
+            menu_maker_commands::menu_maker_cancel,
+            showcase_commands::showcase_scan,
+            showcase_commands::showcase_preview,
+            showcase_commands::showcase_export,
+            showcase_commands::showcase_cancel,
+            showcase_commands::showcase_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
