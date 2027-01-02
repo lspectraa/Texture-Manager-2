@@ -87,4 +87,18 @@ test.describe("Font Maker screenshots", () => {
     await dialog(page, "font-maker-missing").locator('[data-missing="later"]').click();
     await shot(page, "14-font-not-installed-1440x900");
   });
+
+  test("the saved styles Font Maker shares with Mass FX, Icon FX and Menu Maker", async ({ page }) => {
+    // The styles are Menu Maker's commands, so its stand-in engine answers them.
+    await openFontMaker(page, { savedStyles: true });
+    await slotChip(page, "goldFont").locator("button").first().click();
+    await drawn(page);
+    await page.locator('[data-effects="styles"]').click();
+    const styles = dialog(page, "styles");
+    await styles.locator("[data-style]").first().waitFor();
+    await styles.getByPlaceholder("Style name").fill("Gold letters");
+    await page.keyboard.press("Enter");
+    await styles.locator("[data-style]", { hasText: "Gold letters" }).waitFor();
+    await shot(page, "15-saved-styles-1440x900");
+  });
 });
