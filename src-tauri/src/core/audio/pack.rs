@@ -12,7 +12,9 @@ use crate::core::audio::decode::{read_header, SoundFormat, SoundHeader};
 use crate::core::audio::slots::{slot_of_file_name, slot_of_stem, Slot, SlotFormat};
 use crate::core::errors::AppError;
 use crate::core::pack_tree::slash_path;
-use crate::core::safe_fs::{ensure_canonical_under_root, parse_user_absolute_path};
+#[cfg(not(target_os = "android"))]
+use crate::core::safe_fs::ensure_canonical_under_root;
+use crate::core::safe_fs::parse_user_absolute_path;
 
 const AUDIO_EXTENSIONS: [&str; 7] = ["mp3", "ogg", "wav", "flac", "m4a", "aac", "opus"];
 /// Any folder can be chosen, also one that holds a whole disk.
