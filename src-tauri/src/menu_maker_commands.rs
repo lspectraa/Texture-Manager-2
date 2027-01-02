@@ -5,7 +5,8 @@
 //!
 //! The engine is `core::menu_maker` and is desktop only (it draws SVG and text with resvg, and
 //! reads the Geometry Dash install). On a phone every command of this file exists and answers
-//! that Menu Maker is only in the desktop app, so the command list in `lib.rs` is one list.
+//! that Menu Maker is only in the desktop app, so the command list in `lib.rs` is one list. The
+//! exception is the saved styles (`styles`), which Mass FX and Icon FX use on a phone as well.
 //!
 //! Each command reads its arguments, finds the game files folder and calls one function of the
 //! engine. Nothing is decided here.
@@ -13,6 +14,84 @@
 /// What a command answers where there is no engine.
 #[cfg(not(desktop))]
 pub const DESKTOP_ONLY_MESSAGE: &str = "Menu Maker is only available in the desktop app.";
+
+/// The saved styles. Mass FX and Icon FX use them too, and those are on the phone, so these
+/// commands are the ones of this file that work on every platform.
+mod styles {
+    use crate::core::game_files::GameFilesState;
+    use crate::core::mass_fx::style::MassFxStyle;
+    use crate::core::menu_maker::styles::{
+        delete_style, export_style, import_style, list_styles, save_style, SavedStyle,
+    };
+    use crate::core::safe_fs::parse_user_absolute_path;
+    use crate::run_blocking;
+
+    type Answer<T> = Result<T, String>;
+
+    fn text<E: std::fmt::Display>(err: E) -> String {
+        err.to_string()
+    }
+
+    #[tauri::command]
+    pub async fn menu_maker_styles_list(
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<Vec<SavedStyle>> {
+        let root = game_files.snapshot().root;
+        run_blocking(move || Ok(list_styles(&root))).await
+    }
+
+    /// Saves a style in the library: a new one without `id`, or the one of that id again.
+    #[tauri::command]
+    pub async fn menu_maker_style_save(
+        id: Option<String>,
+        name: String,
+        style: MassFxStyle,
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<SavedStyle> {
+        let root = game_files.snapshot().root;
+        run_blocking(move || save_style(&root, id.as_deref(), &name, &style).map_err(text)).await
+    }
+
+    #[tauri::command]
+    pub async fn menu_maker_style_delete(
+        id: String,
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<()> {
+        let root = game_files.snapshot().root;
+        run_blocking(move || delete_style(&root, &id).map_err(text)).await
+    }
+
+    /// Writes a saved style to the JSON file at `path`.
+    #[tauri::command]
+    pub async fn menu_maker_style_export(
+        id: String,
+        path: String,
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<()> {
+        let root = game_files.snapshot().root;
+        run_blocking(move || {
+            let file = parse_user_absolute_path(&path).map_err(text)?;
+            export_style(&root, &id, &file).map_err(text)
+        })
+        .await
+    }
+
+    /// Reads a style from the JSON file at `path` and adds it to the library.
+    #[tauri::command]
+    pub async fn menu_maker_style_import(
+        path: String,
+        game_files: tauri::State<'_, GameFilesState>,
+    ) -> Answer<SavedStyle> {
+        let root = game_files.snapshot().root;
+        run_blocking(move || {
+            let file = parse_user_absolute_path(&path).map_err(text)?;
+            import_style(&root, &file).map_err(text)
+        })
+        .await
+    }
+}
+
+pub use styles::*;
 
 #[cfg(desktop)]
 mod desktop {
@@ -46,9 +125,6 @@ mod desktop {
     use crate::core::menu_maker::resolver::ResolvedButton;
     use crate::core::menu_maker::source::{
         describe_source, discover_source, source_dir, vanilla_dir, SourceInfo,
-    };
-    use crate::core::menu_maker::styles::{
-        delete_style, export_style, import_style, list_styles, save_style, SavedStyle,
     };
     use crate::core::menu_maker::symbols::{
         preset_symbols, preset_table, symbol_library, PresetSymbol, PresetSymbols, SymbolManifest,
@@ -335,64 +411,6 @@ mod desktop {
 
     // ---- Saved Menu FX styles ---------------------------------------------------------------
 
-    #[tauri::command]
-    pub async fn menu_maker_styles_list(
-        game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<Vec<SavedStyle>> {
-        let root = game_files.snapshot().root;
-        run_blocking(move || Ok(list_styles(&root))).await
-    }
-
-    /// Saves a style in the library: a new one without `id`, or the one of that id again.
-    #[tauri::command]
-    pub async fn menu_maker_style_save(
-        id: Option<String>,
-        name: String,
-        style: MassFxStyle,
-        game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<SavedStyle> {
-        let root = game_files.snapshot().root;
-        run_blocking(move || save_style(&root, id.as_deref(), &name, &style).map_err(text)).await
-    }
-
-    #[tauri::command]
-    pub async fn menu_maker_style_delete(
-        id: String,
-        game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<()> {
-        let root = game_files.snapshot().root;
-        run_blocking(move || delete_style(&root, &id).map_err(text)).await
-    }
-
-    /// Writes a saved style to the JSON file at `path`.
-    #[tauri::command]
-    pub async fn menu_maker_style_export(
-        id: String,
-        path: String,
-        game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<()> {
-        let root = game_files.snapshot().root;
-        run_blocking(move || {
-            let file = parse_user_absolute_path(&path).map_err(text)?;
-            export_style(&root, &id, &file).map_err(text)
-        })
-        .await
-    }
-
-    /// Reads a style from the JSON file at `path` and adds it to the library.
-    #[tauri::command]
-    pub async fn menu_maker_style_import(
-        path: String,
-        game_files: tauri::State<'_, GameFilesState>,
-    ) -> Answer<SavedStyle> {
-        let root = game_files.snapshot().root;
-        run_blocking(move || {
-            let file = parse_user_absolute_path(&path).map_err(text)?;
-            import_style(&root, &file).map_err(text)
-        })
-        .await
-    }
-
     /// What a layer has to hold to look like `style`: each effect of the style set, and each
     /// effect in `clear` that the style does not have set to none.
     #[tauri::command]
@@ -530,11 +548,6 @@ mod not_desktop {
         menu_maker_library_update,
         menu_maker_library_remove,
         menu_maker_library_preview,
-        menu_maker_styles_list,
-        menu_maker_style_save,
-        menu_maker_style_delete,
-        menu_maker_style_export,
-        menu_maker_style_import,
         menu_maker_style_to_stack,
         menu_maker_describe_source,
         menu_maker_discover_geode,
@@ -562,18 +575,10 @@ mod tests {
         names
     }
 
-    #[test]
-    fn the_phone_has_a_stand_in_for_every_command_and_the_app_registers_them_all() {
-        let source = THIS_FILE
-            .split_once("\nmod tests {")
-            .expect("the commands come before the tests")
-            .0;
-        let (desktop, phone) = source
-            .split_once("mod not_desktop {")
-            .expect("the phone's stand-ins");
-
-        let lines: Vec<&str> = desktop.lines().map(str::trim).collect();
-        let commands: Vec<&str> = lines
+    /// The names of the commands in a part of this file.
+    fn commands_in(source: &str) -> Vec<&str> {
+        let lines: Vec<&str> = source.lines().map(str::trim).collect();
+        lines
             .windows(2)
             .filter(|pair| pair[0] == "#[tauri::command]")
             .map(|pair| {
@@ -583,9 +588,36 @@ mod tests {
                     .unwrap_or_else(|| panic!("not a command: {}", pair[1]));
                 name.split('(').next().expect("a name")
             })
-            .collect();
-        assert!(commands.len() >= 30, "{commands:?}");
-        assert!(commands.iter().all(|name| name.starts_with("menu_maker_")));
+            .collect()
+    }
+
+    #[test]
+    fn the_phone_has_a_stand_in_for_every_command_and_the_app_registers_them_all() {
+        let source = THIS_FILE
+            .split_once("\nmod tests {")
+            .expect("the commands come before the tests")
+            .0;
+        let (real, phone) = source
+            .split_once("mod not_desktop {")
+            .expect("the phone's stand-ins");
+        let (everywhere, desktop) = real
+            .split_once("mod desktop {")
+            .expect("the commands of the desktop app");
+
+        let commands = commands_in(desktop);
+        assert!(commands.len() >= 28, "{commands:?}");
+        // Mass FX and Icon FX need these on a phone, so they are not stand-ins there.
+        let on_every_platform = commands_in(everywhere);
+        assert_eq!(
+            on_every_platform,
+            [
+                "menu_maker_styles_list",
+                "menu_maker_style_save",
+                "menu_maker_style_delete",
+                "menu_maker_style_export",
+                "menu_maker_style_import",
+            ]
+        );
 
         let listed = phone
             .split_once("desktop_only!(\n")
@@ -604,8 +636,13 @@ mod tests {
             .map(|name| name.trim_end_matches(','))
             .collect();
 
-        let commands = sorted(commands);
-        assert_eq!(sorted(stand_ins), commands, "the phone's stand-ins");
+        assert_eq!(
+            sorted(stand_ins),
+            sorted(commands.clone()),
+            "the phone's stand-ins"
+        );
+        let commands = sorted([commands, on_every_platform].concat());
+        assert!(commands.iter().all(|name| name.starts_with("menu_maker_")));
         assert_eq!(sorted(registered), commands, "the commands in lib.rs");
         // No name twice.
         assert!(commands.windows(2).all(|pair| pair[0] != pair[1]));

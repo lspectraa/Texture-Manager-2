@@ -1,9 +1,12 @@
-//! The saved Menu FX styles.
+//! The saved styles of Menu FX, Mass FX and Icon FX.
 //!
 //! A style is a named set of effects: what the layer style editor holds. It is kept in the app's
-//! data, `{game files}/menu-maker/styles/<id>.json`, so every menu can use it, and it can be
-//! written to a JSON file anywhere and read back from one, to share it or move it to another
-//! computer.
+//! data, `{game files}/menu-maker/styles/<id>.json`, so every menu and both FX tools can use it,
+//! and it can be written to a JSON file anywhere and read back from one, to share it or move it
+//! to another computer.
+//!
+//! The phone build has this file without the rest of Menu Maker (`phone.rs`), because Mass FX and
+//! Icon FX are on the phone.
 //!
 //! Putting a style on a layer copies it ([`super::menu_fx::FxStack::of_style`]): a menu holds its
 //! own effects and does not change when the saved style is edited or deleted later.
@@ -19,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::now_rfc3339;
-use super::project::{is_project_id, new_id, write_whole, MENU_MAKER_DIR};
+use super::store::{is_project_id, new_id, write_whole, MENU_MAKER_DIR};
 use crate::core::errors::AppError;
 use crate::core::mass_fx::style::{normalize_options, MassFxOptions, MassFxStyle};
 
@@ -332,6 +335,66 @@ mod tests {
         assert!(load_style(dir.path(), &saved.id).is_err());
         assert!(delete_style(dir.path(), &saved.id).is_err());
         assert_eq!(list_styles(dir.path()).len(), 1);
+    }
+
+    /// A file as Menu Maker wrote it before Mass FX and Icon FX used the library. Those read and
+    /// write the same files, so this one has to stay readable, with what it says.
+    #[test]
+    fn a_style_saved_by_menu_maker_is_read_and_replaced_as_it_is() {
+        let dir = TempDir::new("styles-menu-maker");
+        fs::create_dir_all(styles_dir(dir.path())).unwrap();
+        let path = styles_dir(dir.path()).join("gold-bevel-0a1b2c3d.json");
+        let file = json!({
+            "format": "tm2-menu-fx-style",
+            "schema": 1,
+            "id": "gold-bevel-0a1b2c3d",
+            "name": "Gold bevel",
+            "style": {
+                "blending": { "fillOpacity": 80 },
+                "globalLight": { "angle": 120, "altitude": 45 },
+                "effects": [
+                    { "type": "bevelEmboss", "enabled": true, "size": 180 },
+                    { "type": "dropShadow", "enabled": false, "distance": 900 }
+                ]
+            },
+            "createdAt": "2026-12-31T19:04:00Z",
+            "updatedAt": "2026-12-31T19:04:00Z",
+            "note": "a key of a later version"
+        });
+        fs::write(&path, file.to_string()).unwrap();
+
+        let listed = list_styles(dir.path());
+        assert_eq!(listed.len(), 1);
+        let gold = &listed[0];
+        assert_eq!(gold.name, "Gold bevel");
+        assert_eq!(gold.style.blending.fill_opacity, 80);
+        assert_eq!(gold.style.global_light.angle, 120);
+        // Values over the limit of Icon FX, and an effect that is off, are kept as they are.
+        assert!(
+            matches!(&gold.style.effects[..], [Effect::BevelEmboss(bevel), Effect::DropShadow(shadow)]
+                if bevel.size == 180 && shadow.distance == 900 && !shadow.enabled),
+            "{:?}",
+            gold.style.effects
+        );
+        // Listing writes nothing.
+        assert_eq!(fs::read_to_string(&path).unwrap(), file.to_string());
+
+        let replaced = save_style(dir.path(), Some(&gold.id), "Gold bevel", &glow_and_stroke())
+            .expect("replaced");
+        assert_eq!(replaced.id, gold.id);
+        assert_eq!(replaced.created_at, "2026-12-31T19:04:00Z");
+        assert_eq!(replaced.extra["note"], "a key of a later version");
+        assert_eq!(list_styles(dir.path()), [replaced]);
+    }
+
+    #[test]
+    fn two_styles_can_have_one_name() {
+        let dir = TempDir::new("styles-one-name");
+        let first = save_style(dir.path(), None, "Neon", &glow_and_stroke()).expect("saved");
+        let second = save_style(dir.path(), None, "Neon", &MassFxStyle::default()).expect("saved");
+        assert_ne!(first.id, second.id);
+        assert_eq!(list_styles(dir.path()).len(), 2);
+        assert_eq!(load_style(dir.path(), &first.id).expect("loaded"), first);
     }
 
     #[test]

@@ -17,9 +17,12 @@ Menu Maker draws symbols and labels with resvg, reads the fonts installed on the
 
 We chose option 2. `core::menu_maker` is `#[cfg(desktop)]`, and resvg is a dependency of desktop targets only, so the Android build does not carry it. Every `menu_maker_*` command exists on every platform: on a phone each one answers `Menu Maker is only available in the desktop app.`, so `generate_handler!` in `lib.rs` stays one list. The TypeScript wrappers pass that message on as the `error` of their answer (`{ ok: false, unavailable: false, error }`); `unavailable` is true only outside the app, where there is nothing to ask.
 
+Since tm2-029 the saved styles are the exception. Mass FX and Icon FX use the same library and are on Android, and the store needs none of the three things above. So `styles.rs` and the small `store.rs` are built there as well (`core/menu_maker/phone.rs` stands in for `mod.rs`), and the five commands that list, save, delete, export and import styles are real on every platform.
+
 ## Code anchors
 
 - `src-tauri/src/core/mod.rs` (`pub mod menu_maker`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
+- `src-tauri/src/core/menu_maker/phone.rs` (file header) — `ADR-004: the engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src-tauri/src/menu_maker_commands.rs` (`not_desktop`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src-tauri/src/lib.rs` (`MenuMakerSession`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
 - `src-tauri/Cargo.toml` (`resvg`) — `ADR-004: Menu Maker's engine is built for desktop only. See docs/adrs/004-menu-maker-desktop-only-engine.md`
@@ -33,4 +36,4 @@ We chose option 2. `core::menu_maker` is `#[cfg(desktop)]`, and resvg is a depen
 
 - Good: the Android app does not grow by resvg and its text stack, and a phone build cannot reach half an engine.
 - Bad / follow-up: the Android target cannot be compiled on every development machine (it needs the NDK), so the phone path is easy to break unseen. The panel hides Menu Maker on Android as ADR 001 does for its two tools: `menuMaker` is in `DESKTOP_ONLY_TOOLS`, and the About page leaves the symbol sets out there.
-- What the next agent should not redo: do not add a `menu_maker_*` command without its entry in the `desktop_only!` list of `menu_maker_commands.rs`; the Android build fails to find the command otherwise.
+- What the next agent should not redo: do not let `styles.rs` or `store.rs` use another file of `menu_maker`, because the phone build has only these two. Do not add a desktop-only `menu_maker_*` command without its entry in the `desktop_only!` list of `menu_maker_commands.rs`; the Android build fails to find the command otherwise.

@@ -6,6 +6,8 @@ import {
   isMenuMakerNone,
   menuFxSlot,
   parseMenuFxSlot,
+  savedStylesNamed,
+  type MenuFxSavedStyle,
 } from "./menuMaker";
 
 describe("Menu FX slots", () => {
@@ -66,5 +68,17 @@ describe("settings", () => {
         effects: { stroke: MENU_MAKER_NONE, dropShadow: MENU_MAKER_NONE },
       }),
     ).toBe(3);
+  });
+});
+
+describe("saved styles of one name", () => {
+  const named = (id: string, name: string): MenuFxSavedStyle =>
+    ({ id, name }) as MenuFxSavedStyle;
+
+  it("are found whatever their capitals and the spaces around them", () => {
+    const styles = [named("a", "Gold Bevel"), named("b", "gold bevel"), named("c", "Gold"), named("d", "\u00c9clat")];
+    expect(savedStylesNamed(styles, "  GOLD bevel ").map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(savedStylesNamed(styles, "E\u0301clat").map(({ id }) => id)).toEqual(["d"]);
+    expect(savedStylesNamed(styles, "Bevel")).toEqual([]);
   });
 });

@@ -747,6 +747,27 @@ export function defaultIconFxOptions(): MassFxOptions {
   return fitIconFxOptions(defaultMassFxOptions());
 }
 
+/**
+ * `options` with a saved style in place of theirs, as `tool` can use it. The style is a copy, so
+ * the saved one never changes. What is not part of a style (which sprites get it, pixel art,
+ * the scale of the sheets) stays as it is.
+ */
+export function massFxOptionsWithStyle(
+  options: MassFxOptions,
+  style: MassFxStyle,
+  tool: FxTool,
+): MassFxOptions {
+  const next = sanitizeMassFxOptions({ ...options, style });
+  return tool === "iconFx" ? fitIconFxOptions(next) : next;
+}
+
+/** Whether `tool` can use every value of the style as it is, and lowers none to its limits. */
+export function massFxStyleFits(style: MassFxStyle, tool: FxTool): boolean {
+  const styleIn = (of: FxTool): string =>
+    JSON.stringify(massFxOptionsWithStyle(defaultMassFxOptions(), style, of).style);
+  return styleIn(tool) === styleIn("massFx");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Undo and redo
 
@@ -761,7 +782,8 @@ export type MassFxHistory = {
 };
 
 export type MassFxHistoryAction =
-  | { type: "set"; options: MassFxOptions; key?: string }
+  /** `chosen`: the user picked this style as a whole, so it is used even if it was there already. */
+  | { type: "set"; options: MassFxOptions; key?: string; chosen?: boolean }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "reset" }

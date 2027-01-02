@@ -35,7 +35,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   removeEffect: "Ausgewählten Effekt löschen",
   moveUp: "Ausgewählten Effekt nach oben verschieben",
   moveDown: "Ausgewählten Effekt nach unten verschieben",
-  toolbarAria: "Stilverlauf",
+  toolbarAria: "Stilaktionen",
   undo: "Rückgängig",
   undoHint: "Letzte Änderung rückgängig machen",
   undoShortcut: "Ctrl+Z",
@@ -45,6 +45,20 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyle: "Stil zurücksetzen",
   resetStyleHint:
     "Entfernt alle Effekte und stellt die Standard-Füllmethode wieder her. „Rückgängig“ bringt den Stil zurück.",
+  savedStyles: {
+    openHint: "Speichere diesen Stil unter einem Namen oder wende einen gespeicherten an.",
+    subtitle: "Mass FX, Icon FX und Menu Maker teilen sich diese Stile.",
+    subtitlePhone: "Mass FX und Icon FX teilen sich diese Stile.",
+    saveLabel: "Diesen Stil speichern als",
+    saveHint:
+      "Speichert die Effekte, die Fülloptionen und das globale Licht. Beim Anwenden eines Stils bleiben alle anderen Einstellungen, wie sie sind.",
+    saveEmpty: "Schalte einen Effekt ein, um einen Stil zu speichern.",
+    empty: "Noch keine gespeicherten Stile.",
+    apply: "Anwenden",
+    lowered:
+      "Icon FX erlaubt bis zu {{max}} px, größere Werte werden daher auf dem Icon verringert. Der gespeicherte Stil ändert sich nicht.",
+    appOnly: "Gespeicherte Stile brauchen die Desktop- oder Android-App.",
+  },
   resetToDefault: "Auf Standard zurücksetzen",
   statEffects: "Aktive Effekte",
   packOptions: "Pack-Optionen",

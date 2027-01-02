@@ -508,6 +508,9 @@ const menuMaker: AppLocaleResources["tools"]["menuMaker"] = {
     export: "Xuất “{{name}}”",
     delete: "Xóa “{{name}}”",
     deleteConfirm: "Xóa",
+    sameName: "Đã có một kiểu tên là “{{name}}”.",
+    replace: "Thay thế",
+    keepBoth: "Giữ cả hai",
   },
   groups: {
     newTitle: "Gộp nhóm các nút đã chọn",

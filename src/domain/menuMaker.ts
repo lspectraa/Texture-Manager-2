@@ -365,6 +365,15 @@ export interface MenuFxSavedStyle {
   updatedAt: string;
 }
 
+/** The saved styles called `name`. Capitals and spaces around a name make no other name of it. */
+export function savedStylesNamed(
+  styles: readonly MenuFxSavedStyle[],
+  name: string,
+): MenuFxSavedStyle[] {
+  const plain = (text: string): string => text.trim().normalize("NFC").toLowerCase();
+  return styles.filter((style) => plain(style.name) === plain(name));
+}
+
 /** Everything one layer says. Every field is optional: a layer says only what was set in it. */
 export interface MenuMakerLayerSettings {
   mode?: MenuMakerSetting<MenuMakerButtonMode>;

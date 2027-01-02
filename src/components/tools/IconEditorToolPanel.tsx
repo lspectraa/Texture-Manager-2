@@ -1739,7 +1739,7 @@ export function IconEditorToolPanel() {
             const isChange = JSON.stringify(options) !== JSON.stringify(action.options);
             return setIconEditorIconFx(
               history,
-              { options: action.options, on: isChange || on },
+              { options: action.options, on: isChange || action.chosen === true || on },
               action.key,
             );
           });
