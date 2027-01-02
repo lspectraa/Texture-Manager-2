@@ -34,6 +34,9 @@ export const ParticleEditorToolPanel = lazyPanel(() =>
 export const SettingsToolPanel = lazyPanel(() =>
   import("./SettingsToolPanel").then((module) => module.SettingsToolPanel),
 );
+export const ShowcaseToolPanel = lazyPanel(() =>
+  import("./ShowcaseToolPanel").then((module) => module.ShowcaseToolPanel),
+);
 export const TexturePackInstallerToolPanel = lazyPanel(() =>
   import("./TexturePackInstallerToolPanel").then((module) => module.TexturePackInstallerToolPanel),
 );
@@ -50,6 +53,7 @@ const LAZY_PANELS = [
   MassFxToolPanel,
   MenuMakerToolPanel,
   FontMakerToolPanel,
+  ShowcaseToolPanel,
 ];
 
 /** Wait after the first screen before the panels are read, so they do not compete with it. */

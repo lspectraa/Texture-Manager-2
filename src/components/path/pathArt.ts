@@ -519,6 +519,7 @@ export const PATH_TOOL_ICON_MARKUP: Record<AppToolId, string> = {
   randomizer: `<path d="M4 7h5l3 3 3-3h5M4 17h5l3-3 3 3h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 5l3 2-3 2M16 15l3 2-3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>`,
   massFx: `<rect x="4" y="4" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h9.5A2.5 2.5 0 0 0 20 17.5V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".7"/><path d="M7.5 11V8.5A1 1 0 0 1 8.5 7.5H11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>`,
   convertToNewVersion: `<path d="M5 7h8v4H5zM11 13h8v4h-8z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 9h5l-1.5-2M15 9l-1.5 2" stroke="currentColor" stroke-width="1.5" fill="none"/>`,
+  showcase: `<rect x="3.5" y="4" width="17" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.8 7.6h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M6.8 11h3v3h-3zM10.9 11h3v3h-3zM15 11h2.2v3H15z" fill="currentColor" opacity=".85"/><path d="M6.8 17h10.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>`,
   texturePackInstaller: `<path d="M5 9.5 L12 6 L19 9.5 V17 L12 20.5 L5 17 Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 6v14.5M5 9.5l7 3.5 7-3.5" stroke="currentColor" stroke-width="1.6"/>`,
 };
 

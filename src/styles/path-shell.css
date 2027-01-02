@@ -665,7 +665,8 @@
 
 .tm-chamber-wrap.design .tm-tcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tm-chamber-wrap.sheets .tm-tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.tm-chamber-wrap.packs .tm-tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Three in a row: the card has room for two rows, and there are more than four pack tools. */
+.tm-chamber-wrap.packs .tm-tcards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .tm-tcard {
   display: flex;

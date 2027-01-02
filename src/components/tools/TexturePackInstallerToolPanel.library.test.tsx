@@ -344,6 +344,7 @@ describe("Library menu", () => {
     "Randomizer",
     "Mass FX",
     "Converter",
+    "Showcase",
   ];
   const card = (): HTMLElement =>
     document.querySelector<HTMLElement>(".tm-pack-library-card-main")!;
@@ -428,7 +429,7 @@ describe("Library menu", () => {
       });
       expect(menuLabels()).toEqual([
         "Send to tool",
-        ...TOOLS.filter((tool) => tool !== "Upscaler" && tool !== "Converter"),
+        ...TOOLS.filter((tool) => !["Upscaler", "Converter", "Showcase"].includes(tool)),
       ]);
       await act(async () => {
         buttons("Mass FX").pop()?.click();

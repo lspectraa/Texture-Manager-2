@@ -24,11 +24,12 @@ describe("tools that the library can send a pack to", () => {
     expect(packToolsFor(false)).toBe(PACK_TOOLS);
     expect(onPhone).not.toContain("upscaler");
     expect(onPhone).not.toContain("convertToNewVersion");
-    expect(onPhone).toHaveLength(PACK_TOOLS.length - 2);
+    expect(onPhone).not.toContain("showcase");
+    expect(onPhone).toHaveLength(PACK_TOOLS.length - 3);
     expect(onPhone.some(isToolUnavailableOnMobile)).toBe(false);
   });
 
-  it("have every backup choice of the settings, and only Split has none", () => {
+  it("have every backup choice of the settings, and none where no pack is changed", () => {
     for (const backup of PACK_BACKUP_TOOLS) {
       expect(PACK_TOOLS.filter((tool) => tool.backup === backup)).toEqual([
         { id: packToolOfBackup(backup), backup },
@@ -36,6 +37,7 @@ describe("tools that the library can send a pack to", () => {
     }
     expect(PACK_TOOLS.filter(({ backup }) => backup === null).map(({ id }) => id)).toEqual([
       "splitter",
+      "showcase",
     ]);
   });
 });
