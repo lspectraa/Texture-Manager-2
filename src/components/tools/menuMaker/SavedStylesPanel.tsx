@@ -12,6 +12,7 @@ import {
   saveMenuFxStyle,
   type MenuMakerAnswer,
 } from "../../../services/tauriMenuMaker";
+import { invokeErrorMessage } from "../../../utils/invokeErrorMessage";
 import { ToolTextField } from "../layout";
 
 /** The longest name the engine takes (`MAX_NAME_CHARS` in `styles.rs`). */
@@ -92,8 +93,14 @@ export function SavedStylesPanel({
 
   const run = async (work: () => void | Promise<void>): Promise<void> => {
     setBusy(true);
-    await work();
-    setBusy(false);
+    try {
+      await work();
+    } catch (problem) {
+      // A file dialog that could not be opened. The engine's refusals are answers, not errors.
+      done({ ok: false, unavailable: false, error: invokeErrorMessage(problem, String(problem)) });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const write = async (replaced?: MenuFxSavedStyle): Promise<void> => {

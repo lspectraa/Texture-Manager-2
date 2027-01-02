@@ -405,6 +405,15 @@ describe("saved styles in Mass FX", () => {
     expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Style “Gold bevel” was exported.");
   });
 
+  it("says so when a file dialog cannot be opened, and can be used again", async () => {
+    await show(<MassFxSession />);
+    await openStyles();
+    mocks.open.mockRejectedValue("no file dialog on this computer");
+    await click(button("Import…"));
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("no file dialog on this computer");
+    expect(button("Apply", row("Gold bevel")).disabled).toBe(false);
+  });
+
   it("works on the phone without the files and without naming Menu Maker", async () => {
     window.history.replaceState(null, "", "/?shell=mobile");
     await show(<MassFxSession />);
