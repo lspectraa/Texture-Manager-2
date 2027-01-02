@@ -284,7 +284,7 @@ test("the message about a saved picture goes when the picture changes", async ({
   await expect(page.getByText("Saved ocean.jpg")).toHaveCount(0);
 });
 
-for (const language of ["en", "de", "fr", "ja", "ko", "ru", "zh"]) {
+for (const language of ["en", "de", "es", "fr", "ja", "ko", "pt", "ru", "vi", "zh"]) {
   test(`the names of the contents break between words only (${language})`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 640 });
     await openApp(page, { language });

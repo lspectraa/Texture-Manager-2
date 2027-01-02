@@ -45,6 +45,7 @@ e2e/*
 !e2e/saved-styles.spec.ts
 !e2e/context-menus.spec.ts
 !e2e/showcase.spec.ts
+!e2e/home.spec.ts
 # So are Font Maker's.
 !e2e/fontMaker.ts
 !e2e/font-maker.spec.ts
