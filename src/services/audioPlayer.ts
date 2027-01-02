@@ -61,8 +61,8 @@ export class AudioPlayer {
       timer: 0,
     };
     this.playing = playing;
-    // Some webviews open it paused, also after a click.
-    void playing.context.resume();
+    // Some webviews open it paused, also after a click. It fails when it is closed before it runs.
+    playing.context.resume().catch(() => undefined);
     this.feed(playing).catch((error: unknown) => this.finish(playing, error));
   }
 

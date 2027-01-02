@@ -19,9 +19,12 @@ class FakeContext {
     this.sampleRate = options?.sampleRate ?? 48_000;
     FakeContext.opened.push(this);
   }
-  resume = async (): Promise<void> => undefined;
+  private refuse = (_: Error): void => undefined;
+  /** As in a browser that is not ready yet: it fails when the context is closed first. */
+  resume = (): Promise<void> => new Promise((_, reject) => (this.refuse = reject));
   close = async (): Promise<void> => {
     this.closed = true;
+    this.refuse(new Error("the context is closed"));
   };
   createBuffer(channels: number, frames: number) {
     const data = Array.from({ length: channels }, () => new Float32Array(frames));
