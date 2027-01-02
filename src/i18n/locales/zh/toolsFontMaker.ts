@@ -126,6 +126,7 @@ const fontMaker: AppLocaleResources["tools"]["fontMaker"] = {
     title: "效果",
     on: "{{slot}} · 已开启 {{count}} 个",
     hint: "数值以 UHD 像素为单位。HD 使用一半，SD 使用四分之一。",
+    stylesSubtitle: "用于 {{slot}} 的效果。Mass FX、Icon FX 和 Menu Maker 共用这些样式。",
   },
   status: {
     session_one: "会话中有 {{count}} 个字体",

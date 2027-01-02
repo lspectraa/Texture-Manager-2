@@ -126,6 +126,7 @@ const fontMaker: AppLocaleResources["tools"]["fontMaker"] = {
     title: "エフェクト",
     on: "{{slot}} · {{count}} 個オン",
     hint: "値は UHD のピクセル数です。HD はその半分、SD は 4 分の 1 になります。",
+    stylesSubtitle: "{{slot}} のエフェクト用です。これらのスタイルは Mass FX、Icon FX、Menu Maker と共通です。",
   },
   status: {
     session_one: "セッションのフォント {{count}} 個",

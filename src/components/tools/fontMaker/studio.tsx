@@ -50,6 +50,8 @@ export type FontMakerDialog =
   | { type: "fonts" }
   /** A font of the opened config is not installed: what to draw the slot with instead. */
   | { type: "missing"; slot: string }
+  /** The saved styles Mass FX, Icon FX and Menu Maker share, for the effects of the font being edited. */
+  | { type: "styles" }
   | null;
 
 export type FontMakerOpenOutcome = "opened" | "cancelled" | { error: string };

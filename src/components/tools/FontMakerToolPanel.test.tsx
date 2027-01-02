@@ -8,7 +8,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FONT_MAKER_MOCK_FULL_FOLDER, createFontMakerMock } from "../../dev/fontMakerMock";
 import type { FontMakerConfig, FontMakerEntry, FontMakerGenerateRequest } from "../../domain/fontMaker";
-import { MASS_FX_EFFECT_ORDER } from "../../domain/massFx";
+import {
+  MASS_FX_EFFECT_ORDER,
+  defaultMassFxEffect,
+  defaultMassFxOptions,
+  type MassFxEffect,
+  type MassFxStyle,
+} from "../../domain/massFx";
+import type { MenuFxSavedStyle } from "../../domain/menuMaker";
 import { useFontMakerLeaveGuard, type FontMakerLeaveGuard } from "../../hooks/useFontMakerLeaveGuard";
 import { useFontMakerSession, type FontMakerSession } from "../../hooks/useFontMakerSession";
 import { initAppI18n } from "../../i18n";
@@ -19,7 +26,8 @@ import { FontMakerConfigPill, FontMakerLeavePrompt } from "./fontMaker/AppParts"
  * The screen runs here as it does in the desktop app: through the real command wrappers, with
  * Tauri's `invoke` answered by the stand-in engine of `src/dev/fontMakerMock` (the engine's
  * slots, presets and refusals, and a made-up list of installed fonts). Every command and its
- * arguments are kept in `engine.calls`.
+ * arguments are kept in `engine.calls`. The saved styles are the library every tool reads, so
+ * their commands (`menu_maker_style…`) are answered from `engine.styles`.
  */
 type Call = { command: string; args: Record<string, unknown> | undefined };
 
@@ -35,6 +43,8 @@ const engine = vi.hoisted(() => ({
   folder: "/home/you/Packs/My fonts" as string | null,
   /** What the file dialog answers. */
   file: null as string | null,
+  /** The library of saved styles on disk, which Mass FX, Icon FX and Menu Maker read too. */
+  styles: [] as unknown[],
 }));
 
 vi.mock("@tauri-apps/api/core", async (original) => ({
@@ -46,6 +56,22 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
     }
     if (command.startsWith("font_maker_") && engine.invoke) {
       return engine.invoke(command, args);
+    }
+    if (command === "menu_maker_styles_list") {
+      return structuredClone(engine.styles);
+    }
+    if (command === "menu_maker_style_save") {
+      const saved = {
+        format: "tm2-menu-fx-style",
+        schema: 1,
+        id: (args?.id as string | null | undefined) ?? `saved-${engine.styles.length + 1}`,
+        name: args?.name,
+        style: structuredClone(args?.style),
+        createdAt: "2027-01-01T20:00:00Z",
+        updatedAt: "2027-01-01T20:00:00Z",
+      };
+      engine.styles = [...engine.styles.filter((style) => (style as { id: string }).id !== saved.id), saved];
+      return structuredClone(saved);
     }
     return null;
   },
@@ -264,6 +290,7 @@ beforeEach(async () => {
   engine.opened.length = 0;
   engine.folder = "/home/you/Packs/My fonts";
   engine.file = standIn.pickConfigFile();
+  engine.styles = [];
 });
 
 afterEach(() => {
@@ -862,5 +889,123 @@ describe("Font Maker: a font that is not installed", () => {
     await click(one('[data-missing="use"]', window));
     expect(font("bigFont").font.family).toBe("Titan One");
     expect(font("bigFont").size).toBe(120);
+  });
+});
+
+// ---- Saved styles -------------------------------------------------------------------------------
+
+describe("Font Maker: the saved styles it shares with Mass FX, Icon FX and Menu Maker", () => {
+  const styleOf = (...effects: MassFxEffect[]): MassFxStyle => ({ ...defaultMassFxOptions().style, effects });
+  /** A file of the library, as any of the tools writes it. */
+  const saved = (id: string, name: string, style: MassFxStyle): MenuFxSavedStyle => ({
+    format: "tm2-menu-fx-style",
+    schema: 1,
+    id,
+    name,
+    style,
+    createdAt: "2026-12-31T19:04:00Z",
+    updatedAt: "2026-12-31T19:04:00Z",
+  });
+  const kinds = (slot: string): string[] => font(slot).style.effects.map((effect) => effect.type);
+  const undo = (): HTMLButtonElement => button("Undo", screen());
+
+  async function openStyles(): Promise<HTMLElement> {
+    await click(one('[data-effects="styles"]'));
+    await until("the list of saved styles", () => hasDialog("styles") && callsOf("menu_maker_styles_list").length > 0);
+    return dialog("styles");
+  }
+
+  it("applies a style another tool saved to the font being edited, to no other, as one undo step", async () => {
+    // What Mass FX would have saved: two effects, one of them switched off.
+    const glow: MassFxEffect = { ...defaultMassFxEffect("outerGlow"), size: 14, opacity: 60 };
+    const shade: MassFxEffect = { ...defaultMassFxEffect("innerShadow"), enabled: false };
+    engine.styles = [saved("style-glow", "Soft glow", styleOf(glow, shade))];
+
+    await render();
+    await pickFont("goldFont");
+    await drawn("goldFont", "sample");
+    const before = structuredClone(config());
+    expect(kinds("goldFont")).toEqual(["stroke", "gradientOverlay", "dropShadow"]);
+
+    const window = await openStyles();
+    expect(text(window)).toContain("For the effects of goldFont. Mass FX, Icon FX and Menu Maker share these styles.");
+    await until("the style of the library", () => window.querySelector('[data-style="style-glow"]') !== null);
+    const row = one('[data-style="style-glow"]', window);
+    expect(text(row)).toContain("Soft glow");
+    // Nothing of a saved style is lowered here: a font takes what Mass FX takes.
+    expect(row.querySelector(".is-warning")).toBeNull();
+    await click(button("Apply", row));
+
+    await until("the window closing", () => !hasDialog("styles"));
+    // The font has the style as it was saved, effect for effect.
+    expect(font("goldFont").style.effects).toEqual([glow, shade]);
+    expect(text(one("[data-effects-on]"))).toBe("goldFont · 1 on");
+    // What is not an effect stays the font's own.
+    const { style: _was, ...ownBefore } = before.fonts[1];
+    const { style: _is, ...ownNow } = font("goldFont");
+    expect(ownNow).toEqual(ownBefore);
+    // The other fonts of the session are as they were.
+    expect(font("bigFont")).toEqual(before.fonts[0]);
+    expect(font("chatFont")).toEqual(before.fonts[2]);
+    expect(chip("goldFont").querySelector(".tm-fm-dot")).not.toBeNull();
+    expect(chip("bigFont").querySelector(".tm-fm-dot")).toBeNull();
+
+    // The engine draws the font with it.
+    await until("the preview with the style", () => {
+      const sent = last(callsOf("font_maker_preview").filter((call) => call.args?.place === "stage"))?.args
+        ?.request as { font: FontMakerEntry } | undefined;
+      return sent?.font.slot === "goldFont" && sent.font.style.effects[0]?.type === "outerGlow";
+    });
+
+    // One step back and the font has the effects it had.
+    await click(undo());
+    expect(config()).toEqual(before);
+    // The saved style is a copy on both sides: the library was only read.
+    expect(callsOf("menu_maker_style_save")).toEqual([]);
+    expect(engine.styles).toHaveLength(1);
+  });
+
+  it("saves the effects of a font to the one library, where the other tools find them", async () => {
+    await render();
+    const before = structuredClone(config());
+    const steps = session.history.past.length;
+
+    const window = await openStyles();
+    await until("an empty library", () => text(window).includes("No saved styles yet."));
+    await type(one<HTMLInputElement>('input[placeholder="Style name"]', window), "Big title look");
+    await click(button("Save Style", window));
+    await until("the style in the list", () => all("[data-style]", window).length === 1);
+
+    // The library's own command, with the font's effects as they are: no copy of Font Maker's.
+    const call = lastCall("menu_maker_style_save");
+    expect(call.args?.name).toBe("Big title look");
+    expect(call.args?.style).toEqual(font("bigFont").style);
+    expect(callsOf("menu_maker_style_save")).toHaveLength(1);
+    expect(engine.calls.some(({ command }) => command.startsWith("font_maker_style"))).toBe(false);
+    expect((engine.styles[0] as MenuFxSavedStyle).style).toEqual(before.fonts[0].style);
+    expect(text(one("[data-style]", window))).toContain("Stroke, Drop Shadow");
+
+    // Saving a style changes nothing of the session.
+    expect(config()).toEqual(before);
+    expect(session.history.past.length).toBe(steps);
+    expect(screen().getAttribute("data-save-state")).toBe("new");
+  });
+
+  it("has nothing to save for a font without effects, and still offers the styles that are there", async () => {
+    engine.styles = [saved("style-line", "Thin line", styleOf({ ...defaultMassFxEffect("stroke"), size: 2 }))];
+    await render();
+    await pickFont("chatFont");
+    expect(kinds("chatFont")).toEqual([]);
+
+    const window = await openStyles();
+    await until("the style of the library", () => window.querySelector('[data-style="style-line"]') !== null);
+    await type(one<HTMLInputElement>('input[placeholder="Style name"]', window), "Nothing");
+    expect(button("Save Style", window).disabled).toBe(true);
+    expect(text(window)).toContain("Switch on an effect to save a style.");
+
+    await click(button("Apply", one('[data-style="style-line"]', window)));
+    await until("the window closing", () => !hasDialog("styles"));
+    expect(kinds("chatFont")).toEqual(["stroke"]);
+    expect(font("chatFont").style.effects[0]).toMatchObject({ type: "stroke", size: 2, enabled: true });
   });
 });

@@ -135,6 +135,7 @@ const fontMaker: WithPluralForms<AppLocaleResources["tools"]["fontMaker"], "few"
     title: "Эффекты",
     on: "{{slot}} · включено: {{count}}",
     hint: "Значения заданы в пикселях UHD. Для HD берётся половина, для SD — четверть.",
+    stylesSubtitle: "Для эффектов {{slot}}. Эти стили общие с Mass FX, Icon FX и Menu Maker.",
   },
   status: {
     session_one: "{{count}} шрифт в сессии",

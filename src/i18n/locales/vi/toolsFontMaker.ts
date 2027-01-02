@@ -126,6 +126,7 @@ const fontMaker: AppLocaleResources["tools"]["fontMaker"] = {
     title: "Hiệu ứng",
     on: "{{slot}} · {{count}} đang bật",
     hint: "Giá trị tính theo pixel UHD. HD dùng một nửa, SD dùng một phần tư.",
+    stylesSubtitle: "Dành cho hiệu ứng của {{slot}}. Mass FX, Icon FX và Menu Maker dùng chung các kiểu này.",
   },
   status: {
     session_one: "{{count}} phông chữ trong phiên",

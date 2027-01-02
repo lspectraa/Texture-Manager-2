@@ -47,7 +47,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     "Entfernt alle Effekte und stellt die Standard-Füllmethode wieder her. „Rückgängig“ bringt den Stil zurück.",
   savedStyles: {
     openHint: "Speichere diesen Stil unter einem Namen oder wende einen gespeicherten an.",
-    subtitle: "Mass FX, Icon FX und Menu Maker teilen sich diese Stile.",
+    subtitle: "Mass FX, Icon FX, Menu Maker und Font Maker teilen sich diese Stile.",
     subtitlePhone: "Mass FX und Icon FX teilen sich diese Stile.",
     saveLabel: "Diesen Stil speichern als",
     saveHint:

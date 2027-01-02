@@ -45,7 +45,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyleHint: "Gỡ mọi hiệu ứng và quay về hòa trộn mặc định. Hoàn tác sẽ khôi phục kiểu.",
   savedStyles: {
     openHint: "Lưu kiểu này với một tên, hoặc áp dụng kiểu bạn đã lưu.",
-    subtitle: "Mass FX, Icon FX và Menu Maker dùng chung các kiểu này.",
+    subtitle: "Mass FX, Icon FX, Menu Maker và Font Maker dùng chung các kiểu này.",
     subtitlePhone: "Mass FX và Icon FX dùng chung các kiểu này.",
     saveLabel: "Lưu kiểu này với tên",
     saveHint:

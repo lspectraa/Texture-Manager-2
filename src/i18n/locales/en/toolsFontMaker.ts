@@ -125,6 +125,7 @@ const fontMaker = {
     title: "Effects",
     on: "{{slot}} · {{count}} on",
     hint: "The values are in UHD pixels. HD gets half of them and SD a quarter.",
+    stylesSubtitle: "For the effects of {{slot}}. Mass FX, Icon FX and Menu Maker share these styles.",
   },
   status: {
     session_one: "{{count}} font in session",

@@ -334,6 +334,48 @@ mod tests {
         assert_ne!(other.id, session.id, "two sessions never share an id");
     }
 
+    /// Font Maker keeps no styles of its own: the effects of a font are saved to the library
+    /// Mass FX, Icon FX and Menu Maker read (`menu_maker::styles`), and a style of that library
+    /// becomes the effects of a font. Both ways the style has to arrive as it was.
+    #[test]
+    fn the_effects_of_a_font_are_a_style_of_the_shared_library_and_back() {
+        use crate::core::mass_fx::style::EffectKind;
+        use crate::core::menu_maker::styles::{list_styles, save_style};
+        use crate::core::menu_maker::test_support::TempDir;
+
+        let dir = TempDir::new("font-maker-styles");
+        // From a font to the library: no value of a preset's effects is changed on the way.
+        for preset in presets() {
+            let saved = save_style(dir.path(), None, preset.id, &preset.style).expect("saved");
+            assert_eq!(saved.style, preset.style, "{}", preset.id);
+        }
+        // What another tool may have saved: every kind of effect there is.
+        let every_kind = MassFxStyle {
+            effects: EffectKind::ALL.map(Effect::with_defaults).to_vec(),
+            ..MassFxStyle::default()
+        };
+        save_style(dir.path(), None, "Every effect", &every_kind).expect("saved");
+        let library = list_styles(dir.path());
+        assert_eq!(library.len(), presets().len() + 1);
+
+        // From the library to a font: the config takes the style as it is, and keeps the rest
+        // of the font.
+        let own = starting_entry(CHAT_FONT, FontChoice::new("Some Font", 400, false));
+        for saved in library {
+            let mut entry = own.clone();
+            entry.style = saved.style.clone();
+            let config = FontConfig::new(vec![entry])
+                .tidied()
+                .unwrap_or_else(|why| panic!("{}: {why:?}", saved.name));
+            let text = config.to_json().expect("written");
+            let back = FontConfig::from_json(&text).expect("read");
+            assert_eq!(back.fonts[0].style, saved.style, "{}", saved.name);
+            let mut rest = back.fonts[0].clone();
+            rest.style = own.style.clone();
+            assert_eq!(rest, own, "{}", saved.name);
+        }
+    }
+
     #[test]
     fn a_preset_holds_nothing_of_the_game() {
         // Numbers and colors only: no font name, no file, no picture.

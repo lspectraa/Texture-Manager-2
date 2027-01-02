@@ -131,6 +131,69 @@ test.describe("Font Maker", () => {
     await expect(configPill(page)).toContainText("Not saved yet");
   });
 
+  test("the saved styles are the ones Mass FX shows: one applied here, one saved here and used there", async ({
+    page,
+  }) => {
+    await openFontMaker(page, { savedStyles: true });
+    const picture = (): Promise<string> => drawingOf(page);
+    const bigBefore = await picture();
+    const effectsOn = effectsPane(page).locator("[data-effects-on]");
+    const styles = dialog(page, "styles");
+    const open = effectsPane(page).getByRole("button", { name: "Saved Styles…" });
+
+    await pickFont(page, "goldFont");
+    await drawn(page);
+    const goldBefore = await picture();
+    await expect(effectsOn).toHaveText("goldFont · 3 on");
+
+    // The effects of the gold font go to the library the other tools read.
+    await open.click();
+    await expect(styles).toContainText("For the effects of goldFont.");
+    await expect(styles.locator("[data-style]")).toHaveCount(3);
+    await styles.getByPlaceholder("Style name").fill("Gold letters");
+    await page.keyboard.press("Enter");
+    await expect(styles.locator("[data-style]")).toHaveCount(4);
+    await expect(styles.locator("[data-style]", { hasText: "Gold letters" })).toContainText("Stroke");
+    // Saving a style is no change to the fonts.
+    await expect(configPill(page)).toContainText("Not saved yet");
+
+    // A style that came with the library, on the font being edited and on no other.
+    await styles.locator('[data-style="style-gold"]').getByRole("button", { name: "Apply" }).click();
+    await expect(styles).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect(effectsOn).toHaveText("goldFont · 3 on");
+    await expect(fxRow(page, "bevelEmboss").locator('input[type="checkbox"]')).toBeChecked();
+    await expect(fxRow(page, "dropShadow").locator('input[type="checkbox"]')).not.toBeChecked();
+    await expect.poll(picture).not.toBe(goldBefore);
+    await expect(sizeField(page)).toHaveValue("96");
+    await expect(slotChip(page, "goldFont").locator(".tm-fm-dot")).toHaveCount(1);
+    await expect(slotChip(page, "bigFont").locator(".tm-fm-dot")).toHaveCount(0);
+    await pickFont(page, "bigFont");
+    await expect(effectsOn).toHaveText("bigFont · 2 on");
+    await expect.poll(picture).toBe(bigBefore);
+
+    // One step back and the gold font has its own effects again.
+    await page.keyboard.press("Control+z");
+    await pickFont(page, "goldFont");
+    await expect(fxRow(page, "bevelEmboss").locator('input[type="checkbox"]')).not.toBeChecked();
+    await expect(fxRow(page, "dropShadow").locator('input[type="checkbox"]')).toBeChecked();
+    await expect.poll(picture).toBe(goldBefore);
+    await expect(configPill(page)).toContainText("Not saved yet");
+
+    // Mass FX lists the style that was saved here, and takes it.
+    await toolButton(page, "massFx").click();
+    const editor = page.locator(".tm-fx-style");
+    const gradient = editor.getByRole("checkbox", { name: "Switch Gradient Overlay on or off" });
+    await expect(gradient).not.toBeChecked();
+    await editor.getByRole("button", { name: "Saved Styles…" }).click();
+    await expect(styles).toContainText("Mass FX, Icon FX, Menu Maker and Font Maker share these styles.");
+    await styles.locator("[data-style]", { hasText: "Gold letters" }).getByRole("button", { name: "Apply" }).click();
+    await expect(styles).toHaveCount(0);
+    await expect(gradient).toBeChecked();
+    await expect(editor.getByRole("checkbox", { name: "Switch Stroke on or off" })).toBeChecked();
+    await expect(editor.getByRole("checkbox", { name: "Switch Drop Shadow on or off" })).toBeChecked();
+  });
+
   test("a run writes the three fonts at the three qualities, and a level font only once it is added", async ({
     page,
   }) => {

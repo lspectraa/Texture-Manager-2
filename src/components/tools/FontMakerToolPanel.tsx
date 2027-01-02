@@ -8,6 +8,7 @@ import { AddSlotDialog, MissingFontDialog, OpenConfigDialog, SaveConfigDialog } 
 import { EffectsPane } from "./fontMaker/EffectsPane";
 import { FontPane } from "./fontMaker/FontPane";
 import { FontPickerDialog } from "./fontMaker/FontPickerDialog";
+import { FontStylesDialog } from "./fontMaker/FontStylesDialog";
 import { GenerateDialog } from "./fontMaker/GenerateDialog";
 import { StagePane } from "./fontMaker/StagePane";
 import { FontMakerProvider, useFontMakerStudio, type FontMakerStudio } from "./fontMaker/studio";
@@ -69,6 +70,8 @@ function Dialogs({ studio }: { studio: FontMakerStudio }) {
     case "missing":
       // Another font to ask about is another window.
       return <MissingFontDialog key={dialog.slot} slot={dialog.slot} />;
+    case "styles":
+      return <FontStylesDialog />;
     default:
       return null;
   }

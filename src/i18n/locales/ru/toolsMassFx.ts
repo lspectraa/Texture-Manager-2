@@ -46,7 +46,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyleHint: "Удалить все эффекты и вернуть наложение по умолчанию. Отмена вернёт стиль.",
   savedStyles: {
     openHint: "Сохраните этот стиль под именем или примените сохранённый.",
-    subtitle: "Эти стили общие для Mass FX, Icon FX и Menu Maker.",
+    subtitle: "Эти стили общие для Mass FX, Icon FX, Menu Maker и Font Maker.",
     subtitlePhone: "Эти стили общие для Mass FX и Icon FX.",
     saveLabel: "Сохранить этот стиль как",
     saveHint:

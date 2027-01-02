@@ -258,7 +258,7 @@ SD and HD are drawn from the same shapes as UHD and not scaled down from its pag
 
 ### 2.4 Starter presets
 
-`presets.rs`. Numbers only: no font and no picture of the game. A preset sets size, letter color, line height and effects, and leaves the chosen font alone.
+`presets.rs`. Numbers only: no font and no picture of the game. A preset sets size, letter color, line height and effects, and leaves the chosen font alone. That is why the presets are not saved styles: a saved style is effects only, belongs to the user and can be deleted (4.4). The effects of a preset become one with Save Style.
 
 | Preset | Slot | Size | Line | Effects |
 |---|---|---|---|---|
@@ -321,7 +321,7 @@ A session is saved as one JSON file that ends in `.tm2font` (`CONFIG_EXTENSION` 
 }
 ```
 
-- `style` is a Mass FX style as Mass FX and Menu FX store it.
+- `style` is a Mass FX style as Mass FX and Menu FX store it. A saved style that is applied is copied into it; the config names no style of the library, so it opens on a computer that has none of them.
 - **Opening** (`store.rs`, `config.rs`): a file over 4 MiB, a file that is not this format, a `schema` above the app's, a slot that is not a font of the game, a slot twice, or a value out of range is refused with a sentence that says which. Weights are brought into 100 to 900, the effects through Mass FX's own check, and the fonts into the game's order.
 - **A font that is not installed** opens all the same. The screen asks for a replacement for each such font, and nothing is generated while one is missing (4.4).
 - **Saving** writes the whole file or nothing. A file that is already there is replaced only when the request says so (`replace`): saving the open config replaces its own file, Save As under a name that exists asks first. A config is never saved into the game.
@@ -340,7 +340,7 @@ One screen, no steps, after the locked design "F2 Preview Stage".
 - **Toolbar**: New, Open…, Save, Save As…, undo and redo, and Generate Fonts… at the right.
 - **Left pane, Font** (`FontPane.tsx`), three sections. *Font*: the installed font (a window with a search field and every family set in the sample text), the style (the weights and slants the family has), the size at UHD with the SD and HD sizes beside it, and the game font it becomes with its number of characters. *Starter presets*: each drawn by the engine in the chosen font. *Letters*: color, letter spacing, line height, baseline shift and extra characters; the characters the font lacks are listed here, with a note on the font's license.
 - **Middle, the stage** (`StagePane.tsx`): the session strip with one chip per font (a level font's chip has a remove button) and "Add font slot…", the tabs **Sample** and **Atlas**, the quality switch UHD / HD / SD, and the picture. Sample has the text field under it. Atlas shows the page with its file name and size.
-- **Right pane, Effects** (`EffectsPane.tsx`): the effects of the font being edited. The rows and editors are those of Mass FX (`EffectEditor`, `BlendingEditor`), so the effects are the existing set and nothing else.
+- **Right pane, Effects** (`EffectsPane.tsx`): the effects of the font being edited. The rows and editors are those of Mass FX (`EffectEditor`, `BlendingEditor`), so the effects are the existing set and nothing else. **Saved Styles…** at its top opens the library Mass FX, Icon FX and Menu Maker share (4.4).
 - **Under the picture and the panes**: the Atlas view has the page's number, the character and kerning counts, the line height, and the page's file name and size. The status line says how many fonts the session has and which is being edited.
 
 ### 4.2 State
@@ -369,19 +369,22 @@ Dedicated invokes ([[003-batch-vs-dedicated-invokes]]), one wrapper each in `tau
 
 On Android every command answers that the tool is desktop only, and the tool is not in the navigation.
 
+The saved styles are not among these. They are Menu Maker's commands (`menu_maker_styles_list`, `_style_save`, `_style_delete`, `_style_export`, `_style_import`) through `tauriMenuMaker.ts`, the same ones Mass FX and Icon FX call; Font Maker has no command and no file of its own for a style.
+
 ### 4.4 Windows and guards
 
 - **Open** lists the recent configs (with a button that takes one out of the list) and has Choose File….
 - **Save As** has a name and a folder, and asks before it replaces a file.
 - **Add font slot** lists the level fonts that are not in the session yet.
 - **A font that is not installed**: after Open, each such font is named with a replacement to choose. Only the font changes; size, preset, effects and sample text stay as saved. Until it has one the font's chip is marked and its stage says why with a Replace… button. The Generate window then names each such font and its Generate button stays off: a run writes every font of the session or none.
+- **Saved Styles** (`FontStylesDialog.tsx`) is the window of Mass FX and Icon FX (`massFx/SavedStylesDialog.tsx`, with the list `menuMaker/SavedStylesPanel.tsx`) over the one library in `{game-files}/menu-maker/styles` ([[architecture]]). Save Style saves the effects of the font being edited; it is off while that font has none. Apply copies a style into that font and into no other, as one undo step; font, size, letter color, spacing and sample text stay. Nothing of a style is lowered: a font takes what Mass FX takes. Export, import and delete work as in the other tools. `SavedStylesDialog` takes an optional `subtitle` and `accent` for this, and is as before without them.
 - **Generate** lists the files before it writes, offers "A new folder" or "A folder I choose", shows progress with Cancel, and ends with the files, the pages' sizes, missing characters and Open Folder.
 - **Unsaved changes** (`useFontMakerLeaveGuard.ts`): New, Open, closing the window and an update that restarts the app ask first: Cancel, Don't Save, Save, in Menu Maker's window and with its way of holding the step back until the answer. The question says which fonts have changes; Save on a session that never had a file opens Save As. Closing the window asks Menu Maker's question first when both tools have unsaved work (`useMenuMakerLeaveGuard` takes the other tool's guard as an optional third argument; without it it behaves as before).
 - **Texts of the engine**: `messages.ts` gives an engine refusal its translated text by its sentence (`FONT_MAKER_ERROR_KEYS`); `messages.test.ts` checks each sentence against the Rust source.
 
 ### 4.5 In a browser
 
-There is no engine in a browser and the screen says so. A development build opened with `?fontMakerMock` reads a stand-in engine (`src/dev/fontMakerMock/`, through `src/services/fontMakerDevMock.ts`): a few families drawn with the browser's own fonts, the same slots, presets and limits, pages and samples drawn on a canvas. Its pictures are a sketch, not the engine's. It is not in a production build and is never asked for inside the app; `fontMakerDevMock.test.ts` holds both. The Playwright specs `e2e/font-maker.spec.ts` and `e2e/font-maker.screenshots.spec.ts` use it ([[run-test-lint]]).
+There is no engine in a browser and the screen says so. A development build opened with `?fontMakerMock` reads a stand-in engine (`src/dev/fontMakerMock/`, through `src/services/fontMakerDevMock.ts`): a few families drawn with the browser's own fonts, the same slots, presets and limits, pages and samples drawn on a canvas. Its pictures are a sketch, not the engine's. It is not in a production build and is never asked for inside the app; `fontMakerDevMock.test.ts` holds both. The saved styles are answered by Menu Maker's stand-in, so a browser has them only when the page is opened with `?menuMakerMock` as well; without it the window says they need the app. The Playwright specs `e2e/font-maker.spec.ts` and `e2e/font-maker.screenshots.spec.ts` use it ([[run-test-lint]]).
 
 ### 4.6 Tests that read outside the repository
 

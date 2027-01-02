@@ -126,6 +126,7 @@ const fontMaker: AppLocaleResources["tools"]["fontMaker"] = {
     title: "효과",
     on: "{{slot}} · {{count}}개 켜짐",
     hint: "값은 UHD 픽셀 기준입니다. HD는 절반, SD는 4분의 1을 사용합니다.",
+    stylesSubtitle: "{{slot}}의 효과에 사용합니다. Mass FX, Icon FX, Menu Maker와 이 스타일을 함께 사용합니다.",
   },
   status: {
     session_one: "세션의 글꼴 {{count}}개",

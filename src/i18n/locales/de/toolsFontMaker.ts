@@ -126,6 +126,7 @@ const fontMaker: AppLocaleResources["tools"]["fontMaker"] = {
     title: "Effekte",
     on: "{{slot}} · {{count}} an",
     hint: "Die Werte sind in UHD-Pixeln. HD erhält die Hälfte davon und SD ein Viertel.",
+    stylesSubtitle: "Für die Effekte von {{slot}}. Mass FX, Icon FX und Menu Maker teilen sich diese Stile.",
   },
   status: {
     session_one: "{{count}} Schrift in der Sitzung",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Library, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { countFontMakerEffects } from "../../../domain/fontMaker";
 import {
@@ -36,7 +36,8 @@ const isOpen = (page: Page, row: MassFxEffectRow): boolean =>
 /**
  * The right pane: the layer effects of the font being edited. They are the effects of Mass FX and
  * Menu Maker, with the same pages; a tick switches one on, its name opens its settings under its
- * row. A font has one stack of its own: there is nothing to inherit it from.
+ * row. A font has one stack of its own: there is nothing to inherit it from. "Saved Styles…" opens
+ * the library those tools share (`FontStylesDialog`).
  */
 export function EffectsPane() {
   const { t } = useTranslation("tools");
@@ -193,6 +194,20 @@ export function EffectsPane() {
       <FxToolContext.Provider value="massFx">
         {/* A drag or a run of typing is one undo step; letting go or leaving the field ends it. */}
         <div className="tm-fm-pane-body" onPointerUp={studio.settle} onBlur={studio.settle}>
+          {/* The styles saved by name: the library Mass FX, Icon FX and Menu Maker share. */}
+          <div className="tm-fm-fx-tools">
+            <button
+              type="button"
+              className={small}
+              data-effects="styles"
+              aria-haspopup="dialog"
+              onClick={() => studio.openDialog({ type: "styles" })}
+              title={t("massFx.savedStyles.openHint")}
+            >
+              <Library size={13} strokeWidth={2} aria-hidden />
+              {t("menuMaker.menuFx.styles")}
+            </button>
+          </div>
           {withoutPattern.length > 0 ? (
             <p className="tm-fx-missing-pattern" role="status">
               {t("massFx.customPatterns.missing", { effects: withoutPattern.map(effectName).join(", ") })}

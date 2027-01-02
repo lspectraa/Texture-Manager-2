@@ -12,11 +12,16 @@ import { expect, type Locator, type Page } from "@playwright/test";
 type OpenOptions = {
   /** The language to choose in the welcome steps, by the name it has there ("Deutsch"). */
   language?: string;
+  /**
+   * Switches on Menu Maker's stand-in engine too. The saved styles are its commands, for every
+   * tool that shows them, so a browser has a library of styles only with it.
+   */
+  savedStyles?: boolean;
 };
 
 /** Opens the app with the stand-in engine and passes the welcome steps. Ends on the home screen. */
-export async function openApp(page: Page, { language }: OpenOptions = {}): Promise<void> {
-  await page.goto("/?fontMakerMock=1");
+export async function openApp(page: Page, { language, savedStyles }: OpenOptions = {}): Promise<void> {
+  await page.goto(savedStyles ? "/?fontMakerMock=1&menuMakerMock=1" : "/?fontMakerMock=1");
   // A browser keeps no settings, so the welcome steps show on every load.
   const dock = toolButton(page, "fontMaker");
   if (language) {

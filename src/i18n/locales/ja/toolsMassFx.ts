@@ -44,7 +44,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyleHint: "すべての効果を削除して初期設定の描画に戻します。「元に戻す」でスタイルを復元できます。",
   savedStyles: {
     openHint: "このスタイルに名前を付けて保存するか、保存したスタイルを適用します。",
-    subtitle: "これらのスタイルは Mass FX、Icon FX、Menu Maker で共通です。",
+    subtitle: "これらのスタイルは Mass FX、Icon FX、Menu Maker、Font Maker で共通です。",
     subtitlePhone: "これらのスタイルは Mass FX と Icon FX で共通です。",
     saveLabel: "このスタイルを名前を付けて保存",
     saveHint: "効果、レイヤー効果の描画設定、包括光源を保存します。スタイルを適用しても、ほかの設定は変わりません。",
