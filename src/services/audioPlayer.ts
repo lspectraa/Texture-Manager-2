@@ -47,6 +47,9 @@ function openContext(rate: number): AudioContext {
   }
 }
 
+/** A part without a sample has nothing to repeat. */
+const repeats = ({ loop, start, end }: AudioPlayRequest): boolean => loop && end > start;
+
 export class AudioPlayer {
   private playing: Playing | null = null;
 
@@ -93,7 +96,8 @@ export class AudioPlayer {
     if (at < request.end) {
       return at;
     }
-    return request.loop ? request.start + ((at - request.start) % (request.end - request.start)) : request.end;
+    const length = request.end - request.start;
+    return repeats(request) ? request.start + ((at - request.start) % length) : request.end;
   }
 
   private finish(playing: Playing, error?: unknown): void {
@@ -132,7 +136,7 @@ export class AudioPlayer {
           return;
         }
         buffer = toBuffer(context, samples, request);
-        if (request.loop && length <= 2 * piece) {
+        if (repeats(request) && length <= 2 * piece) {
           kept.set(at, buffer);
         }
       }
@@ -141,7 +145,7 @@ export class AudioPlayer {
       source.buffer = buffer;
       source.connect(context.destination);
       playing.sources.add(source);
-      const last = end >= request.end && !request.loop;
+      const last = end >= request.end && !repeats(request);
       source.onended = () => {
         playing.sources.delete(source);
         if (last) {

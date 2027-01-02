@@ -160,6 +160,22 @@ describe("the changes of a sound", () => {
     expect(audioSound(undone, "shop")?.recipe.normalize.targetLufs).toBe(-14);
   });
 
+  it("takes no step for the levels it has already, and keeps what was undone", () => {
+    const normalize = (targetLufs: number): AudioAction => ({
+      type: "normalize",
+      slot: "shop",
+      // In another order than in the recipe.
+      normalize: { enabled: true, peakLimit: DEFAULT_AUDIO_LEVELS.peakLimit, targetLufs },
+    });
+    const state = run(assign("shop"), normalize(-16));
+    expect(audioReducer(state, normalize(-16))).toBe(state);
+    expect(audioWork(audioReducer(state, normalize(-18)), "shop").past).toHaveLength(3);
+
+    const undone = audioReducer(state, { type: "undo", slot: "shop" });
+    expect(audioReducer(undone, normalize(-14))).toBe(undone);
+    expect(audioWork(undone, "shop").future).toHaveLength(1);
+  });
+
   it("can be reverted, which can be undone", () => {
     const state = run(assign("shop"), cut("menuLoop"), { type: "remove", slot: "explode_11" }, { type: "revertAll" });
     expect(changedAudioSlots(state)).toEqual([]);
@@ -180,6 +196,8 @@ describe("the batch", () => {
       expect(audioSound(state, slot)?.recipe.normalize).toEqual({ ...levels, enabled: true });
     }
     expect(audioSound(state, "shop")?.recipe.edits).toHaveLength(1);
+    // Once more changes nothing, so no sound gets a step to undo.
+    expect(audioReducer(state, { type: "normalizeMany", slots, enabled: true })).toBe(state);
     const off = audioReducer(state, { type: "normalizeMany", slots, enabled: false });
     // The sound of the pack is as it was. The one with the wrong name would still be renamed.
     expect(changedAudioSlots(off).map((slot) => slot.id)).toEqual(["shop", "explode_11"]);
