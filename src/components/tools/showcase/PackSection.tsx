@@ -76,7 +76,7 @@ export function PackSection({
           <AppSelect
             portal
             aria-label={t("showcase.pack.library")}
-            menuClassName="tm-sc-packs"
+            menuClassName="tm-sc-menu tm-sc-packs"
             value={inLibrary ? packDir : ""}
             options={
               inLibrary ? options : [{ value: "", label: t("showcase.pack.choose"), disabled: true }, ...options]

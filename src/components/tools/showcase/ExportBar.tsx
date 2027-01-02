@@ -98,6 +98,7 @@ export function ExportBar({ sizes, options, packName }: ExportBarProps) {
           <AppSelect
             portal
             aria-label={t("showcase.export.size")}
+            menuClassName="tm-sc-menu"
             value={size ? String(size.scale) : ""}
             disabled={!size}
             options={

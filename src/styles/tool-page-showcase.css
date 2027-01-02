@@ -75,6 +75,10 @@
   grid-row: 2;
 }
 
+/* Both lists open at the root of the page, outside the shell that sets the font. */
+[data-shell] .tm-sc-menu .tm-app-select-option {
+  font-family: var(--f-ui);
+}
 /* The list of packs has its authors, which are too light on the chosen row. */
 [data-shell] .tm-sc-packs .tm-app-select-option.is-selected .tm-app-select-description {
   color: var(--ink);
