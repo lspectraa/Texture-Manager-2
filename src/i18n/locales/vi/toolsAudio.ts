@@ -113,6 +113,7 @@ const audio = {
     revert: "Hoàn tác mọi thay đổi",
     caseDiffers: "Pack có “{{found}}”, nhưng trò chơi cần “{{file}}”. Điện thoại và Linux có thể không tìm thấy tệp.",
     formatDiffers: "Bên trong tệp này là {{found}}, không đúng với “{{file}}”. Trò chơi có thể không phát được.",
+    conflict: "“{{file}}” đã thay đổi trong pack sau khi bạn sửa ở đây, nên không thể ghi thay đổi của bạn. Hãy bỏ thay đổi đó để tiếp tục với nội dung hiện có của pack.",
   },
   sides: {
     aria: "Phiên bản được hiển thị và phát",
@@ -231,7 +232,7 @@ const audio = {
     alreadyWriting: "Công cụ Âm thanh đang ghi vào một pack.",
     cancelled: "Đã hủy. Pack không thay đổi.",
     unusable: "Không dùng được “{{file}}”: {{reason}}.",
-    changedSince: "“{{file}}” đã thay đổi trong pack sau khi được liệt kê ở đây. Hãy đọc lại pack.",
+    changedSince: "“{{file}}” đã thay đổi trong pack sau khi được liệt kê ở đây. Chưa có gì được ghi.",
     linkedFile: "“{{file}}” là liên kết đến tệp khác. Hãy gỡ nó khỏi pack trước.",
   },
 } as const;

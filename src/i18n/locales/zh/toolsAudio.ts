@@ -113,6 +113,7 @@ const audio = {
     revert: "撤销所有更改",
     caseDiffers: "纹理包中是“{{found}}”，但游戏查找的是“{{file}}”。手机和 Linux 可能找不到它。",
     formatDiffers: "此文件的内容是 {{found}}，与“{{file}}”应有的格式不符。游戏可能无法播放。",
+    conflict: "在此处更改“{{file}}”之后，纹理包中的该文件又发生了变化，因此无法写入此处的更改。放弃更改后，可继续使用纹理包中的当前内容。",
   },
   sides: {
     aria: "显示和播放哪个版本",
@@ -231,7 +232,7 @@ const audio = {
     alreadyWriting: "音频工具正在写入纹理包。",
     cancelled: "已取消。纹理包没有改变。",
     unusable: "“{{file}}”无法使用：{{reason}}。",
-    changedSince: "“{{file}}”在此处列出后已在纹理包中更改。请重新读取纹理包。",
+    changedSince: "“{{file}}”在此处列出后已在纹理包中更改。没有写入任何内容。",
     linkedFile: "“{{file}}”是指向其他文件的链接。请先将它从纹理包中移除。",
   },
 } as const;

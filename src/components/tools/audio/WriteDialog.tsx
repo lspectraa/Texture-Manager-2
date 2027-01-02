@@ -3,6 +3,7 @@ import { Square, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   audioChangeKind,
+  audioConflict,
   audioReplacement,
   audioSlot,
   audioWork,
@@ -18,6 +19,7 @@ import { cancelAudioWrite, writeAudio } from "../../../services/tauriAudio";
 import { basenameForDisplay } from "../../../utils/pathDisplay";
 import { MenuMakerDialog } from "../menuMaker/MenuMakerDialog";
 import { ToolPackBackupField } from "../ToolPackBackupField";
+import { ChangeConflict } from "./ChangeConflict";
 import { audioErrorText } from "./messages";
 import { useAudioSlotName } from "./SoundList";
 
@@ -25,6 +27,8 @@ type WriteDialogProps = {
   session: AudioSession;
   /** Resolves once the backup choice is saved: the engine reads it from the settings file. */
   settingsSaved: () => Promise<void>;
+  /** Nothing was written. The pack may not be what the list says, so it is read again. */
+  onFailed: () => void;
   onClose: () => void;
 };
 
@@ -34,7 +38,7 @@ type Run =
   | { state: "done"; report: AudioWriteReport };
 
 /** What will change in the pack, then the writing, then what was written. */
-export function WriteDialog({ session, settingsSaved, onClose }: WriteDialogProps) {
+export function WriteDialog({ session, settingsSaved, onFailed, onClose }: WriteDialogProps) {
   const { t } = useTranslation(["tools", "errors"]);
   const nameOf = useAudioSlotName();
   const [run, setRun] = useState<Run>({ state: "review", error: null });
@@ -52,6 +56,7 @@ export function WriteDialog({ session, settingsSaved, onClose }: WriteDialogProp
       dispatch({ type: "written", pack: report.pack });
     } catch (error) {
       setRun({ state: "review", error });
+      onFailed();
     }
   };
   const cancel = (): void => {
@@ -98,7 +103,13 @@ export function WriteDialog({ session, settingsSaved, onClose }: WriteDialogProp
             <button type="button" className="tm-btn tm-btn-ghost" onClick={onClose}>
               {t("tools:menuMaker.common.cancel")}
             </button>
-            <button type="button" className="tm-btn tm-btn-primary" data-audio-write="start" onClick={() => void start()}>
+            <button
+              type="button"
+              className="tm-btn tm-btn-primary"
+              data-audio-write="start"
+              disabled={slots.length === 0 || slots.some((slot) => audioConflict(state, slot.id))}
+              onClick={() => void start()}
+            >
               <Upload size={14} strokeWidth={2} aria-hidden />
               {t("tools:audio.write.start", { count: slots.length })}
             </button>
@@ -134,15 +145,17 @@ export function WriteDialog({ session, settingsSaved, onClose }: WriteDialogProp
               return (
                 <li key={slot.id} data-audio-change={slot.id} data-audio-kind={kind}>
                   <span className={`tm-au-tag is-${kind}`}>{t(`tools:audio.states.${kind}`)}</span>
-                  <b>{kind === "removed" ? audioReplacement(state, slot.id)?.name : slot.file}</b>
+                  <b>{(kind === "removed" && audioReplacement(state, slot.id)?.name) || slot.file}</b>
                   <span>{nameOf(slot)}</span>
                   <span className="tm-fld-hint">
                     {describe(slot)}
                   </span>
+                  <ChangeConflict slot={slot} session={session} />
                 </li>
               );
             })}
           </ul>
+          {slots.length === 0 ? <p className="tm-mm-empty">{t("tools:audio.list.empty.changed")}</p> : null}
           <ToolPackBackupField outputDir={state.packDir} />
         </div>
       ) : null}

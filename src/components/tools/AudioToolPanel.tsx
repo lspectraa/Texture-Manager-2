@@ -116,6 +116,7 @@ export function AudioToolPanel({ session, pickFolder, settingsSaved }: AudioTool
     return () => window.clearTimeout(timer);
   }, [folder, packDir, openFolder]);
 
+  const readAgain = (): void => setScans((count) => count + 1);
   const select = (slot: string | null): void => {
     dispatch({ type: "select", slot });
     if (isMobileShell()) {
@@ -238,7 +239,7 @@ export function AudioToolPanel({ session, pickFolder, settingsSaved }: AudioTool
               dropSlot={dropSlot}
               onSelect={select}
               onUse={assign}
-              onReload={() => setScans((count) => count + 1)}
+              onReload={readAgain}
             />
             {selected ? (
               <SoundEditor
@@ -288,7 +289,14 @@ export function AudioToolPanel({ session, pickFolder, settingsSaved }: AudioTool
           <p>{t(isTauriRuntime() ? "tools:audio.pack.empty" : "errors:runtime.folderPickerUnavailable")}</p>
         </div>
       ) : null}
-      {writing ? <WriteDialog session={session} settingsSaved={settingsSaved} onClose={() => setWriting(false)} /> : null}
+      {writing ? (
+        <WriteDialog
+          session={session}
+          settingsSaved={settingsSaved}
+          onFailed={readAgain}
+          onClose={() => setWriting(false)}
+        />
+      ) : null}
     </div>
   );
 }

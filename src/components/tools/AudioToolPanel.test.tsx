@@ -213,13 +213,14 @@ const drag = async (from: number, to: number): Promise<void> => {
   });
 };
 
-function Screen() {
+/** The app, which keeps the session while another tool is on screen. */
+function Screen({ elsewhere = false }: { elsewhere?: boolean }) {
   session = useAudioSession();
   return (
     <ToolPackBackupContext.Provider
       value={{ tool: "audio", settings: DEFAULT_APP_SETTINGS_VIEW, disabled: false, onChange: () => undefined }}
     >
-      <AudioToolPanel session={session} pickFolder={pickFolder} settingsSaved={settingsSaved} />
+      {elsewhere ? null : <AudioToolPanel session={session} pickFolder={pickFolder} settingsSaved={settingsSaved} />}
       <AudioLeavePrompt session={session} />
     </ToolPackBackupContext.Provider>
   );
@@ -507,7 +508,6 @@ describe("the editor", () => {
     expect(callsTo("audio_waveform")).toContainEqual(expect.objectContaining({ start: 220_500, end: 330_750 }));
   });
 
-  it("does not edit the original", async () => {
   it("asks for nothing that a phone with 32 bits cannot count", async () => {
     await open("menuLoop");
     await settle(20);
@@ -528,6 +528,7 @@ describe("the editor", () => {
     expect(callsTo("audio_waveform")[0]).toMatchObject({ start: 0, end: null });
   });
 
+  it("does not edit the original", async () => {
     await open("menuLoop");
     await click(button("Original"));
     await drag(0.2, 0.4);
@@ -628,6 +629,96 @@ describe("writing into the pack", () => {
     await key("z", { ctrlKey: true });
     await drop({ type: "drop", x: 1, y: 1, paths: ["/m/explode_11.wav"] });
     expect(session.changes).toBe(1);
+  });
+});
+
+describe("a file that another program changes", () => {
+  /** The pack is as another program left it, with its own menu music. */
+  const changeOutside = (): void => {
+    pack = {
+      ...pack,
+      replacements: pack.replacements.map((file) => (file.slot === "menuLoop" ? { ...file, modifiedMs: 6 } : file)),
+    };
+  };
+  const readAgain = async (): Promise<void> => {
+    await click(button("Read the pack folder again"));
+    await settle();
+  };
+  const conflict = '[data-audio-conflict="menuLoop"]';
+  const seen = (): (number | undefined)[] =>
+    callsTo("audio_write").map((args) => (args.request as AudioWriteRequest).changes[0].seen?.modifiedMs);
+
+  it("is not overwritten by a change that was made before, which can be dropped", async () => {
+    await open("menuLoop");
+    await click(button("Fade in"));
+    await measured();
+    expect(document.querySelector(conflict)).toBeNull();
+    changeOutside();
+    await readAgain();
+    expect(text(one(conflict))).toContain("“menuLoop.mp3” changed in the pack after you changed it here");
+    expect(row("menuLoop").querySelector("svg")?.getAttribute("aria-label")).toContain("“menuLoop.mp3”");
+
+    await settle(80);
+    const pictures = callsTo("audio_waveform").length;
+    await click(button("Drop changes", conflict));
+    await measured();
+    expect(document.querySelector(conflict)).toBeNull();
+    expect(session.changes).toBe(0);
+    // The editor shows the new file, and a new change is one for that file.
+    await until("the picture of the new file", () => callsTo("audio_waveform").length > pictures);
+    await click(button("Fade out"));
+    await measured();
+    await click(one('[data-audio-write="open"]'));
+    engine.commands.audio_write = () => ({ backedUp: false, pack, sounds: [] });
+    await click(one('[data-audio-write="start"]'));
+    await settle();
+    expect(seen()).toEqual([6]);
+  });
+
+  it("shows the new file also where nothing was changed here", async () => {
+    await open("menuLoop");
+    await settle(80);
+    const pictures = callsTo("audio_waveform").length;
+    await readAgain();
+    await settle(80);
+    expect(callsTo("audio_waveform")).toHaveLength(pictures);
+    changeOutside();
+    await readAgain();
+    await measured();
+    await until("the picture of the new file", () => callsTo("audio_waveform").length > pictures);
+    expect(document.querySelector(conflict)).toBeNull();
+  });
+
+  it("is found when the tool opens again", async () => {
+    await open("menuLoop");
+    await click(button("Fade in"));
+    await act(async () => root.render(<Screen elsewhere />));
+    changeOutside();
+    await act(async () => root.render(<Screen />));
+    await until("the conflict", () => document.querySelector(conflict));
+    expect(session.changes).toBe(1);
+  });
+
+  it("is dropped in the write window when the engine finds it there", async () => {
+    await choose("shop", "/music/shop.wav");
+    await open("menuLoop");
+    await click(button("Fade in"));
+    await measured();
+    await click(one('[data-audio-write="open"]'));
+    changeOutside();
+    engine.commands.audio_write = () => {
+      throw "io error: `menuLoop.mp3` was changed in the pack since it was listed here. Read the pack again";
+    };
+    await click(one('[data-audio-write="start"]'));
+    await until("the conflict", () => document.querySelector(`.tm-mm-dialog ${conflict}`));
+    expect(seen()).toEqual([5]);
+    expect(text(one(".tm-mm-dialog [role=alert]"))).toContain("Nothing was written");
+    const start = (): HTMLButtonElement => one('[data-audio-write="start"]') as HTMLButtonElement;
+    expect(start().disabled).toBe(true);
+
+    await click(button("Drop changes", `.tm-mm-dialog ${conflict}`));
+    expect([...document.querySelectorAll<HTMLElement>("[data-audio-change]")].map((node) => node.dataset.audioChange)).toEqual(["shop"]);
+    expect(start().disabled).toBe(false);
   });
 });
 

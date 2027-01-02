@@ -407,6 +407,18 @@
 [data-shell] .tm-au-editor .tm-fm-warn > div {
   flex: 1;
 }
+/* The same box for a change whose file is another one by now, also in the write window. */
+[data-shell] .tm-au-conflict {
+  grid-column: 1 / -1;
+  align-items: center;
+}
+[data-shell] .tm-au-conflict > p {
+  flex: 1;
+  margin: 0;
+}
+[data-shell] .tm-au-conflict > .tm-btn {
+  flex: 0 0 auto;
+}
 
 /* ---------- What is not written yet ------------------------------------------------------ */
 [data-shell] .tm-au-foot {
@@ -487,8 +499,12 @@
 [data-shell="mobile"] .tm-au .tm-fm-pane-body {
   overflow: visible;
 }
-[data-shell="mobile"] .tm-au-editor .tm-fm-warn {
+[data-shell="mobile"] .tm-au-editor .tm-fm-warn,
+[data-shell="mobile"] .tm-au-conflict {
   flex-wrap: wrap;
+}
+[data-shell="mobile"] .tm-au-conflict > p {
+  flex-basis: 70%;
 }
 [data-shell="mobile"] .tm-au .tm-btn--sm {
   min-height: 40px;

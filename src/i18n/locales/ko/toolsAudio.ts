@@ -113,6 +113,7 @@ const audio = {
     revert: "모든 변경 취소",
     caseDiffers: "팩의 파일은 “{{found}}”이지만 게임은 “{{file}}”을 찾습니다. 휴대폰과 Linux에서는 찾지 못할 수 있습니다.",
     formatDiffers: "이 파일의 실제 형식은 {{found}}이며 “{{file}}”에 맞지 않습니다. 게임에서 재생되지 않을 수 있습니다.",
+    conflict: "여기에서 변경한 뒤 팩의 “{{file}}” 파일이 바뀌어 변경 내용을 저장할 수 없습니다. 변경 내용을 버리면 지금 팩에 있는 내용으로 계속할 수 있습니다.",
   },
   sides: {
     aria: "표시하고 재생할 버전",
@@ -231,7 +232,7 @@ const audio = {
     alreadyWriting: "오디오 도구가 이미 팩에 저장하고 있습니다.",
     cancelled: "취소했습니다. 팩은 바뀌지 않았습니다.",
     unusable: "“{{file}}” 파일을 사용할 수 없습니다: {{reason}}.",
-    changedSince: "“{{file}}” 파일이 여기에 표시된 뒤 팩에서 바뀌었습니다. 팩을 다시 읽으세요.",
+    changedSince: "“{{file}}” 파일이 여기에 표시된 뒤 팩에서 바뀌었습니다. 아무것도 저장되지 않았습니다.",
     linkedFile: "“{{file}}”은 다른 파일로 연결된 링크입니다. 먼저 팩에서 제거하세요.",
   },
 } as const;

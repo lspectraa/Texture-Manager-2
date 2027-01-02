@@ -118,9 +118,11 @@ The engine hands out the edited samples (`audio_pcm`) and WebAudio plays them (`
 **Write to pack…** lists what will happen to each sound first. Then `audio_write`:
 
 1. Converts everything in memory. An error or **Cancel** here leaves the pack as it was.
-2. Checks that the pack still has the files the user was shown.
+2. Checks that the pack still has the files the changes were started for (`seen`: name, size and time).
 3. Saves a copy of a library pack, as the backup choice of this tool (`packBackupModes.audio`) and `backupBeforePackChanges` say. The choice is in this window.
 4. Swaps the files in from a staging folder. If one fails, those before it are put back.
+
+**When another program changes the pack.** `seen` belongs to the change (`AudioDraft`) and not to the list: it is taken when a change is started and stays when the pack is read again, by the button, when the tool opens or after a write that failed. So a file that changed, appeared or went away in the meantime is never overwritten. The sound then has a warning in the list, in the editor and in the write window (`ChangeConflict`), and nothing can be written until that change is dropped. A change that is started after that, or after everything was undone, is for the file that is there now; redo brings the old one back.
 
 **Remove from the pack** deletes the file, so the game plays its own sound again. Refused: the game's own `Resources` folder, a pack whose sound folder is a link, and a sound that is a link.
 

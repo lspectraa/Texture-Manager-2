@@ -113,6 +113,7 @@ const audio = {
     revert: "Alle Änderungen rückgängig machen",
     caseDiffers: "Im Pack ist „{{found}}“, das Spiel fragt aber nach „{{file}}“. Handys und Linux finden die Datei vielleicht nicht.",
     formatDiffers: "Der Inhalt dieser Datei ist {{found}} und passt nicht zu „{{file}}“. Das Spiel spielt sie vielleicht nicht ab.",
+    conflict: "„{{file}}“ wurde im Pack geändert, nachdem du es hier geändert hast. Deine Änderung kann deshalb nicht geschrieben werden. Verwirf sie, um mit dem jetzigen Inhalt des Packs weiterzumachen.",
   },
   sides: {
     aria: "Welche Version gezeigt und abgespielt wird",
@@ -231,7 +232,7 @@ const audio = {
     alreadyWriting: "Das Audio-Werkzeug schreibt gerade schon in ein Pack.",
     cancelled: "Abgebrochen. Das Pack wurde nicht geändert.",
     unusable: "„{{file}}“ kann nicht benutzt werden: {{reason}}.",
-    changedSince: "„{{file}}“ wurde im Pack geändert, seit es hier angezeigt wurde. Lies das Pack neu ein.",
+    changedSince: "„{{file}}“ wurde im Pack geändert, seit es hier angezeigt wurde. Es wurde nichts geschrieben.",
     linkedFile: "„{{file}}“ ist eine Verknüpfung mit einer anderen Datei. Entferne sie zuerst aus dem Pack.",
   },
 } as const;

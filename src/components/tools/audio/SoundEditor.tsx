@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import {
   AUDIO_PEAK_RANGE,
   AUDIO_TARGET_RANGE,
+  audioMeasureKey,
   audioReplacement,
   audioSound,
   audioWork,
@@ -45,6 +46,7 @@ import { GateToggle } from "../layout/GateToggle";
 import { PillSlider } from "../layout/PillSlider";
 import { SegmentedControl } from "../layout/SegmentedControl";
 import { massFxHistoryShortcut } from "../massFx/LayerStyleEditor";
+import { ChangeConflict } from "./ChangeConflict";
 import { useAudioAnalysis, type AudioPlayback } from "./hooks";
 import { audioErrorText } from "./messages";
 import { useAudioSlotName } from "./SoundList";
@@ -280,6 +282,7 @@ export function SoundEditor({ slot, session, playback, covered, onChooseFile }: 
       </header>
       <div className="tm-fm-pane-body">
         {slot.useConfirmed ? null : <p className="tm-fm-note is-warning">{t("audio.editor.unconfirmed")}</p>}
+        <ChangeConflict slot={slot} session={session} />
         {used && !draft && (used.caseDiffers || used.formatDiffers) ? (
           <div className="tm-fm-warn" role="note">
             <AlertTriangle size={15} strokeWidth={2} aria-hidden />
@@ -297,7 +300,8 @@ export function SoundEditor({ slot, session, playback, covered, onChooseFile }: 
         ) : null}
         {sound ? (
           <OpenSound
-            key={sound.source}
+            // A file of the pack that another program changed is another sound under the same name.
+            key={used && sound.source === used.path ? audioMeasureKey(used) : sound.source}
             slot={slot}
             sound={sound}
             session={session}

@@ -5,6 +5,7 @@ import {
   AUDIO_CATEGORIES,
   AUDIO_SLOTS,
   audioChangeKind,
+  audioConflict,
   audioMeasureKey,
   audioReplacement,
   audioSlot,
@@ -60,7 +61,8 @@ function SoundRow({ slot, session, dropping, onSelect }: { slot: AudioSlot; sess
             : null,
         ].filter((fact) => fact !== null)
       : [];
-  const warns = used && !change && (used.caseDiffers || used.formatDiffers || !used.header);
+  const conflict = audioConflict(state, slot.id);
+  const warns = conflict || (used && !change && (used.caseDiffers || used.formatDiffers || !used.header));
   const state_ = change ?? (used ? "inPack" : null);
   return (
     <li>
@@ -74,7 +76,12 @@ function SoundRow({ slot, session, dropping, onSelect }: { slot: AudioSlot; sess
       >
         <span className="tm-au-row-name">{name}</span>
         {warns ? (
-          <AlertTriangle size={13} strokeWidth={2.2} className="is-warning" aria-label={t("audio.list.warning")} />
+          <AlertTriangle
+            size={13}
+            strokeWidth={2.2}
+            className="is-warning"
+            aria-label={conflict ? t("audio.editor.conflict", { file: slot.file }) : t("audio.list.warning")}
+          />
         ) : null}
         {state_ ? <span className={`tm-au-tag is-${state_}`}>{t(`audio.states.${state_}`)}</span> : null}
         <span className="tm-au-row-file">{slot.file}</span>

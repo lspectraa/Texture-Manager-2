@@ -6,6 +6,7 @@ import {
   EMPTY_AUDIO_STATE,
   audibleAudioSlots,
   audioChangeKind,
+  audioConflict,
   audioReducer,
   audioSlotOfFileName,
   audioSound,
@@ -218,6 +219,64 @@ describe("writing", () => {
           action: { type: "remove" },
         },
       ],
+    });
+  });
+
+  describe("when the pack is read again and has another file", () => {
+    const menuLoop = (modifiedMs: number): AudioReplacement => replacement("menuLoop", "menuLoop.mp3", { modifiedMs });
+    /** Another program saved the sound: the pack is read again with this time on the file. */
+    const readAgain = (...replacements: AudioReplacement[]): AudioAction => ({
+      type: "scanned",
+      pack: { ...PACK, replacements },
+    });
+    const undo: AudioAction = { type: "undo", slot: "menuLoop" };
+    const seenTime = (state: AudioState): number | undefined =>
+      audioWriteRequest(state).changes.find((change) => change.slot === "menuLoop")?.seen?.modifiedMs;
+
+    it("sends the file the change was made for, so that the engine stops", () => {
+      const edited = run(cut("menuLoop"), readAgain(menuLoop(6)));
+      expect(seenTime(edited)).toBe(5);
+      expect(audioConflict(edited, "menuLoop")).toBe(true);
+      // More work on the same change does not make it one for the new file.
+      const more = [cut("menuLoop", 50), assign("menuLoop"), { type: "remove", slot: "menuLoop" } as const];
+      for (const action of more) {
+        expect(seenTime(audioReducer(edited, action)), action.type).toBe(5);
+      }
+      expect(seenTime(audioReducer(edited, { type: "normalizeMany", slots: ["menuLoop"], enabled: true }))).toBe(5);
+      // The same file again is no conflict.
+      expect(audioConflict(run(cut("menuLoop"), readAgain(menuLoop(5))), "menuLoop")).toBe(false);
+    });
+
+    it("notices a file that appeared or went away", () => {
+      const appeared = run(assign("shop"), readAgain(replacement("shop", "shop.mp3")));
+      expect(audioConflict(appeared, "shop")).toBe(true);
+      expect(audioWriteRequest(appeared).changes).toMatchObject([{ slot: "shop", seen: null }]);
+      const gone = run({ type: "remove", slot: "menuLoop" }, readAgain());
+      expect(audioConflict(gone, "menuLoop")).toBe(true);
+      expect(seenTime(gone)).toBe(5);
+      expect(audioConflict(run(assign("menuLoop")), "shop")).toBe(false);
+    });
+
+    it("takes the new file for a change that is started after the old one was dropped or undone", () => {
+      const edited = run(cut("menuLoop"));
+      const ways: AudioAction[] = [undo, { type: "revert", slot: "menuLoop" }, { type: "revertAll" }];
+      for (const way of ways) {
+        for (const order of [[way, readAgain(menuLoop(6))], [readAgain(menuLoop(6)), way]]) {
+          const clean = order.reduce(audioReducer, edited);
+          expect(audioConflict(clean, "menuLoop"), way.type).toBe(false);
+          const fresh = audioReducer(clean, cut("menuLoop", 50));
+          expect(seenTime(fresh), way.type).toBe(6);
+          expect(audioConflict(fresh, "menuLoop"), way.type).toBe(false);
+        }
+      }
+    });
+
+    it("brings an old change back with the file it was made for", () => {
+      const back = run(cut("menuLoop"), undo, readAgain(menuLoop(6)), { type: "redo", slot: "menuLoop" });
+      expect(seenTime(back)).toBe(5);
+      expect(audioConflict(back, "menuLoop")).toBe(true);
+      const dropped = audioReducer(back, { type: "revert", slot: "menuLoop" });
+      expect(audioConflict(audioReducer(dropped, undo), "menuLoop")).toBe(true);
     });
   });
 

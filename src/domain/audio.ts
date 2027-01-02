@@ -130,7 +130,14 @@ export const AUDIO_TARGET_RANGE = { min: -30, max: -6, step: 0.5 };
 export const AUDIO_PEAK_RANGE = { min: -6, max: 0, step: 0.1 };
 
 /** What will happen to one sound when the changes are written. */
-export type AudioDraft = { type: "replace"; source: string; recipe: AudioRecipe } | { type: "remove" };
+export type AudioWriteAction = { type: "replace"; source: string; recipe: AudioRecipe } | { type: "remove" };
+
+/**
+ * A change that waits to be written. `seen` is the file of the pack it was started for, `null` when
+ * there was none. It stays the same while the change is worked on and when the pack is read again:
+ * the engine compares it with the pack, and does not overwrite what another program put there.
+ */
+export type AudioDraft = AudioWriteAction & { seen: AudioFileStamp | null };
 
 /** The changes of one sound with its own undo and redo steps. `null`: as it is in the pack. */
 export type AudioWork = {
@@ -199,8 +206,22 @@ export function audioSound(state: AudioState, slot: string): { source: string; r
     : null;
 }
 
+const stampOf = (used: AudioReplacement | undefined): AudioFileStamp | null =>
+  used ? { name: used.name, bytes: used.bytes, modifiedMs: used.modifiedMs } : null;
+
+/** The pack has another file by now than the one the change of this sound was started for. */
+export function audioConflict(state: AudioState, slot: string): boolean {
+  const draft = audioWork(state, slot).present;
+  if (!draft) {
+    return false;
+  }
+  const { seen } = draft;
+  const now = stampOf(audioReplacement(state, slot));
+  return seen?.name !== now?.name || seen?.bytes !== now?.bytes || seen?.modifiedMs !== now?.modifiedMs;
+}
+
 /** `null` in place of a change that would leave the pack as it is. */
-function tidied(state: AudioState, slot: string, draft: AudioDraft | null): AudioDraft | null {
+function tidied(state: AudioState, slot: string, draft: AudioWriteAction | null): AudioWriteAction | null {
   const used = audioReplacement(state, slot);
   if (!draft || (draft.type === "remove" && !used)) {
     return null;
@@ -215,12 +236,15 @@ function tidied(state: AudioState, slot: string, draft: AudioDraft | null): Audi
   return untouched ? null : draft;
 }
 
-function withDraft(state: AudioState, slot: string, next: AudioDraft | null, key: string | null = null): AudioState {
+function withDraft(state: AudioState, slot: string, next: AudioWriteAction | null, key: string | null = null): AudioState {
   const work = audioWork(state, slot);
-  const present = tidied(state, slot, next);
-  if (present === work.present || (present === null && work.present === null)) {
+  const action = tidied(state, slot, next);
+  if (action === null && work.present === null) {
     return state;
   }
+  // A new change is for the file that is listed now. One that goes on stays with the file it has.
+  const seen = work.present ? work.present.seen : stampOf(audioReplacement(state, slot));
+  const present = action && { ...action, seen };
   const merges = key !== null && work.key === key;
   return withWork(state, slot, {
     past: merges ? work.past : [...work.past, work.present].slice(-MAX_STEPS),
@@ -327,9 +351,9 @@ export const audibleAudioSlots = (state: AudioState): AudioSlot[] =>
 
 export type AudioChange = {
   slot: string;
-  /** The file the user was shown. The engine stops when the pack has another one by now. */
+  /** The file the change was started for. The engine stops when the pack has another one by now. */
   seen: AudioFileStamp | null;
-  action: AudioDraft;
+  action: AudioWriteAction;
 };
 
 export type AudioWriteRequest = { packDir: string; changes: AudioChange[] };
@@ -354,17 +378,12 @@ export function audioWriteRequest(state: AudioState): AudioWriteRequest {
   return {
     packDir: state.packDir,
     changes: changedAudioSlots(state).flatMap((slot) => {
-      const action = audioWork(state, slot.id).present;
-      const used = audioReplacement(state, slot.id);
-      return action
-        ? [
-            {
-              slot: slot.id,
-              seen: used ? { name: used.name, bytes: used.bytes, modifiedMs: used.modifiedMs } : null,
-              action,
-            },
-          ]
-        : [];
+      const draft = audioWork(state, slot.id).present;
+      if (!draft) {
+        return [];
+      }
+      const { seen, ...action } = draft;
+      return [{ slot: slot.id, seen, action }];
     }),
   };
 }

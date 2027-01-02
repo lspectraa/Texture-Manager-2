@@ -142,7 +142,7 @@ describe("the engine's refusals", () => {
       "„a b.mp3“ kann nicht benutzt werden: es ist kein Ton darin.",
     );
     expect(audioErrorText(i18n.t, "`x.ogg` was changed in the pack since it was listed here. Read the pack again")).toBe(
-      "„x.ogg“ wurde im Pack geändert, seit es hier angezeigt wurde. Lies das Pack neu ein.",
+      "„x.ogg“ wurde im Pack geändert, seit es hier angezeigt wurde. Es wurde nichts geschrieben.",
     );
     expect(audioErrorText(i18n.t, "`x.ogg` is something new")).toBe("`x.ogg` is something new");
   });

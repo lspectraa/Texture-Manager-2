@@ -113,6 +113,7 @@ const audio = {
     revert: "Annuler toutes les modifications",
     caseDiffers: "Le pack contient « {{found}} », mais le jeu demande « {{file}} ». Les téléphones et Linux risquent de ne pas le trouver.",
     formatDiffers: "Ce fichier contient du {{found}}, et non ce que « {{file}} » devrait être. Le jeu risque de ne pas le lire.",
+    conflict: "« {{file}} » a changé dans le pack après votre modification ici, qui ne peut donc pas être écrite. Abandonnez-la pour continuer avec le contenu actuel du pack.",
   },
   sides: {
     aria: "Quelle version est affichée et jouée",
@@ -231,7 +232,7 @@ const audio = {
     alreadyWriting: "L’outil Audio écrit déjà dans un pack.",
     cancelled: "Annulé. Le pack n’a pas été modifié.",
     unusable: "« {{file}} » ne peut pas être utilisé : {{reason}}.",
-    changedSince: "« {{file}} » a changé dans le pack depuis son affichage ici. Relisez le pack.",
+    changedSince: "« {{file}} » a changé dans le pack depuis son affichage ici. Rien n’a été écrit.",
     linkedFile: "« {{file}} » est un lien vers un autre fichier. Retirez-le d’abord du pack.",
   },
 } as const;
