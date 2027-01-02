@@ -10,7 +10,11 @@ import { MenuMakerLeavePrompt } from "../components/tools/menuMaker/UnsavedChang
 import type { MenuMakerProject } from "../domain/menuMaker";
 import { initAppI18n } from "../i18n";
 import type { WindowClose } from "../services/tauriWindowControls";
-import { useMenuMakerLeaveGuard, type MenuMakerLeaveGuard } from "./useMenuMakerLeaveGuard";
+import {
+  useMenuMakerLeaveGuard,
+  type MenuMakerLeaveGuard,
+  type OtherUnsavedWork,
+} from "./useMenuMakerLeaveGuard";
 import { useMenuMakerSession, type MenuMakerSession } from "./useMenuMakerSession";
 
 /** What the engine was asked to save, and how it answers. */
@@ -60,11 +64,14 @@ const appWindow: WindowClose = {
   },
 };
 
+/** Unsaved work of another tool that the app keeps (Font Maker's session). `null`: there is none. */
+let other: OtherUnsavedWork | null = null;
+
 let session: MenuMakerSession;
 let guard: MenuMakerLeaveGuard;
 function Shell() {
   session = useMenuMakerSession();
-  guard = useMenuMakerLeaveGuard(session, appWindow);
+  guard = useMenuMakerLeaveGuard(session, appWindow, other ?? undefined);
   return <MenuMakerLeavePrompt guard={guard} />;
 }
 
@@ -92,6 +99,7 @@ beforeEach(async () => {
   listeners = new Set();
   destroyed = 0;
   refuses = false;
+  other = null;
   engine.saved.length = 0;
   engine.answer = null;
   window.localStorage.clear();
@@ -246,6 +254,84 @@ describe("a picture of the library that is being edited", () => {
     await answer("Save and Continue");
     expect(ring.save).toHaveBeenCalledTimes(1);
     expect(engine.saved.map((project) => project.name)).toEqual(["Aqua 2"]);
+    expect(destroyed).toBe(1);
+  });
+});
+
+describe("unsaved work of another tool that the app keeps", () => {
+  /** The other tool's own question, answered by the test. */
+  const work = (unsaved: boolean) => {
+    const asked: ((goOn: boolean) => void)[] = [];
+    const confirmLeave = vi.fn(() => new Promise<boolean>((answer) => asked.push(answer)));
+    const answerIt = (goOn: boolean): Promise<void> => act(async () => asked.shift()?.(goOn));
+    return { value: { unsaved, confirmLeave } satisfies OtherUnsavedWork, confirmLeave, answerIt };
+  };
+  const show = (next: OtherUnsavedWork | null): Promise<void> =>
+    act(async () => {
+      other = next;
+      root.render(<Shell />);
+    });
+
+  it("holds the window open for it, with nothing of Menu Maker unsaved", async () => {
+    expect(listeners.size).toBe(0);
+    const fonts = work(true);
+    await show(fonts.value);
+    expect(listeners.size).toBe(1);
+    expect(reloadAsks()).toBe(true);
+
+    // Menu Maker has nothing to ask: the other tool's question is the only one.
+    await closeWindow();
+    expect(prompt()).toBeNull();
+    expect(fonts.confirmLeave).toHaveBeenCalledTimes(1);
+    expect(destroyed).toBe(0);
+    await fonts.answerIt(false);
+    expect(destroyed).toBe(0);
+
+    await closeWindow();
+    await fonts.answerIt(true);
+    expect(destroyed).toBe(1);
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it("lets the window go once it is saved", async () => {
+    const fonts = work(true);
+    await show(fonts.value);
+    expect(listeners.size).toBe(1);
+    await show(work(false).value);
+    expect(listeners.size).toBe(0);
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it("is asked about after Menu Maker's own changes, and not at all when those keep the window", async () => {
+    const fonts = work(true);
+    await show(fonts.value);
+    await rename("Aqua 2");
+
+    await closeWindow();
+    expect(prompt()?.textContent).toContain("“Aqua 2” has changes that are not saved.");
+    expect(fonts.confirmLeave).not.toHaveBeenCalled();
+    await answer("Cancel");
+    expect(fonts.confirmLeave).not.toHaveBeenCalled();
+    expect(destroyed).toBe(0);
+
+    await closeWindow();
+    await answer("Discard Changes");
+    expect(fonts.confirmLeave).toHaveBeenCalledTimes(1);
+    expect(destroyed).toBe(0);
+    await fonts.answerIt(true);
+    expect(destroyed).toBe(1);
+  });
+
+  it("changes nothing for Menu Maker when the other tool has nothing unsaved", async () => {
+    const fonts = work(false);
+    await show(fonts.value);
+    expect(listeners.size).toBe(0);
+    await rename("Aqua 2");
+    await closeWindow();
+    await answer("Discard Changes");
+    // Asked, as every time the window goes: it answers at once when it has nothing to lose.
+    expect(fonts.confirmLeave).toHaveBeenCalledTimes(1);
+    await fonts.answerIt(true);
     expect(destroyed).toBe(1);
   });
 });

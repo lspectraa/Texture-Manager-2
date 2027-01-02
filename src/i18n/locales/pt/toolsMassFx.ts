@@ -47,7 +47,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
     "Remove todos os efeitos e volta à mesclagem padrão. Desfazer traz o estilo de volta.",
   savedStyles: {
     openHint: "Salve este estilo com um nome ou aplique um que você já salvou.",
-    subtitle: "Mass FX, Icon FX e Menu Maker compartilham estes estilos.",
+    subtitle: "Mass FX, Icon FX, Menu Maker e Font Maker compartilham estes estilos.",
     subtitlePhone: "Mass FX e Icon FX compartilham estes estilos.",
     saveLabel: "Salvar este estilo como",
     saveHint:

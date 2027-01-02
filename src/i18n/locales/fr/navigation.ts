@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "Créez les boutons du menu à partir de vos modèles et symboles.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Créez des fichiers de police Geometry Dash à partir de n’importe quelle police de votre ordinateur.",
+    },
     particleEditor: {
       label: "Éditeur de particules",
       shortLabel: "Particules",

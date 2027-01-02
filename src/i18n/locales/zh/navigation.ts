@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "用你的模板和符号制作菜单按钮。",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "用电脑上的任意字体制作 Geometry Dash 字体文件。",
+    },
     particleEditor: {
       label: "粒子编辑器",
       shortLabel: "粒子",

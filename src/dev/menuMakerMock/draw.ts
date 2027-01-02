@@ -149,7 +149,8 @@ export function symbolMarkup(
 
 const QUALITY_FACTOR: Record<MenuMakerQuality, number> = { sd: 0.25, hd: 0.5, uhd: 1 };
 
-type Fx = { blending: MassFxBlendingOptions | null; globalLight: MassFxGlobalLight | null; effects: MassFxEffect[] };
+/** The effects of a layer that are on. Font Maker's stand-in draws its letters with them too. */
+export type Fx = { blending: MassFxBlendingOptions | null; globalLight: MassFxGlobalLight | null; effects: MassFxEffect[] };
 
 export function fxOf(resolved: MenuFxResolved): Fx {
   return {
@@ -312,7 +313,7 @@ function gradientOverlayMarkup(layerId: string, fx: Fx, x: number, y: number, w:
 }
 
 /** A layer with its effects on it. */
-function withFx(markup: string, fx: Fx, quality: MenuMakerQuality, box: [number, number, number, number]): string {
+export function withFx(markup: string, fx: Fx, quality: MenuMakerQuality, box: [number, number, number, number]): string {
   if (!markup) {
     return "";
   }

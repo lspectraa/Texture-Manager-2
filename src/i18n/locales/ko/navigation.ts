@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "템플릿과 심볼로 메뉴 버튼을 만듭니다.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "컴퓨터에 있는 글꼴로 Geometry Dash 글꼴 파일을 만듭니다.",
+    },
     particleEditor: {
       label: "파티클 편집기",
       shortLabel: "파티클",

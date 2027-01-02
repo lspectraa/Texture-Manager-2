@@ -44,7 +44,7 @@ const massFx: AppLocaleResources["tools"]["massFx"] = {
   resetStyleHint: "모든 효과를 제거하고 기본 혼합으로 되돌립니다. 실행 취소로 스타일을 되살릴 수 있습니다.",
   savedStyles: {
     openHint: "이 스타일을 이름을 붙여 저장하거나 저장한 스타일을 적용합니다.",
-    subtitle: "Mass FX, Icon FX, Menu Maker가 이 스타일을 함께 사용합니다.",
+    subtitle: "Mass FX, Icon FX, Menu Maker, Font Maker가 이 스타일을 함께 사용합니다.",
     subtitlePhone: "Mass FX와 Icon FX가 이 스타일을 함께 사용합니다.",
     saveLabel: "이 스타일을 다음 이름으로 저장",
     saveHint: "효과, 혼합 옵션, 전체 조명을 저장합니다. 스타일을 적용해도 다른 설정은 그대로입니다.",

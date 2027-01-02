@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "Crie os botões do menu com os seus modelos e símbolos.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Crie arquivos de fonte do Geometry Dash com qualquer fonte do seu computador.",
+    },
     particleEditor: {
       label: "Editor de partículas",
       shortLabel: "Partículas",

@@ -45,7 +45,7 @@ const massFx = {
     "Remove every effect and go back to the default blending. Undo brings the style back.",
   savedStyles: {
     openHint: "Save this style under a name, or apply one you saved.",
-    subtitle: "Mass FX, Icon FX and Menu Maker share these styles.",
+    subtitle: "Mass FX, Icon FX, Menu Maker and Font Maker share these styles.",
     subtitlePhone: "Mass FX and Icon FX share these styles.",
     saveLabel: "Save this style as",
     saveHint:

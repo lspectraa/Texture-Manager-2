@@ -110,8 +110,10 @@ describe("the stand-in engine of Menu Maker", () => {
     const reaching = sources(SRC)
       .filter((path) => !path.startsWith(join(SRC, "dev") + sep))
       .filter((path) => /(?:from\s+|import\()\s*["'][^"']*\/dev\//.test(readFileSync(path, "utf8")))
-      .map((path) => relative(SRC, path).split(sep).join("/"));
-    expect(reaching).toEqual(["services/menuMakerDevMock.ts"]);
+      .map((path) => relative(SRC, path).split(sep).join("/"))
+      .sort();
+    // Each stand-in engine has one gate, and nothing else of the app reaches into `src/dev`.
+    expect(reaching).toEqual(["services/fontMakerDevMock.ts", "services/menuMakerDevMock.ts"]);
 
     const gate = readFileSync(join(SRC, "services", "menuMakerDevMock.ts"), "utf8");
     expect(gate).toMatch(/import\.meta\.env\.DEV\s*\?\s*\(\)\s*=>\s*import\("\.\.\/dev\/menuMakerMock"\)/);

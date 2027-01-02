@@ -1,4 +1,5 @@
 import massFx from "./toolsMassFx";
+import fontMaker from "./toolsFontMaker";
 import menuMaker from "./toolsMenuMaker";
 
 const tools = {
@@ -730,6 +731,7 @@ const tools = {
   },
   massFx,
   menuMaker,
+  fontMaker,
 } as const;
 
 export default tools;

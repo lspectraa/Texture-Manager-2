@@ -82,6 +82,11 @@ const navigation = {
       shortLabel: "Menu Maker",
       description: "Menü-Buttons aus deinen Vorlagen und Symbolen erstellen.",
     },
+    fontMaker: {
+      label: "Font Maker",
+      shortLabel: "Font Maker",
+      description: "Geometry-Dash-Schriftdateien aus jeder Schrift auf deinem Computer erstellen.",
+    },
     particleEditor: {
       label: "Partikel-Editor",
       shortLabel: "Partikel",

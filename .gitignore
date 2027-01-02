@@ -43,6 +43,10 @@ e2e/*
 !e2e/menu-maker.spec.ts
 !e2e/menu-maker.screenshots.spec.ts
 !e2e/saved-styles.spec.ts
+# So are Font Maker's.
+!e2e/fontMaker.ts
+!e2e/font-maker.spec.ts
+!e2e/font-maker.screenshots.spec.ts
 
 # Tauri updater private keys must never be committed
 *.key
