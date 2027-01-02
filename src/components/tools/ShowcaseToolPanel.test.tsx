@@ -450,7 +450,10 @@ describe("the options", () => {
       await new Promise<void>((resolve) => (finish = resolve));
       return draw(args);
     };
-    for (const title of ["A", "AB", "ABC", "ABCD"]) {
+    await type(field("Pack name"), "A");
+    // The queue lets the page paint after a picture, so the next one can start a little later.
+    await until("the first change", () => lastOptions().title === "A");
+    for (const title of ["AB", "ABC", "ABCD"]) {
       await type(field("Pack name"), title);
     }
     expect(calls("showcase_preview")).toHaveLength(before + 1);
